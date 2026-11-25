@@ -441,7 +441,8 @@ describe("who owns the pictures", () => {
           }
     expect(freed).toBe(0);
     expect(sharedTextureCount()).toBe(before);
-  });
+    // 3 rounds x 14 places x 3 levels x 2 looks = 252 full builds: a few seconds alone, more on a loaded machine
+  }, 60_000);
 
   it("a scene's materials point at the shared pictures: no place has a picture of its own", () => {
     const owned = new Owned();
