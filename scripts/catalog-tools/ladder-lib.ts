@@ -12,36 +12,70 @@
  * - judgeGate: the PROPOSED release gate (SQL p95 under 250 ms at 4 concurrent, 8 reported). Reported, never
  *   enforced: the owner has not approved it yet. Its thresholds are parameters.
  */
+import { CATALOG_SEARCH, searchableQuery } from "@cellr/domain";
 import { percentile, shuffled } from "./lib";
 import { concurrencyOf, overlapOf, type Concurrency, type Interval } from "./perf-accept";
 
 /** What one search is, by what a person typed. */
-export type Kind = "prefix-3" | "prefix-5" | "prefix-8" | "full" | "producer" | "typo" | "filtered";
+export type Kind =
+  | "prefix-2"
+  | "prefix-3"
+  | "prefix-5"
+  | "prefix-8"
+  | "full"
+  | "producer"
+  | "typo"
+  | "long"
+  | "filtered";
 export const KINDS: readonly Kind[] = [
+  "prefix-2",
   "prefix-3",
   "prefix-5",
   "prefix-8",
   "full",
   "producer",
   "typo",
+  "long",
   "filtered",
 ];
 
 /**
- * The mix (shares of the measured stream, summing to 1). Why: with a 250 ms debounce a person typing a wine at a
- * normal pace sends a few intermediate prefixes and then the whole query, so prefixes are the largest part (45%,
- * the 3-character prefix being the widest candidate set); a whole "producer wine" name is the most common finished
- * query (20%); producer only (10%), typos (10%) and a filter on type and/or country (10%) are the rest.
+ * The mix (shares of the measured stream, summing to 1), aligned with what the app sends (PERF-LADDER.md section 2):
+ * - every caller of `public.catalog_search` sends limit 20 and no filter: the autocomplete
+ *   (features/wine-search/use-wine-search.ts: `limit=${CATALOG_SEARCH.maxLimit}`, q only) and the scan resolver
+ *   (server/catalog/resolver.ts: type, country and region null, limit maxLimit). The API accepts type and country,
+ *   but nothing in the app sends them, so `filtered` is 0 by default (kept for `--mix`);
+ * - with a 250 ms debounce a person typing at a normal pace sends a few intermediate prefixes, then the whole
+ *   query: prefixes 50% (2 characters, the controller's minChars, 5%; 3, 5 and 8 characters 15% each);
+ * - the finished "producer wine" 20%, producer only 10%, a typo 10%;
+ * - long queries of 7 or 8 words (the database's cut is 8), as a scan reading of producer, name and region is: 10%.
  */
 export const MIX: Readonly<Record<Kind, number>> = {
+  "prefix-2": 0.05,
   "prefix-3": 0.15,
   "prefix-5": 0.15,
   "prefix-8": 0.15,
   full: 0.2,
   producer: 0.1,
   typo: 0.1,
-  filtered: 0.1,
+  long: 0.1,
+  filtered: 0,
 };
+
+/** `--mix kind=share,…`: the default mix with some shares replaced (they must still sum to 1). Pure. */
+export function mixOf(spec: string | null): Readonly<Record<Kind, number>> {
+  if (spec === null) return MIX;
+  const out: Record<Kind, number> = { ...MIX };
+  for (const part of spec.split(",")) {
+    const [k, v] = part.split("=");
+    if (!KINDS.includes(k as Kind) || !Number.isFinite(Number(v)) || Number(v) < 0)
+      throw new Error(`--mix: ${part} is not kind=share`);
+    out[k as Kind] = Number(v);
+  }
+  const sum = Object.values(out).reduce((a, x) => a + x, 0);
+  if (Math.abs(sum - 1) > 1e-9) throw new Error(`--mix: the shares sum to ${sum}, not 1`);
+  return out;
+}
 /** 30% of the stream repeats a hot set of 30 queries (popular wines, typed by many households). */
 export const HOT_SHARE = 0.3;
 export const HOT_SIZE = 30;
@@ -54,6 +88,9 @@ export interface Source {
   country: string | null;
   /** What people type for this wine, when known (a benchmark entry's query); else "producer name". */
   query?: string;
+  /** Region and appellation, when the record has them: what makes a long (scan-like) query. */
+  region?: string | null;
+  appellation?: string | null;
 }
 
 export interface Search {
@@ -61,22 +98,18 @@ export interface Search {
   type: string | null;
   country: string | null;
   kind: Kind;
-  repeat: "hot" | "unique";
+  /** hot: the hot set; unique: never repeated in the run; short: a 2-character query (they repeat by nature). */
+  repeat: "hot" | "unique" | "short";
   /** An index into the household list (the id itself never leaves ladder.ts). */
   household: number;
 }
 
-/** Text as a person types it: lower case, no accents, no punctuation, single spaces, at most six words. */
+/**
+ * Text as the app sends it: the app's own `searchableQuery` (normalised, at most 8 words and 80 characters), or ""
+ * when it is too short to be a search (fewer than `CATALOG_SEARCH.minChars`, which the app never sends).
+ */
 export function typed(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .split(" ")
-    .slice(0, 6)
-    .join(" ");
+  return searchableQuery(text) ?? "";
 }
 
 /** "producer name", without repeating the producer when the name already starts with it. */
@@ -109,20 +142,32 @@ export function variant(
   salt: number,
 ): { q: string; type: string | null; country: string | null } | null {
   const full = fullName(s);
-  const plain = (q: string | null) => (q ? { q, type: null, country: null } : null);
+  // only what the app would send: a searchable query (at least minChars), never an empty one
+  const plain = (q: string | null) => {
+    const t = q === null ? "" : typed(q);
+    return t.length >= CATALOG_SEARCH.minChars ? { q: t, type: null, country: null } : null;
+  };
   switch (kind) {
+    case "prefix-2":
     case "prefix-3":
     case "prefix-5":
     case "prefix-8": {
       const n = Number(kind.slice(7));
-      return full.length > n ? plain(full.slice(0, n).trim()) : null;
+      // the first n characters as typed so far (the app trims a trailing space, as searchableQuery does)
+      const p = full.slice(0, n);
+      return full.length > n ? plain(p) : null;
     }
     case "full":
       return plain(full);
     case "producer":
-      return plain(typed(s.producer));
+      return plain(s.producer);
     case "typo":
       return plain(typo(full, salt));
+    case "long": {
+      // producer, name, region and appellation, as a scan reading is: kept only when it gives 7 or 8 words
+      const text = typed([full, s.appellation ?? "", s.region ?? ""].join(" "));
+      return text.split(" ").length >= 7 ? plain(text) : null;
+    }
     case "filtered": {
       // rotate: type and country, type only, country only (each only when the source has it)
       const which = salt % 3;
@@ -227,7 +272,26 @@ export function buildMix(input: MixInput): Mix {
   // unique queries: one cursor per kind over the sources, each key used once in the whole run
   const sources = [...input.benchmark.slice(hotSize), ...input.records];
   const cursors = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>;
+  // 2-character queries cannot all be unique (only a few hundred exist): they cycle through every distinct one the
+  // sources give, in order, and are labelled "short", never "unique"
+  const shorts: Search[] = [];
+  let shortAt = 0;
+  const nextShort = (): Search => {
+    if (shorts.length === 0) {
+      const seen = new Set(used);
+      sources.forEach((src, i) => {
+        const v = variant(src, "prefix-2", i);
+        if (v && !seen.has(keyOf(v))) {
+          seen.add(keyOf(v));
+          shorts.push({ ...v, kind: "prefix-2", repeat: "short", household: 0 });
+        }
+      });
+      if (shorts.length === 0) throw new Error("the sources give no 2-character query");
+    }
+    return { ...shorts[shortAt++ % shorts.length]! };
+  };
   const nextUnique = (kind: Kind): Search => {
+    if (kind === "prefix-2") return nextShort();
     for (;;) {
       const i = cursors[kind]++;
       if (i >= sources.length)
@@ -290,7 +354,7 @@ export function autoBatch(
 /** One measured search: what kind it was and what happened; never its text or household. */
 export interface Sample {
   kind: Kind;
-  repeat: "hot" | "unique";
+  repeat: "hot" | "unique" | "short";
   ok: boolean;
   /** SQLSTATE of the failure (or "client"), never the message (which can quote the query). */
   code?: string;
@@ -349,8 +413,13 @@ export interface LevelInput {
   batch: number;
   seconds: number;
   warmup: number;
-  /** Warm-up searches that failed: not measured, but they fail the measurement all the same. */
+  /** Warm-up searches sent but not answered: not measured, but they fail the measurement all the same. */
   warmupErrors: number;
+  /**
+   * How many searches were SENT in the measured part (counted before each message goes out). Every one of them that
+   * has no answered sample is an error, whether or not a failure was recorded for it: nothing can vanish.
+   */
+  sent: number;
   samples: readonly Sample[];
   /** Per message: the round trip at the client minus the SQL time of its searches (network, pooler, begin/commit). */
   overheads: readonly number[];
@@ -404,6 +473,11 @@ export function levelReport(x: LevelInput): LevelReport {
   const ov = overlapOf(intervals);
   const by_code: Record<string, number> = {};
   for (const f of failed) by_code[f.code ?? "unknown"] = (by_code[f.code ?? "unknown"] ?? 0) + 1;
+  // sent but neither answered nor recorded as failed: an error all the same
+  const sent = Math.max(x.sent, x.samples.length);
+  const lost = sent - done.length - failed.length;
+  if (lost > 0) by_code.unanswered = lost;
+  const errors = sent - done.length;
   const group = (key: (s: Sample) => string) => {
     const out: Record<string, Stats & { empty: number }> = {};
     for (const k of [...new Set(done.map(key))].sort()) {
@@ -420,15 +494,14 @@ export function levelReport(x: LevelInput): LevelReport {
     level: x.level,
     clients: x.clients,
     batch: x.batch,
-    searches: x.samples.length,
+    searches: sent,
     ok: done.length,
     warmup: x.warmup,
     seconds: r1(x.seconds),
     throughput_per_s: x.seconds > 0 ? r1(done.length / x.seconds) : 0,
     errors: {
-      count: failed.length,
-      rate:
-        x.samples.length > 0 ? Math.round((failed.length / x.samples.length) * 10000) / 10000 : 0,
+      count: errors,
+      rate: sent > 0 ? Math.round((errors / sent) * 10000) / 10000 : 0,
       by_code,
       warmup: x.warmupErrors,
     },
@@ -474,11 +547,17 @@ export interface MeasureCriteria {
   minSearches: Readonly<Record<number, number>>;
   /** The time-weighted mean executing in PostgreSQL must be at least this share of the level. */
   minMeanShare: number;
+  /**
+   * Other load: the sampler's mean of OTHER active client backends must stay below this (1 = another workload as
+   * heavy as one more search running the whole time). Above it the level measured more than the ladder's own load.
+   */
+  maxOtherActive: number;
 }
 
 export const MEASURE: MeasureCriteria = {
   minSearches: { 1: 600, 2: 1000, 4: 1500 },
   minMeanShare: 0.85,
+  maxOtherActive: 1,
 };
 
 export function minSearchesFor(level: number, c: MeasureCriteria = MEASURE): number {
@@ -492,7 +571,7 @@ export function minSearchesFor(level: number, c: MeasureCriteria = MEASURE): num
 /** The fields of a level the checks read (a LevelReport, or its line in the summary). */
 export type Judged = Pick<
   LevelReport,
-  "level" | "clients" | "searches" | "ok" | "errors" | "database_concurrency"
+  "level" | "clients" | "searches" | "ok" | "errors" | "database_concurrency" | "activity_sampler"
 >;
 
 /** Is this level's measurement valid? Fail-closed: anything missing fails. Pure. */
@@ -518,17 +597,22 @@ export function measurementChecks(r: Judged, c: MeasureCriteria = MEASURE): Chec
   const min = minSearchesFor(L, c);
   add(`c${L}: at least ${min} searches measured`, fin(r.ok) && r.ok >= min, `${r.ok} measured`);
   const dc = r.database_concurrency;
+  // peak N on one server clock already means N distinct backends (a backend runs one search at a time): the number
+  // of backends is reported, not checked again
   add(
-    `c${L}: ${L} executing in PostgreSQL at once (peak ${L}, on ${L} or more backends, mean at least ${Math.round(c.minMeanShare * 100)}% of ${L})`,
-    !!dc &&
-      dc.peak === L &&
-      fin(dc.backends) &&
-      dc.backends >= L &&
-      fin(dc.mean) &&
-      dc.mean >= c.minMeanShare * L,
+    `c${L}: ${L} executing in PostgreSQL at once (peak ${L}, mean at least ${Math.round(c.minMeanShare * 100)}% of ${L})`,
+    !!dc && dc.peak === L && fin(dc.mean) && dc.mean >= c.minMeanShare * L,
     dc
       ? `peak ${dc.peak}, median ${dc.median}, mean ${dc.mean}, at ${L}: ${Math.round(dc.steady_share_at_target * 100)}% of the steady state, ${dc.backends} backends`
       : "not measured",
+  );
+  const s = r.activity_sampler;
+  add(
+    `c${L}: no other load on the database (other active backends, mean below ${c.maxOtherActive})`,
+    !!s && s.samples > 0 && fin(s.mean_other_active) && s.mean_other_active < c.maxOtherActive,
+    s
+      ? `other active: mean ${s.mean_other_active}, max ${s.max_other_active} over ${s.samples} samples`
+      : "no sampler",
   );
   return out;
 }
@@ -616,6 +700,7 @@ export function summaryLine(r: LevelReport) {
     client: r.client,
     sql_at_level: r.sql_at_level,
     database_concurrency: r.database_concurrency,
+    activity_sampler: r.activity_sampler,
     per_search: r.per_search,
     by_bucket_p95: Object.fromEntries(
       Object.entries(r.by_bucket).map(([k, v]) => [k, { p50: v.p50, p95: v.p95 }]),
@@ -645,18 +730,32 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export function messageSql(
   items: readonly MessageItem[],
-  o: { path: "pilot" | "public"; timeoutMs: number; escape: (s: string) => string },
+  o: {
+    path: "pilot" | "public";
+    timeoutMs: number;
+    escape: (s: string) => string;
+    /** The search's limit: what the app sends (20, CATALOG_SEARCH.maxLimit) unless measuring something else. */
+    limit: number;
+    /** PostgreSQL 17+: the whole message's bound (transaction_timeout); null where the server has no such setting. */
+    transactionTimeoutMs: number | null;
+  },
 ): string {
   if (!Number.isInteger(o.timeoutMs) || o.timeoutMs < 100)
     throw new Error("the statement timeout is a whole number of milliseconds (at least 100)");
+  if (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > CATALOG_SEARCH.maxLimit)
+    throw new Error(`the limit is 1 to ${CATALOG_SEARCH.maxLimit}`);
   const lit = (v: string | null) => (v === null ? "null" : o.escape(v));
   const fn = o.path === "pilot" ? "public.catalog_search_pilot" : "public.catalog_search";
   const now = "(extract(epoch from clock_timestamp()) * 1000)::float8";
   const parts = [
-    "begin transaction read only",
     o.path === "pilot" ? "set local role service_role" : "set local role authenticated",
     `set local statement_timeout = ${o.timeoutMs}`,
   ];
+  if (o.transactionTimeoutMs !== null) {
+    if (!Number.isInteger(o.transactionTimeoutMs) || o.transactionTimeoutMs < 1000)
+      throw new Error("the transaction timeout is a whole number of milliseconds (at least 1000)");
+    parts.push(`set local transaction_timeout = ${o.transactionTimeoutMs}`);
+  }
   // the service role acts without a person's claims (pool.ts transactionPreamble)
   if (o.path === "pilot")
     parts.push(
@@ -674,12 +773,104 @@ export function messageSql(
     }
     parts.push(`select ${now} as t0, pg_backend_pid() as pid`);
     parts.push(
-      `select count(*)::int as n from ${fn}(${lit(it.household)}::uuid, ${lit(it.q)}, ${lit(it.type)}, ${lit(it.country)}, null, 8)`,
+      `select count(*)::int as n from ${fn}(${lit(it.household)}::uuid, ${lit(it.q)}, ${lit(it.type)}, ${lit(it.country)}, null, ${o.limit})`,
     );
     parts.push(`select ${now} as t1`);
   }
-  parts.push("commit");
-  return parts.join("; ");
+  return readOnlyText(parts);
+}
+
+// ---- the read-only guarantee ------------------------------------------------------------------------------------
+
+/** Functions a statement inside the ladder's transactions may call. Anything else is refused before it is sent. */
+const READ_FUNCTIONS = new Set([
+  "public.catalog_search_pilot",
+  "public.catalog_search",
+  "set_config",
+  "clock_timestamp",
+  "pg_backend_pid",
+  "extract",
+  "count",
+  "min",
+  "md5",
+  "current_setting",
+]);
+
+/** SQL words that can stand before a parenthesis without being a function call. */
+const SQL_WORDS = new Set(["select", "from", "in", "as", "filter", "where", "and", "or", "not"]);
+
+/** The text with its string literals blanked, so a word inside a wine's name is never read as SQL. */
+const withoutLiterals = (s: string) => s.replace(/'(?:[^']|'')*'/g, "''");
+
+/**
+ * One statement that may run inside the ladder's read-only transaction: a `select` calling only READ_FUNCTIONS, or
+ * a `set local` of the role, statement_timeout or transaction_timeout. Throws otherwise. Pure.
+ */
+export function assertReadStatement(statement: string): void {
+  const s = withoutLiterals(statement).trim();
+  if (s.includes(";")) throw new Error("read-only guard: one statement at a time");
+  if (
+    /^set local (role (service_role|authenticated)|(statement|transaction)_timeout = \d+)$/i.test(s)
+  )
+    return;
+  if (!/^select\s/i.test(s)) throw new Error(`read-only guard: not a select: ${s.slice(0, 40)}`);
+  for (const m of s.matchAll(/([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)\s*\(/gi)) {
+    const name = m[1]!.toLowerCase();
+    if (!READ_FUNCTIONS.has(name) && !SQL_WORDS.has(name))
+      throw new Error(`read-only guard: ${name}() is not a function the ladder may call`);
+  }
+}
+
+/**
+ * The ONLY way the ladder builds what it sends on a search connection: the statements, each checked by
+ * assertReadStatement, inside `begin transaction read only` … `commit`. Pure.
+ */
+export function readOnlyText(statements: readonly string[]): string {
+  for (const s of statements) assertReadStatement(s);
+  return ["begin transaction read only", ...statements, "commit"].join("; ");
+}
+
+/** Is this text one the ladder may send on a search connection (readOnlyText's shape, or a rollback)? Pure. */
+export function isReadOnlyText(text: string): boolean {
+  if (text === "rollback") return true;
+  if (text === "set default_transaction_read_only = on") return true;
+  const parts = withoutLiterals(text).split("; ");
+  if (parts[0] !== "begin transaction read only" || parts[parts.length - 1] !== "commit")
+    return false;
+  try {
+    text
+      .split(/; (?=(?:[^']*'[^']*')*[^']*$)/)
+      .slice(1, -1)
+      .forEach(assertReadStatement);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Is this one the ladder may send on its statistics session (the sampler and the snapshots)? Pure. */
+export function isStatisticsRead(text: string): boolean {
+  const s = withoutLiterals(text).replace(/\s+/g, " ").trim();
+  if (
+    [
+      "reset role",
+      "set default_transaction_read_only = on",
+      "reset default_transaction_read_only",
+    ].includes(s)
+  )
+    return true;
+  if (!/^select /i.test(s) || s.includes(";")) return false;
+  const tables = [...s.matchAll(/\bfrom ([a-z_.]+)/gi)].map((m) => m[1]!.toLowerCase());
+  const fns = [...s.matchAll(/([a-z_][a-z0-9_.]*)\s*\(/gi)].map((m) => m[1]!.toLowerCase());
+  return (
+    tables.length > 0 &&
+    tables.every((t) => /^pg_stat_(activity|database|statements)$/.test(t)) &&
+    fns.every(
+      (f) =>
+        SQL_WORDS.has(f) ||
+        ["count", "coalesce", "sum", "pg_backend_pid", "current_database"].includes(f),
+    )
+  );
 }
 
 /** The searches of a message's results, in order: server start and end, pid, rows. Pure. */

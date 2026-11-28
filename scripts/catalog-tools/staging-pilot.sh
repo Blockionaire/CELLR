@@ -271,7 +271,9 @@ perf-ladder)
   echo "• before: $(cat "$OUT/ladder-state-before.json")"
   j "$OUT/ladder-state-before.json" "process.exit(r.xwines_scope==='pilot'&&r.synth_scope!=='public'&&r.person_sees_synth===0?0:1)" ||
     { echo "X-Wines is not pilot or the synthetic source is shown: refusing (run perf16-cleanup first)" >&2; exit 1; }
-  # N at once needs N server connections from the transaction pooler (read-only: each client holds one for 2 s)
+  # N at once needs N server connections from the transaction pooler (read-only: each client holds one for 2 s).
+  # LADDER_* are for a hand run only; the workflow passes none, so its runs use these defaults (limit 20 is ladder.ts's
+  # default: what the app sends).
   LEVELS="${LADDER_LEVELS:-1,2,4,8,16}"
   NEED=$(echo "$LEVELS" | tr ',' '\n' | sort -n | tail -1)
   "${T[@]}" pool-probe.ts "${DB[@]}" --clients 24 --need "$NEED" --out "$OUT/pool-probe.json"

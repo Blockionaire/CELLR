@@ -5,8 +5,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  assertReadStatement,
   autoBatch,
   buildMix,
+  isReadOnlyText,
+  isStatisticsRead,
+  mixOf,
+  readOnlyText,
   GATE_PROPOSAL,
   HOT_SIZE,
   judgeGate,
@@ -53,6 +58,7 @@ function records(n: number): Source[] {
     name: `Cuvée ${words[(i * 7) % 10]} ${i}`,
     type: ["red", "white", "rose", "sparkling"][i % 4]!,
     country: ["FR", "IT", "ES", null][i % 4]!,
+    region: `Valle ${words[(i * 3) % 10]} del Norte`,
   }));
 }
 const bench: Source[] = Array.from({ length: 60 }, (_, i) => ({
@@ -81,7 +87,7 @@ describe("the query mix", () => {
       expect(hot).toBe(Math.round(l.searches * 0.3));
       const q = quotas(l.searches - hot, MIX);
       for (const k of KINDS)
-        expect(list.filter((s) => s.repeat === "unique" && s.kind === k).length, k).toBe(q[k]);
+        expect(list.filter((s) => s.repeat !== "hot" && s.kind === k).length, k).toBe(q[k]);
       // the whole stream is near the mix too (the hot set has the same kinds)
       for (const k of KINDS)
         expect(
@@ -138,14 +144,43 @@ describe("the query mix", () => {
       buildMix({ records: records(300), benchmark: bench, households: 3, levels: LEVELS, seed: 1 }),
     ).toThrow(/ran out of distinct .* queries/);
   });
-  it("builds each kind as typed: prefixes, a typo of one letter, a filter", () => {
+  it("matches what the app sends: limit 20 callers send no filter, so the default mix has none", () => {
+    expect(MIX.filtered).toBe(0);
+    expect(Object.values(MIX).reduce((a, x) => a + x, 0)).toBeCloseTo(1, 9);
+    expect(mixOf("filtered=0.1,full=0.1")).toMatchObject({ filtered: 0.1, full: 0.1 });
+    expect(() => mixOf("filtered=0.2")).toThrow(/sum/);
+    expect(() => mixOf("nonsense=0")).toThrow(/kind=share/);
+    // and the stream really holds 2-character prefixes and long (7-8 word) queries
+    const list = mix().levels.get(16)!.measured;
+    expect(list.some((s) => s.kind === "prefix-2" && s.q.length === 2)).toBe(true);
+    // 2-character queries repeat by nature: labelled "short", never "unique"
+    expect(list.filter((s) => s.kind === "prefix-2").every((s) => s.repeat !== "unique")).toBe(
+      true,
+    );
+    expect(list.some((s) => s.repeat === "short")).toBe(true);
+    const long = list.filter((s) => s.kind === "long");
+    expect(long.length).toBeGreaterThan(100);
+    for (const s of long) expect(s.q.split(" ").length).toBeGreaterThanOrEqual(7);
+    expect(list.every((s) => s.q.split(" ").length <= 8 && s.q.length >= 2)).toBe(true);
+    expect(list.every((s) => s.type === null && s.country === null)).toBe(true);
+  });
+  it("builds each kind as typed: prefixes, a typo of one letter, a long reading, a filter", () => {
     const s: Source = {
       producer: "Château Muga",
       name: "Reserva Especial",
       type: "red",
       country: "ES",
+      region: "Rioja Alta Haro",
     };
+    // the app's own normalisation (searchableQuery): at most 8 words, nothing under 2 characters
     expect(typed("  Vosne-Romanée 'Les Chaumes' ")).toBe("vosne romanee les chaumes");
+    expect(typed("one two three four five six seven eight nine ten")).toBe(
+      "one two three four five six seven eight",
+    );
+    expect(typed("a")).toBe("");
+    expect(variant(s, "prefix-2", 0)?.q).toBe("ch");
+    expect(variant(s, "long", 0)?.q).toBe("chateau muga reserva especial rioja alta haro");
+    expect(variant({ ...s, region: null }, "long", 0)).toBeNull();
     expect(variant(s, "prefix-3", 0)?.q).toBe("cha");
     expect(variant(s, "prefix-8", 0)?.q).toBe("chateau");
     expect(variant(s, "full", 0)?.q).toBe("chateau muga reserva especial");
@@ -196,9 +231,18 @@ function input(level: number, s: Sample[], over: Partial<LevelInput> = {}): Leve
     seconds: 60,
     warmup: 150,
     warmupErrors: 0,
+    sent: s.length,
     samples: s,
     overheads: [2, 2, 3],
-    sampler: null,
+    sampler: {
+      samples: 100,
+      max_active: level,
+      mean_active: level,
+      median_active: level,
+      mean_other_active: 0,
+      max_other_active: 0,
+      note: "",
+    },
     resources: {
       seconds: 60,
       database: { transactions: 400 },
@@ -255,6 +299,13 @@ describe("one level's report", () => {
     const r = levelReport(input(4, [...samples(4, 400, 40), ...bad]));
     expect(r.errors).toEqual({ count: 10, rate: 0.0062, by_code: { "57014": 10 }, warmup: 0 });
     expect(r.ok).toBe(1600);
+  });
+  it("a search sent but never recorded (answered or failed) is an error all the same: nothing vanishes", () => {
+    const s = samples(4, 400, 40);
+    const r = levelReport(input(4, s, { sent: s.length + 30 }));
+    expect(r.searches).toBe(1630);
+    expect(r.errors).toMatchObject({ count: 30, by_code: { unanswered: 30 } });
+    expect(measurementChecks(r).find((c) => c.name.includes("no search failed"))!.ok).toBe(false);
   });
   it("carries no query text, no record and no household id (only counts and timings)", () => {
     const hh = Array.from(
@@ -313,7 +364,7 @@ describe("is the measurement valid? (the run's exit code)", () => {
     // 4 clients, but every search one after another (a round trip between them): 1 executing at a time
     const serial = samples(4, 400, 40).map((s, i) => ({ ...s, start: i * 40, end: i * 40 + 40 }));
     expect(failing(levelReport(input(4, serial)))).toEqual([
-      "c4: 4 executing in PostgreSQL at once (peak 4, on 4 or more backends, mean at least 85% of 4)",
+      "c4: 4 executing in PostgreSQL at once (peak 4, mean at least 85% of 4)",
     ]);
     // half the time only 2 of 4 executing: mean 3, below 85% of 4
     const half = samples(4, 400, 40).map((s) =>
@@ -323,6 +374,19 @@ describe("is the measurement valid? (the run's exit code)", () => {
   });
   it("exactly N clients", () => {
     expect(failing({ ...ok(), clients: 5 })).toEqual(["c4: exactly 4 clients"]);
+  });
+  it("other load on the database fails it; no sampler fails it too", () => {
+    const r = ok();
+    const busy = { ...r, activity_sampler: { ...r.activity_sampler!, mean_other_active: 1.2 } };
+    expect(failing(busy)).toEqual([
+      "c4: no other load on the database (other active backends, mean below 1)",
+    ]);
+    const brief = {
+      ...r,
+      activity_sampler: { ...r.activity_sampler!, mean_other_active: 0.1, max_other_active: 2 },
+    };
+    expect(failing(brief)).toEqual([]);
+    expect(failing({ ...r, activity_sampler: null })).toHaveLength(1);
   });
 });
 
@@ -361,23 +425,33 @@ describe("messages: one read-only transaction each", () => {
   const esc = (s: string) => `'${s.replaceAll("'", "''")}'`;
   const h = "cccccccc-0000-0000-0000-000000000001";
   const u = "bbbbbbbb-0000-0000-0000-000000000001";
-  it("read-only, the role and a timeout set locally, each search between two server clock readings", () => {
+  const O = { timeoutMs: 15000, escape: esc, limit: 20, transactionTimeoutMs: null };
+  it("read-only, the role and timeouts set locally, the app's limit 20, each search between two clock readings", () => {
     const sql = messageSql(
       [
         { q: "l'ermita", type: "red", country: "ES", household: h },
         { q: "cha", type: null, country: null, household: h },
       ],
-      { path: "pilot", timeoutMs: 15000, escape: esc },
+      { ...O, path: "pilot", transactionTimeoutMs: 120000 },
     );
     expect(
       sql.startsWith(
-        "begin transaction read only; set local role service_role; set local statement_timeout = 15000",
+        "begin transaction read only; set local role service_role; set local statement_timeout = 15000; set local transaction_timeout = 120000",
       ),
     ).toBe(true);
     expect(sql.endsWith("; commit")).toBe(true);
     expect(sql).toContain(
-      "public.catalog_search_pilot('cccccccc-0000-0000-0000-000000000001'::uuid, 'l''ermita', 'red', 'ES', null, 8)",
+      "public.catalog_search_pilot('cccccccc-0000-0000-0000-000000000001'::uuid, 'l''ermita', 'red', 'ES', null, 20)",
     );
+    expect(isReadOnlyText(sql)).toBe(true);
+    expect(
+      messageSql([{ q: "cha", type: null, country: null, household: h }], {
+        ...O,
+        path: "pilot",
+        limit: 8,
+      }),
+    ).toContain("null, 8)");
+    expect(() => messageSql([], { ...O, path: "pilot", limit: 21 })).toThrow(/limit/);
     expect(sql.match(/as t0, pg_backend_pid\(\)/g)).toHaveLength(2);
     expect(sql.match(/as t1/g)).toHaveLength(2);
     expect(sql).not.toMatch(
@@ -387,8 +461,7 @@ describe("messages: one read-only transaction each", () => {
   it("the people's path: the household member's claims before each search", () => {
     const sql = messageSql([{ q: "muga", type: null, country: null, household: h, user: u }], {
       path: "public",
-      timeoutMs: 15000,
-      escape: esc,
+      ...O,
     });
     expect(sql).toContain("set local role authenticated");
     expect(sql).toContain(`set_config('request.jwt.claim.sub', '${u}', true)`);
@@ -396,8 +469,7 @@ describe("messages: one read-only transaction each", () => {
     expect(() =>
       messageSql([{ q: "muga", type: null, country: null, household: h }], {
         path: "public",
-        timeoutMs: 15000,
-        escape: esc,
+        ...O,
       }),
     ).toThrow(/member/);
   });
@@ -405,8 +477,7 @@ describe("messages: one read-only transaction each", () => {
     expect(() =>
       messageSql([{ q: "x", type: null, country: null, household: "1; drop table x" }], {
         path: "pilot",
-        timeoutMs: 15000,
-        escape: esc,
+        ...O,
       }),
     ).toThrow(/uuid/);
   });
@@ -434,6 +505,68 @@ describe("messages: one read-only transaction each", () => {
     expect(autoBatch([146], [15], 0.02, 31)).toBe(31);
     expect(autoBatch([], [5])).toBe(1);
     expect(autoBatch([0.1], [400])).toBe(1);
+  });
+});
+
+describe("the read-only guard", () => {
+  it("lets through only selects of known read functions and local settings, inside begin read only … commit", () => {
+    expect(
+      readOnlyText([
+        "select count(*)::int as n from public.catalog_search_pilot('x'::uuid, 'a', null, null, null, 20)",
+      ]),
+    ).toMatch(/^begin transaction read only; .*; commit$/);
+    for (const bad of [
+      "select public.admin_catalog_provider_rights('xwines', '{}'::jsonb, 'r', 'a')",
+      "select public.admin_catalog_provider_disable('perf_synth', 'r', 'a')",
+      "insert into public.wines (name) values ('x')",
+      "update public.catalog_providers set search_scope = 'public'",
+      "set role postgres",
+      "commit",
+      "select 1; delete from public.wines",
+      "select pg_terminate_backend(1)",
+    ])
+      expect(() => assertReadStatement(bad), bad).toThrow(/read-only guard/);
+    // a word inside a wine's name is text, not SQL
+    expect(() =>
+      assertReadStatement(
+        "select count(*)::int as n from public.catalog_search('x'::uuid, 'update delete; drop()', null, null, null, 20)",
+      ),
+    ).not.toThrow();
+  });
+  it("recognises the texts a search connection may send, and nothing else", () => {
+    expect(
+      isReadOnlyText(
+        "begin transaction read only; select current_setting('server_version_num')::int as v; commit",
+      ),
+    ).toBe(true);
+    expect(isReadOnlyText("rollback")).toBe(true);
+    expect(
+      isReadOnlyText("begin; select current_setting('server_version_num')::int as v; commit"),
+    ).toBe(false);
+    expect(
+      isReadOnlyText(
+        "begin transaction read only; select 1 as v; commit; select public.admin_catalog_provider_disable('a','b','c')",
+      ),
+    ).toBe(false);
+    expect(
+      isReadOnlyText(
+        "begin transaction read only; select public.admin_catalog_provider_disable('a','b','c'); commit",
+      ),
+    ).toBe(false);
+  });
+  it("the statistics session: pg_stat reads only", () => {
+    expect(isStatisticsRead("reset role")).toBe(true);
+    expect(isStatisticsRead("set default_transaction_read_only = on")).toBe(true);
+    expect(
+      isStatisticsRead("select count(*)::int as n from pg_stat_activity where state = 'active'"),
+    ).toBe(true);
+    expect(isStatisticsRead("select * from public.wines")).toBe(false);
+    expect(
+      isStatisticsRead(
+        "select public.admin_catalog_provider_disable('a','b','c') from pg_stat_activity",
+      ),
+    ).toBe(false);
+    expect(isStatisticsRead("set default_transaction_read_only = off")).toBe(false);
   });
 });
 

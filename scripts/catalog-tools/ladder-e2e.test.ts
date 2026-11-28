@@ -25,7 +25,7 @@ import { verdict } from "./ladder";
 const here = fileURLToPath(new URL(".", import.meta.url));
 
 /** A level as ladder.ts reports it: `level` clients in a closed loop, each search `ms` long, `errors` failed. */
-function level(n: number, ms: number, o: { errors?: number; lanes?: number } = {}) {
+function level(n: number, ms: number, o: { errors?: number; lanes?: number; other?: number } = {}) {
   const lanes = o.lanes ?? n;
   const per = Math.ceil(Math.max(1000, 1600) / lanes);
   const samples: Sample[] = [];
@@ -50,9 +50,18 @@ function level(n: number, ms: number, o: { errors?: number; lanes?: number } = {
     seconds: 60,
     warmup: 150,
     warmupErrors: 0,
+    sent: samples.length,
     samples,
     overheads: [150],
-    sampler: null,
+    sampler: {
+      samples: 100,
+      max_active: n,
+      mean_active: n,
+      median_active: n,
+      mean_other_active: o.other ?? 0,
+      max_other_active: 0,
+      note: "",
+    },
     resources: null,
     householdsUsed: 201,
     clientCpuMs: 300,
@@ -133,6 +142,13 @@ describe("staging-pilot.sh perf-ladder, end to end", { timeout: 120_000 }, () =>
     expect(r.stdout).toContain("FAIL c4: no search failed (warm-up included)");
     expect(r.stdout).toContain("ladder measurement: NOT VALID");
     expect(r.files).toContain("ladder-summary.json");
+  });
+  it("other load on the database during a level fails the run", () => {
+    const l = valid();
+    l[2] = level(4, 90, { other: 2.5 });
+    const r = run(l);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("FAIL c4: no other load on the database");
   });
   it("the concurrency not reached in PostgreSQL fails the run", () => {
     const l = valid();

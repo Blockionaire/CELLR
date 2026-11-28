@@ -56,6 +56,6 @@ The workflow uses the existing tools unchanged (`import.ts`, `quality.ts`, `benc
   100,646 X-Wines records) at 1, 2, 4, 8 and 16 concurrent searches, each search in a read-only transaction, many
   households, a documented query mix; concurrency measured inside PostgreSQL (`ladder.ts`). It refuses unless X-Wines
   is pilot and the synthetic source is not shown, checks that the state is unchanged afterwards, and fails only when
-  the measurement is not valid (a failed search, the concurrency not reached, too few searches). The proposed release
+  the measurement is not valid (a search failed or went unanswered, the concurrency not reached, too few searches, other load). The proposed release
   gate is reported, not enforced. Method, local results and the proposal: `docs/sprints/ratings/PERF-LADDER.md`.
 - **`scan`:** a fictitious public source is created, a person finds it, X-Wines stays invisible, and R-27 keeps the origin and refuses X-Wines. All in one transaction that is rolled back.
