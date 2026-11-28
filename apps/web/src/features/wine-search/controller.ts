@@ -129,7 +129,11 @@ export function searchSessionEvent(
 }
 
 export const SEARCH_DEFAULTS = {
-  debounceMs: 250,
+  /**
+   * How long the person must pause before their text is asked. 350 ms (250 until 2026-11-28): on a phone, letters
+   * come about 330 ms apart, so a shorter pause sent a request for most letters, many cancelled by the next one.
+   */
+  debounceMs: 350,
   cooldownMs: 30_000,
   cacheSize: 40,
   cacheTtlMs: 60_000,
