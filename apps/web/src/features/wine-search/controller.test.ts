@@ -598,6 +598,33 @@ describe("records of external sources are never used from memory", () => {
     expect(controller.getState().results.some((r) => r.kind === "record")).toBe(false);
   });
 
+  it("a record kept on screen through a trailing space is still confirmed afresh: switched off meanwhile means refused", async () => {
+    const { controller, calls, advance, settle } = harness();
+    controller.setInput("tinto");
+    advance(250);
+    calls[0]!.resolve(answer([hit("Tinto"), record("r1")], "tinto"));
+    await settle();
+    // a space (and capitals) keep the answer on screen: no new request (#154)
+    controller.setInput("Tinto ");
+    advance(1_000);
+    expect(calls).toHaveLength(1);
+    expect(controller.getState().results.some((r) => r.kind === "record")).toBe(true);
+    // the source is switched off meanwhile; choosing the record must ask the server, never trust the screen
+    const confirmed = controller.confirmRecord("r1");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query).toBe("tinto");
+    calls[1]!.resolve(answer([hit("Tinto")], "tinto"));
+    expect(await confirmed).toBe(false);
+    expect(controller.getState()).toMatchObject({ status: "ready", query: "tinto" });
+    expect(controller.getState().results.some((r) => r.kind === "record")).toBe(false);
+    // typing the same words again shows only the fresh answer (no record): the stale record answer is gone
+    controller.setInput("");
+    controller.setInput("tinto");
+    advance(250);
+    await settle();
+    expect(controller.getState().results.some((r) => r.kind === "record")).toBe(false);
+  });
+
   it("a record that cannot be confirmed is not used: offline, an error, the rate limit, another record", async () => {
     for (const why of ["network", "other", "rate_limited"] as const) {
       const { controller, calls, advance, settle } = harness();
