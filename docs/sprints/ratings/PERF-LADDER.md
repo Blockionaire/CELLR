@@ -237,6 +237,40 @@ fair stand-in for people's search.
 the top of the range. 8 is likely over. The staging run decides. The model is the weak part: r and k come from few
 points, and shared vCPUs can be throttled under sustained load (not verified).
 
+## 5a. Staging, measured (run 46202256528, 2026-11-29, Micro, main 9d4fddc)
+
+Pilot path over the real X-Wines records, limit 20, the mix of §2, all 201 seed households. Every level valid: exactly
+N clients, 0 errors (0 of 15,000), N executing in PostgreSQL (peak N, mean 3.78 at 4, 7.73 at 8, 15.48 at 16), no other
+load (other active backends mean 0). Staging's state before and after the run identical (X-Wines pilot, `perf_synth`
+off, counts unchanged). SQL time only: not the HTTP experience.
+
+| N   | SQL p50 | SQL p95    | SQL p99  | SQL mean | Searches/s | Shared buffers per search |
+| --- | ------- | ---------- | -------- | -------- | ---------- | ------------------------- |
+| 1   | 21 ms   | 96 ms      | 134 ms   | 34 ms    | 28         | ~1,545                    |
+| 2   | 31 ms   | 131 ms     | 162 ms   | 47 ms    | 40         | ~1,547                    |
+| 4   | 56 ms   | **270 ms** | 347 ms   | 93 ms    | 40         | ~1,462                    |
+| 8   | 119 ms  | **533 ms** | 684 ms   | 190 ms   | 41         | ~1,432                    |
+| 16  | 238 ms  | 1,097 ms   | 1,352 ms | 386 ms   | 40         | ~1,432                    |
+
+Per kind at 4 concurrent, SQL p95: prefix-5 and prefix-8 ~64 ms, producer 140 ms, prefix-3 170 ms, typo 269 ms, full
+311 ms, long 319 ms. Throughput is flat at ~40/s from 2 concurrent on: the database's CPU is the limit (cache hits
+100%, no temp files).
+
+**The proposed gate is not met on staging:** SQL p95 270 ms at 4 concurrent (proposal: under 250 ms); 533 ms at 8.
+
+**Staging against production.** Staging's search index also holds 100,000 synthetic records (`perf_synth`, scope off)
+that production will not have. Measured locally on the same data with and without them (two seeds, levels 1–8): without
+them a search reads ~15% fewer buffers, takes 7–10% less execution time, and SQL p95 is 9–12% lower at 4 and 8
+concurrent; a freshly rebuilt index alone gains nothing measurable. Applied to staging, an estimate (not a
+measurement) for production on Micro: SQL p95 ~240–250 ms at 4 concurrent, ~490 ms at 8. Staging reads about twice
+the buffers per search of the same data locally; the cause is not established.
+
+**Found on the way:** removing a provider's records is slow. The foreign key from `private.catalog_search_entries` to
+the records has no plain index on `record_id` (the unique index on it is partial), so each deleted record scans the
+search table (~17 ms per record locally; a temporary index made it 2.3 s for 100,000). This matters only for the
+rollback row "the data: a reviewed migration deleting the provider's rows" in `ACTIVATION.md`, which is not a step of
+the release: switching the source off deletes nothing.
+
 ## 6. The proposed release gate (pending the owner's approval)
 
 > **release gate (proposal): SQL p95 < 250 ms at 4 concurrent; at 8 reported**
