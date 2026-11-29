@@ -11,6 +11,10 @@
  *   searches)? This, and only this, decides the run's exit code.
  * - judgeGate: the PROPOSED release gate (SQL p95 under 250 ms at 4 concurrent, 8 reported). Reported, never
  *   enforced: the owner has not approved it yet. Its thresholds are parameters.
+ * - messageSql's paths: `pilot` (public.catalog_search_pilot, pilot and staging databases), `public` (people's
+ *   public.catalog_search with a member's claims) and `hidden` (private.catalog_search_impl, the code both of them
+ *   run, with the scopes `array['off']`: a provider's records while its scope is still off, as the connection's
+ *   owner role; the production acceptance, ACTIVATION.md B6.5).
  */
 import { CATALOG_SEARCH, searchableQuery } from "@cellr/domain";
 import { percentile, shuffled } from "./lib";
@@ -720,6 +724,22 @@ export interface MessageItem {
   user?: string;
 }
 
+/** Which search a message calls (PERF-LADDER.md section 1 and "The hidden path"). */
+export type LadderPath = "pilot" | "public" | "hidden";
+
+/**
+ * The function each path calls. `hidden` is the implementation itself, which no API role may call: it runs as the
+ * connection's owner role (`set local role none`), as SECURITY DEFINER runs it for the two public wrappers.
+ */
+export const SEARCH_FUNCTION: Readonly<Record<LadderPath, string>> = {
+  pilot: "public.catalog_search_pilot",
+  public: "public.catalog_search",
+  hidden: "private.catalog_search_impl",
+};
+
+/** The only scopes the hidden path may search: records whose provider's scope is still off. */
+export const HIDDEN_SCOPES = "array['off']";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -731,7 +751,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function messageSql(
   items: readonly MessageItem[],
   o: {
-    path: "pilot" | "public";
+    path: LadderPath;
     timeoutMs: number;
     escape: (s: string) => string;
     /** The search's limit: what the app sends (20, CATALOG_SEARCH.maxLimit) unless measuring something else. */
@@ -745,19 +765,18 @@ export function messageSql(
   if (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > CATALOG_SEARCH.maxLimit)
     throw new Error(`the limit is 1 to ${CATALOG_SEARCH.maxLimit}`);
   const lit = (v: string | null) => (v === null ? "null" : o.escape(v));
-  const fn = o.path === "pilot" ? "public.catalog_search_pilot" : "public.catalog_search";
+  const fn = SEARCH_FUNCTION[o.path];
+  if (!fn) throw new Error("the path is pilot, public or hidden");
   const now = "(extract(epoch from clock_timestamp()) * 1000)::float8";
-  const parts = [
-    o.path === "pilot" ? "set local role service_role" : "set local role authenticated",
-    `set local statement_timeout = ${o.timeoutMs}`,
-  ];
+  const role = { pilot: "service_role", public: "authenticated", hidden: "none" }[o.path];
+  const parts = [`set local role ${role}`, `set local statement_timeout = ${o.timeoutMs}`];
   if (o.transactionTimeoutMs !== null) {
     if (!Number.isInteger(o.transactionTimeoutMs) || o.transactionTimeoutMs < 1000)
       throw new Error("the transaction timeout is a whole number of milliseconds (at least 1000)");
     parts.push(`set local transaction_timeout = ${o.transactionTimeoutMs}`);
   }
-  // the service role acts without a person's claims (pool.ts transactionPreamble)
-  if (o.path === "pilot")
+  // the service role (and the owner role, hidden path) acts without a person's claims (pool.ts transactionPreamble)
+  if (o.path !== "public")
     parts.push(
       "select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true)",
     );
@@ -772,8 +791,10 @@ export function messageSql(
       );
     }
     parts.push(`select ${now} as t0, pg_backend_pid() as pid`);
+    // the hidden path: the implementation's own last argument, the scopes, fixed to `off`
+    const scopes = o.path === "hidden" ? `, ${HIDDEN_SCOPES}` : "";
     parts.push(
-      `select count(*)::int as n from ${fn}(${lit(it.household)}::uuid, ${lit(it.q)}, ${lit(it.type)}, ${lit(it.country)}, null, ${o.limit})`,
+      `select count(*)::int as n from ${fn}(${lit(it.household)}::uuid, ${lit(it.q)}, ${lit(it.type)}, ${lit(it.country)}, null, ${o.limit}${scopes})`,
     );
     parts.push(`select ${now} as t1`);
   }
@@ -786,6 +807,8 @@ export function messageSql(
 const READ_FUNCTIONS = new Set([
   "public.catalog_search_pilot",
   "public.catalog_search",
+  // the hidden path only, and only with the scopes array['off'] (assertReadStatement)
+  "private.catalog_search_impl",
   "set_config",
   "clock_timestamp",
   "pg_backend_pid",
@@ -804,15 +827,25 @@ const withoutLiterals = (s: string) => s.replace(/'(?:[^']|'')*'/g, "''");
 
 /**
  * One statement that may run inside the ladder's read-only transaction: a `select` calling only READ_FUNCTIONS, or
- * a `set local` of the role, statement_timeout or transaction_timeout. Throws otherwise. Pure.
+ * a `set local` of the role (the service role, `authenticated`, or `none`: the connection's own login role, for the
+ * hidden path), statement_timeout or transaction_timeout. The implementation (private.catalog_search_impl) only as
+ * the hidden path calls it: its last argument the scopes `array['off']`, nothing that a person could see. Throws
+ * otherwise. Pure.
  */
 export function assertReadStatement(statement: string): void {
   const s = withoutLiterals(statement).trim();
   if (s.includes(";")) throw new Error("read-only guard: one statement at a time");
   if (
-    /^set local (role (service_role|authenticated)|(statement|transaction)_timeout = \d+)$/i.test(s)
+    /^set local (role (service_role|authenticated|none)|(statement|transaction)_timeout = \d+)$/i.test(
+      s,
+    )
   )
     return;
+  if (
+    /private\.catalog_search_impl\s*\(/i.test(s) &&
+    !(/, array\[''\]\)$/.test(s) && statement.trim().endsWith(`, ${HIDDEN_SCOPES})`))
+  )
+    throw new Error("read-only guard: the implementation only with the scopes array['off']");
   if (!/^select\s/i.test(s)) throw new Error(`read-only guard: not a select: ${s.slice(0, 40)}`);
   for (const m of s.matchAll(/([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)\s*\(/gi)) {
     const name = m[1]!.toLowerCase();

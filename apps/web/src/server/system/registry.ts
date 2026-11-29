@@ -1322,7 +1322,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1336,7 +1336,7 @@ const components = [
         severity: "medium",
         title: "A workflow can write the production catalogue",
         detail:
-          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks.",
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment.",
       },
       {
         id: "R-CI-1",
@@ -2475,6 +2475,14 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "github-actions",
+    "supabase-postgres",
+    "ops",
+    "production catalogue by hand, approved per run: the import, and the read-only acceptance before the source is public",
+    ev(".github/workflows/production-catalog.yml", "bash scripts/catalog-tools/production-run.sh"),
+    ev("scripts/catalog-tools/production-run.sh", 'ladder.ts run "${DB[@]}"'),
+  ),
+  edge(
+    "github-actions",
     "backup-tooling",
     "verifies",
     "backup and restore round trip",
@@ -3011,7 +3019,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.13.0",
+  version: "1.13.1",
   reviewedOn: "2026-11-29",
   repository: "Blockionaire/CELLR",
   components,
