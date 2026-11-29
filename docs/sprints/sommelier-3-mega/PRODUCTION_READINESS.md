@@ -365,7 +365,7 @@ tables (0046) are there. Whether any Vercel deployment points at it could not be
 403). Production's Preview deployments share Production's database by default (P2-1). No id or URL of either is
 written here.
 
-**Preferred test environment for the owner, the wine professional and the 3–5 users:** a branch-scoped Preview of the
+**Preferred test environment for the owner, the wine professional and the 3–5 users** (step by step, with checks: [`STAGING_PREVIEW.md`](STAGING_PREVIEW.md)): a branch-scoped Preview of the
 release branch whose server settings point at the **staging** database and at a **separate model key with its own
 small hard limit** (§8.1 row 5), with `CELLR_SOMMELIER` set on that branch only. Then no tester's question, answer or
 cellar touches production data, and no call spends the production budget. The owner sets this up; the agent changes
