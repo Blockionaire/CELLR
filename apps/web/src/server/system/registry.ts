@@ -514,7 +514,11 @@ const components = [
       "Cellar, storage, Tonight, taste profile",
       "Wine profiles (annotate part)",
     ],
-    outputs: ["Structured answer", "AI usage records"],
+    outputs: [
+      "Structured answer",
+      "AI usage records",
+      "One `sommelier_answer` log line per answer while a V1+ part is on (codes, counts, timings; parts/answer-log.ts)",
+    ],
     sources: [
       W + "server/sommelier/service.ts",
       W + "server/sommelier/intelligence.ts",
@@ -922,7 +926,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured error log. Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and a few low-volume info lines an owner watches, ids and codes only). Feature switches fail closed.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -3016,7 +3020,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.14.0",
+  version: "1.15.0",
   reviewedOn: "2026-11-29",
   repository: "Blockionaire/CELLR",
   components,
