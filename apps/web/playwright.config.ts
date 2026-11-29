@@ -21,6 +21,11 @@ const FEATURES_PORT = 3101;
 // not put on the other servers: Next itself reads VERCEL_ENV (it changes the manifest link), and no other spec
 // should run under it.
 const PREVIEW_PORT = 3102;
+// A fourth copy with exactly the switches of milestone 1's go-live (docs/sprints/ratings/ACTIVATION.md, step C4):
+// external ratings, the sources panel and the wine search, and nothing else. In particular `community_reviews` is
+// off, as it stays in production until milestone 2, and so is the scan resolver. The FEATURES server above has the
+// community switched on, so only this one shows what a person sees in milestone 1 (e2e/milestone1.spec.ts).
+const MILESTONE1_PORT = 3103;
 const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
@@ -170,6 +175,13 @@ export default defineConfig({
         CELLR_SMART_CELLAR_PLACEMENT: "1",
         CELLR_SMART_CELLAR_ADVICE: "1",
       },
+    },
+    {
+      command: `pnpm exec next start -p ${MILESTONE1_PORT}`,
+      url: `http://localhost:${MILESTONE1_PORT}/manifest.webmanifest`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: { ...APP_ENV, CELLR_FEATURES: "catalog_ratings,sources_panel,wine_search" },
     },
   ],
 });
