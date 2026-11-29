@@ -4,16 +4,16 @@ State on 2026-11-29. Facts only; nothing below is marked done that has not happe
 (`CELLR_SOMMELIER` unset by default; production configuration **not verified**, see `PRODUCTION_READINESS.md` §8.1).
 Automated tests, the paid AI measurement and human assessment are separate columns and never stand in for each other.
 
-| Question                                  | P3 `check`                                                            | P4 `annotate` | P5 `quantities` | P6 `menu`     | P7 `fallback`                                   |
-| ----------------------------------------- | --------------------------------------------------------------------- | ------------- | --------------- | ------------- | ----------------------------------------------- |
-| Code on `main`?                           | yes (#128)                                                            | yes (#129)    | yes (#129)      | yes (#133)    | no: #141 open, awaiting the owner               |
-| Full CI green (all 14 end-to-end shards)? | yes                                                                   | yes           | yes             | yes (dd989a4) | see #141                                        |
-| Paid AI quality measurement passed?       | no: not run                                                           | no: not run   | no: not run     | no: not run   | n/a as advice; failed calls ≤ 5% (e) not run    |
-| Human assessment done?                    | no                                                                    | no            | no              | no            | no: wine professional's knowledge review (D-49) |
-| Preview accepted by the owner?            | no                                                                    | no            | no              | no            | no                                              |
-| Monitoring ready?                         | prepared: `sommelier_answer` line, separate PR, not merged            | same          | same            | same          | same                                            |
-| Rollback ready?                           | yes: remove the name, redeploy; no migration; kept answers still draw | yes           | yes             | yes           | yes                                             |
-| **Production activation allowed?**        | **NO-GO**                                                             | **NO-GO**     | **NO-GO**       | **NO-GO**     | **NO-GO** (off until expert approval)           |
+| Question                                  | P3 `check`                                                                            | P4 `annotate` | P5 `quantities` | P6 `menu`     | P7 `fallback`                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------- | ------------- | --------------- | ------------- | ----------------------------------------------- |
+| Code on `main`?                           | yes (#128)                                                                            | yes (#129)    | yes (#129)      | yes (#133)    | no: #141 open, awaiting the owner               |
+| Full CI green (all 14 end-to-end shards)? | yes                                                                                   | yes           | yes             | yes (dd989a4) | yes on d6a014b; rerun on b8a36e6                |
+| Paid AI quality measurement passed?       | no: not run                                                                           | no: not run   | no: not run     | no: not run   | n/a as advice; failed calls ≤ 5% (e) not run    |
+| Human assessment done?                    | no                                                                                    | no            | no              | no            | no: wine professional's knowledge review (D-49) |
+| Preview accepted by the owner?            | no                                                                                    | no            | no              | no            | no                                              |
+| Monitoring ready?                         | prepared: `sommelier_answer` and `ai_budget_unguarded` lines, separate PR, not merged | same          | same            | same          | same                                            |
+| Rollback ready?                           | yes: remove the name, redeploy; no migration; kept answers still draw                 | yes           | yes             | yes           | yes                                             |
+| **Production activation allowed?**        | **NO-GO**                                                                             | **NO-GO**     | **NO-GO**       | **NO-GO**     | **NO-GO** (off until expert approval)           |
 
 What each NO-GO waits for:
 

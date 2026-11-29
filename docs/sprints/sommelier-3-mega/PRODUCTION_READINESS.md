@@ -325,15 +325,15 @@ set `CELLR_SOMMELIER`". Never record values, project or team ids, or URLs here.
 with read access, has actually run it. Fill in names and targets only; never a value except `CELLR_FEATURES` and the
 two budget amounts, which are not secrets.
 
-| #   | Check                                                                                      | Expected                                                                               | Result (owner) |
-| --- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------- |
-| 1   | `CELLR_SOMMELIER`: which environments have a row                                           | none for Production; none or one branch on Preview                                     | ☐              |
-| 2   | `CELLR_FEATURES` on Production and Preview                                                 | no `sommelier_engine`, `sommelier_buying`, `sommelier_social`, `sommelier_experiences` | ☐              |
-| 3   | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` on Production                               | both present; note the amounts                                                         | ☐              |
-| 4   | The same two on Preview                                                                    | present (Preview spends the same budget)                                               | ☐              |
-| 5   | The model provider's own project spending limit (in its billing settings)                  | a hard monthly limit is set                                                            | ☐              |
-| 6   | `vercel env ls production`, `vercel env ls preview` (names only; never `vercel env pull`)  | matches rows 1–4                                                                       | ☐              |
-| 7   | Phase 0: an instant rollback to the previous deployment restores its environment variables | confirmed, and the time noted                                                          | ☐              |
+| #   | Check                                                                                              | Expected                                                                                          | Result (owner) |
+| --- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------- |
+| 1   | `CELLR_SOMMELIER`: which environments have a row                                                   | none for Production; none or one branch on Preview                                                | ☐              |
+| 2   | `CELLR_FEATURES` on Production and Preview                                                         | no `sommelier_engine`, `sommelier_buying`, `sommelier_social`, `sommelier_experiences`            | ☐              |
+| 3   | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` on Production                                       | both present; note the amounts                                                                    | ☐              |
+| 4   | The same two on Preview                                                                            | present (Preview spends the same budget)                                                          | ☐              |
+| 5   | The model provider's own limit for the project whose key the app uses (its billing or limits page) | a monthly limit that **blocks** requests when reached, not only an e-mail alert; note which it is | ☐              |
+| 6   | `vercel env ls production`, `vercel env ls preview` (names only; never `vercel env pull`)          | matches rows 1–4                                                                                  | ☐              |
+| 7   | Phase 0: an instant rollback to the previous deployment restores its environment variables         | confirmed, and the time noted                                                                     | ☐              |
 
 ### 8.2 The budget guard fails open (P2-2): mitigation before broad release
 
@@ -349,28 +349,43 @@ Mitigation, in order, before `check` or `menu` reach all users:
 1. **Configure the budget** (rows 3–4 above). With both set, the "not configured" path is closed in practice.
 2. **A hard limit at the provider** (row 5). It does not depend on the app's database and fails closed; it caps the
    "cannot be checked" path, which the app cannot cap itself.
-3. **Make the failure visible (gap).** Today nothing records that a call went ahead because the budget could not be
-   checked: the `catch` in `withBudget` is silent and the usage row simply has no hold. The smallest fix is one
-   `logWarn("ai_budget_unchecked", { task })` in that `catch` (a task name, no other field). It touches the shared AI
-   layer, so it is proposed here, not built in this sprint.
+3. **Make the failure visible.** Built in the monitoring pull request (`claude/sommelier-v1plus-monitoring`): a call the
+   budget did not guard writes `ai_budget_unguarded` (task, cause `unchecked` or `unconfigured`, outcome; at most one
+   line per task and cause every 10 minutes per instance). The fail-open behaviour itself is kept, as the owner
+   decided on 2026-11-29. What each line means: `MONITORING.md`.
 4. **Optional, owner decision (code, not built):** make `sommelier_chat` refuse when no budget is configured, while
    keeping it open when the check itself fails. It changes V1's behaviour on a misconfigured deployment, so it is not
    done without approval.
 
-### 8.3 Preview and Production
+### 8.3 Preview, Production and the test environment
 
-Preview today shares Production's database, model key and budget (P2-1). Preferred: a **separate staging project**
-(its own Supabase project and its own provider key with a small hard limit), used for the testers. If that is not
-available, a Preview is acceptable only with these limits, written down here because they cannot be removed by
-configuration:
+**Fact, read-only (2026-11-29):** a separate staging database exists in the same Supabase organisation (created
+2026-11-21, used for the ratings release checks) and has every migration up to and including 0055, so the Sommelier's
+tables (0046) are there. Whether any Vercel deployment points at it could not be read (the Vercel connector answers
+403). Production's Preview deployments share Production's database by default (P2-1). No id or URL of either is
+written here.
+
+**Preferred test environment for the owner, the wine professional and the 3–5 users:** a branch-scoped Preview of the
+release branch whose server settings point at the **staging** database and at a **separate model key with its own
+small hard limit** (§8.1 row 5), with `CELLR_SOMMELIER` set on that branch only. Then no tester's question, answer or
+cellar touches production data, and no call spends the production budget. The owner sets this up; the agent changes
+no configuration. What it needs, by name only:
+
+- for that Preview branch: the Supabase URL and keys of staging (the same variable names as Production's), `AI_*` with
+  the separate key, `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` set low, `CELLR_SOMMELIER` with the phase's parts;
+- staging's sign-up allow-list with the testers' addresses, and test households with **synthetic cellars** (no copy of
+  a real cellar);
+- the redeploy of that branch after each change, timed (§3).
+
+**If staging cannot be used**, a Preview on Production's data is acceptable only with these limits, written down here
+because they cannot be removed by configuration:
 
 - the variable is scoped to **one branch**, never all Preview branches, never Production;
 - testers use **dedicated test accounts** with their own households and **synthetic cellars**; no tester signs in with
   a real user's account, and no new test reads production user data;
 - every answer is kept in that account's production conversation and expires after 7 days; "New conversation" removes
   it sooner;
-- every paid call spends the shared production budget: the Preview trial has its own small allowance in the owner's
-  approval;
+- every paid call spends the shared production budget: the trial has its own small allowance in the owner's approval;
 - the Preview URL appears on a public pull request: access is still limited by the sign-up allow-list only.
 
 No deployment, variable or activation is made by the agent; the owner does each step of §3.
