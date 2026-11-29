@@ -6,13 +6,29 @@ It does not exist yet.
 
 **Held in escrow (S11): the file is never put in this repository**, where whoever develops the engines could read
 it. The owner keeps it in a private place, seals it, and commits only the seal; the benchmark reads it from the
-owner's path and refuses a file that does not match. The whole procedure, and the blind expert panel that uses
-these dishes: `docs/sprints/sommelier-3-mega/HUMAN_EVALUATION_PROTOCOL.md`.
+owner's path and refuses a file that does not match. The whole procedure (forms, escrow, sealing, the two parts):
+`docs/sprints/sommelier-3-mega/review/holdout-instructions.md`; when and how it is scored:
+`docs/sprints/sommelier-3-mega/P8_MEASUREMENT_PLAN.md` §10 step 5.
 
 ```bash
 pnpm --filter @cellr/sommelier-eval run seal-human-holdout /private/path/dishes.json   # prints SEAL.json
 SOMMELIER_EVAL_HUMAN_FILE=/private/path/dishes.json pnpm sommelier:eval --set human --engine v1-basic
 ```
+
+## Two parts (P8; owner decision 2026-11-25)
+
+The 100 dishes are **40 exploratory** and **60 definitive**; the definitive 60 are written by people who have seen no
+result on the exploratory part, stay blind, and are scored only once, after the build is frozen. Forms, instructions
+in English and Dutch, and the escrow steps per part: `docs/sprints/sommelier-3-mega/review/holdout-instructions.md`.
+
+- `human-exploratory`: its file from `SOMMELIER_EVAL_HUMAN_EXPLORATORY_FILE`, its seal `SEAL-exploratory.json`, exactly
+  40 dishes `hh-x-…`, blind; every report starts with `EXPLORATORY`.
+- `human-definitive`: its file from `SOMMELIER_EVAL_HUMAN_DEFINITIVE_FILE`, its seal `SEAL-definitive.json`, exactly 60
+  dishes `hh-d-…`; refused without `--definitive --frozen-at <sha>` and a recorded freeze, scored once per engine
+  (`docs/sprints/sommelier-3-mega/results/p8-definitive-scored.json`), reported apart. Its dishes are refused in any
+  other set.
+- The full set (`human`, this file's `SEAL.json`) is both parts merged (`holdout-from-csv merge`): its minimum of 100
+  dishes is unchanged; it is a size and escrow check and is not scored as such.
 
 ## Who writes it
 
@@ -57,8 +73,11 @@ At least **100 dishes**, each once, as a list of objects:
 - A real mix: everyday Dutch food, other cuisines, restaurant dishes, desserts, cheese, vague descriptions
   ("something with leftover chicken"), misspellings, a sauce or a cooking method that matters.
 - Nothing copied from `../dishes.ts` or `../dishes-holdout.ts`, and no dish chosen because CELLR gets it wrong.
-- Once sealed, the file is **blind**: `run.ts` reports it in totals only, `analyze.ts` refuses it, and no
-  engine change may be made because of its results. A change to the file after the first measurement gets a new
+- Once sealed, the file is **blind**: `run.ts` reports it in totals only (no `--failures`, no `--only`, no review
+  sheet, vectors only with salted keys outside every checkout), and no engine change may be made because of its
+  results. The definitive part is refused by `run.ts` (`definitiveRefusal` in `human-holdout-series.ts`) before the
+  freeze, with uncommitted changes outside `results/`, a second time for the same engine, and for any engine but the
+  paired v6 / v7 comparison. A change to the file after the first measurement gets a new
   seal and is recorded in `docs/sprints/sommelier-3-mega/progress/` with the reason.
 - A copy at `human-holdout/dishes.json` (inside the repository) is refused by the benchmark and ignored by Git.
 

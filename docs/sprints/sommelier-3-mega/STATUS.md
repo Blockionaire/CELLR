@@ -7,18 +7,30 @@ then continues at **Next action**.
 ## Resume block
 
 ```text
-UPDATED:     2026-11-22
+UPDATED:     2026-11-29
 PROJECT:     Sommelier V1+ (D-46): V1 with AI chooses; code adds facts, checks, limits and a no-model fallback.
-             Replaces the Sommelier 3.0 sprint plan (S0–S11) as the way forward.
-PLAN:        SOMMELIER_CLOSEOUT.md §6: P1 docs → P2 gate and release config → P3 check → P4 annotate →
-             P5 quantities → P6 menu → P7 fallback (built, not activated: D-49) → P8 release.
-OPEN PRs:    at most two new Sommelier PRs at a time, each from main, none stacked (D-47).
-OLD STACK:   #94 (S5) ← #95 ← #97 ← #98 ← #100 ← #104 ← #106 (S11): drafts, not a merge order. Kept until their
-             code is taken over or postponed in writing (closeout §6.1). #94 and #97 stay unmerged drafts.
-MIGRATIONS:  V1+ needs none. 0051–0053 exist only on the stack; never applied automatically (closeout §6.2).
-SWITCHES:    nothing new is on anywhere. On main, sommelier_engine, sommelier_buying, sommelier_social and
-             sommelier_experiences are named-only and off. V1+ uses CELLR_SOMMELIER (D-52, P2), empty by default.
-PAID CALLS:  none without the owner's budget approval (D-51). Proposed total: $3, not approved.
+ON MAIN:     P1 (#122), P2 (#123), P3 `check` (#128), P4+P5 `annotate`, `quantities` (#129), P6 `menu` (#133,
+             merged 2026-11-29). Every part is off by default.
+OPEN PRs:    #141 P7 `fallback` (claude/sommelier-v1plus-p7, head d6a014b = main with #133 merged in; the same tree
+             as the rehearsed P3–P7 combination): local checks, the 32 combinations, the V1 proof and 94 sommelier
+             browser tests green; full CI by hand, see the PR. GO/NO-GO is given on that run.
+PREPARED:    claude/sommelier-v1plus-monitoring (on top of P7): one `sommelier_answer` log line per answer while a
+             part is on (production-readiness P1-1; MONITORING.md). Opened as its own PR after #141 is merged.
+             The final small PR from main: the combined tests, the journey and UX sweep, the P8 tooling and docs.
+INTEGRATION: claude/lucid-knuth-ck7ge0 = every part merged together plus the tests, tools and documents that are not
+             on main yet. The source of the final small pull request; never merged as a whole.
+RELEASE:     RELEASE_DASHBOARD.md (GO/NO-GO per part: every part NO-GO for production today),
+             PRODUCTION_READINESS.md (findings, Preview limits, phases, rollback, the read-only configuration form,
+             the budget's fail-open path), P8_ACCEPTANCE_MATRIX.md, PR_STATUS.md, review/owner-phone-checklist.nl.md.
+P8 PREP:     P8_MEASUREMENT_PLAN.md: paid runs executable, NOT run; estimate 1,622 calls, $2.53 high, $4.14
+             reserved of the proposed $5 (re-checked 2026-11-29 offline). The definitive holdout (60, blind) is scored
+             once per arm (v6 and v7), only after freeze.
+OLD STACK:   #100, #104, #106: proposed to close now; #95 after P6 (now possible; do not delete its branch: #97 is
+             stacked on it). #94 and #97 stay out of the release; their migration numbers clash with main's.
+             Nothing is closed by the agent (PR_STATUS.md has the comments).
+MIGRATIONS:  V1+ needs none and adds none.
+SWITCHES:    nothing new is on anywhere. Production configuration NOT verified (the connector answers 403).
+PAID CALLS:  none made. No authorisation given; the $5 is a proposal (D-51).
 PRODUCTION:  not touched. No merge, deploy, db push, flag change or production write by the agent.
 ```
 
@@ -37,14 +49,20 @@ PRODUCTION:  not touched. No merge, deploy, db push, flag change or production w
 
 ## Next action
 
-1. **P1** (this documentation) is merged by the owner.
-2. **P2**, a branch from the current `main`:
-   - port the V1-with-AI evaluation (`engines/v1-ai.ts`, `paid.ts`), the dish-clustered statistics (`stats.ts`,
-     `compare.ts`) and the holdout sets from #100, #104 and #106;
-   - add `CELLR_SOMMELIER` (parts, fails closed, empty = V1 unchanged);
-   - run the free evaluation and write a checkable cost estimate for the paid baseline.
-   - No paid run.
-3. P3–P8 are not started before P2 is merged.
+1. The owner merges **#141** on its green full CI. P7 stays off in production until the wine professional has
+   approved the engines' knowledge.
+2. Then, without force-push: merge `origin/main` into `claude/sommelier-v1plus-monitoring`, open it as its own PR,
+   full CI. And one small PR from a new branch off `main` with only what is missing there:
+   `service-v1plus.test.ts`, `e2e/sommelier-journey.spec.ts`, `e2e/sommelier-ux-sweep.spec.ts`, the benchmarks and
+   P8 scripts under `scripts/sommelier-eval/`, the results and review files, the P8 and release documents,
+   `V1PLUS_REPORT.md` and this file; full CI. Never the integration branch as a whole.
+3. Waiting on the owner (RELEASE_DASHBOARD.md, last section of the session report): the paid runs' authorisation,
+   the read-only configuration form, the budget mitigation, the people, the stop criteria's numbers, closing the
+   old PRs.
+
+Known unrelated flakes in CI: `e2e/scan-records.spec.ts:430` (the route announcer; #116 is open for it) and
+`src/features/cellar/storage3d/premium-look.test.ts` (timing under load). A run that fails only on one of them is
+started again; neither is skipped or changed here.
 
 ## Rules for whoever continues
 
