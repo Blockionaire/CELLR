@@ -421,8 +421,30 @@ const components = [
     responsibility: "Searches the shared catalogue and the household's wines, rate-limited.",
     inputs: ["Search text"],
     outputs: ["Wine suggestions"],
-    sources: [W + "server/catalog/search.ts", W + "server/catalog/search-repository.ts"],
+    sources: [
+      W + "server/catalog/search.ts",
+      W + "server/catalog/search-repository.ts",
+      M + "20261203000055_catalog_search_performance.sql",
+      "docs/sprints/ratings/PERF-OPTIMISATION.md",
+    ],
     routes: ["/api/v1/catalog/search"],
+    risks: [
+      {
+        id: "R-SRCH-1",
+        severity: "medium",
+        title: "Search under 16 concurrent searches is not yet accepted",
+        detail:
+          "The load test of people's search (perf16) did not meet its acceptance on the staging database's compute size; migration 0055 lowers the work per search with the same answers (PERF-OPTIMISATION.md). A staging re-run decides.",
+      },
+      {
+        id: "R-SRCH-2",
+        severity: "medium",
+        title:
+          "Every search is four sequential calls to the database API, and a cancelled one is still carried out",
+        detail:
+          "One search spends from the rate limit, reads the profile and the household, then searches: four REST calls one after the other, each checking the session token. Measured on the local stack (ES256 tokens, PostgREST without a JWT cache) that check, not the SQL, took most of the CPU; whether the hosted API caches it is hosted configuration, unverified here. A statement the database already runs is finished when its caller goes away: the route passes the request's signal on so a search the browser cancelled skips the steps not yet started, but not one already running. On Vercel that signal fires only for a function that opts in: apps/web/vercel.json asks for supportsCancellation on this one route file only (Vercel terminates an opted-in function when its caller disconnects, so never a glob over routes that write). Whether the deployment applies it, and keeps this route in a function of its own, is hosted behaviour, unverified until it is seen on a deployment; until then the saving is proven locally only.",
+      },
+    ],
   },
   {
     id: "svc-catalog-contribution",
@@ -1300,7 +1322,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -2990,7 +3012,7 @@ const flows: SystemFlow[] = [
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
   version: "1.13.0",
-  reviewedOn: "2026-11-25",
+  reviewedOn: "2026-11-29",
   repository: "Blockionaire/CELLR",
   components,
   edges,
