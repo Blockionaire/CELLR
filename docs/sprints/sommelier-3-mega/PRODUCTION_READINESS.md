@@ -39,6 +39,10 @@ None.
 - Thumbs (`sommelier_feedback`) have no part dimension, and `question_kind` has no menu
   (`packages/domain/src/sommelier-conversation.ts:22-29`).
 
+**Status (2026-11-29): addressed in a separate pull request** (branch `claude/sommelier-v1plus-monitoring`, to be
+opened after #141): one `sommelier_answer` line per answer while a part is on, codes, counts and timings only; nothing
+with no part on. What to watch per part: `MONITORING.md`. Until it is merged, the workaround below applies.
+
 _Impact:_ the stop criteria in §4 cannot be read from a dashboard. _Workaround, no code:_ the count-only queries in
 §6, run weekly by the owner. _Recommended follow-up, before the `menu` phase:_ a small pull request with one structured
 log line per answer. It would carry the parts on, the check and serving-check outcome with codes, the number of menu
@@ -66,7 +70,7 @@ So a Preview with `check` or `menu` on:
 Those kept answers then open on Production with the part off. That is harmless, and it is a free rollback test (§5),
 but it is production data. _Mitigation:_ scope the variable to one Git branch (§3), not to "all Preview branches".
 
-**P2-2. The sommelier's platform budget fails open.** `sommelier_chat` is an `open` task (`budget.ts:27`). If
+**P2-2. The sommelier's platform budget fails open** (raised to a release condition in §8.2). `sommelier_chat` is an `open` task (`budget.ts:27`). If
 `AI_BUDGET_DAILY_USD` and `AI_BUDGET_MONTHLY_USD` (`env.ts:123-139`) are not set in Production, `menu`'s larger
 allowance is bounded only by the per-person limit of 60 questions an hour
 (`apps/web/src/server/ratelimit/service.ts:17`). _Mitigation:_ before the `menu` phase, the owner confirms that both
@@ -312,3 +316,74 @@ which is not a secret):
 
 Record the outcome (present or absent, which targets) in the P8 matrix row "Read-only check that Production does not
 set `CELLR_SOMMELIER`". Never record values, project or team ids, or URLs here.
+
+## 8. Release conditions added on 2026-11-29
+
+### 8.1 The read-only configuration check, as a form (P1-2)
+
+**State: not done.** The connector still answers 403; nothing here may be marked done until the owner, or a connector
+with read access, has actually run it. Fill in names and targets only; never a value except `CELLR_FEATURES` and the
+two budget amounts, which are not secrets.
+
+| #   | Check                                                                                      | Expected                                                                               | Result (owner) |
+| --- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------- |
+| 1   | `CELLR_SOMMELIER`: which environments have a row                                           | none for Production; none or one branch on Preview                                     | ☐              |
+| 2   | `CELLR_FEATURES` on Production and Preview                                                 | no `sommelier_engine`, `sommelier_buying`, `sommelier_social`, `sommelier_experiences` | ☐              |
+| 3   | `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` on Production                               | both present; note the amounts                                                         | ☐              |
+| 4   | The same two on Preview                                                                    | present (Preview spends the same budget)                                               | ☐              |
+| 5   | The model provider's own project spending limit (in its billing settings)                  | a hard monthly limit is set                                                            | ☐              |
+| 6   | `vercel env ls production`, `vercel env ls preview` (names only; never `vercel env pull`)  | matches rows 1–4                                                                       | ☐              |
+| 7   | Phase 0: an instant rollback to the previous deployment restores its environment variables | confirmed, and the time noted                                                          | ☐              |
+
+### 8.2 The budget guard fails open (P2-2): mitigation before broad release
+
+What the code does (`apps/web/src/server/ai/budget.ts`): `sommelier_chat` is an `open` task. When the budget **cannot
+be checked** (database unreachable, hold function missing) or **no budget is configured**, the call goes ahead. That
+was a deliberate V1 choice (a broken guard must not switch the sommelier off for everyone), and it is unchanged by
+V1+. The only bound left is per person: 60 model questions an hour (`ratelimit/service.ts`, fails closed). With every
+signed-in user able to ask, the exposure in such a failure is users × 60 × the cost of one call, an hour; a menu's
+larger output allowance raises the cost of one call.
+
+Mitigation, in order, before `check` or `menu` reach all users:
+
+1. **Configure the budget** (rows 3–4 above). With both set, the "not configured" path is closed in practice.
+2. **A hard limit at the provider** (row 5). It does not depend on the app's database and fails closed; it caps the
+   "cannot be checked" path, which the app cannot cap itself.
+3. **Make the failure visible (gap).** Today nothing records that a call went ahead because the budget could not be
+   checked: the `catch` in `withBudget` is silent and the usage row simply has no hold. The smallest fix is one
+   `logWarn("ai_budget_unchecked", { task })` in that `catch` (a task name, no other field). It touches the shared AI
+   layer, so it is proposed here, not built in this sprint.
+4. **Optional, owner decision (code, not built):** make `sommelier_chat` refuse when no budget is configured, while
+   keeping it open when the check itself fails. It changes V1's behaviour on a misconfigured deployment, so it is not
+   done without approval.
+
+### 8.3 Preview and Production
+
+Preview today shares Production's database, model key and budget (P2-1). Preferred: a **separate staging project**
+(its own Supabase project and its own provider key with a small hard limit), used for the testers. If that is not
+available, a Preview is acceptable only with these limits, written down here because they cannot be removed by
+configuration:
+
+- the variable is scoped to **one branch**, never all Preview branches, never Production;
+- testers use **dedicated test accounts** with their own households and **synthetic cellars**; no tester signs in with
+  a real user's account, and no new test reads production user data;
+- every answer is kept in that account's production conversation and expires after 7 days; "New conversation" removes
+  it sooner;
+- every paid call spends the shared production budget: the Preview trial has its own small allowance in the owner's
+  approval;
+- the Preview URL appears on a public pull request: access is still limited by the sign-up allow-list only.
+
+No deployment, variable or activation is made by the agent; the owner does each step of §3.
+
+### 8.4 Access and cost if every signed-in user can use the Sommelier (for a later business decision)
+
+There is no Premium gate in the code: any signed-in user with a household can ask. This release keeps that. Risks to
+weigh later:
+
+- **Cost per user is unbounded by plan**, bounded only by the per-person rate limit (60 an hour) and the platform
+  budget (§8.2). A few heavy users can take most of a daily budget, and when it is used up everyone gets the plain
+  answer.
+- **`menu` makes each such question dearer** (larger output allowance), and `check` adds its prompt v7 tokens.
+- **Sign-ups:** with an open allow-list, new accounts are new spenders; abuse is bounded per account, not per person.
+- **Product:** giving it to everyone now and putting it behind a plan later is a visible take-away; the reverse is not.
+- Any gate later is new functionality (plans, payment, entitlements, migration) and its own project.
