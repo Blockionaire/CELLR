@@ -41,15 +41,15 @@ means the page was read and does not say it. Re-read every page before any real 
 
 ### Decision per use
 
-| Intended use                               | Status              | Why                                                                                                                                                                                            |
-| ------------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Download and evaluate in isolation         | **done**            | Published for download under CC0 by its authors; held locally, checksum-verified, outside Git and outside any hosted database.                                                                 |
-| Store the dataset in CELLR's production DB | **permitted (§1b)** | By the owner's written permission for commercial use (§1b), not by CC0 alone; §1b's terms (A3.1–A3.5) confirmed by the owner                                                                   |
-| Display records to consumers               | **permitted (§1b)** | Same permission; the citation is given centrally on `/about/ratings`                                                                                                                           |
-| Combine / enrich with other providers      | **unverified**      | Same question.                                                                                                                                                                                 |
-| Pass records to a model for inference      | **unverified**      | Not used: no X-Wines field is sent to any model anywhere in CELLR.                                                                                                                             |
-| Train or fine-tune on the dataset          | **out of scope**    | Not done, not planned.                                                                                                                                                                         |
-| Keep derived fields after a withdrawal     | **confirmed (§1b)** | Switching the source off hides records and ratings at once, but wines people added from a record keep the details they copied; A3.4, confirmed by the owner on 2026-11-29 against the original |
+| Intended use                               | Status              | Why                                                                                                                                                                                                     |
+| ------------------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Download and evaluate in isolation         | **done**            | Published for download under CC0 by its authors; held locally, checksum-verified, outside Git and outside any hosted database.                                                                          |
+| Store the dataset in CELLR's production DB | **permitted (§1b)** | By the owner's written permission for commercial use (§1b), not by CC0 alone; §1b's terms (A3.1–A3.5) confirmed by the owner                                                                            |
+| Display records to consumers               | **permitted (§1b)** | Same permission; the citation is given centrally on `/about/ratings`                                                                                                                                    |
+| Combine / enrich with other providers      | **unverified**      | Same question.                                                                                                                                                                                          |
+| Pass records to a model for inference      | **unverified**      | Not used: no X-Wines field is sent to any model anywhere in CELLR.                                                                                                                                      |
+| Train or fine-tune on the dataset          | **out of scope**    | Not done, not planned.                                                                                                                                                                                  |
+| Keep derived fields after a withdrawal     | **confirmed (§1b)** | Switching the source off hides records and ratings at once, but wines people added from a record keep the details they copied; A3.4, confirmed by the owner from the owner's own documents (2026-11-29) |
 
 Fields used in the pilot: wine id, wine name, winery name, type, country code, region, grapes, ABV, "elaborate" and the
 listed vintages. **Never read:** users, websites, food pairings, body, acidity, label images. Ratings are read since the ratings sprint, as aggregates per wine and vintage only (§1b). A listed
@@ -74,31 +74,31 @@ Comput. 7(1):20, doi:10.3390/bdcc7010020 (CC0 1.0). Names normalised and types m
 GO of 2026-11-25). The written permission itself is **not in this repository**, because it may contain names and
 addresses. The owner keeps it, and the database's rights evidence refers to it without quoting it.
 
-| Term                                    | As recorded                                                                                                                                                                                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Uses permitted                          | **Commercial use** of the X-Wines dataset **and its ratings** in CELLR: storing them, showing them to consumers, and showing derived aggregates (ratings per wine and vintage)                                                                    |
-| Files covered                           | The X-Wines Full set: `XWines_Full_100K_wines.csv` and `XWines_Full_21M_ratings.csv` (both checksums below). Labels are not covered and not used                                                                                                  |
-| Attribution                             | **Central**: one information page with the source credit and the rating method (`/about/ratings`). **Not** required on every wine card. The authors' requested citation of the paper is given on that page                                        |
-| Original                                | Kept by the owner outside the repository. The database evidence reads: _"Written permission for commercial use of the X-Wines dataset and ratings, received by the owner (owner's records, 2026-11-25); SOURCE_RIGHTS_REGISTER.md §1b"_           |
-| Grantor, withdrawal, third-party rights | Confirmed by the owner on 2026-11-29 against the original (A3.1–A3.5 below). What the original says on them is in the owner's records, not here. CELLR handles a withdrawal with `admin_catalog_provider_disable`, which hides everything at once |
+| Term                                    | As recorded                                                                                                                                                                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Uses permitted                          | **Commercial use** of the X-Wines dataset **and its ratings** in CELLR: storing them, showing them to consumers, and showing derived aggregates (ratings per wine and vintage)                                                          |
+| Files covered                           | The X-Wines Full set: `XWines_Full_100K_wines.csv` and `XWines_Full_21M_ratings.csv` (both checksums below). Labels are not covered and not used                                                                                        |
+| Attribution                             | **Central**: one information page with the source credit and the rating method (`/about/ratings`). **Not** required on every wine card. The authors' requested citation of the paper is given on that page                              |
+| Original                                | Kept by the owner outside the repository. The database evidence reads: _"Written permission for commercial use of the X-Wines dataset and ratings, received by the owner (owner's records, 2026-11-25); SOURCE_RIGHTS_REGISTER.md §1b"_ |
+| Grantor, withdrawal, third-party rights | Confirmed by the owner on 2026-11-29 from the owner's own documents (A3.1–A3.5 below); not reproduced here. CELLR handles a withdrawal with `admin_catalog_provider_disable`, which hides everything at once                            |
 
-**A3: what the owner still supplies from the original** (owner's decision of 2026-11-28: nothing is filled in from
-assumptions; the original stays outside the repository). For each line the owner writes here either what the original
-says, in a short paraphrase without names or addresses, or "the original does not say":
+**A3: the terms checked against the original** (owner's decision of 2026-11-28: nothing is filled in from assumptions;
+the original stays outside the repository). On 2026-11-29 the owner confirmed every line personally, on the basis of the
+owner's own documents; what they say is not reproduced here:
 
-| #    | To check in the original                                                                                                       | Why it matters for milestone 1                                                                        | Recorded                                             |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| A3.1 | **Who granted it, and in what capacity** (for example an author of the dataset, on behalf of all authors or of an institution) | Whether the grantor could grant commercial use of the whole dataset and its ratings                   | confirmed by the owner, 2026-11-29 (owner's records) |
-| A3.2 | **Withdrawal or takedown:** can it be withdrawn, with what notice, and what must happen then                                   | CELLR's answer is `admin_catalog_provider_disable` (hides everything at once); whether that is enough | confirmed by the owner, 2026-11-29 (owner's records) |
-| A3.3 | **Third-party rights:** does it address the sites the data came from or the EU database right (CC0 §4(c) excludes them)        | Whether the permission covers them or the risk stays with CELLR                                       | confirmed by the owner, 2026-11-29 (owner's records) |
-| A3.4 | **Copied details after a withdrawal:** may wines people added from an X-Wines record keep the details they copied              | Switching the source off does not remove those copies (ACTIVATION.md rollback table)                  | confirmed by the owner, 2026-11-29 (owner's records) |
-| A3.5 | **The scope as relayed above** (uses, files, central attribution) matches the original                                         | B4's payload and the evidence line rest on it                                                         | confirmed by the owner, 2026-11-29 (owner's records) |
+| #    | To check in the original                                                                                                       | Why it matters for milestone 1                                                                        | Recorded                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| A3.1 | **Who granted it, and in what capacity** (for example an author of the dataset, on behalf of all authors or of an institution) | Whether the grantor could grant commercial use of the whole dataset and its ratings                   | confirmed by the owner from the owner's own documents, 2026-11-29 |
+| A3.2 | **Withdrawal or takedown:** can it be withdrawn, with what notice, and what must happen then                                   | CELLR's answer is `admin_catalog_provider_disable` (hides everything at once); whether that is enough | confirmed by the owner from the owner's own documents, 2026-11-29 |
+| A3.3 | **Third-party rights:** does it address the sites the data came from or the EU database right (CC0 §4(c) excludes them)        | Whether the permission covers them or the risk stays with CELLR                                       | confirmed by the owner from the owner's own documents, 2026-11-29 |
+| A3.4 | **Copied details after a withdrawal:** may wines people added from an X-Wines record keep the details they copied              | Switching the source off does not remove those copies (ACTIVATION.md rollback table)                  | confirmed by the owner from the owner's own documents, 2026-11-29 |
+| A3.5 | **The scope as relayed above** (uses, files, central attribution) matches the original                                         | B4's payload and the evidence line rest on it                                                         | confirmed by the owner from the owner's own documents, 2026-11-29 |
 
-A short legal confirmation of A3.1–A3.4 is advised. A3 is complete when every line says what the original says or that
-it is silent; a line that contradicts §1b stops B4 until the owner decides.
+A short legal confirmation of A3.1–A3.4 was advised. A3 is complete when the owner has checked every line against the
+original; a line that contradicts §1b stops B4 until the owner decides.
 
-**A3 status (2026-11-29): complete.** The owner confirmed every line against the original, without contradiction to
-§1b; the original and what it says stay in the owner's records, outside this public repository. The evidence line of
+**A3 status (2026-11-29): complete.** The owner confirmed every line on the basis of the owner's own documents, without
+contradiction to §1b; those documents stay with the owner, outside this public repository. The evidence line of
 §1b is final and is the one B4 quotes. No separate legal confirmation is recorded here (advised above, not required for
 B4).
 
