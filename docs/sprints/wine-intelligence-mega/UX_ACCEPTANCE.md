@@ -57,7 +57,8 @@ A later run with five specs sharing the machine measured more: desktop p50 99 / 
 The typed-to-visible times include the deliberate 250 ms debounce and the test runner's own polling, so they are an
 upper bound of what a person perceives on this machine. The brief's initial target (p95 ≤ ~700 ms for server and
 network, excluding the debounce) is met here; it has **not** been measured on a real network (WI-07 lists it as
-pending, not as passed).
+pending, not as passed). Since 2026-11-28 the debounce is 350 ms (fewer requests while typing on a phone), so a
+person now waits about 0.1 s longer after their last key; the figures above are from the 250 ms runs.
 
 ### Deliberate choices
 

@@ -35,6 +35,8 @@ export interface ApprovedTargets {
 }
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+/** A database on this machine (no pooler, no network): the only target besides approved staging projects. */
+export const isLocalHost = (host: string): boolean => LOCAL_HOSTS.has(host);
 
 /**
  * Where a tool may connect, decided from the URL before connecting:
@@ -54,6 +56,10 @@ export function assertSafeTarget(
   for (const prod of PRODUCTION_PROJECT_REFS)
     if (host.includes(prod) || user.includes(prod) || url.toLowerCase().includes(prod))
       throw new Error("refusing the production project: these tools never write to production");
+  // the driver lets query parameters (host, user, port, …) override the URL checked here: only sslmode is accepted
+  const extra = [...u.searchParams.keys()].filter((k) => k !== "sslmode");
+  if (extra.length > 0)
+    throw new Error(`refusing: the database URL may not carry ${extra.join(", ")}`);
   if (LOCAL_HOSTS.has(host)) return { local: true, ref: null };
   if (args["allow-remote-staging"] !== undefined)
     throw new Error(

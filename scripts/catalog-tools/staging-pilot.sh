@@ -10,12 +10,20 @@
 #             synthetic load set, two imports (the second must change nothing), quality, pilot separation,
 #             benchmark, recognition, performance, the staging check again
 #   scan      the scan chain with a FICTITIOUS public source, as a person, rolled back (staging-scan-check.sql)
+#   ratings-verify  READ-ONLY: the imported ratings checked in place (ratings-verify.ts db), no file, no import
+#   pool-check  READ-ONLY: how many server connections the transaction pooler really gives at once (pool-probe.ts)
+#   perf16    16 concurrent people's searches over a synthetic PUBLIC source, measured in PostgreSQL, fail-closed
+#   perf16-cleanup  recovery: the synthetic source switched off and checked (also safe to run any time)
+#   perf-ladder  READ-ONLY: the X-Wines pilot search at 1, 2, 4, 8 and 16 concurrent searches (ladder.ts), for the
+#             proposed release gate (reported, not enforced); fails only when the measurement is not valid
 # Output: only result files reduced to counts (redact-results.ts) and logs of counts. No record of the dataset, no
 # connection string, no key is ever printed: tool output goes to files, the log gets summaries.
 set -euo pipefail
-MODE="${1:?check|migrate|import|scan}"
+MODE="${1:?check|migrate|import|scan|ratings|ratings-verify|pool-check|perf16|perf16-cleanup|perf-ladder}"
 OUT="${2:?output directory}"
 XW="${3:-}"
+RT="${4:-}"
+RT_SHA=847fb49139b7ebfc92c5745cc34e3efff9febea05e977e4332287afa2ea2ded2
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 XW_SHA=eac2d812b5eb94264f3c4ee1764ccdacf764cdf1c2599c26e3832ed91a4662cc
 XW_URL="https://drive.google.com/drive/folders/1LqguJNV-aKh1PuWMVx5ELA61LPfGfuu_"
@@ -34,9 +42,14 @@ psqlq() { psql "$STAGING_DB_URL" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 guard() { "${T[@]}" staging-guard.ts --phase "$1" "${DB[@]}" --confirm "$CONFIRM_REF"; }
 # what may leave the run, on EVERY exit (also a failure half-way, staging run 45039275216): results reduced to counts,
 # safe files kept, anything else deleted (redact-results.ts --dir is fail-closed)
-trap '"${T[@]}" redact-results.ts --dir "$OUT" || rm -rf "${OUT:?}"/*' EXIT
+# the ratings work directory (aggregates per wine) never outlives the run either
+trap 'rm -rf "${WORK:-$OUT/.none}"; "${T[@]}" redact-results.ts --dir "$OUT" || rm -rf "${OUT:?}"/*' EXIT
 # the session pooler's client limit (Supabase: the project's pool size, 15 on Micro); the load test never exceeds it
 POOL_CLIENTS="${STAGING_POOL_CLIENTS:-15}"
+
+# perf16 helpers: the state around the load test and the checked cleanup (perf16-lib.sh, tested on its own)
+# shellcheck source=perf16-lib.sh
+source "$ROOT/scripts/catalog-tools/perf16-lib.sh"
 
 case "$MODE" in
 check)
@@ -131,6 +144,169 @@ import)
   "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-after.json" >/dev/null
   j "$OUT/staging-check-after.json" "'• staging check after: ' + (r.ok ? 'PASS' : 'FAIL')"
   j "$OUT/staging-check-after.json" "process.exit(r.ok?0:1)"
+  ;;
+ratings)
+  [ -f "$XW" ] && [ -f "$RT" ] || { echo "the X-Wines wines or ratings file is missing" >&2; exit 1; }
+  echo "$XW_SHA  $XW" | sha256sum -c --quiet || { echo "the X-Wines file does not have the published checksum" >&2; exit 1; }
+  guard write
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-before.json" >/dev/null ||
+    { j "$OUT/staging-check-before.json" "r.checks.filter(c=>!c.ok).map(c=>'  FAIL '+c.name).join('\n')"; exit 1; }
+  echo "• staging check before: PASS"
+  [ "$(psqlq -c "select count(*) from public.catalog_external_records where provider_id = 'xwines' and status = 'active'")" = 100646 ] ||
+    { echo "the X-Wines records are not imported on staging (run mode import first)" >&2; exit 1; }
+  echo "• X-Wines ratings may be shown in the PILOT only (logged admin step); rights stay unverified, scope pilot"
+  "${P[@]}" rights "${DB[@]}" --provider xwines --reason "pilot evaluation of the ratings chain; written terms to be recorded (SOURCE_RIGHTS_REGISTER.md §1b)" --actor "staging-pilot.sh" \
+    --set '{"may_display_ratings":true}' >"$OUT/xwines-provider.json"
+  j "$OUT/xwines-provider.json" "process.exit(r.rights_status==='unverified'&&r.search_scope==='pilot'?0:1)"
+  WORK="$(dirname "$OUT")/ratings-work"; mkdir -p "$WORK"; chmod 700 "$WORK"
+  "${T[@]}" ratings.ts aggregate --file "$RT" --sha256 "$RT_SHA" --wines "$XW" --units "$WORK/units.jsonl" --tmp "$WORK" \
+    --out "$OUT/ratings-aggregate.json" >/dev/null
+  j "$OUT/ratings-aggregate.json" "'• aggregated: ' + JSON.stringify({rows:r.rows,invalid:r.invalid_total,repeated_dropped:r.repeated_dropped,units:r.units,units_nv:r.units_nv,ratings:r.ratings_kept,seconds:r.seconds,peak_rss_mb:r.peak_rss_mb})"
+  IMP=("${T[@]}" ratings.ts import "${DB[@]}" --provider xwines --units "$WORK/units.jsonl" --report "$OUT/ratings-aggregate.json"
+       --dataset-version "X-Wines 1.0 (2023-01)" --source-url "$XW_URL" --retrieved-at "${RT_RETRIEVED_AT:-2026-11-25}")
+  echo "• a non-pilot ratings run must be refused"
+  if "${IMP[@]}" --apply >/dev/null 2>"$WORK/refusal.txt"; then echo "  ERROR: accepted" >&2; exit 1; fi
+  grep -q "only a pilot run is allowed" "$WORK/refusal.txt" || { echo "  ERROR: refused for another reason" >&2; exit 1; }
+  echo "non-pilot rating run refused: ratings rights not verified" | tee "$OUT/ratings-refusal.txt"
+  for n in 1 2; do
+    guard write >/dev/null
+    "${IMP[@]}" --pilot --apply --remove-missing --out "$OUT/import-ratings-$n.json" >/dev/null
+    j "$OUT/import-ratings-$n.json" "'• ratings run $n: ' + JSON.stringify({units:r.units,inserted:r.inserted,updated:r.updated,unchanged:r.unchanged,invalid:r.invalid,no_record:r.no_record,finish:r.finish,seconds:r.seconds})"
+  done
+  rm -rf "$WORK"
+  j "$OUT/import-ratings-2.json" "process.exit(r.unchanged===r.units&&r.inserted===0&&r.updated===0?0:1)"
+  psqlq -c "select json_build_object('units', count(*), 'units_nv', count(*) filter (where vintage_year is null),
+      'ratings', sum(rating_count), 'records_rated', count(distinct record_id),
+      'distribution_adds_up', bool_and((select sum(x) from unnest(distribution) x) = rating_count),
+      'size', pg_size_pretty(pg_total_relation_size('public.catalog_rating_aggregates')))
+    from public.catalog_rating_aggregates where provider_id = 'xwines'" > "$OUT/ratings-db-totals.json"
+  echo "• database totals: $(cat "$OUT/ratings-db-totals.json")"
+  # the database's totals against the aggregation report: a tested command, exit 1 on any difference (run 46012494694)
+  "${T[@]}" ratings-verify.ts totals --db-totals "$OUT/ratings-db-totals.json" --aggregate "$OUT/ratings-aggregate.json"
+  PEOPLE=$(psqlq -c "select set_config('request.jwt.claims', json_build_object('sub','$USER_ID','role','authenticated')::text, false); set role authenticated;
+    select count(*) filter (where public.catalog_record_ratings(e.id) is not null) from (select id from public.catalog_external_records where provider_id = 'xwines' order by md5(id::text) limit 200) e;" | tail -1)
+  PILOTN=$(psqlq -c "set role service_role; select count(*) filter (where jsonb_array_length(public.catalog_record_ratings_pilot(e.id)->'vintages') > 0) from (select id from public.catalog_external_records where provider_id = 'xwines' order by md5(id::text) limit 200) e;" | tail -1)
+  echo "ratings separation: of 200 records, a person sees ratings for $PEOPLE, the pilot read for $PILOTN" | tee "$OUT/ratings-separation.txt"
+  [ "$PEOPLE" = 0 ] && [ "$PILOTN" = 200 ] || { echo "  ERROR: ratings separation failed" >&2; exit 1; }
+  psqlq -c "set role service_role; do \$\$ declare t0 timestamptz; ms float8[] := '{}'; r uuid; begin
+      for r in select id from public.catalog_external_records where provider_id = 'xwines' order by md5(id::text || 'x') limit 300 loop
+        t0 := clock_timestamp(); perform public.catalog_record_ratings_pilot(r); ms := ms || extract(epoch from clock_timestamp() - t0) * 1000; end loop;
+      raise notice 'ratings read (300 records, in the database): p50 % ms, p95 % ms',
+        round((select percentile_cont(0.5) within group (order by x) from unnest(ms) x)::numeric, 2),
+        round((select percentile_cont(0.95) within group (order by x) from unnest(ms) x)::numeric, 2); end \$\$" 2>&1 |
+    grep -o "ratings read.*" | tee "$OUT/ratings-read.txt"
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-after.json" >/dev/null
+  j "$OUT/staging-check-after.json" "'• staging check after: ' + (r.ok ? 'PASS' : 'FAIL')"
+  j "$OUT/staging-check-after.json" "process.exit(r.ok?0:1)"
+  ;;
+ratings-verify)
+  # READ-ONLY: what the ratings mode imported, checked where it is (one read-only transaction, rolled back): totals,
+  # runs, vintages, privacy, rights, the pilot separation and verify-api-closed.sql. No file is downloaded, nothing
+  # is imported or written. The expected numbers are X-Wines 1.0 under latest-per-rater-v1 (ratings mode, run 46012494694).
+  guard write
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check.json" >/dev/null ||
+    { j "$OUT/staging-check.json" "r.checks.filter(c=>!c.ok).map(c=>'  FAIL '+c.name).join('\n')"; exit 1; }
+  echo "• staging check: PASS"
+  "${T[@]}" ratings-verify.ts db "${DB[@]}" --provider xwines --user "$USER_ID" --expect-scope pilot \
+    --expect-units 1008593 --expect-ratings 20857044 --expect-nv 2382 --expect-wines 100646 --expect-unchanged-repeat \
+    --out "$OUT/ratings-verify.json"
+  ;;
+perf16)
+  # people's search over a populated PUBLIC source with 16 searches executing in PostgreSQL at once (measured from
+  # the searches' own server-side intervals, perf-accept.ts), on top of the X-Wines pilot records. The source is
+  # CELLR's own synthetic set (perf-synthetic.sql). FAIL-CLOSED: the run fails when the acceptance is not met, and
+  # whatever happens the source is switched off again and that is checked independently (perf16_cleanup).
+  guard write
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-before.json" >/dev/null ||
+    { j "$OUT/staging-check-before.json" "r.checks.filter(c=>!c.ok).map(c=>'  FAIL '+c.name).join('\n')"; exit 1; }
+  [ "$(psqlq -c "select count(*) from auth.users where id = '$USER_ID'")" = 1 ] ||
+    { echo "the synthetic test person is missing (run mode import first)" >&2; exit 1; }
+  perf16_state "$OUT/perf-state-before.json"
+  echo "• before: $(cat "$OUT/perf-state-before.json")"
+  j "$OUT/perf-state-before.json" "process.exit(r.xwines_scope==='pilot'?0:1)" ||
+    { echo "X-Wines is not in pilot scope: refusing to run perf16" >&2; exit 1; }
+  # the gate, before anything is made public: can the pooler run 16 at once at all? (a pool of 15 cannot)
+  "${T[@]}" pool-probe.ts "${DB[@]}" --clients 24 --need 16 --out "$OUT/pool-probe.json"
+  # from here on, every exit (success, failure, interruption) switches the synthetic source off and checks it
+  trap 'rc=$?; perf16_cleanup || rc=1; rm -rf "${WORK:-$OUT/.none}"; "${T[@]}" redact-results.ts --dir "$OUT" || rm -rf "${OUT:?}"/*; exit $rc' EXIT
+  echo "• the synthetic public source (100,000 invented records)"
+  SLOG="$(mktemp)"
+  psqlq -f perf-synthetic.sql >"$SLOG" 2>&1 || { tail -3 "$SLOG" >&2; rm -f "$SLOG"; exit 1; }
+  grep -o "synthetic source.*" "$SLOG"; rm -f "$SLOG"
+  # X-Wines must still be pilot while the synthetic source is public
+  perf16_state "$OUT/perf-state-during.json"
+  # ... and the independent check must SEE the public source now (else its "0 found" afterwards would prove nothing)
+  j "$OUT/perf-state-during.json" "process.exit(r.xwines_scope==='pilot'&&r.synth_scope==='public'&&r.synth_records>=100000&&r.person_sees_synth>0?0:1)" ||
+    { echo "unexpected state during the run: $(cat "$OUT/perf-state-during.json")" >&2; exit 1; }
+  PERF=("${T[@]}" perf.ts "${DB[@]}" --user "$USER_ID" --household "$HOUSEHOLD" --set "$ROOT/eval/catalog/benchmark.json"
+        --mode public --synthetic perf_synth --rounds 3 --pooler transaction --one-trip --target 16)
+  # clients: more than 16 may be needed to keep 16 executing in PostgreSQL across the round trip (the runner is far
+  # from the database); the acceptance judges what PostgreSQL executed, never the number of clients
+  "${PERF[@]}" --concurrency 1 --out "$OUT/perf-public-synthetic-c1.json" >/dev/null
+  "${PERF[@]}" --concurrency "${PERF16_CLIENTS:-32}" --sample-activity --out "$OUT/perf-public-synthetic-c16.json" >/dev/null
+  for c in 1 16; do
+    j "$OUT/perf-public-synthetic-c$c.json" "'• people c$c: ' + JSON.stringify({clients:r.clients,database:r.overall,throughput_per_s:r.throughput_per_s,synthetic_hits:r.synthetic_hits,in_postgres:r.database_concurrency,sampler:r.activity_sampler})"
+  done
+  j "$OUT/perf-public-synthetic-c16.json" "'• resources: ' + JSON.stringify(r.resources)"
+  # the acceptance (GO_LIVE.md A3): exit 1 when any check fails, which fails the run (after the cleanup)
+  "${T[@]}" perf-accept.ts --report "$OUT/perf-public-synthetic-c16.json" --target 16 --p95 250 --out "$OUT/perf-accept-c16.json"
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-after.json" >/dev/null ||
+    { j "$OUT/staging-check-after.json" "r.checks.filter(c=>!c.ok).map(c=>'  FAIL '+c.name).join('\n')"; exit 1; }
+  echo "• staging check after: PASS"
+  ;;
+perf-ladder)
+  # READ-ONLY: the search the app runs (private.catalog_search_impl, through public.catalog_search_pilot as the
+  # service role, scopes pilot + public, so over the 100,646 real X-Wines records) at 1, 2, 4, 8 and 16 concurrent
+  # searches, measured in PostgreSQL (ladder.ts; docs/sprints/ratings/PERF-LADDER.md). Every search runs in a
+  # read-only transaction; no provider is changed, nothing is written; the state is read before and after and must
+  # be equal. The exit code follows the MEASUREMENT (no failed search, the concurrency reached, enough searches);
+  # the proposed release gate is reported, never enforced.
+  guard write
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-before.json" >/dev/null ||
+    { j "$OUT/staging-check-before.json" "r.checks.filter(c=>!c.ok).map(c=>'  FAIL '+c.name).join('\n')"; exit 1; }
+  echo "• staging check before: PASS"
+  [ "$(psqlq -c "select count(*) from public.catalog_external_records where provider_id = 'xwines' and status = 'active'")" = 100646 ] ||
+    { echo "the X-Wines records are not imported on staging (run mode import first)" >&2; exit 1; }
+  perf16_state "$OUT/ladder-state-before.json"
+  echo "• before: $(cat "$OUT/ladder-state-before.json")"
+  j "$OUT/ladder-state-before.json" "process.exit(r.xwines_scope==='pilot'&&r.synth_scope!=='public'&&r.person_sees_synth===0?0:1)" ||
+    { echo "X-Wines is not pilot or the synthetic source is shown: refusing (run perf16-cleanup first)" >&2; exit 1; }
+  # N at once needs N server connections from the transaction pooler (read-only: each client holds one for 2 s).
+  # LADDER_* are for a hand run only; the workflow passes none, so its runs use these defaults (limit 20 is ladder.ts's
+  # default: what the app sends).
+  LEVELS="${LADDER_LEVELS:-1,2,4,8,16}"
+  NEED=$(echo "$LEVELS" | tr ',' '\n' | sort -n | tail -1)
+  "${T[@]}" pool-probe.ts "${DB[@]}" --clients 24 --need "$NEED" --out "$OUT/pool-probe.json"
+  GATE=(--gate-p95 "${LADDER_GATE_P95:-250}" --gate-level "${LADDER_GATE_LEVEL:-4}" --gate-report "${LADDER_GATE_REPORT:-8}")
+  rc=0
+  "${T[@]}" ladder.ts run "${DB[@]}" --set "$ROOT/eval/catalog/benchmark.json" --path pilot --provider xwines \
+    --levels "$LEVELS" --batch "${LADDER_BATCH:-auto}" --out-dir "$OUT" "${GATE[@]}" >/dev/null || rc=$?
+  [ -f "$OUT/ladder-summary.json" ] || { echo "the ladder wrote no summary (exit $rc)" >&2; exit 1; }
+  j "$OUT/ladder-summary.json" "r.levels.map(l=>'• c'+l.level+': '+JSON.stringify({clients:l.clients,batch:l.batch,searches:l.searches,errors:l.errors.count,sql:l.sql,client:l.client,per_s:l.throughput_per_s,in_postgres:{peak:l.database_concurrency.peak,median:l.database_concurrency.median,mean:l.database_concurrency.mean,steady:l.database_concurrency.steady_share_at_target,backends:l.database_concurrency.backends},per_search:l.per_search})).join('\n')"
+  perf16_state "$OUT/ladder-state-after.json"
+  j "$OUT/ladder-state-after.json" "process.exit(JSON.stringify(r)===JSON.stringify(require('$OUT/ladder-state-before.json'))?0:1)" ||
+    { echo "the state changed during a read-only run: $(cat "$OUT/ladder-state-after.json")" >&2; exit 1; }
+  echo "• state unchanged (scopes, records, people, households, wines)"
+  # the verdict, recomputed from the levels' numbers: exit 1 when the measurement is not valid; the gate only reported
+  "${T[@]}" ladder.ts judge --summary "$OUT/ladder-summary.json" "${GATE[@]}"
+  [ "$rc" = 0 ] || { echo "ladder.ts exited $rc" >&2; exit "$rc"; }
+  "${T[@]}" staging-check.ts "${DB[@]}" --expect staging --out "$OUT/staging-check-after.json" >/dev/null ||
+    { j "$OUT/staging-check-after.json" "r.checks.filter(c=>!c.ok).map(c=>'  FAIL '+c.name).join('\n')"; exit 1; }
+  echo "• staging check after: PASS"
+  ;;
+pool-check)
+  # READ-ONLY: the pooler's real concurrency (each client holds a server connection for 2 s; nothing is read or written)
+  guard write
+  "${T[@]}" pool-probe.ts "${DB[@]}" --clients 24 --need 16 --out "$OUT/pool-probe.json"
+  ;;
+perf16-cleanup)
+  # RECOVERY when a perf16 run could not switch the synthetic source off (or to check that it is off): switch it
+  # off and check, the same way as at the end of every perf16 run. Changes nothing else.
+  guard write
+  trap 'rm -rf "${WORK:-$OUT/.none}"; "${T[@]}" redact-results.ts --dir "$OUT" || rm -rf "${OUT:?}"/*' EXIT
+  # never let an unreadable state stop the switch-off (a missing "before" makes the check fail, not the cleanup)
+  perf16_state "$OUT/perf-state-before.json" || { rm -f "$OUT/perf-state-before.json"; echo "  the state before could not be read" >&2; }
+  perf16_cleanup
   ;;
 scan)
   guard write

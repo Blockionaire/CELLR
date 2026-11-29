@@ -59,6 +59,8 @@ const components = [
       W + "ui/providers.tsx",
     ],
     env: ["DESIGN_GALLERY"],
+    // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
+    hosts: ["doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
     gates: [
       {
@@ -279,7 +281,7 @@ const components = [
         severity: "low",
         title: "The production database host is written in code in a public repository",
         detail:
-          "PRODUCTION_DATABASE_HOSTS (lib/smart-cellar-write-target.ts) names the production host so the write guard can refuse it whatever is configured; the storage-backup and catalogue tools hard-code the production ref for the same reason. Deliberate: the host is public in every browser bundle, and a fail-closed guard must know it. Docs no longer repeat it (CLAUDE.md, Hard rules). Whether to keep it in code or move it to configuration with a fail-closed default is the owner's decision, not yet confirmed.",
+          "PRODUCTION_DATABASE_HOSTS (lib/smart-cellar-write-target.ts) names the production host so the write guard can refuse it whatever is configured; the storage-backup and catalogue tools hard-code the production ref for the same reason, and production-catalog.yml names it as the one target its production route may write (scripts/catalog-tools/production.ts). Deliberate: the host is public in every browser bundle, and a fail-closed guard must know it. Docs no longer repeat it (CLAUDE.md, Hard rules). Whether to keep it in code or move it to configuration with a fail-closed default is the owner's decision, not yet confirmed.",
       },
     ],
   },
@@ -419,8 +421,30 @@ const components = [
     responsibility: "Searches the shared catalogue and the household's wines, rate-limited.",
     inputs: ["Search text"],
     outputs: ["Wine suggestions"],
-    sources: [W + "server/catalog/search.ts", W + "server/catalog/search-repository.ts"],
+    sources: [
+      W + "server/catalog/search.ts",
+      W + "server/catalog/search-repository.ts",
+      M + "20261203000055_catalog_search_performance.sql",
+      "docs/sprints/ratings/PERF-OPTIMISATION.md",
+    ],
     routes: ["/api/v1/catalog/search"],
+    risks: [
+      {
+        id: "R-SRCH-1",
+        severity: "medium",
+        title: "Search under 16 concurrent searches is not yet accepted",
+        detail:
+          "The load test of people's search (perf16) did not meet its acceptance on the staging database's compute size; migration 0055 lowers the work per search with the same answers (PERF-OPTIMISATION.md). A staging re-run decides.",
+      },
+      {
+        id: "R-SRCH-2",
+        severity: "medium",
+        title:
+          "Every search is four sequential calls to the database API, and a cancelled one is still carried out",
+        detail:
+          "One search spends from the rate limit, reads the profile and the household, then searches: four REST calls one after the other, each checking the session token. Measured on the local stack (ES256 tokens, PostgREST without a JWT cache) that check, not the SQL, took most of the CPU; whether the hosted API caches it is hosted configuration, unverified here. A statement the database already runs is finished when its caller goes away: the route passes the request's signal on so a search the browser cancelled skips the steps not yet started, but not one already running. On Vercel that signal fires only for a function that opts in: apps/web/vercel.json asks for supportsCancellation on this one route file only (Vercel terminates an opted-in function when its caller disconnects, so never a glob over routes that write). Whether the deployment applies it, and keeps this route in a function of its own, is hosted behaviour, unverified until it is seen on a deployment; until then the saving is proven locally only.",
+      },
+    ],
   },
   {
     id: "svc-catalog-contribution",
@@ -450,6 +474,34 @@ const components = [
     gates: [{ name: "sources_panel", kind: "feature", note: "The route answers 404 without it." }],
   },
   {
+    id: "svc-ratings",
+    name: "Ratings & community reviews",
+    layer: "service",
+    status: "gated",
+    summary: "External rating aggregates, CELLR reviews, the CELLR score",
+    responsibility:
+      "Reads a wine's or record's external rating aggregates and its published community reviews, and lets a person publish, remove or report a review; every rule (identity, rights, opt-in, one per person) is decided in the database.",
+    inputs: ["Wine or record id", "A tasting to publish"],
+    outputs: ["Ratings per vintage", "Reviews"],
+    sources: [W + "server/ratings/"],
+    routes: [
+      "/api/v1/wines/[id]/ratings",
+      "/api/v1/catalog/records/[id]/ratings",
+      "/api/v1/catalog/records/[id]",
+      "/api/v1/tastings/[id]/review",
+      "/api/v1/reviews/[id]",
+      "/api/v1/reviews/[id]/report",
+    ],
+    gates: [
+      { name: "catalog_ratings", kind: "feature", note: "Every route answers 404 without it." },
+      {
+        name: "community_reviews",
+        kind: "feature",
+        note: "Publishing, reading and reporting reviews; needs catalog_ratings.",
+      },
+    ],
+  },
+  {
     id: "svc-sommelier",
     name: "AI sommelier",
     layer: "service",
@@ -469,6 +521,7 @@ const components = [
       W + "server/sommelier/parts/",
       W + "server/ai/prompts/sommelier.ts",
       W + "server/ai/prompts/sommelier-v7.ts",
+      W + "server/ai/prompts/sommelier-menu.ts",
     ],
     gates: [
       {
@@ -494,7 +547,7 @@ const components = [
       {
         name: "CELLR_SOMMELIER",
         kind: "env",
-        note: "Sommelier V1+ parts, a comma list (check, annotate, quantities, menu, fallback; D-52). Empty or unset: V1 unchanged. Not part of CELLR_FEATURES, no `all`; unknown names are ignored and logged. Built: check (P3: prompt v7 with refs for cellar wines and no price field; the answer's words and buying claims are checked in code, and what cannot be shown is left out or replaced by a sentence made from the cards); annotate (P4: the app's own facts on the cards, with the household's wine profiles for the wines shown) and quantities (P5: bottles for the people named, counted in code); fallback (P7: the engines' plan when V1 has no model answer, without buying advice; not to be switched on in production before the knowledge is reviewed, D-49).",
+        note: "Sommelier V1+ parts, a comma list (check, annotate, quantities, menu, fallback; D-52). Empty or unset: V1 unchanged. Not part of CELLR_FEATURES, no `all`; unknown names are ignored and logged. Built: check (P3: prompt v7 with refs for cellar wines and no price field; the answer's words and buying claims are checked in code, and what cannot be shown is left out or replaced by a sentence made from the cards); annotate (P4: the app's own facts on the cards, with the household's wine profiles for the wines shown) and quantities (P5: bottles for the people named, counted in code); menu (P6: a menu of several courses is put to the model as numbered courses in the one existing call and answered with one checked wine per course; a choice between two cellar wines keeps both on the list); fallback (P7: the engines' plan when V1 has no model answer, without buying advice; not to be switched on in production before the knowledge is reviewed, D-49).",
       },
     ],
     risks: [
@@ -1028,13 +1081,15 @@ const components = [
     status: "implemented",
     summary: "External sources, rights log, import runs, records",
     responsibility:
-      "External catalogue providers, their licence and rights history, import runs and the records linked to wines.",
+      "External catalogue providers, their licence and rights history, import runs, the records linked to wines, and the providers' ratings as aggregates per record and vintage (never an individual rating or rater).",
     inputs: [],
     outputs: [],
-    sources: [D + "catalog-providers.ts"],
+    sources: [D + "catalog-providers.ts", D + "catalog-ratings.ts"],
     tables: [
       "catalog_external_records",
       "catalog_import_runs",
+      "catalog_rating_aggregates",
+      "catalog_rating_runs",
       "catalog_provider_rights_log",
       "catalog_providers",
       "catalog_record_links",
@@ -1048,6 +1103,24 @@ const components = [
         detail:
           "Licence and rights handling is tested with fixture providers; an import from a real provider is not evidenced in the repository (architecture review P1).",
       },
+    ],
+  },
+  {
+    id: "data-community",
+    name: "Community reviews",
+    layer: "data",
+    status: "implemented",
+    summary: "Published reviews, reports, moderation log",
+    responsibility:
+      "Public reviews people chose to publish from their own tastings, reports on them and every moderation decision; read only through gated functions. Closed in the database (no new review or report by a person) until the owner opens it, logged.",
+    inputs: [],
+    outputs: [],
+    sources: [M + "20261130000052_community_reviews.sql", M + "20261202000054_community_gate.sql"],
+    tables: [
+      "community_review_moderation_log",
+      "community_review_reports",
+      "community_reviews",
+      "community_settings_log",
     ],
   },
   {
@@ -1249,11 +1322,22 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
-    sources: [".github/workflows/ci.yml", ".github/workflows/staging-catalog.yml"],
+    sources: [
+      ".github/workflows/ci.yml",
+      ".github/workflows/staging-catalog.yml",
+      ".github/workflows/production-catalog.yml",
+    ],
     risks: [
+      {
+        id: "R-CI-2",
+        severity: "medium",
+        title: "A workflow can write the production catalogue",
+        detail:
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks.",
+      },
       {
         id: "R-CI-1",
         severity: "low",
@@ -1896,6 +1980,32 @@ const edges: SystemEdge[] = [
     "data-read",
     "wine_sources",
     web("server/catalog/sources.ts", '.from("wine_sources")'),
+  ),
+
+  wired("composition-root", "svc-ratings", "builds", "createRatingsService({"),
+  edge(
+    "svc-ratings",
+    "data-providers",
+    "data-read",
+    "external rating aggregates (gated by rights and identity)",
+    web("server/ratings/service.ts", '"catalog_wine_ratings"'),
+    web("server/ratings/service.ts", '"catalog_record_ratings"'),
+  ),
+  edge(
+    "svc-ratings",
+    "data-community",
+    "data-write",
+    "publish, remove, report reviews; read published ones",
+    web("server/ratings/service.ts", '"publish_community_review"'),
+    web("server/ratings/service.ts", '"report_community_review"'),
+    web("server/ratings/service.ts", '"community_reviews_for_wine"'),
+  ),
+  edge(
+    "privileged-ops",
+    "data-community",
+    "data-write",
+    "review moderation (admin, service role)",
+    web("server/privileged/reviews-admin.ts", '"admin_moderate_community_review"'),
   ),
 
   // Sommelier
@@ -2906,8 +3016,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.9.0",
-  reviewedOn: "2026-11-25",
+  version: "1.14.0",
+  reviewedOn: "2026-11-29",
   repository: "Blockionaire/CELLR",
   components,
   edges,

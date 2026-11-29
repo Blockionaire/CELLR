@@ -79,10 +79,25 @@ export function redact(file: string, data: { [k: string]: Json }): { [k: string]
 
 /** Files that carry no record of a dataset by construction: timings, the staging check, the provider row, summaries. */
 const SAFE = [
-  /^perf-[\w-]+\.json$/,
+  // load-test reports by their known names only (timings and counts by construction: perf.ts and perf16-state.sql
+  // name no record); any other perf-*.json is not kept unreduced
+  /^perf-((pilot|public|all|public-synthetic)-)?c\d+(-(transaction|before|after))?\.json$/,
+  /^perf-state-(before|during|after)\.json$/,
+  /^perf-accept-c\d+\.json$/,
+  // the concurrency ladder (ladder.ts): per level and the summary, counts and timings by construction (no query
+  // text, no record, no household id: ladder-lib.ts levelReport, tested), and the state around it (perf16-state.sql)
+  /^ladder-(c\d+|summary|state-(before|after))\.json$/,
+  /^pool-probe\.json$/,
   /^staging-check[\w-]*\.json$/,
   /^xwines-provider\.json$/,
   /^(pilot-separation|invariants|nonpilot-refusal|scan-check)\.txt$/,
+  // ratings: the aggregation report (counts only by construction: ratings.ts names no wine), the database's own
+  // totals, the read latency and the separation check, each a fixed line of counts
+  /^ratings-aggregate\.json$/,
+  /^ratings-db-totals\.json$/,
+  // the read-only ratings check: check names, pass/fail and counts only (ratings-verify.ts names no record)
+  /^ratings-verify\.json$/,
+  /^(ratings-read|ratings-separation|ratings-refusal|ratings-verify)\.txt$/,
 ];
 
 /**
