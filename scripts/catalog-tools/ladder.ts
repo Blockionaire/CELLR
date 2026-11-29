@@ -3,9 +3,10 @@
  * searches, READ-ONLY, measured inside PostgreSQL, for the proposed release gate. perf16 (perf.ts, perf-accept.ts)
  * stays the growth target, unchanged.
  *
- *   tsx ladder.ts run --db <url> [--staging-project <ref>] --set ../../eval/catalog/benchmark.json --out-dir <dir>
+ *   tsx ladder.ts run --db <url> [--staging-project <ref> | --production <ref> --confirm <ref>]
+ *     --set ../../eval/catalog/benchmark.json --out-dir <dir>
  *     [--levels 1,2,4,8,16] [--searches 1000,2000,4000,4000,4000] [--warmup 150] [--batch auto|<n>]
- *     [--path pilot|public] [--limit 20] [--mix kind=share,…] [--households all|with-bottles] [--provider xwines]
+ *     [--path pilot|public|hidden] [--limit 20] [--mix kind=share,…] [--households all|with-bottles] [--provider xwines]
  *     [--records 40000] [--seed 2026] [--timeout-ms 15000] [--message-timeout-ms 120000] [--pooler auto|transaction]
  *     [--gate-p95 250 --gate-level 4 --gate-report 8]
  *     writes ladder-c<N>.json per level and ladder-summary.json; exit 1 when the MEASUREMENT is not valid (a search
@@ -39,6 +40,11 @@
  *   search is charged the whole message's overhead).
  * - Reports carry counts and timings only: no query text, no record, no household id; a failure is reported by its
  *   SQLSTATE, never by its message (which can quote the query).
+ * - `--path hidden` (the production acceptance, ACTIVATION.md B6.5): private.catalog_search_impl, the code the app's
+ *   search runs, with the scopes array['off'], so over the provider's records while its scope is still off and no
+ *   person can see them; refused unless the provider's scope IS off. With `--production` (the only path there) every
+ *   connection goes through production.ts: the statistics session as the other production tools connect, the search
+ *   connections through the same project's transaction pooler (connectToProductionForTransactions).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,8 +67,10 @@ import {
   parseMessage,
   readOnlyText,
   summaryLine,
+  SEARCH_FUNCTION,
   type Check,
   type Gate,
+  type LadderPath,
   type LevelReport,
   type MessageItem,
   type Sample,
@@ -73,6 +81,12 @@ import {
 } from "./ladder-lib";
 import { resourcesDelta, snapshot } from "./perf";
 import { closeAll, openClients, poolerOf, transactionPoolerUrl } from "./pool";
+import {
+  connectToProduction,
+  connectToProductionForTransactions,
+  productionTransactionUrl,
+  resolveDbUrl,
+} from "./production";
 import { connectToTarget, connectToTargetForTransactions } from "./target";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -138,6 +152,13 @@ const DEFAULT_DEPS: Deps = {
   clientSlackMs: 10_000,
 };
 
+/** `--production`: every connection through production.ts (the URL is `env:NAME`, resolved there). */
+const PRODUCTION_DEPS: Deps = {
+  ...DEFAULT_DEPS,
+  openSearch: (_url, args) => connectToProductionForTransactions(str(args, "db"), args),
+  openStatistics: (_url, args) => connectToProduction(str(args, "db"), args),
+};
+
 type Results = Array<{ rows: Array<Record<string, unknown>> }>;
 
 /** One read-only transaction, one round trip: the result sets of `statements`. */
@@ -173,7 +194,8 @@ function within<T>(p: Promise<T>, ms: number): Promise<T> {
 export type Summary = Awaited<ReturnType<typeof run>>;
 
 export async function run(args: Args, over: Partial<Deps> = {}) {
-  const deps = { ...DEFAULT_DEPS, ...over };
+  const production = args.production !== undefined;
+  const deps = { ...(production ? PRODUCTION_DEPS : DEFAULT_DEPS), ...over };
   const db = str(args, "db");
   const outDir = str(args, "out-dir");
   const levels = numbers(str(args, "levels", "1,2,4,8,16"), "--levels");
@@ -202,8 +224,10 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   const householdsArg = str(args, "households", "all");
   if (householdsArg !== "all" && householdsArg !== "with-bottles")
     throw new Error("--households all|with-bottles");
-  const path = str(args, "path", "pilot");
-  if (path !== "pilot" && path !== "public") throw new Error("--path pilot|public");
+  const path = str(args, "path", "pilot") as LadderPath;
+  if (!(path in SEARCH_FUNCTION)) throw new Error("--path pilot|public|hidden");
+  // the pilot search refuses production and people's search shows no hidden record: there, only the hidden path
+  if (production && path !== "hidden") throw new Error("--production measures --path hidden only");
   if (!/^[a-z][a-z0-9_]{1,30}$/.test(provider)) throw new Error("--provider <provider id>");
   for (const [k, v] of Object.entries({ warmup, records, seed }))
     if (!Number.isInteger(v) || v < (k === "warmup" || k === "seed" ? 0 : 1))
@@ -212,11 +236,13 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   const poolerArg = str(args, "pooler", "auto");
   if (poolerArg !== "auto" && poolerArg !== "transaction")
     throw new Error("--pooler auto|transaction (the ladder runs one transaction per message)");
-  // a local database has no pooler: the same one-transaction-per-message path runs against it directly
-  const local = isLocalHost(new URL(db).hostname);
-  const direct = local;
-  const url = local || poolerOf(db) === "transaction" ? db : transactionPoolerUrl(db);
-  const fn = path === "pilot" ? "public.catalog_search_pilot" : "public.catalog_search";
+  // a local database has no pooler: the same one-transaction-per-message path runs against it directly; production's
+  // search connections go to its transaction pooler (production.ts), unless its URL is the direct database
+  const resolved = production ? resolveDbUrl(db) : db;
+  const local = !production && isLocalHost(new URL(db).hostname);
+  const direct = local || (production && productionTransactionUrl(resolved) === resolved);
+  const url = production || local || poolerOf(db) === "transaction" ? db : transactionPoolerUrl(db);
+  const fn = SEARCH_FUNCTION[path];
   const maxLevel = Math.max(...levels);
 
   // every connection is checked against the allowed targets and the database's own identity, then wrapped so that
@@ -231,6 +257,7 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   let probe: Client | null = null;
   const reports: LevelReport[] = [];
   let transactionTimeoutMs: number | null = null;
+  let sources_hidden: Record<string, unknown> | null = null;
   try {
     // the inputs, read-only: the households (with bottles or not; for the people's path a member of each), the
     // provider's records, the server's version
@@ -249,7 +276,7 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
     const withBottles = new Set((bottles?.rows ?? []).map((r) => String(r.h)));
     const households = (hh?.rows ?? [])
       .map((r) => String(r.id))
-      .filter((id) => UUID.test(id) && (path === "pilot" || memberOf.has(id)))
+      .filter((id) => UUID.test(id) && (path !== "public" || memberOf.has(id)))
       .filter((id) => householdsArg === "all" || withBottles.has(id));
     if (households.length === 0) throw new Error("no household to search for");
     const sources = (recs?.rows ?? []) as unknown as Source[];
@@ -271,6 +298,30 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
         country: e.expect!.country,
         query: e.query,
       }));
+    // the hidden path: the provider must still be off (else array['off'] would not hold its records), and what else
+    // the same scopes hold, or the app's scope 'public' would hold, is reported (counts only)
+    if (path === "hidden") {
+      const lit = clients[0]!.escapeLiteral(provider);
+      const [scope, others] = await readOnly(clients[0]!, [
+        `select search_scope as scope from public.catalog_providers where id = ${lit}`,
+        `select count(*) filter (where p.search_scope = 'off' and e.provider_id <> ${lit})::int as other_off,
+                count(*) filter (where p.search_scope = 'public')::int as public_records
+           from public.catalog_external_records e join public.catalog_providers p on p.id = e.provider_id
+          where e.status = 'active'`,
+      ]);
+      const s = scope?.rows[0]?.scope;
+      if (s !== "off")
+        throw new Error(
+          `the hidden path measures a provider whose scope is still off; ${provider} is ${String(s ?? "not registered")}`,
+        );
+      sources_hidden = {
+        provider_scope: "off",
+        provider_active_records: sources.length < records ? sources.length : `at least ${records}`,
+        other_off_records: Number(others?.rows[0]?.other_off ?? NaN),
+        public_records: Number(others?.rows[0]?.public_records ?? NaN),
+        note: "the hidden path searches every source in scope off (other_off_records); after the switch people search scope public (public_records plus this provider)",
+      };
+    }
     const plans = buildMix({
       records: sources,
       benchmark,
@@ -469,14 +520,14 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   function header() {
     return {
       tool: "ladder.ts",
-      target: local ? "local" : "staging",
+      target: production ? "production" : local ? "local" : "staging",
       path: fn,
-      scopes: path === "pilot" ? "pilot + public" : "public",
+      scopes: { pilot: "pilot + public", public: "public", hidden: "off" }[path],
       limit,
       households: householdsArg,
       read_only:
         "every message one read-only transaction (begin transaction read only), every statement checked before it is sent; the tool's own sessions default_transaction_read_only = on",
-      pooler: local ? "direct (one transaction per message)" : "transaction",
+      pooler: direct ? "direct (one transaction per message)" : "transaction",
       message_timeout_ms: messageTimeoutMs,
       transaction_timeout: transactionTimeoutMs !== null ? "set per message" : "not available",
       timing:
@@ -492,6 +543,7 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   const summary = {
     ...header(),
     provider,
+    ...(sources_hidden ? { sources: sources_hidden } : {}),
     mix: {
       kinds: mix,
       hot_share: HOT_SHARE,
