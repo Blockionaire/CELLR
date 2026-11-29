@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Test stub for acceptance-e2e.test.ts: `pnpm --silent exec tsx SCRIPT ...` in production-run.sh acceptance. The tools
+# that would connect to production hand prepared files from $H: the preflight passes (exit $PREFLIGHT_RC), each
+# `acceptance.ts state` writes the next of $H/state-1.json, $H/state-2.json (exit $STATE_RC_<n>), benchmark.ts writes
+# $H/benchmark-results.json, `ladder.ts run` copies $H/run/*.json (exit $LADDER_RC). Everything else
+# (acceptance.ts compare and verdict) runs for real. Every call is logged in $H/calls.log.
+shift 3; script="$1"; shift
+out=""; dir=""; prev=""
+for a in "$@"; do [ "$prev" = --out ] && out="$a"; [ "$prev" = --out-dir ] && dir="$a"; prev="$a"; done
+echo "tsx $script $*" >> "$H/calls.log"
+case "$script" in
+  production-preflight.ts) echo "PASS database says it is production"; exit "${PREFLIGHT_RC:-0}" ;;
+  benchmark.ts) cp "$H/benchmark-results.json" "$out/benchmark-results.json" ;;
+  ladder.ts)
+    if [ "$1" = run ]; then
+      cp "$H"/run/*.json "$dir"/
+      exit "${LADDER_RC:-0}"
+    fi
+    exec node --import tsx "$script" "$@" ;;
+  acceptance.ts)
+    if [ "$1" = state ]; then
+      n=$(( $(cat "$H/state-calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$H/state-calls"
+      cp "$H/state-$n.json" "$out"
+      rc_var="STATE_RC_$n"; exit "${!rc_var:-0}"
+    fi
+    exec node --import tsx "$script" "$@" ;;
+  *) echo "stub: unexpected tool $script" >&2; exit 3 ;;
+esac

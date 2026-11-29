@@ -333,3 +333,32 @@ not.
   the client-side timeout is the only per-message bound).
 - Whether staging's shared vCPUs are throttled under several minutes of sustained load.
 - PostgREST, the app server and its network to the database are outside the measurement.
+
+## 9. The hidden path: the production acceptance (ACTIVATION.md B6.5)
+
+Before C3 the X-Wines provider is in scope `off` in production: people's search cannot return its records and the
+pilot search refuses production. `--path hidden` measures the same search code over them anyway:
+
+- **What it calls.** `private.catalog_search_impl(household, q, type, country, null, 20, array['off'])`, the function
+  both `public.catalog_search` and `public.catalog_search_pilot` run, with only the scopes changed. In migration 0055
+  the scopes decide which sources' records may be candidates (`shown`: `search_scope = any (p_scopes)`, and the rights
+  check only for `public`), applied inside both candidate scans and again where rows are scored; a record with a
+  verified link is excluded in all three places whatever its scope. So with `array['off']` an off provider's records
+  are candidates exactly as a public provider's are with `array['public']`. The difference: `array['off']` also holds
+  every other source still off, and not the sources already public. The summary reports both counts (`sources`).
+- **As whom.** No API role may call the implementation; each message sets `set local role none` (the connection's
+  own login role, its owner, as the SECURITY DEFINER wrappers run it), without a person's claims. The mix, the limit
+  (20), the households (real ones, read-only; ids never leave the tool) and the levels are those of the other paths.
+- **Read-only.** The guard of §1.1 accepts the implementation only when its last argument is `array['off']`, and
+  `set local role none` as the only new setting; every message is still one read-only transaction. The tool refuses
+  the path unless the provider's scope is `off`.
+- **Production.** `--production <ref> --confirm <ref>` (the hidden path only): the statistics session connects as the
+  other production tools do (`production.ts`); the search connections pass the same checks on the approved session URL
+  and then use the same project's transaction pooler (6543), because 16 searches and the statistics session need more
+  clients than the session pooler allows (15 on Micro). Run by `production-run.sh acceptance` with the benchmark through
+  the same path (`benchmark.ts --path hidden`, no household) and the state before and after (`acceptance.ts`).
+- **Tested** with stub connections (`ladder-run.test.ts`, `ladder.test.ts`), the mode end to end with stubbed
+  production tools (`acceptance-e2e.test.ts`), and once against a local database (all migrations, 201 synthetic
+  households, 6,000 invented records of the fixture provider in scope off): every level valid, nothing written
+  (`n_tup_ins + n_tup_upd + n_tup_del` equal before and after), a signed-in person's search finds none of the
+  records while the hidden path finds them. Not run on staging or production.
