@@ -212,6 +212,8 @@ async function main() {
       // call it), as production-preflight.ts reads the migration history
       await client.query("set session characteristics as transaction read only");
       await client.query("reset role");
+      // the owner role on live production: every benchmark query bounded, as the ladder's searches are
+      await client.query("set statement_timeout = 15000");
     }
     const map = new Map(
       (

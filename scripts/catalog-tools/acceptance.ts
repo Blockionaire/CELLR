@@ -242,6 +242,8 @@ async function snapshotOf(client: Client, provider: string): Promise<Snapshot> {
   // read-only for the rest of this session, as the owner role (as the SQL editor runs the two files)
   await client.query("set session characteristics as transaction read only");
   await client.query("reset role");
+  // the owner role on live production: every statement of the snapshot bounded, as the ladder's searches are
+  await client.query("set statement_timeout = 15000");
   const file = (f: string) => readFileSync(new URL(f, SQL_DIR), "utf8");
   const closed = (
     await client.query<{ check: string; ok: boolean }>(file("verify-api-closed.sql"))
@@ -269,7 +271,11 @@ async function snapshotOf(client: Client, provider: string): Promise<Snapshot> {
   const term = (
     await client.query<{ t: string | null }>(
       `select producer || ' ' || name as t from public.catalog_external_records
-        where provider_id = $1 and status = 'active' order by id limit 1`,
+        where provider_id = $1 and status = 'active'
+          -- a record with a verified link is never a search result of its own (B7 runs before B6.5)
+          and not exists (select 1 from public.catalog_record_links l
+                            where l.record_id = catalog_external_records.id and l.state = 'verified')
+        order by id limit 1`,
       [provider],
     )
   ).rows[0]?.t;

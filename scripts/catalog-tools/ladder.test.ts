@@ -575,6 +575,12 @@ describe("the read-only guard", () => {
         "select count(*)::int as n from private.catalog_search_impl('x'::uuid, ', array[''off''])', null, null, null, 20, array['public'])",
       ),
     ).toThrow(/read-only guard/);
+    // a second call with other scopes before the hidden one is refused too (review of #158)
+    expect(() =>
+      assertReadStatement(
+        "select count(*) from private.catalog_search_impl('x'::uuid, 'a', null, null, null, 20, array['public']), private.catalog_search_impl('x'::uuid, 'a', null, null, null, 20, array['off'])",
+      ),
+    ).toThrow(/read-only guard/);
     expect(() => assertReadStatement("set local role none")).not.toThrow();
     for (const bad of [
       "set local role postgres",

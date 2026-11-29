@@ -841,9 +841,14 @@ export function assertReadStatement(statement: string): void {
     )
   )
     return;
+  const implCalls = s.match(/private\.catalog_search_impl\s*\(/gi)?.length ?? 0;
   if (
-    /private\.catalog_search_impl\s*\(/i.test(s) &&
-    !(/, array\[''\]\)$/.test(s) && statement.trim().endsWith(`, ${HIDDEN_SCOPES})`))
+    implCalls > 0 &&
+    !(
+      implCalls === 1 &&
+      /, array\[''\]\)$/.test(s) &&
+      statement.trim().endsWith(`, ${HIDDEN_SCOPES})`)
+    )
   )
     throw new Error("read-only guard: the implementation only with the scopes array['off']");
   if (!/^select\s/i.test(s)) throw new Error(`read-only guard: not a select: ${s.slice(0, 40)}`);
