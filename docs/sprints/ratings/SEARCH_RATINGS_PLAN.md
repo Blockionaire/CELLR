@@ -31,7 +31,8 @@ scores, no source named on the hit, and nothing for a wine without a catalogue i
 5. **Performance budget.**
    - At most +10 ms server time per search at p95 under 16 concurrent searches, measured with the `perf16` mode
      (a `--with-ratings` flag on `perf.ts`).
-   - The autocomplete debounce stays 250 ms.
+   - The autocomplete debounce stays 250 ms. (Raised to 350 ms on 2026-11-28 in a change of its own, for fewer
+     requests while typing on a phone; ratings did not change it.)
 6. **Tests.**
    - Database:
      - gates (pilot, off, no identity, a closed community);

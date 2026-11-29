@@ -12,8 +12,8 @@
  * claims), as PostgREST does per request. Only the search statement is timed there.
  *
  * Each benchmark query is "typed": its first 3, 5 and 8 characters and the whole query, as separate searches
- * (what a 250 ms debounce sends for a person typing at a normal pace), plus each query with a filter. Every search
- * runs through the same search implementation:
+ * (roughly what the app's debounce sends for a person typing at a normal pace), plus each query with a filter.
+ * Every search runs through the same search implementation:
  *   --mode pilot  (default) public.catalog_search_pilot as the service role, so pilot-scope provider records (the 100k
  *                 evaluation set) are searched; pilot or staging databases only;
  *   --mode public public.catalog_search as the signed-in person (row-level security and the membership check apply);
