@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { BUDGET_FAIL_OPEN, budgetModeOf, withBudget } from "./budget";
+import {
+  BUDGET_FAIL_OPEN,
+  BUDGET_WARNING_WINDOW_MS,
+  budgetModeOf,
+  budgetUnguarded,
+  resetBudgetWarnings,
+  withBudget,
+} from "./budget";
 import type { AiTask, GenerateObjectRequest, LlmProvider } from "./types";
 
 const request: GenerateObjectRequest<string> = {
@@ -165,5 +172,73 @@ describe("a NEW paid path fails closed (Wine Intelligence, R-18)", () => {
     for (const task of BUDGET_FAIL_OPEN)
       await guarded.generateObject({ ...request, task: task as AiTask });
     expect(inner.calls).toBe(BUDGET_FAIL_OPEN.size);
+  });
+});
+
+describe("a call the budget did not guard is logged, and behaves as before", () => {
+  const warned = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls
+      .map((c) => JSON.parse(String(c[0])) as Record<string, unknown>)
+      .filter((l) => l.event === "ai_budget_unguarded");
+
+  it("the budget cannot be checked: the sommelier still goes ahead, with one warning of codes only", async () => {
+    resetBudgetWarnings();
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const inner = provider();
+    const result = await withBudget(inner, model, async () => {
+      throw new Error("connection to db-host-123 refused");
+    }).generateObject(request);
+    expect(result.ok).toBe(true);
+    expect(inner.calls).toBe(1);
+    expect(warned(spy)).toEqual([
+      {
+        level: "warn",
+        event: "ai_budget_unguarded",
+        task: "sommelier_chat",
+        cause: "unchecked",
+        outcome: "went-ahead",
+        suppressed: 0,
+      },
+    ]);
+    expect(spy.mock.calls.map((c) => String(c[0])).join("")).not.toContain("db-host");
+    spy.mockRestore();
+  });
+
+  it("no budget configured: an open task goes ahead, an unlisted one is refused; both are logged", async () => {
+    resetBudgetWarnings();
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const open = await withBudget(provider(), model, async () => "").generateObject(request);
+    const closed = await withBudget(provider(), model, async () => "").generateObject({
+      ...request,
+      task: "something_new" as AiTask,
+    });
+    expect(open.ok).toBe(true);
+    expect(closed.ok).toBe(false);
+    expect(warned(spy)).toEqual([
+      expect.objectContaining({
+        task: "sommelier_chat",
+        cause: "unconfigured",
+        outcome: "went-ahead",
+      }),
+      expect.objectContaining({ task: "unlisted", cause: "unconfigured", outcome: "refused" }),
+    ]);
+    spy.mockRestore();
+  });
+
+  it("writes at most one line per task and cause in a window, and counts the rest", () => {
+    resetBudgetWarnings();
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 50; i++) budgetUnguarded("sommelier_chat", "unchecked", false, 1_000 + i);
+    budgetUnguarded("sommelier_chat", "unchecked", false, 1_000 + BUDGET_WARNING_WINDOW_MS);
+    expect(warned(spy).map((l) => l.suppressed)).toEqual([0, 49]);
+    spy.mockRestore();
+  });
+
+  it("a guarded call writes nothing", async () => {
+    resetBudgetWarnings();
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await withBudget(provider(), model, async () => "hold-1").generateObject(request);
+    expect(warned(spy)).toEqual([]);
+    spy.mockRestore();
   });
 });

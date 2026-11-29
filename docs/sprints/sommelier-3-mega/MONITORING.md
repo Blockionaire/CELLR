@@ -55,3 +55,22 @@ here**: without a drain, look daily, or connect a drain before the first activat
 
 Rollback of any part is removing its name from `CELLR_SOMMELIER` and redeploying; answers kept with a part on still
 draw after it is off (the screen draws what the answer carries), and no migration is involved.
+
+## The budget guard: `ai_budget_unguarded`
+
+The platform AI budget fails open for the five existing tasks, the sommelier included: when the budget **cannot be
+checked** (database or hold function unavailable) or **none is configured**, the call goes ahead, bounded only by each
+person's rate limit (`apps/web/src/server/ai/budget.ts`). That behaviour is kept. Such a call now writes a warning:
+
+| Field        | Values                                                     |
+| ------------ | ---------------------------------------------------------- |
+| `event`      | `ai_budget_unguarded` (level `warn`)                       |
+| `task`       | the AI task (`sommelier_chat`, …), or `unlisted`           |
+| `cause`      | `unchecked` (the check failed), `unconfigured` (no budget) |
+| `outcome`    | `went-ahead` (an open task), `refused` (any other task)    |
+| `suppressed` | how many such calls were not logged since the last line    |
+
+At most one line per task and cause every 10 minutes per server instance; the rest are counted in `suppressed`. No
+request, estimate, error text or id. **Any** `unconfigured` line in Production means the daily and monthly budget
+variables are missing there; any `unchecked` line means calls were made that the budget did not count. Both are
+reviewed the same day during an activation phase.
