@@ -99,7 +99,8 @@ Nothing here is an AI's or a script's judgement.
 | Drinking windows by style                                             | not assessed |   54 | `review/knowledge-windows.csv`              | not assessed                           |
 | Pairing judgements of the engine                                      | not assessed |   60 | `review/knowledge-pairings.csv`             | not assessed                           |
 | The fallback's most disputed answers                                  | not assessed |   20 | `review/knowledge-fallback.csv`             | not assessed                           |
-| Sentences the check removed, and 100 kept ones                        | not assessed |    - | the paid runs' review sheets                | not assessed                           |
+| Sentences the check removed, and 100 kept ones                        | not assessed |    - | `results/p8-paid/review/check-*.csv`        | not assessed                           |
+| The wine per course of the 18 menus                                   | not assessed |  ~55 | `results/p8-paid/review/menu-courses.csv`   | not assessed                           |
 | **Overall verdict** (approved / approved with changes / not approved) | not given    |      | `review/wine-professional-cover.md`, signed | not given                              |
 
 ### 3b. The users (three to five)

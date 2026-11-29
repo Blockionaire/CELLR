@@ -71,7 +71,8 @@ export function dishesFromForm(text: string): HumanDish[] {
     const good = keys(r[right!] ?? "");
     const okay = keys(r[ok!] ?? "");
     for (const k of [...good, ...okay])
-      if (!WINE_KEYS.has(k)) problems.push(`${at}: "${k}" is not a key of holdout-wines.csv`);
+      // The key itself is not printed: a label of a blind dish, even mistyped, says too much.
+      if (!WINE_KEYS.has(k)) problems.push(`${at}: a wine is not a key of holdout-wines.csv`);
     const both = good.filter((k) => okay.includes(k));
     if (both.length > 0) problems.push(`${at}: a wine is both right and acceptable`);
     const nothing = (r[none!] ?? "").trim().toLowerCase() === "yes";

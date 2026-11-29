@@ -53,9 +53,14 @@ export function checkSeries(value: unknown, series: Series): HumanDish[] {
   const dishes = checkHumanDishes(value);
   const { dishes: size, prefix } = SERIES[series];
   const problems: string[] = [];
-  const wrong = dishes.filter((d) => !d.id.startsWith(prefix)).map((d) => d.id);
+  // The template's own ids only (hh-d-01 … hh-d-60): an id written by hand could name the dish. Wrong ids are
+  // counted by position, never printed.
+  const id = new RegExp(`^${prefix}\\d{2}$`);
+  const wrong = dishes.flatMap((d, i) => (id.test(d.id) ? [] : [i + 1]));
   if (wrong.length > 0)
-    problems.push(`ids not of the ${series} part (${prefix}…): ${wrong.join(", ")}`);
+    problems.push(
+      `ids not of the ${series} part (${prefix}01 …): dishes ${wrong.slice(0, 10).join(", ")}${wrong.length > 10 ? ", …" : ""}`,
+    );
   if (dishes.length !== size)
     problems.push(`the ${series} part has ${size} dishes, this file ${dishes.length}`);
   if (problems.length > 0) throw new Error(`human holdout, ${series}:\n- ${problems.join("\n- ")}`);
@@ -150,6 +155,13 @@ const isSha = (s: string) => /^[0-9a-f]{7,40}$/.test(s);
 const sameCommit = (a: string, b: string) =>
   isSha(a) && isSha(b) && (a.startsWith(b) || b.startsWith(a));
 
+/**
+ * The engines that may score the definitive part: the two arms of the paired comparison (P8_MEASUREMENT_PLAN.md §10
+ * step 5), v6 (no part) and v7 with the check. Each once. Any other engine, or another combination of parts, would be
+ * another look at the blind dishes, so it is refused; widening this list is a code change, which breaks the freeze.
+ */
+export const DEFINITIVE_ENGINES: readonly string[] = ["v1plus-ai:none", "v1plus-ai:check"];
+
 /** Why the definitive part may not be scored now; null when it may. Pure, so it is tested without any file. */
 export function definitiveRefusal(input: {
   definitive: boolean;
@@ -161,7 +173,11 @@ export function definitiveRefusal(input: {
   scored: readonly ScoredEntry[];
   sealSha256: string | null;
   engine: string;
+  /** Uncommitted paths of the working tree (`uncommittedPaths`); null when git could not say. */
+  uncommitted: readonly string[] | null;
 }): string | null {
+  if (!DEFINITIVE_ENGINES.includes(input.engine))
+    return `"${DEFINITIVE_SET}" is scored only by ${DEFINITIVE_ENGINES.join(" and ")} (the paired comparison), once each; not by ${input.engine}.`;
   if (!input.definitive)
     return `"${DEFINITIVE_SET}" is the blind definitive holdout: it is scored only with --definitive and --frozen-at <sha>.`;
   if (!input.frozenAt || !isSha(input.frozenAt))
@@ -172,6 +188,11 @@ export function definitiveRefusal(input: {
     return `--frozen-at ${input.frozenAt} is not the recorded freeze (${input.frozen.commit}).`;
   if (!sameCommit(input.head, input.frozenAt) && !input.onlyResultsSince)
     return `the checked-out commit (${input.head.slice(0, 12)}) is not the frozen build (${input.frozenAt}).`;
+  if (input.uncommitted === null)
+    return "git cannot say whether the working tree is the frozen build.";
+  const blocking = blockingChanges(input.uncommitted);
+  if (blocking.length > 0)
+    return `uncommitted changes that are not results (${blocking.length}, e.g. ${blocking[0]}): the working tree is not the frozen build. Commit the freeze and scoring records; nothing else may change.`;
   if (!input.sealSha256) return "no SEAL-definitive.json: the definitive part is not sealed.";
   if (input.scored.some((s) => s.sealSha256 === input.sealSha256 && s.engine === input.engine))
     return `this seal was already scored with ${input.engine}: the definitive part is scored only once.`;
@@ -215,6 +236,52 @@ export function onlyResultsSince(frozen: string, cwd: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The records that must be committed as they are: the freeze, and the scorings of the definitive part. */
+const RECORDS = [`${RESULTS_PATH}p8-build-frozen.json`, `${RESULTS_PATH}p8-definitive-scored.json`];
+
+/**
+ * The uncommitted paths that mean the working tree is not the frozen build: anything outside results/, and the freeze
+ * and scoring records themselves (edited or deleted, they would allow scoring an unfrozen build or scoring twice).
+ * The runs' own files under results/ may be uncommitted between the steps.
+ */
+export const blockingChanges = (paths: readonly string[]): string[] =>
+  paths.filter((p) => !p.startsWith(RESULTS_PATH) || RECORDS.includes(p));
+
+/** The paths `git status` reports as changed or untracked, relative to the repository root; null when git fails. */
+export function uncommittedPaths(cwd: string): string[] | null {
+  try {
+    return execFileSync("git", ["status", "--porcelain=v1", "--untracked-files=all"], {
+      cwd,
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.slice(3))
+      .flatMap((p) => p.split(" -> "))
+      .map((p) => p.replace(/^"|"$/g, ""));
+  } catch {
+    return null;
+  }
+}
+
+/** The scorings as committed at HEAD: a scoring cannot be undone by deleting or editing the working copy. */
+export function committedScored(cwd: string): ScoredEntry[] {
+  let text: string;
+  try {
+    text = execFileSync("git", ["show", `HEAD:${RESULTS_PATH}p8-definitive-scored.json`], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return [];
+  }
+  const value = JSON.parse(text) as { scorings?: ScoredEntry[] };
+  if (!Array.isArray(value.scorings))
+    throw new Error("p8-definitive-scored.json at HEAD cannot be read: refusing");
+  return value.scorings;
 }
 
 /** Whether a scenario belongs to the definitive part (refused in any other set). */

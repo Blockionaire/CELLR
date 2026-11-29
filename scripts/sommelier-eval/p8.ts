@@ -15,19 +15,24 @@
  * written yes to §7), a key is provided through the environment's credential mechanism (OPENAI_API_KEY; never in the
  * repository), the budget file (SOMMELIER_EVAL_BUDGET_FILE) and the blind vectors' folder (SOMMELIER_EVAL_BLIND_DIR)
  * are outside the repository, the blind salt is set, the build is frozen (results/p8-build-frozen.json names the
- * checked-out commit) and the working tree is clean. A command that exits with an error (3: a stop rule or the budget)
- * stops the step at once: nothing after it is run.
+ * checked-out commit) and nothing outside results/ is uncommitted (the runs' own files between the steps are). A
+ * command that exits with an error (3: a stop rule or the budget) stops the step at once: nothing after it is run.
+ *
+ * The scripts run in scripts/sommelier-eval (pnpm runs a package's script in its own folder), so every path of the
+ * runbook, written relative to the repository root, is passed to them as an absolute path (`argFor`).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { checkForms } from "./forms-check";
 import {
+  blockingChanges,
   FROZEN_RECORD,
   onlyResultsSince,
   readFrozen,
+  uncommittedPaths,
   type FrozenRecord,
 } from "./human-holdout-series";
 import { PAID_ENV, PAID_PHRASE } from "./paid";
@@ -87,8 +92,22 @@ export function preconditions(s: Situation): string[] {
     !s.onlyResultsSince
   )
     missing.push(`the checked-out commit is not the frozen build (${s.frozen.commit})`);
-  if (!s.clean) missing.push("a clean working tree (nothing uncommitted)");
+  if (!s.clean)
+    missing.push(
+      "a clean working tree: nothing uncommitted outside results/ (and the freeze record committed)",
+    );
   return missing;
+}
+
+/**
+ * One argument of a runbook command as it is run: `$B` the budget file, `$O…` the blind folder, and a path of the
+ * repository (`docs/…`) made absolute, because the scripts run in scripts/sommelier-eval, not at the root.
+ */
+export function argFor(arg: string, env: Record<string, string | undefined>, repo = REPO): string {
+  if (arg === "$B") return env.SOMMELIER_EVAL_BUDGET_FILE ?? "$B";
+  if (arg.startsWith("$O")) return arg.replace(/^\$O/, env.SOMMELIER_EVAL_BLIND_DIR ?? "$O");
+  if (arg.startsWith("docs/")) return resolve(repo, arg);
+  return arg;
 }
 
 /** The exact commands of one planned run, for each of its rounds. `$B` / `$O` are the budget file and blind folder. */
@@ -157,7 +176,10 @@ export function paidSteps(rows: readonly PlannedRun[]): Record<1 | 2, string[][]
   return { 1: step1, 2: step2 };
 }
 
-/** Step 3 (free): the comparisons, the cost criterion and section 2 of the results, from the committed files. */
+/**
+ * Step 3 (free): the reviewer's sheets, section 2 of the results and the cost criterion, from the runs' files. The
+ * cost check runs last so that a failed criterion (exit 1) still leaves the report written; the step then fails.
+ */
 export const STEP3: string[][] = [
   // The blind set's vectors (salted keys, never a scenario name) are written outside every checkout; they are
   // copied in to be committed, as P7's were.
@@ -166,8 +188,17 @@ export const STEP3: string[][] = [
     "-c",
     `cp "$SOMMELIER_EVAL_BLIND_DIR"/holdout-test-v6-?.json "$SOMMELIER_EVAL_BLIND_DIR"/holdout-test-v7-?.json ${PAID_DIR}/`,
   ],
-  ["pnpm", "--filter", "@cellr/sommelier-eval", "run", "cost-check"],
+  ["pnpm", "--filter", "@cellr/sommelier-eval", "run", "review-sheets", "--dir", PAID_DIR],
   ["pnpm", "--filter", "@cellr/sommelier-eval", "run", "results-report", "--write"],
+  [
+    "pnpm",
+    "--filter",
+    "@cellr/sommelier-eval",
+    "run",
+    "cost-check",
+    "--json",
+    `${PAID_DIR}/cost-check.json`,
+  ],
 ];
 
 /** The whole runbook, dry: every command, every estimate, and whether the reservations fit the total. */
@@ -188,10 +219,12 @@ function situation(): Situation {
       return "";
     }
   };
+  const uncommitted = uncommittedPaths(REPO);
   return {
     env: process.env,
     head: git(["rev-parse", "HEAD"]),
-    clean: git(["status", "--porcelain"]) === "",
+    // The runs' own files under results/ may wait to be committed between the steps; nothing else may.
+    clean: uncommitted !== null && blockingChanges(uncommitted).length === 0,
     frozen: readFrozen(),
     onlyResultsSince: (() => {
       const f = readFrozen();
@@ -215,7 +248,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // Records the build as frozen at the checked-out commit; refused with uncommitted changes. Commit the record
     // next: a later commit that touches only results/ leaves the build frozen.
     const s = situation();
-    if (!s.clean || s.head === "" || !args.by) {
+    const dirty = uncommittedPaths(REPO);
+    if (dirty === null || dirty.length > 0 || s.head === "" || !args.by) {
       console.error("--freeze needs a clean working tree and --by <role> (never a name)");
       process.exit(2);
     }
@@ -241,6 +275,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log("\nStep 3 (free):");
     for (const c of d.step3) console.log(`  ${show(c)}`);
     console.log("\nStep 4 (free): p8 --step 4 --forms <folder outside the repository>");
+    console.log(
+      "\nStep 5 (when the human holdout is written and sealed; its budget asked separately): P8_MEASUREMENT_PLAN.md §10 step 5.",
+    );
+    console.log(
+      "\nPaths are relative to the repository root; `p8 --step` passes them as absolute paths ($B: SOMMELIER_EVAL_BUDGET_FILE, $O: SOMMELIER_EVAL_BLIND_DIR).",
+    );
     console.log(
       `\nBudget: ${d.totals.all.calls} calls, high estimate $${d.totals.all.highUsd.toFixed(4)}, reserved $${d.totals.all.reservedUsd.toFixed(4)} of --total-usd ${TOTAL_USD}: ${d.fits ? "fits" : "DOES NOT FIT"}.`,
     );
@@ -274,13 +314,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.error(`Step ${step} is paid and refused. Missing:\n- ${missing.join("\n- ")}`);
       process.exit(2);
     }
+  } else if (!process.env.SOMMELIER_EVAL_BLIND_DIR) {
+    console.error(
+      "Step 3 copies the blind vectors in: set SOMMELIER_EVAL_BLIND_DIR (as in steps 1 and 2).",
+    );
+    process.exit(2);
   }
-  const subst = (c: string) =>
-    c === "$B"
-      ? process.env.SOMMELIER_EVAL_BUDGET_FILE!
-      : c.replace(/^\$O/, process.env.SOMMELIER_EVAL_BLIND_DIR ?? "$O");
+  // The runs write their files here; it must exist before the first one (a missing folder would lose a paid run).
+  mkdirSync(resolve(REPO, PAID_DIR), { recursive: true });
   for (const c of commands) {
-    const cmd = c.map(subst);
+    const cmd = c.map((a) => argFor(a, process.env));
     console.log(`\n$ ${show(cmd)}`);
     const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd: REPO, stdio: "inherit" });
     if (r.status !== 0) {

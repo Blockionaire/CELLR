@@ -1,7 +1,8 @@
 /**
  * THE CHECK'S REVIEW SHEETS (P8 paid plan). The check's false positives cannot be measured without a person: a paid
  * run writes every sentence the check removed or replaced, with its context, and a seeded random sample of 100 kept
- * sentences (for claims it missed), as CSV files that open in Excel or Google Sheets. Every verdict column is EMPTY:
+ * sentences (for claims it missed), as CSV files that open in Excel or Google Sheets (per run here; over all runs
+ * together, the sheets a person fills in, in review-sheets.ts). Every verdict column is EMPTY:
  * nothing here is a judgement, and no column is filled by an AI. The code a sentence was flagged with is the
  * check's own heuristic, and its header says so.
  *
@@ -50,7 +51,7 @@ export const REMOVED_HEADER = [
   "sentence (the model's words; refs written as wine names)",
   "what the check did (removed / replaced)",
   "code the check flagged (heuristic, set by code - not a judgement)",
-  "HUMAN VERDICT: correctly removed / wrongly removed / unsure",
+  "YOUR VERDICT: rightly removed? (yes / no / unsure)",
   "reviewer note",
 ];
 
@@ -64,7 +65,7 @@ export const KEPT_HEADER = [
   "cards (wines the answer showed)",
   "cellar wines named in the sentence",
   "sentence shown (the model's words; refs written as wine names)",
-  "HUMAN VERDICT: holds a claim that should have been removed? yes / no / unsure",
+  "YOUR VERDICT: holds a claim that should have been removed? (yes / no / unsure)",
   "reviewer note",
 ];
 
@@ -75,6 +76,10 @@ const cell = (v: string | number) => {
 /** CSV as Excel and Google Sheets open it: UTF-8 with a byte-order mark (for °C and accents), CRLF lines. */
 export const csv = (rows: ReadonlyArray<ReadonlyArray<string | number>>) =>
   "\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+
+/** Where a run's answers are kept for the combined sheets (review-sheets.ts): next to its own sheet. */
+export const sheetDataPath = (reviewSheet: string) =>
+  reviewSheet.replace(/\.csv$/i, "").replace(/-removed$/, "") + "-sheet.json";
 
 /** Every removed or replaced sentence of the run(s), in run order. */
 export function removedSheet(answers: readonly SheetAnswer[]): string {

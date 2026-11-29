@@ -130,8 +130,30 @@ describe("the human holdout's two parts", () => {
       scored: [],
       sealSha256: "f".repeat(64),
       engine: "v1plus-ai:check",
+      uncommitted: [] as string[],
     };
     expect(definitiveRefusal(ok)).toBeNull();
+    // Only the two arms of the paired comparison, once each: no free engine, no other combination of parts.
+    for (const engine of ["v1-basic", "v1-fallback", "v1plus-ai:check,annotate", "v1-ai"])
+      expect(definitiveRefusal({ ...ok, engine })).toMatch(/scored only by v1plus-ai:none and/);
+    // Uncommitted changes outside results/ mean the build is not the frozen one; so do edited records.
+    expect(
+      definitiveRefusal({ ...ok, uncommitted: ["apps/web/src/server/sommelier/service.ts"] }),
+    ).toMatch(/not the frozen build/);
+    for (const record of ["p8-build-frozen.json", "p8-definitive-scored.json"])
+      expect(
+        definitiveRefusal({
+          ...ok,
+          uncommitted: [`docs/sprints/sommelier-3-mega/results/${record}`],
+        }),
+      ).toMatch(/Commit the freeze and scoring records/);
+    expect(
+      definitiveRefusal({
+        ...ok,
+        uncommitted: ["docs/sprints/sommelier-3-mega/results/p8-paid/main-v6-1.json"],
+      }),
+    ).toBeNull();
+    expect(definitiveRefusal({ ...ok, uncommitted: null })).toMatch(/git cannot say/);
     expect(definitiveRefusal({ ...ok, definitive: false })).toMatch(/--definitive/);
     expect(definitiveRefusal({ ...ok, frozenAt: undefined })).toMatch(/--frozen-at/);
     expect(definitiveRefusal({ ...ok, frozen: null })).toMatch(/no recorded freeze/);
@@ -168,6 +190,7 @@ describe("the human holdout's two parts", () => {
         scored: readScored(path),
         sealSha256: entry.sealSha256,
         engine: entry.engine,
+        uncommitted: [],
       }),
     ).toMatch(/only once/);
   });

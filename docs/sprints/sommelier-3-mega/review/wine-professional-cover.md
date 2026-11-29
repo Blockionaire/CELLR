@@ -15,6 +15,16 @@ column is empty, and nothing counts as reviewed until you sign below.
 | 5   | `knowledge-fallback.csv`                                    |   20 | The fallback's most disputed answers, and the AI-written labels                                 |        30–40 min |
 |     | **Together**                                                |      |                                                                                                 | **about 3–4½ h** |
 
+**After the paid runs** (only if the owner approves them), three more sheets of the model's own answers, made by the
+code in `results/p8-paid/review/` ([how](paid-sheets-instructions.md)):
+
+| #   | Sheet                   | Rows | What you judge                                                         |               Estimated time |
+| --- | ----------------------- | ---: | ---------------------------------------------------------------------- | ---------------------------: |
+| 6   | `check-removed.csv`     |    - | Every sentence the check removed: rightly or wrongly                   |            about 1 min a row |
+| 7   | `check-kept-sample.csv` |  100 | Sentences the check kept: does one hold a claim it should have removed |                    30–45 min |
+| 8   | `menu-courses.csv`      |  ~55 | The wine the answer gave each course of 18 menus                       |                    30–45 min |
+|     | **Together**            |      |                                                                        | **about 1½–2½ h** (6 varies) |
+
 Use the three words of [criteria.md](criteria.md) (factually wrong, unwarranted certainty, missed nuance). How many
 disagreements make a part "not acceptable" is the owner's decision, not yours: just say what you see. When you are
 not sure, write "unsure" and why. You may split the work over several sittings.

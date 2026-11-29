@@ -81,8 +81,12 @@ All commands are in the runbook (§10), through one entry point: `pnpm --filter 
   reported and the served model. Numbers and codes only; no words. A scenario without a dish to score (the probe's
   serving questions) keeps its claims under the file's `claims`.
 - **The flags are heuristics, not ground truth.** They are the check's own rules used as an instrument (`claims.ts`).
-- **Review sheets** (readable sets, v7 only): every sentence the check removed or replaced, with its context, and a
-  seeded sample of 100 kept sentences. Verdict columns are empty.
+- **Review sheets** (readable sets, v7 only): each run keeps its answers' sentences (`<set>-v7-<n>-sheet.json`, with
+  its own `-removed.csv` and `-kept-sample.csv`); step 3 (`review-sheets.ts`) makes the three sheets the wine
+  professional fills in, in `results/p8-paid/review/`: **every** sentence the check removed or replaced over all v7
+  runs (`check-removed.csv`), a seeded sample of **100** kept sentences drawn over all of them together
+  (`check-kept-sample.csv`), and every course of the first `menu` run with the wine it was given
+  (`menu-courses.csv`). Verdict columns are empty; how to fill them: `review/paid-sheets-instructions.md`.
 - **Summaries** (`--json`): totals, the served models, and `stopped` when a stop rule ended the run.
 
 ## 5. The spending guard (unchanged)
@@ -129,7 +133,8 @@ exceeds it.
 
 **Committed after the runs:** the vectors and summaries of `main`, `holdout-dev` and `probe` (keyed by scenario id),
 the blind set's vectors with salted keys (copied in as P7's were; the salt never), the menu result files, the review
-sheets, the cost check, and section 2 of the results (`results-report --write`). The eval cellar and its questions are
+sheets (`p8-paid/review/`), the cost check (`p8-paid/cost-check.json`), and section 2 of the results
+(`results-report --write`). The eval cellar and its questions are
 synthetic, so nothing holds a person's data. No prompt is recorded or committed. **Never committed:** the budget file,
 the key, the salt, a filled human form.
 
@@ -143,8 +148,9 @@ the key, the salt, a filled human form.
 ## 8. People (no money involved; not part of the budget)
 
 - **One independent wine professional** reviews the content: the 50 annotations, the serving and window tables, the
-  pairing judgements and the fallback's disputed answers, and the check's review sheets from the paid run
-  (`review/wine-professional-cover.md`: what is asked, about 3–4½ hours, a sign-off block left blank).
+  pairing judgements and the fallback's disputed answers, and, after the paid runs, the three sheets of the model's
+  own answers: the check's removed sentences, 100 kept ones and the menus' courses (`review/wine-professional-cover.md`:
+  what is asked, about 3–4½ hours before the paid runs and 1½–2½ hours more after them, a sign-off block left blank).
 - **Three to five real users** try the journey on a phone and a desktop (`review/ux-protocol.md`, `ux-tasks.csv`,
   `ux-closing.csv`): participant codes only; only aggregated counts go into the repository.
 - **The human holdout** (100 dishes) is written by people who do not develop CELLR: **40 exploratory** and **60
@@ -232,7 +238,12 @@ every command of every step in order with the budget, sends nothing and opens no
 5. The build frozen at a commit: `p8 --freeze --by <role>` writes `results/p8-build-frozen.json` (`commit`,
    `frozenOn`, `by`, a role) for the checked-out commit of a clean tree; commit it. Later commits that touch only
    `results/` (the record, the runs' files) leave the build frozen; anything else breaks the freeze, and the paid
-   steps and the definitive holdout refuse.
+   steps and the definitive holdout refuse. Between the steps the runs' own files under `results/` may stay
+   uncommitted; any other uncommitted change, or an uncommitted freeze or scoring record, refuses.
+
+Paths in the commands are relative to the repository root. The scripts run in `scripts/sommelier-eval` (pnpm runs a
+package's script in its own folder), so `p8 --step` passes every path as an absolute one and creates
+`results/p8-paid/` first; run the steps through `p8`, not by copying a command.
 
 **Step 1 — paid:** `p8 --step 1`. Three rounds; in each, for `main`, `holdout-dev`, `holdout-test` and `probe`, v6 then
 v7 (so drift over the hours falls on both arms). Stop rules b, c, d (guard) and e apply. Review sheets for the
@@ -244,9 +255,12 @@ reference once each. Stop rules d (guard) and e apply.
 A step stops at the first command that fails; exit 3 is a stop rule or the budget: nothing after it runs until a person
 has reviewed it.
 
-**Step 3 — free, after the runs:** `p8 --step 3`: copies the blind vectors in (salted keys), runs `cost-check` (rule d)
-and `results-report --write` (rule a, the rates of b and c, every number with its interval). Committed afterwards: the
-files of §7 and the updated `P8_RESULTS_TEMPLATE.md`.
+**Step 3 — free, after the runs:** `p8 --step 3` (with `SOMMELIER_EVAL_BLIND_DIR` still set): copies the blind vectors
+in (salted keys), makes the reviewer's three sheets (`review-sheets`), writes section 2 (`results-report --write`: rule
+a, the rates of b and c, every number with its interval) and last runs `cost-check --json
+results/p8-paid/cost-check.json` (rule d; a failed criterion still leaves the report written, and the step exits 1).
+Committed afterwards: the files of §7 and the updated `P8_RESULTS_TEMPLATE.md`. The three sheets go to the wine
+professional (`review/paid-sheets-instructions.md`).
 
 **Step 4 — the human forms come back (free):** the filled forms (`review/`) are returned to the owner and kept
 **outside** the repository. `p8 --step 4 --forms <folder>` (`forms-check.ts`) checks each for completeness (every
@@ -259,5 +273,18 @@ counts only. Then section 3 of the results is filled from that summary.
 **Step 5 — the human holdout (when written; its budget asked separately):** the exploratory 40
 (`--set human-exploratory`, every report marked EXPLORATORY) may be scored when sealed. The definitive 60
 (`--set human-definitive`) only after the build is frozen, with `--definitive --frozen-at <sha>`: the runner refuses it
-otherwise, records the scoring before the run, and refuses a second scoring of the same seal by the same engine (one
-scoring each for v6 and v7, the paired comparison). Its result is reported apart from everything else.
+otherwise, refuses it with uncommitted changes outside `results/`, records the scoring before the run (also for a run
+that then stops), and refuses a second scoring of the same seal by the same engine, counting the record in the working
+tree and at HEAD. Only the two arms of the paired comparison may score it, once each: `v1plus-ai` with `--parts none`
+(v6) and with `--parts check` (v7); every other engine or combination of parts is refused. Its result is reported apart
+from everything else. The commands, from the repository root, with the sealed file's path in
+`SOMMELIER_EVAL_HUMAN_DEFINITIVE_FILE` and the step 0 variables set (estimate first; it records nothing; a budget file
+holds one total, so the separately approved amount gets its own file):
+
+```bash
+pnpm sommelier:eval --engine v1plus-ai --parts none --set human-definitive --definitive --frozen-at <sha> --estimate
+pnpm sommelier:eval --engine v1plus-ai --parts none --set human-definitive --definitive --frozen-at <sha> \
+  --max-usd <from the estimate> --budget-file <a new budget file, outside the repository> --total-usd <approved> \
+  --vectors "$SOMMELIER_EVAL_BLIND_DIR"/human-definitive-v6.json
+# commit results/p8-definitive-scored.json, then the same with --parts check and human-definitive-v7.json
+```

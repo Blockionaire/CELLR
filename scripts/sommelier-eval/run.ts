@@ -21,9 +21,10 @@ import { parseArgs } from "node:util";
 import { ENGINES } from "./engines";
 import { v1Ai, type V1AiRun } from "./engines/v1-ai";
 import { v1PlusAi, type ClaimsRecord, type V1PlusAiRun } from "./engines/v1plus-ai";
-import { keptSample, removedSheet } from "./review-sheet";
+import { keptSample, removedSheet, sheetDataPath } from "./review-sheet";
 import { execFileSync } from "node:child_process";
 import {
+  committedScored,
   DEFINITIVE_NOTE,
   DEFINITIVE_SET,
   definitiveRefusal,
@@ -35,6 +36,7 @@ import {
   readScored,
   readSeal,
   recordScoring,
+  uncommittedPaths,
 } from "./human-holdout-series";
 import { buildFixture } from "./fixtures";
 import { formatQuality, qualityRow, qualityTotals, type QualityRow } from "./quality";
@@ -76,7 +78,9 @@ const { values: args } = parseArgs({
     parts: { type: "string", default: "none" },
     /**
      * With `--engine v1plus-ai` for real, on a readable set: write every sentence the check removed or replaced, and
-     * a sample of 100 kept sentences (<file>-kept-sample.csv), for a person to judge. Every verdict column is empty.
+     * a sample of 100 kept sentences (<file>-kept-sample.csv), for a person to judge, and the answers' sentences
+     * (<file without -removed>-sheet.json) from which review-sheets.ts draws the sheets over all runs together. Every
+     * verdict column is empty.
      */
     "review-sheet": { type: "string" },
     /** The blind definitive holdout: only with this flag and --frozen-at (human-holdout-series.ts). */
@@ -156,22 +160,29 @@ if (args.set === DEFINITIVE_SET) {
     }
   })();
   const frozen = readFrozen();
-  const refusal = definitiveRefusal({
-    definitive: args.definitive!,
-    frozenAt: args["frozen-at"],
-    head,
-    onlyResultsSince: frozen ? onlyResultsSince(frozen.commit, process.cwd()) : false,
-    frozen,
-    scored: readScored(),
-    sealSha256: readSeal("definitive")?.sha256 ?? null,
-    engine: engine.name,
-  });
+  let refusal: string | null;
+  try {
+    refusal = definitiveRefusal({
+      definitive: args.definitive!,
+      frozenAt: args["frozen-at"],
+      head,
+      onlyResultsSince: frozen ? onlyResultsSince(frozen.commit, process.cwd()) : false,
+      frozen,
+      // The working copy and HEAD's: deleting or editing the record does not give a second scoring.
+      scored: [...readScored(), ...committedScored(process.cwd())],
+      sealSha256: readSeal("definitive")?.sha256 ?? null,
+      engine: engine.name,
+      uncommitted: uncommittedPaths(process.cwd()),
+    });
+  } catch (error) {
+    refusal = (error as Error).message;
+  }
   if (refusal) {
     console.error(refusal);
     process.exit(2);
   }
-  // An estimate spends nothing and does not use the one scoring.
-  if (paid?.mode === "paid")
+  // An estimate sends nothing and scores nothing, so it does not use the one scoring. Every other run does.
+  if (paid?.mode !== "estimate")
     recordScoring({
       sealSha256: readSeal("definitive")!.sha256,
       engine: engine.name,
@@ -214,8 +225,9 @@ for (const scenario of scenarios) {
     if (!(error instanceof BudgetReached)) throw error;
     stoppedAt = scenario.id;
     stoppedRule = "budget";
+    // A blind set's scenario is never named, not even when the budget stops the run.
     console.error(
-      `Stopped before ${scenario.id}: ${error.message}. The results below are incomplete.`,
+      `Stopped before ${blind ? "a scenario of a blind set" : scenario.id}: ${error.message}. The results below are incomplete.`,
     );
     break;
   }
@@ -224,7 +236,7 @@ for (const scenario of scenarios) {
     stoppedAt = scenario.id;
     stoppedRule = "budget";
     console.error(
-      `Stopped at ${scenario.id}: the spending limit was reached. That scenario and the rest are not counted.`,
+      `Stopped at ${blind ? "a scenario of a blind set" : scenario.id}: the spending limit was reached. That scenario and the rest are not counted.`,
     );
     break;
   }
@@ -380,6 +392,9 @@ if (plus && args["review-sheet"] && paid?.mode === "paid") {
     args["review-sheet"].replace(/\.csv$/i, "") + "-kept-sample.csv",
     keptSample(answers),
   );
+  // Every answer's sentences, so the reviewer's sheets are drawn over all the runs together (review-sheets.ts):
+  // every removed sentence, and 100 kept ones from all of them.
+  await writeFile(sheetDataPath(args["review-sheet"]), JSON.stringify(answers) + "\n");
 }
 ledger?.end(stoppedAt === null);
 if (ledger)
