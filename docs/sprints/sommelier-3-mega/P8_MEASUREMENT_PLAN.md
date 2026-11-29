@@ -151,6 +151,13 @@ the key, the salt, a filled human form.
 > $2.53) to run steps 1 and 2 of the runbook in `docs/sprints/sommelier-3-mega/P8_MEASUREMENT_PLAN.md` §10,
 > including the two optional menu runs: yes or no?
 
+**Whose account pays (to confirm with the yes).** The runs need `SOMMELIER_EVAL_PAID=owner-approved` and a non-empty
+`OPENAI_API_KEY` (`paid.ts`), and send to the provider from wherever they are started. In the agent's cloud session the
+network proxy adds the credential of the provider account connected to that session; the spend then lands on that
+account, not on Production's app key. The owner names the account (preferably the separate test project of
+`STAGING_PREVIEW.md` A3, with its blocking limit) together with the yes. The guard's own total (`--total-usd 5`) stops
+the run first either way.
+
 ## 8. People (no money involved; not part of the budget)
 
 - **One independent wine professional** reviews the content: the 50 annotations, the serving and window tables, the
