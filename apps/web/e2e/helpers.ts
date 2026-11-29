@@ -317,6 +317,12 @@ export const FEATURES_URL = "http://localhost:3101";
 export const PREVIEW_URL = "http://localhost:3102";
 
 /**
+ * The same build with exactly milestone 1's switches (playwright.config.ts): ratings, the sources panel and the wine
+ * search on; community reviews and the scan resolver off, as in production until milestone 2.
+ */
+export const MILESTONE1_URL = "http://localhost:3103";
+
+/**
  * A wine offered on the "choose a wine" screen. The classic list offers each wine as a button; the wine search
  * (feature `wine_search`) offers it as an option of a listbox. A test that means "choose this wine" uses this, so
  * it holds whichever of the two the server shows. Tests of the search itself (wine-search.spec.ts) stay exact.
