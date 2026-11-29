@@ -1,0 +1,33 @@
+# Sommelier V1+ — the acceptance run, in order
+
+One page that puts the existing pieces in order. It builds nothing new: the forms are in [`review/`](review/README.md),
+the paid steps in [`P8_MEASUREMENT_PLAN.md`](P8_MEASUREMENT_PLAN.md) §10, the environment in
+[`PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) §8, the results go into
+[`P8_RESULTS_TEMPLATE.md`](P8_RESULTS_TEMPLATE.md). Three kinds of evidence are kept apart from start to end:
+**automated tests** (CI), **the paid AI measurement** (machine-scored, stop rules), **people** (the wine professional,
+the users, the owner). None stands in for another.
+
+| Step | What                                                                                                                                                                                    | Who                      | Needs first                                  | Form / command                                                          | Result goes to                           |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------- |
+| 0    | P7, monitoring and P8 on `main`; full CI green                                                                                                                                          | owner merges             | —                                            | the pull requests                                                       | `RELEASE_DASHBOARD.md`                   |
+| 1    | The read-only configuration form                                                                                                                                                        | owner                    | —                                            | `PRODUCTION_READINESS.md` §8.1                                          | §8.1 itself (names, never values)        |
+| 2    | The test environment: a branch-scoped Preview on the **staging** database, its own model key with a blocking limit, the testers on staging's sign-up allow-list, synthetic test cellars | owner                    | step 1                                       | `PRODUCTION_READINESS.md` §8.3                                          | a line in `STATUS.md` (no URL, no id)    |
+| 3    | The human holdout written and sealed: 40 exploratory, 60 definitive (blind)                                                                                                             | cooks and a wine expert  | —                                            | `review/holdout-instructions.md`; `pnpm … seal-human-holdout`           | the seals only; the files stay private   |
+| 4    | Paid runs, steps 1–3: v6 against v7 on identical scenarios, the probe set, the 18 menus                                                                                                 | the agent, once approved | the owner's yes recorded in the plan's §7    | `pnpm --filter @cellr/sommelier-eval run p8 --step 1` … `--step 3`      | `results/p8-paid/`, results report §1–§3 |
+| 5    | Review sheets of the real answers: removed sentences, 100 kept ones, every menu course                                                                                                  | the wine professional    | step 4                                       | `review/paid-sheets-instructions.md`                                    | results report, human column             |
+| 6    | The knowledge behind the fallback; the serving tables; 50 annotations                                                                                                                   | the wine professional    | —                                            | `review/knowledge-instructions.md`, `review/annotation-instructions.md` | the fallback's gate (D-49)               |
+| 7    | The journey on a phone and a desktop, Dutch and English                                                                                                                                 | 3–5 users, a facilitator | step 2                                       | `review/ux-protocol.md`, `ux-tasks.csv`, `ux-closing.csv`               | results report, human column             |
+| 8    | The owner's own acceptance on a real phone                                                                                                                                              | owner                    | step 2                                       | `review/owner-phone-checklist.nl.md`                                    | the Preview row of the dashboard         |
+| 9    | The definitive holdout, scored once per version (v6, v7), after the build is frozen                                                                                                     | the agent, once approved | steps 3–4, a recorded freeze, its own budget | plan §10 step 5                                                         | results report, holdout section          |
+| 10   | GO/NO-GO per part, then the phases one at a time                                                                                                                                        | owner                    | all of the above for that part               | `RELEASE_DASHBOARD.md`, `PRODUCTION_READINESS.md` §4–§5                 | the dashboard                            |
+
+Steps 3, 6 and 7 need no money and no merge; they can start now. Steps 4 and 9 make paid calls and wait for the
+owner's recorded approval (the budget proposal is $5; the estimate is $2.53 high, $4.14 reserved). Step 9 is never
+repeated: the definitive set is scored once per version, and only after the freeze.
+
+**Staging, as read on 2026-11-29 (read-only):** its own Supabase project, marked `staging` by
+`catalog_target_identity()`; migrations up to and including 0055 (production: 0050; the Sommelier needs 0046); one
+test user, synthetic households, no kept conversations, no AI usage, no stored files, no foreign servers, three local
+`pg_cron` purge jobs. **Its sign-up allow-list is empty, which means anyone may sign up**: add the testers' addresses
+before the Preview's URL is shared (`private.allowed_signups`, see the 0007 migration's header). Auth settings (site
+URL, redirect URLs, e-mail) cannot be read from SQL and are checked in staging's dashboard.
