@@ -228,6 +228,25 @@ risk is recorded. Proposed wording for the release record, for the owner to acce
 > the hosted project is unknown (estimated 1–3 hours) and a daily-backup restore loses up to 24 hours. A hosted restore
 > rehearsal into a temporary project follows after milestone 1 (owner: <name>, by <date>). Accepted by <owner>, <date>.
 
+**R-BAK-1: the owner's decision of 2026-11-30 (release record; an exceptional deviation, not a pass).** The owner
+accepts R-BAK-1 for milestone 1 and, to speed up the release, deliberately deviates from the mandatory B1.3–B1.5 for this
+release:
+
+- **Not done, and not passed:** B1.2 (Storage backup), B1.3 (full logical export), B1.4 (separate restore) and B1.5
+  (equivalence check) were **not** carried out for this release. Nothing in this runbook or the register may record them
+  as done or passed. B1.6 (the recovery plan above) and B1.7 (nothing restored, so nothing to delete) stand as written.
+- **Still required before B2:** the owner confirms in the Supabase dashboard (Database → Backups → Scheduled backups)
+  that a recent, successful hosted backup of production exists (B1.1). If that cannot be shown, B2 does not start.
+- **Accepted remaining risk (high):** no restore of the production data has been observed, hosted or local; recovery
+  after damage depends on Supabase's daily backup alone: up to 24 hours of data lost, an unmeasured restore time that
+  may exceed the 1–3 hour estimate, and the project unavailable during the restore. The recovery route "restore the
+  B1.3 export into a new project" in the table above is **not available** for this release. Mitigations that remain: the
+  catalogue release writes no person's data, and a catalogue problem is undone by switching the source off, without a
+  restore.
+- **Open follow-up, after milestone 1 (owner):** the full B1.2–B1.5 (Storage backup, export, separate restore,
+  equivalence), and a hosted restore rehearsal into a temporary project, with timing. R-BAK-1 stays open in the
+  architecture register until that is done.
+
 ## Phase C: visible, one switch at a time
 
 Each step: GO, the change, the phone acceptance (below), `verify-api-closed.sql`, then the next step. `CELLR_FEATURES`
@@ -306,7 +325,7 @@ the source already visible to everyone, so C3 is done at a quiet moment with the
 **Phase B may start (A5) only when all hold:** A1 green on staging (`ratings-verify` 42/42, `pool-check` at least 16 at
 once, the milestone 1 performance gate approved by the owner on the `perf-ladder` results, `perf_synth` off afterwards
 and X-Wines pilot; `perf16` stays the growth target); **production's compute at least the size that gate was met on** (Supabase → Project Settings → Compute and Disk, both projects; a smaller production makes the staging
-result say nothing about production); A3 merged; CI green on `main`; B1 in detail done and R-BAK-1 decided by the owner;
+result say nothing about production); A3 merged; CI green on `main`; B1 in detail done and R-BAK-1 decided by the owner (for milestone 1: the owner's recorded deviation of 2026-11-30 instead of B1.2–B1.5, with B1.1 confirmed before B2);
 no open P1/P2 review finding.
 
 **Milestone 1 may go live (C3) only when all hold:** B0–B7 done, with no migration merged between B2 and B6; `verify-production-catalog.sql` all ok after the
