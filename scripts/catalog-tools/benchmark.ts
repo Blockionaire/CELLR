@@ -2,7 +2,8 @@
  * Coverage and matching benchmark (Sprint 004A).
  *
  *   pnpm --filter @cellr/catalog-tools benchmark --file XWines_Full_100K_wines.csv --set ../../eval/catalog/benchmark.json
- *     [--db <url> --user <uuid> --household <uuid>] [--out <dir>]
+ *     [--db <url> --user <uuid> --household <uuid>] [--path pilot|hidden] [--production <ref> --confirm <ref>]
+ *     [--out <dir>]
  *
  * 1. Coverage, from the provider's own file (nothing else): for each benchmark wine, the provider records of that
  *    producer and how well their names fit. exact = exactly one record with this producer and wine name (and no
@@ -12,6 +13,10 @@
  * 2. Search quality (with --db): the benchmark query through public.catalog_search_pilot (the same search, including
  *    pilot-scope providers; service role, pilot or staging databases only — people's search never shows pilot data),
  *    for the test household: where the covered record ranks, and that no provider result is ever marked verified.
+ *    `--path hidden` (the production acceptance, ACTIVATION.md B6.5): the same queries through the implementation
+ *    both searches run, private.catalog_search_impl, with the scopes array['off'] (a provider's records while its
+ *    scope is still off), as the connection's owner role in a READ-ONLY session; with `--production` through
+ *    production.ts. There `--household` is a uuid that is no household, so a result can hold no person's wine.
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import {
@@ -22,8 +27,8 @@ import {
   searchableQuery,
   type ProviderRecord,
 } from "@cellr/domain";
-import { parseArgs, str } from "./lib";
-import { connectToTarget } from "./target";
+import { parseArgs, str, type Args } from "./lib";
+import { connectForImport } from "./production";
 
 type Kind = "positive" | "perturbation" | "filter" | "generic" | "adversarial";
 interface Expect {
@@ -50,6 +55,22 @@ interface Entry {
   filter?: { type?: string; country?: string };
 }
 const kindOf = (e: Entry): Kind => e.kind ?? "positive";
+
+/** `--path`: pilot (staging and pilot databases), or hidden; production only hidden (the pilot search refuses it). */
+export function pathOf(args: Args): "pilot" | "hidden" {
+  const path = str(args, "path", "pilot");
+  if (path !== "pilot" && path !== "hidden") throw new Error("--path pilot|hidden");
+  if (args.production !== undefined && path !== "hidden")
+    throw new Error("--production searches --path hidden only");
+  return path;
+}
+
+/** The search of one benchmark query (limit 8, as Sprint 004A measured): $1 household, $2 query, $3 type, $4 country. */
+export function searchStatement(path: "pilot" | "hidden"): string {
+  return path === "hidden"
+    ? "select * from private.catalog_search_impl($1, $2, $3, $4, null, 8, array['off'])"
+    : "select * from public.catalog_search_pilot($1, $2, $3, $4, null, 8)";
+}
 type Coverage = "exact" | "ambiguous" | "partial" | "producer-only" | "missing";
 
 const STRONG = 0.9;
@@ -184,7 +205,16 @@ async function main() {
     }
   > = {};
   if (typeof args.db === "string") {
-    const client = await connectToTarget(args.db, args);
+    const path = pathOf(args);
+    const client = await connectForImport(args.db, args);
+    if (path === "hidden") {
+      // read-only, enforced by the database for this session; the implementation as the owner role (no API role may
+      // call it), as production-preflight.ts reads the migration history
+      await client.query("set session characteristics as transaction read only");
+      await client.query("reset role");
+      // the owner role on live production: every benchmark query bounded, as the ladder's searches are
+      await client.query("set statement_timeout = 15000");
+    }
     const map = new Map(
       (
         await client.query<{ id: string; external_id: string }>(
@@ -212,10 +242,12 @@ async function main() {
       if (searched !== null)
         try {
           rows = (
-            await client.query<Row>(
-              "select * from public.catalog_search_pilot($1, $2, $3, $4, null, 8)",
-              [str(args, "household"), searched, e.filter?.type ?? null, e.filter?.country ?? null],
-            )
+            await client.query<Row>(searchStatement(path), [
+              str(args, "household"),
+              searched,
+              e.filter?.type ?? null,
+              e.filter?.country ?? null,
+            ])
           ).rows;
         } catch (err) {
           error = err instanceof Error ? err.message.slice(0, 200) : "error";
@@ -353,7 +385,8 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+if (process.argv[1]?.endsWith("benchmark.ts"))
+  main().catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });

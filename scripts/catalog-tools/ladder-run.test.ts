@@ -40,6 +40,8 @@ interface Behaviour {
   short?: (k: number) => boolean;
   /** Never answer the k-th message. */
   hang?: (k: number) => boolean;
+  /** The provider's scope, as the hidden path reads it (default off). */
+  scope?: string | null;
 }
 
 function stubs(b: Behaviour = {}) {
@@ -57,6 +59,15 @@ function stubs(b: Behaviour = {}) {
         search.push(text);
         if (!text.startsWith("begin")) return { rows: [] };
         const parts = statements(text);
+        if (text.includes("from public.catalog_providers where id"))
+          return [
+            { rows: [] },
+            { rows: [] },
+            { rows: [{ set_config: "" }] },
+            { rows: b.scope === null ? [] : [{ scope: b.scope ?? "off" }] },
+            { rows: [{ other_off: 0, public_records: 0 }] },
+            { rows: [] },
+          ];
         if (text.includes("from public.households"))
           return [
             { rows: [] },
@@ -159,7 +170,7 @@ function searchTextIsReadOnly(text: string): boolean {
     ) &&
     bare.every(
       (p) =>
-        !/^set local (?!role (service_role|authenticated)$|statement_timeout = |transaction_timeout = )/i.test(
+        !/^set local (?!role (service_role|authenticated|none)$|statement_timeout = |transaction_timeout = )/i.test(
           p,
         ),
     )
@@ -240,6 +251,57 @@ describe("ladder.ts run with stub connections", { timeout: 60_000 }, () => {
       Object.keys(l.errors.by_code),
     );
     expect(codes).toContain("client-timeout");
+  });
+  it("the hidden path: READ-ONLY, the implementation with array['off'] only, nothing about people in the reports", async () => {
+    const s = stubs();
+    const a = argv(["--path", "hidden"]);
+    await main(a.argv, s.deps);
+    for (const t of s.search) expect(searchTextIsReadOnly(t), t.slice(0, 200)).toBe(true);
+    const searchesSent = s.search
+      .flatMap((t) => statements(t))
+      .filter((p) => p.includes("catalog_search"));
+    expect(searchesSent.length).toBe(2 * 20 + 120);
+    for (const p of searchesSent) {
+      expect(p).toMatch(/^select count\(\*\)::int as n from private\.catalog_search_impl\(/);
+      expect(p).toMatch(/, null, null, null, 20, array\['off'\]\)$/);
+    }
+    // every search transaction as the connection's owner role, never a person's claims
+    const messages = s.search.filter((t) => t.includes("private.catalog_search_impl("));
+    for (const t of messages) {
+      expect(t).toContain("; set local role none; ");
+      expect(t).not.toMatch(/role authenticated|claim\.sub', '[0-9a-f]/);
+    }
+    const summary = JSON.parse(readFileSync(join(a.out, "ladder-summary.json"), "utf8"));
+    expect(summary.path).toBe("private.catalog_search_impl");
+    expect(summary.scopes).toBe("off");
+    expect(summary.sources.provider_scope).toBe("off");
+    const all = readdirSync(a.out)
+      .map((f) => readFileSync(join(a.out, f), "utf8"))
+      .join("\n");
+    for (const h of HH) expect(all).not.toContain(h);
+    for (const r of RECORDS.slice(0, 200)) expect(all).not.toContain(r.producer.toLowerCase());
+    expect(all).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/);
+  });
+  it("the hidden path refuses a provider whose scope is not off (or that is not registered), before any search", async () => {
+    for (const scope of ["public", "pilot", null]) {
+      const s = stubs({ scope });
+      await expect(main(argv(["--path", "hidden"]).argv, s.deps)).rejects.toThrow(
+        /scope is still off/,
+      );
+      expect(s.search.some((t) => t.includes("catalog_search_impl("))).toBe(false);
+    }
+  });
+  it("production: only the hidden path, and refused before connecting outside the production workflow", async () => {
+    const s = stubs();
+    const prod = ["--production", "vvelgyhbjfmjvxkzekyz", "--confirm", "vvelgyhbjfmjvxkzekyz"];
+    await expect(main(argv([...prod, "--path", "pilot"]).argv, s.deps)).rejects.toThrow(
+      /--path hidden only/,
+    );
+    expect(s.search).toHaveLength(0);
+    // the real production route (no stub): this is not the production workflow, so nothing is opened
+    const a = argv([...prod, "--path", "hidden"]).argv;
+    a[a.indexOf("--db") + 1] = "env:CELLR_TEST_NO_SUCH_URL";
+    await expect(main(a, { flushWaitMs: 0 })).rejects.toThrow(/refusing production/);
   });
   it("a valid measurement exits 0 (enough searches, N executing, no other load)", async () => {
     // the stub clock is shared, so searches of different clients interleave; one client: always 1 executing

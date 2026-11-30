@@ -960,6 +960,7 @@
     { "from": "server/smart-cellar/", "to": "server/db/" },
     { "from": "server/sommelier/", "to": "server/ai/" },
     { "from": "server/sommelier/", "to": "server/db/" },
+    { "from": "server/sommelier/", "to": "server/log.ts" },
     { "from": "server/taste/", "to": "server/db/" },
     { "from": "server/wishlist/", "to": "server/db/" },
     { "from": "ui/app-shell/", "to": "ui/boot-splash.tsx" },

@@ -514,7 +514,11 @@ const components = [
       "Cellar, storage, Tonight, taste profile",
       "Wine profiles (annotate part)",
     ],
-    outputs: ["Structured answer", "AI usage records"],
+    outputs: [
+      "Structured answer",
+      "AI usage records",
+      "One `sommelier_answer` log line per answer while a V1+ part is on (codes, counts, timings; parts/answer-log.ts)",
+    ],
     sources: [
       W + "server/sommelier/service.ts",
       W + "server/sommelier/intelligence.ts",
@@ -779,7 +783,10 @@ const components = [
     responsibility:
       "One LLM provider for every task: picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
     inputs: ["Task, prompt, schema", "AI settings"],
-    outputs: ["Structured result + usage"],
+    outputs: [
+      "Structured result + usage",
+      "`ai_budget_unguarded` warning when a call was not guarded by the budget (task, cause, outcome; throttled)",
+    ],
     env: [
       "AI_BASE_URL",
       "AI_MODEL_CHAT",
@@ -804,6 +811,13 @@ const components = [
         title: "Budget, rate-limit and outage paths not verified on the deployment",
         detail:
           "Unit tests cover the paths; the real AI settings and fallback of the hosted deployment are not visible from the repository (architecture review P1).",
+      },
+      {
+        id: "R-AI-2",
+        severity: "medium",
+        title: "The budget fails open for the existing tasks",
+        detail:
+          "When the budget cannot be checked or none is configured, the five existing tasks (the sommelier included) go ahead, bounded only by each person's rate limit. Deliberate and unchanged; since 2026-11-29 such a call writes a throttled `ai_budget_unguarded` warning. Whether the hosted deployment sets AI_BUDGET_DAILY_USD and AI_BUDGET_MONTHLY_USD, and a hard limit at the provider, is not visible from the repository.",
       },
     ],
   },
@@ -922,7 +936,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured error log. Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and a few low-volume info lines an owner watches, ids and codes only). Feature switches fail closed.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1322,7 +1336,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1336,7 +1350,7 @@ const components = [
         severity: "medium",
         title: "A workflow can write the production catalogue",
         detail:
-          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks.",
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment.",
       },
       {
         id: "R-CI-1",
@@ -1364,7 +1378,7 @@ const components = [
         severity: "high",
         title: "No restore of the hosted project has been observed",
         detail:
-          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2).",
+          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2). For milestone 1 the owner accepted this risk on 2026-11-30 and deliberately deferred B1.2–B1.5 (Storage backup, production export, separate restore, equivalence check): none of them was done for that release, and recovery rests on the daily hosted backup alone (ACTIVATION.md, R-BAK-1 decision). Stays open until B1.2–B1.5 and a hosted restore rehearsal with timing are done after milestone 1.",
       },
     ],
   },
@@ -2480,6 +2494,14 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "github-actions",
+    "supabase-postgres",
+    "ops",
+    "production catalogue by hand, approved per run: the import, and the read-only acceptance before the source is public",
+    ev(".github/workflows/production-catalog.yml", "bash scripts/catalog-tools/production-run.sh"),
+    ev("scripts/catalog-tools/production-run.sh", 'ladder.ts run "${DB[@]}"'),
+  ),
+  edge(
+    "github-actions",
     "backup-tooling",
     "verifies",
     "backup and restore round trip",
@@ -3016,8 +3038,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.14.0",
-  reviewedOn: "2026-11-29",
+  version: "1.15.0",
+  reviewedOn: "2026-11-30",
   repository: "Blockionaire/CELLR",
   components,
   edges,
