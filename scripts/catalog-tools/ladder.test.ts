@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   assertReadStatement,
   autoBatch,
+  batchCap,
   buildMix,
+  MAX_BATCH_DEFAULT,
+  MAX_BATCH_LIMIT,
   isReadOnlyText,
   isStatisticsRead,
   mixOf,
@@ -31,6 +34,7 @@ import {
   type Search,
   type Source,
 } from "./ladder-lib";
+import { concurrencyOf } from "./perf-accept";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 
@@ -537,6 +541,148 @@ describe("messages: one read-only transaction each", () => {
     expect(autoBatch([146], [15], 0.02, 31)).toBe(31);
     expect(autoBatch([], [5])).toBe(1);
     expect(autoBatch([0.1], [400])).toBe(1);
+  });
+});
+
+// ---- the batch limit and the 85% occupancy (B6.5 run 46428367359, PERF-LADDER.md §9a) ----------------------------
+
+/**
+ * One level as the database sees it: N clients in a closed loop, each sending messages of `batch` searches of
+ * `sqlMs` each, with `overheadMs` of round trip between its messages (the backend idle meanwhile), all clients starting
+ * together as ladder.ts starts them. Returns what measurementChecks reads, with the concurrency computed by the
+ * real concurrencyOf from these intervals.
+ */
+function simulated(
+  level: number,
+  searches: number,
+  batch: number,
+  sqlMs: number,
+  overheadMs: number,
+) {
+  const perClient = Math.ceil(searches / level);
+  const intervals: Array<{ start: number; end: number }> = [];
+  for (let c = 0; c < level; c++) {
+    let t = 0;
+    for (let done = 0; done < perClient;) {
+      for (let k = 0; k < batch && done < perClient; k++, done++) {
+        intervals.push({ start: t, end: t + sqlMs });
+        t += sqlMs;
+      }
+      t += overheadMs;
+    }
+  }
+  return {
+    level,
+    clients: level,
+    searches: perClient * level,
+    ok: perClient * level,
+    errors: { count: 0, rate: 0, by_code: {}, warmup: 0 },
+    database_concurrency: { ...concurrencyOf(intervals, level), backends: level },
+    activity_sampler: {
+      samples: 100,
+      max_active: level,
+      mean_active: level,
+      mean_other_active: 0,
+      max_other_active: 0,
+    },
+  } as unknown as Parameters<typeof measurementChecks>[0];
+}
+/** The batch --batch auto would choose: autoBatch from the warm-up, capped by batchCap. */
+const chosen = (
+  searches: number,
+  level: number,
+  sqlMs: number,
+  overheadMs: number,
+  maxBatch?: number,
+) => autoBatch([overheadMs], [sqlMs], 0.02, batchCap(searches, level, maxBatch));
+const occupancyOk = (r: ReturnType<typeof simulated>) =>
+  measurementChecks(r).find((c) => c.name.includes("executing in PostgreSQL at once"))!.ok;
+
+describe("--max-batch and the occupancy check (the cause of B6.5 run 46428367359)", () => {
+  it("batchCap: at least 8 messages per client, never above the limit; 200 by default, 600 at most", () => {
+    expect(MAX_BATCH_DEFAULT).toBe(200);
+    expect(MAX_BATCH_LIMIT).toBe(600);
+    expect(batchCap(1000, 1)).toBe(125); // the run that failed: 1000 searches at 1
+    expect(batchCap(4000, 1)).toBe(200); // more searches alone stop at the default limit
+    expect(batchCap(4000, 1, 600)).toBe(500); // the acceptance: 4000 searches, limit 600
+    expect(batchCap(4000, 2, 600)).toBe(250);
+    expect(batchCap(4000, 4, 600)).toBe(125);
+    expect(batchCap(4000, 8, 600)).toBe(62);
+    expect(batchCap(4000, 16, 600)).toBe(31);
+    expect(batchCap(7, 16, 600)).toBe(1);
+    for (const bad of [0, 601, 1.5, Number.NaN])
+      expect(() => batchCap(4000, 1, bad)).toThrow(/batch limit/);
+  });
+  it("reproduces the failed run: 1000 searches at 1, ~9 ms searches, ~300 ms round trip: ~80% busy, not valid", () => {
+    const b = chosen(1000, 1, 8.7, 300);
+    expect(b).toBe(125);
+    const r = simulated(1, 1000, b, 8.7, 300);
+    // the run measured 0.80 (its log); 8 messages of 125, 7 round trips between them
+    expect(r.database_concurrency.exact!.mean).toBeCloseTo(0.8, 1);
+    expect(r.database_concurrency.exact!.mean).toBeLessThan(0.85);
+    expect(occupancyOk(r)).toBe(false);
+  });
+  it("the acceptance's settings at every level, with production's measured SQL times: valid, with margin", () => {
+    // per level: the SQL mean the failed run measured on production (its log), 300 ms round trip
+    for (const [level, sql] of [
+      [1, 8.7],
+      [2, 13.8],
+      [4, 27.1],
+      [8, 54.4],
+      [16, 112.2],
+    ] as const) {
+      const b = chosen(4000, level, sql, 300, 600);
+      const r = simulated(level, 4000, b, sql, 300);
+      expect(occupancyOk(r), `c${level}`).toBe(true);
+      expect(r.database_concurrency.exact!.mean / level, `c${level}`).toBeGreaterThan(0.9);
+      expect(Math.ceil(4000 / level / b), `c${level}: messages per client`).toBeGreaterThanOrEqual(
+        8,
+      );
+    }
+  });
+  it("edge cases not tuned to today's numbers: twice faster SQL, or twice the round trip, still valid at 1 and 2", () => {
+    for (const [sql1, sql2, ov] of [
+      [4.35, 6.9, 300],
+      [8.7, 13.8, 600],
+    ] as const) {
+      expect(
+        occupancyOk(simulated(1, 4000, chosen(4000, 1, sql1, ov, 600), sql1, ov)),
+        `c1 ${sql1}/${ov}`,
+      ).toBe(true);
+      expect(
+        occupancyOk(simulated(2, 4000, chosen(4000, 2, sql2, ov, 600), sql2, ov)),
+        `c2 ${sql2}/${ov}`,
+      ).toBe(true);
+    }
+  });
+  it("beyond the envelope the check still fails closed: much faster SQL with a slower round trip is NOT VALID", () => {
+    // 2 ms searches, 500 ms round trip: even 500 per message keeps one backend busy only ~67%
+    const r = simulated(1, 4000, chosen(4000, 1, 2, 500, 600), 2, 500);
+    expect(r.database_concurrency.exact!.mean).toBeLessThan(0.85);
+    expect(occupancyOk(r)).toBe(false);
+  });
+  it("staging is unchanged: the default limit and default searches choose the same batch as before", () => {
+    // staging's measured round trip (~150 ms) and SQL time (~36 ms at 1): the batch before this change was
+    // min(autoBatch, 200, 1000 / 8) = 125, and it still is
+    expect(chosen(1000, 1, 36, 150)).toBe(Math.min(autoBatch([150], [36]), 200, 125));
+    expect(chosen(1000, 1, 36, 150)).toBe(125);
+    expect(occupancyOk(simulated(1, 1000, 125, 36, 150))).toBe(true);
+  });
+  it("the check reads the unrounded mean: 0.849 (shown as 0.85) fails, 0.85 passes, a report without it fails", () => {
+    const r = simulated(1, 4000, 500, 8.7, 300);
+    const at = (mean: number) => ({
+      ...r,
+      database_concurrency: {
+        ...r.database_concurrency,
+        mean: Math.round(mean * 100) / 100,
+        exact: { ...r.database_concurrency.exact!, mean },
+      },
+    });
+    expect(occupancyOk(at(0.849))).toBe(false);
+    expect(occupancyOk(at(0.85))).toBe(true);
+    const rounded = { ...r.database_concurrency };
+    delete rounded.exact;
+    expect(occupancyOk({ ...r, database_concurrency: rounded })).toBe(false);
   });
 });
 

@@ -197,6 +197,11 @@ describe("production-run.sh acceptance, end to end", { timeout: 120_000 }, () =>
     const prodArgs = `--db env:PRODUCTION_DB_URL --production ${PROD} --confirm ${PROD}`;
     for (const c of calls.filter((c) => !/compare|verdict/.test(c))) expect(c).toContain(prodArgs);
     expect(r.calls).toMatch(/tsx production-preflight\.ts .*--phase before/);
+    // the measurement fix of B6.5 run 46428367359 (PERF-LADDER.md §9a): 4000 searches at every level and a batch
+    // limit of 600, so one fast search per client still keeps its backend at least 85% busy
+    expect(r.calls).toMatch(
+      /tsx ladder\.ts run .*--levels 1,2,4,8,16 --searches 4000,4000,4000,4000,4000 --batch auto --max-batch 600 /,
+    );
     expect(r.calls).toMatch(
       /tsx benchmark\.ts .*--path hidden --household 00000000-0000-0000-0000-000000000000/,
     );

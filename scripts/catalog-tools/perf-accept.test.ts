@@ -108,6 +108,7 @@ const good = (): PerfReport => ({
     steady_share_at_target: 0.9,
     target: 16,
     backends: 17,
+    exact: { mean: 15.8, share_at_target: 0.81, steady_share_at_target: 0.9 },
   },
   activity_sampler: { samples: 600, max_active: 16, mean_active: 14.9 },
 });
@@ -149,6 +150,7 @@ describe("perf16 acceptance is fail-closed", () => {
       mean: 6.1,
       share_at_target: 0,
       steady_share_at_target: 0,
+      exact: { mean: 6.1, share_at_target: 0, steady_share_at_target: 0 },
     };
     expect(failing({ ...good(), database_concurrency: dc })).toEqual([AT16]);
   });
@@ -161,6 +163,7 @@ describe("perf16 acceptance is fail-closed", () => {
       share_at_target: 0,
       steady_share_at_target: 0,
       backends: 15,
+      exact: { mean: 14.6, share_at_target: 0, steady_share_at_target: 0 },
     };
     const sampler = { samples: 600, max_active: 15, mean_active: 14 };
     expect(failing({ ...good(), database_concurrency: dc, activity_sampler: sampler })).toEqual([
@@ -174,6 +177,7 @@ describe("perf16 acceptance is fail-closed", () => {
       ...good().database_concurrency!,
       share_at_target: 0.1,
       steady_share_at_target: 0.1,
+      exact: { mean: 15.8, share_at_target: 0.1, steady_share_at_target: 0.1 },
     };
     expect(failing({ ...good(), database_concurrency: dc })).toEqual([AT16]);
   });
@@ -208,12 +212,19 @@ describe("perf16 acceptance is fail-closed", () => {
     const at = good().latency_at_target!;
     expect(failing({ ...good(), latency_at_target: { ...at, n: 500 } })).toEqual([]);
     expect(failing({ ...good(), latency_at_target: { ...at, n: 499 } })).toEqual([P95]);
-    expect(
-      failing({ ...good(), database_concurrency: { ...dc, steady_share_at_target: 0.8 } }),
-    ).toEqual([]);
-    expect(
-      failing({ ...good(), database_concurrency: { ...dc, steady_share_at_target: 0.79 } }),
-    ).toEqual([AT16]);
+    const steady = (v: number, shown = Math.round(v * 100) / 100) => ({
+      ...dc,
+      steady_share_at_target: shown,
+      exact: { ...dc.exact!, steady_share_at_target: v },
+    });
+    expect(failing({ ...good(), database_concurrency: steady(0.8) })).toEqual([]);
+    expect(failing({ ...good(), database_concurrency: steady(0.79) })).toEqual([AT16]);
+    // the check reads the unrounded share: 0.795 is shown as 0.8 but is under the threshold (review of B6.5)
+    expect(failing({ ...good(), database_concurrency: steady(0.795) })).toEqual([AT16]);
+    // a report without the unrounded values (written before they existed) fails, whatever its rounded share says
+    const rounded = { ...dc };
+    delete rounded.exact;
+    expect(failing({ ...good(), database_concurrency: rounded })).toEqual([AT16]);
     expect(failing({ ...good(), database_concurrency: { ...dc, backends: 16 } })).toEqual([]);
     expect(failing({ ...good(), database_concurrency: { ...dc, backends: 15 } })).toEqual([
       "concurrency: on at least 16 distinct backends",

@@ -82,9 +82,10 @@ acceptance)
   j "$WORK/benchmark-results.json" "'• benchmark (hidden path, no household): ' + JSON.stringify((({sprint_004a_set:a,all_positive:p,perturbation:t,near_twins:n,filter:f,provider_marked_verified,errors,queries_with_duplicate_rows,empty_results})=>({set_004a:{top1:a.top1,top3:a.top3,top8:a.top8,not_found:a.not_found,of:a.with_covered_record},all_positive:{top1:p.top1,top3:p.top3,top8:p.top8,not_found:p.not_found,of:p.with_covered_record},perturbation:{top8:t.top8,of:t.with_covered_record},sibling_first:n.sibling_offered_first.length,filter_violations:f.rows_contradicting_the_filter,provider_marked_verified,duplicates:queries_with_duplicate_rows,empty:empty_results,errors}))(r.summary.search))"
   rc=0
   "${T[@]}" ladder.ts run "${DB[@]}" --set "$ROOT/eval/catalog/benchmark.json" --path hidden --provider xwines \
-    --levels 1,2,4,8,16 --batch auto --out-dir "$WORK" "${GATE[@]}" >/dev/null || rc=$?
+    --levels 1,2,4,8,16 --searches 4000,4000,4000,4000,4000 --batch auto --max-batch 600 \
+    --out-dir "$WORK" "${GATE[@]}" >/dev/null || rc=$?
   [ -f "$WORK/ladder-summary.json" ] || { echo "the ladder wrote no summary (exit $rc)" >&2; exit 1; }
-  j "$WORK/ladder-summary.json" "r.levels.map(l=>'• c'+l.level+': '+JSON.stringify({clients:l.clients,batch:l.batch,searches:l.searches,errors:l.errors.count,sql:l.sql,client:l.client,per_s:l.throughput_per_s,in_postgres:{peak:l.database_concurrency.peak,mean:l.database_concurrency.mean,steady:l.database_concurrency.steady_share_at_target},other_active:l.activity_sampler&&l.activity_sampler.mean_other_active,per_search:l.per_search})).join('\n')"
+  j "$WORK/ladder-summary.json" "r.levels.map(l=>'• c'+l.level+': '+JSON.stringify({clients:l.clients,batch:l.batch,searches:l.searches,errors:l.errors.count,sql:l.sql,client:l.client,per_s:l.throughput_per_s,in_postgres:{peak:l.database_concurrency.peak,mean:l.database_concurrency.mean,mean_exact:l.database_concurrency.exact&&l.database_concurrency.exact.mean,steady:l.database_concurrency.steady_share_at_target},other_active:l.activity_sampler&&l.activity_sampler.mean_other_active,per_search:l.per_search})).join('\n')"
   j "$WORK/ladder-summary.json" "'• sources: ' + JSON.stringify(r.sources)"
   echo "• state after"
   # read whatever happened above; the verdict below re-checks both files (fail-closed when one is missing)

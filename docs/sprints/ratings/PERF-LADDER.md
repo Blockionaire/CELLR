@@ -362,3 +362,50 @@ pilot search refuses production. `--path hidden` measures the same search code o
   households, 6,000 invented records of the fixture provider in scope off): every level valid, nothing written
   (`n_tup_ins + n_tup_upd + n_tup_del` equal before and after), a signed-in person's search finds none of the
   records while the hidden path finds them. Not run on staging or production.
+
+### 9a. The first production run was not valid: the batch limit (2026-11-30)
+
+**What happened.** The first B6.5 run (GitHub Actions run 46428367359, mode `acceptance`) exited 1 with
+`acceptance measurement: NOT VALID`. Exactly one validity check failed: at level 1, `1 executing in PostgreSQL at once
+(… mean at least 85% of 1)`. Every other check passed: no failed search at any level, enough searches, no other load,
+the benchmark answered, the state before and after identical, a signed-in person seeing none of the records. The run
+stays **not valid**: its numbers are indicative only and are not acceptance evidence. B6.5 is **not done**.
+
+**The cause: a measurement limit, not the database.** With `--batch auto` each client sends messages of `batch`
+searches; between two messages its backend is idle for the round trip to the runner. The rule picks a batch that hides
+that round trip, but caps it at `min(200, searches / (8 × N))` so each client sends at least 8 messages. The mode ran
+with the default 1,000 searches at level 1, so the cap was 125. Production's searches are much faster than staging's
+(on staging the same batch hides a ~150 ms trip with room to spare), and the runner's round trip to production was
+about 300 ms, so 8 messages of 125 searches with 7 round trips between them kept the one backend busy about 80% of the
+level: under the 85% the check requires. A simulation of exactly that timeline through `concurrencyOf` gives 0.81,
+the run measured 0.80. Level 2 passed only just (1.7 of 2, with the mean rounded to two decimals); levels 4 to 16
+were busy ~92%.
+
+**Not an infrastructure problem** (no error, the pooler gave 16 connections, no other load); **not a fault in the
+app's search** (the faster the searches, the more the round trip shows); **not a fault in the code as specified** (the
+rule did what it says): a limit of the measurement's design for fast searches over a long round trip.
+
+**The fix** (no criterion changed: 85%, at least 8 messages per client, the release gate and perf16 as before):
+
+- `production-run.sh acceptance` passes `--searches 4000,4000,4000,4000,4000 --max-batch 600`.
+- `ladder.ts --max-batch` (1 to 600, default **200**): the cap becomes `min(maxBatch, searches / (8 × N))`
+  (`ladder-lib.ts batchCap`). Only the acceptance asks for 600; the staging `perf-ladder` mode passes neither flag, so
+  its batches are exactly what they were.
+- The checks read **unrounded** values: `concurrencyOf` keeps `exact` (mean, shares) beside the rounded fields, and
+  the ladder's occupancy check and perf16's steady-state check compare those, so a value just under a threshold can no
+  longer round up to pass. A report without them fails those checks (fail-closed).
+
+**Expected effect** (simulated timelines through the real `concurrencyOf` and checks, `ladder.test.ts`; SQL times as
+the first run measured, 300 ms round trip): level 1 from batch 125 (~81% busy) to batch 500 (~94%); level 2 from 125
+(~87%) to 250 (~93%); levels 4, 8 and 16 unchanged (batches 125, 62, 31; ~92%). Each level keeps at least 8 messages
+per client. The envelope: every level stays valid with searches about half as fast again, or with a round trip about
+twice as long (level 1 down to ~3 ms per search at 300 ms, or up to ~870 ms of trip at today's speed); beyond that the
+check still fails closed (tested: 2 ms searches over a 500 ms trip is not valid).
+
+**Costs and limits of bigger messages.** A message of 600 searches is one read-only transaction of ~1,800 short
+statements, ~200 KB of text; on the local database 4,800 searches in messages of 600 ran with no error, each search
+still timed on its own between two `clock_timestamp` readings. At production's speed a message of 500 takes a few
+seconds: far inside the statement timeout (15 s per search) and the message and transaction timeout (120 s). The run
+measures 20,000 searches instead of 15,000; the extra 5,000 are at levels 1 and 2 (one or two backends busy), so the
+run takes about a minute longer and is no heavier at its peak. Not verified until the next run: that the transaction
+pooler passes a ~200 KB message (a refusal would show as failed searches: not valid, nothing written).
