@@ -104,7 +104,7 @@ total. The other stop rules are in §9.
 
 ## 6. Menu costs against the owner's criterion (free estimate now, real tokens after the runs)
 
-`pnpm --filter @cellr/sommelier-eval run menu:cost` (`results/p8-menu-cost.json`, `owner` and `ordinary`). The
+`pnpm --filter @cellr/sommelier-eval run menu:cost` (free and deterministic; `--json <file>` writes every cell, `owner` and `ordinary`; not committed, the totals are in `P8_RESULTS_TEMPLATE.md`). The
 criterion (owner decision 2026-11-25; the factor 1.5 is provisional): a menu question of up to eight courses makes **one** model call, and its
 worst-case cost (the app's high estimate: the full output allowance, both attempts) is at most **1.5 ×** the
 worst-case cost of one ordinary V1 answer (v6, no part) in the same cellar and conversation. Measured through the
