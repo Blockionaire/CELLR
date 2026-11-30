@@ -33,13 +33,16 @@ nothing. The details are in the phase tables.
 5. **B3** register the provider; **B4** its rights with the evidence, scope `off`.
 6. **B5** the production environment and its secret; **B6** dry run, then the import (records, then ratings), then
    `verify-production-catalog.sql` (read-only, incl. anonymous access) all ok and a signed-in phone search that shows
-   nothing external yet; delete the secret.
+   nothing external yet; keep the secret for B6.5.
 7. **B7** links reviewed in batches (only `verified` links connect a household's wine to a record).
-8. **C1** `catalog_ratings`, **C2** `sources_panel` (phone checks), **C3** the source made public (everyone at once,
-   decision D1), **C4** `wine_search`; `CELLR_FEATURES` cumulative, a redeploy after each change. C5 (scan) and C6–C7
-   (community) are not part of milestone 1.
-9. **Phase D** 72 hours of watching against the stop rule; switching the source off is the first undo. The release
-   record is filled in only after the 72 hours have actually passed.
+8. **B6.5 production acceptance, mandatory** (read-only, `production-catalog.yml` mode `acceptance`): the search the
+   app runs, on the real production data, over the X-Wines records while their scope is still off. Its release gate
+   (proposed, to be confirmed by the owner) must be met; **not met: no activation**. Then delete the secret.
+9. **C1** `catalog_ratings`, **C2** `sources_panel` (phone checks), **C3** the source made public (everyone at once,
+   decision D1), **C4** `wine_search`; `CELLR_FEATURES` cumulative, a redeploy after each change. Right after C3/C4
+   the HTTP check of B6.5 (a post-activation measurement). C5 (scan) and C6–C7 (community) are not part of milestone 1.
+10. **Phase D** 72 hours of watching against the stop rule; switching the source off is the first undo. The release
+    record is filled in only after the 72 hours have actually passed.
 
 ## Phase A: prerequisites (no production)
 
@@ -66,8 +69,9 @@ repository, so a later migration (the A2 hardening, for instance) waits until B6
 | B3   | **Register the provider:** `select public.catalog_provider_register('{"id":"xwines","name":"X-Wines dataset","homepage":"https://github.com/rogerioxavier/X-Wines"}');` (the import refuses an unknown provider)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The row exists with scope `off`                                                                 | Nothing is visible; to block imports too: `select public.admin_catalog_provider_disable('xwines', '<reason>', '<you>', true);` |
 | B4   | **Rights, with the evidence, scope still off** (logged): the payload below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | A row in the rights log; `verify-api-closed.sql` all ok                                         | `select public.admin_catalog_provider_disable('xwines', '<reason>', '<you>', true);` (blocked: no import, nothing shown)       |
 | B5   | **Production environment**, in this order: (a) `cellr-production-catalog` with you as required reviewer, `main` only, admin bypass off, and "prevent self-review" **off** (else you cannot approve your own run); (b) then the environment secret `PRODUCTION_DB_URL`: session pooler on port 5432, user `postgres.<ref>`, no query parameter except `sslmode`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Saved                                                                                           | Delete the secret                                                                                                              |
-| B6   | **Import**, `production-catalog.yml` from `main`, each run approved by you, with the inputs `confirm_project_ref` (the production ref) and `backup_checked_on` (the B1 day, today or yesterday in UTC): `preflight` → `dry-run` → `import` → `verify`. The **dry run** must show records: 100,646 to insert, 0 invalid; ratings: every unit as `no_record` (the records are not there yet; the run still exits 0, by design). The **import** then writes records first and ratings after, each refusing to finish unless it adds up. Then `verify-production-catalog.sql` (below) and, on a phone, signed in: search a known X-Wines wine name in "add a bottle": **no** X-Wines result (scope still off). Delete the secret afterwards; consider rotating the database password, which passed through the runner (the app does not use it, `BACKUP-RECOVERY.md` §6.4: your GO) | `verify` all PASS; every row of the SQL file ok; the phone search shows nothing external        | `admin_catalog_provider_disable('xwines', …)`; removing rows needs a reviewed migration                                        |
+| B6   | **Import**, `production-catalog.yml` from `main`, each run approved by you, with the inputs `confirm_project_ref` (the production ref) and `backup_checked_on` (the B1 day, today or yesterday in UTC): `preflight` → `dry-run` → `import` → `verify`. The **dry run** must show records: 100,646 to insert, 0 invalid; ratings: every unit as `no_record` (the records are not there yet; the run still exits 0, by design). The **import** then writes records first and ratings after, each refusing to finish unless it adds up. Then `verify-production-catalog.sql` (below) and, on a phone, signed in: search a known X-Wines wine name in "add a bottle": **no** X-Wines result (scope still off). Delete the secret after B6.5; consider rotating the database password, which passed through the runner (the app does not use it, `BACKUP-RECOVERY.md` §6.4: your GO) | `verify` all PASS; every row of the SQL file ok; the phone search shows nothing external        | `admin_catalog_provider_disable('xwines', …)`; removing rows needs a reviewed migration                                        |
 | B7   | **Links reviewed:** Admin → External sources, the `suggested` links in batches. Only `verified` links give a household's canonical wine the record's ratings and credit; a record is never a CELLR identity by itself. At least one verified link to a wine you can open is needed for R1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The queue decided, or a recorded decision to leave the rest suggested; one verified link for R1 | Each decision can be reversed in the same screen                                                                               |
+| B6.5 | **Production acceptance (mandatory, before C3)**, after B6 and B7 (B7's verified links change what is searched): `production-catalog.yml` from `main`, mode `acceptance`, approved by you, with `confirm_project_ref` and `backup_checked_on` as for B6. Read-only, at a quiet moment (about 15 minutes, a few of them at full database CPU). What it does, the criteria and the HTTP check: "B6.5 in detail" below                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The run exits 0 (the measurement is valid) and prints `release gate (proposed): MET`            | Nothing to undo (nothing is written). **Not met: do not activate**; see "B6.5 in detail"                                       |
 
 **B4 payload** (the owner's SQL). The licence values are those the register records for the dataset (§1: CC0 1.0 in the
 repository's `LICENSE`; the authors' citation of the paper), the evidence line is §1b's, verbatim. If A3 changes any of
@@ -98,21 +102,87 @@ run and the last one declared these totals; no rater column; runs hold counts on
 scope still `off`; no catalogue, rating or review function and no catalogue or community table reachable by anonymous callers (sign-in is required for every read); verified links unchanged (compare the two runs). The number of CELLR wines may change with normal use
 during the import: compare it only as a sanity check.
 
+## B6.5 in detail: production acceptance (mandatory, before C3)
+
+**Why.** The owner made it mandatory: staging is not production (other data, another load), so the search the app runs
+is measured once on production itself, on the real data, before anyone can see the source. Until C3 the X-Wines
+provider is in scope `off`, so people's search cannot return its records and the staging ladder's pilot search refuses
+production. The acceptance therefore measures **the same search code** the app runs, `private.catalog_search_impl`
+(migration 0055), with the scopes `array['off']`: the records of providers that are still off are candidates exactly as
+public ones will be after C3 (the scope is the only difference; rights checks apply to public providers only), and a
+record with a verified link is hidden behind its wine the same way. No API role can call it; the tools call it as the
+database's owner role, as the SECURITY DEFINER wrappers do. `PERF-LADDER.md` §9 has the details.
+
+**Run it.** Actions → _Production catalogue (manual)_ → Run workflow on `main`: `mode` **acceptance**,
+`confirm_project_ref` the production ref, `backup_checked_on` the day you checked the latest backup (today or yesterday,
+UTC). Approve the run (environment `cellr-production-catalog`). Only the wines file is downloaded (the benchmark's
+coverage), never the ratings. In order, all read-only (every connection through `production.ts`):
+
+1. The preflight (`--phase before`): production, the migration history equals the repository, the rights recorded.
+2. The state (`acceptance.ts state`): `verify-api-closed.sql` and `verify-production-catalog.sql` every row ok; X-Wines
+   scope `off`; a signed-in person's search for one of its own records finds none of them, while the hidden path finds
+   it (so the "none" means something); the provider's records, rating units, runs and every provider's scope.
+3. The correctness check: `benchmark.ts` (the 247 queries of `eval/catalog/benchmark.json`) through the hidden path,
+   without a household (so no person's wine can be in a result): hits and misses of the expected records, and the wrong
+   matches (a provider row marked verified, rows against the filter, a near twin offered first, duplicate rows).
+4. The ladder (`ladder.ts --path hidden`): 1, 2, 4, 8 and 16 concurrent searches, limit 20, the app's query mix, real
+   households read-only, every search in a read-only transaction, through the same project's transaction pooler.
+5. The state again: every check again, and the state must be identical to step 2.
+6. The verdict (`acceptance.ts verdict`): the exit code follows the measurement's validity (every search answered, the
+   concurrency reached in PostgreSQL, no other load, the benchmark answered, both states passing and identical). The
+   gate is printed criterion by criterion and as `release gate (proposed): MET|NOT MET`; it does not decide the exit
+   code.
+
+The log holds counts, timings and check names only: no household or user id, no query, no result row, no record name.
+Every work file is removed at the end; no artifact is uploaded.
+
+**Pass criteria (the release gate, PROPOSED, to be confirmed by the owner as a release decision).** All on the real
+production data, the run valid:
+
+| Criterion               | Proposed                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| Latency                 | SQL p95 under 250 ms at 4 concurrent searches                                                |
+| 8 concurrent            | measured (valid) and reported                                                                |
+| No failed search        | 0 errors in the ladder (warm-up included) and the benchmark                                  |
+| No wrong matches        | 0 provider rows marked verified, 0 rows against the filter, no near twin first, no duplicate |
+| No unauthorised results | scope off and a person sees nothing of X-Wines, before and after; the state unchanged        |
+| Representative          | production, the real X-Wines records, the app's search code (`target: production`)           |
+| Growth target (perf16)  | 16 concurrent under 250 ms: unchanged, **reported only**                                     |
+
+Benchmark hits are reported for comparison with staging (Sprint 004C: right record first in 77, top 3 in 84, top 8 in
+92 of the 95 queries of the 004A set; all positives 129 / 139 / 147 of 151). A lower number on production is a finding
+to explain before C3, not a pass or fail by itself.
+
+**Not met: do not activate.** C3 waits. Investigate the cheapest fix first (the query or the index, the batch of
+records, the pending list of the trigram index, a quiet-hour rerun if other load showed), and put the compute or
+optimisation decision to the owner with its cost; then run B6.5 again. A run that is not valid (exit 1) says nothing:
+find why, then run it again.
+
+**HTTP response time: a post-activation measurement.** The ladder measures SQL only, and before C3 the endpoint cannot
+return X-Wines results, so the full HTTP time of `/api/v1/catalog/search` (sign-in, the app server, the network) can only
+be measured once the source is public. `route.ts` sets no `Server-Timing` header; Vercel's observability (the route's
+p95 and p99) and its runtime logs are the source. **Right after C3** (and again after C4), at the quiet moment of C3:
+on a phone and a desktop, signed in, type about ten known X-Wines names in "add a bottle" (each sends several prefix
+searches), then read the route's p95 over those minutes in Vercel → Observability (production). **Stop rule: over the
+limit (proposed: the Phase D limit, p95 300 ms), the source off at once** (`admin_catalog_provider_disable`, seconds),
+then investigate. This is measured with the source already visible to everyone (D1), for a few minutes: the owner
+decides whether that is acceptable.
+
 ## B1 in detail: backup and a separate restore test (milestone 1)
 
 Mandatory before B2 (owner, 2026-11-28). Every step is the owner's, on the owner's machine or the owner's SQL editor;
 nothing here is run by Claude against production. The procedures are those of `docs/BACKUP-RECOVERY.md`, rehearsed on
 every pull request with synthetic data (`scripts/db-backup/rehearse-restore.sh`, CI job _Backup & recovery_).
 
-| #    | Step                                                                                                                                                                                                                                                                                                          | Done when                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| B1.1 | **The hosted backups.** Supabase → Database → Backups → _Scheduled backups_ (`BACKUP-RECOVERY.md` §6.1): the newest completed backup is less than 24 hours old, and there is one for each of the last days the plan keeps (Pro: 7). Note its time                                                             | Newest backup time noted; no gap in the daily series              |
-| B1.2 | **Storage backup** (`BACKUP-RECOVERY.md` §4, checklist §9 G1–G8): `RESULT: VERIFIED`, encrypted archive checked, key revoked                                                                                                                                                                                  | Backup id and archive SHA-256 noted                               |
-| B1.3 | **Full logical export** (§6.4): the six files (`roles`, `schema`, `data`, `platform-objects`, `history_schema`, `history_data`), `SHA256SUMS`, encrypted with `age`, outside the repository and any synced folder. It holds personal data and password hashes                                                 | Folder name, the dump's SHA256SUMS hash and the export time noted |
-| B1.4 | **Restore into a separate database** (§6.6): an empty local Supabase stack on the owner's machine (never production, never a shared project), with `pre-restore.sql` first, then the files in the documented order                                                                                            | The restore command ends without an error                         |
-| B1.5 | **Compare** (read-only on both sides): `compare.sh` on the two fingerprints says `RESULT: equivalent` (schema, functions, grants, policies); the row count of every table equal; `supabase_migrations` the same list; `cron.job` has both jobs; referential integrity checked with the query below (all zero) | All four equal; integrity query returns no row                    |
-| B1.6 | **The recovery plan noted** in the release record: the recovery point and time below, which backup would be used, who decides                                                                                                                                                                                 | Written down                                                      |
-| B1.7 | **Delete the restored copy** (`supabase stop --no-backup`, remove its folder): it holds personal data. Keep only the encrypted export                                                                                                                                                                         | Done                                                              |
+| #    | Step                                                                                                                                                                                                                                                                                                                        | Done when                                                         |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| B1.1 | **The hosted backups.** Supabase → Database → Backups → _Scheduled backups_ (`BACKUP-RECOVERY.md` §6.1): the newest completed backup is less than 24 hours old, and there is one for each of the last days the plan keeps (Pro: 7). Note its time                                                                           | Newest backup time noted; no gap in the daily series              |
+| B1.2 | **Storage backup** (`BACKUP-RECOVERY.md` §4, checklist §9 G1–G8): `RESULT: VERIFIED`, encrypted archive checked, key revoked                                                                                                                                                                                                | Backup id and archive SHA-256 noted                               |
+| B1.3 | **Full logical export** (§6.4): the six files (`roles`, `schema`, `data`, `platform-objects`, `history_schema`, `history_data`), `SHA256SUMS`, encrypted with `age`, outside the repository and any synced folder. It holds personal data and password hashes                                                               | Folder name, the dump's SHA256SUMS hash and the export time noted |
+| B1.4 | **Restore into a separate database** (§6.6): an empty local Supabase stack on the owner's machine (never production, never a shared project), with `pre-restore.sql` first, then the files in the documented order                                                                                                          | The restore command ends without an error                         |
+| B1.5 | **Compare** (read-only on both sides): `compare.sh` on the two fingerprints says `RESULT: equivalent` (schema, functions, grants, policies); the row count of every table equal; `supabase_migrations` the same list; `cron.job` the same jobs as the source; referential integrity checked with the query below (all zero) | All four equal; integrity query returns no row                    |
+| B1.6 | **The recovery plan noted** in the release record: the recovery point and time below, which backup would be used, who decides                                                                                                                                                                                               | Written down                                                      |
+| B1.7 | **Delete the restored copy** (`supabase stop --no-backup`, remove its folder): it holds personal data. Keep only the encrypted export                                                                                                                                                                                       | Done                                                              |
 
 **Referential integrity of the restore** (read-only, on the restored database; every foreign key checked, so no
 table list to keep up to date). It must return no row:
@@ -240,7 +310,9 @@ result say nothing about production); A3 merged; CI green on `main`; B1 in detai
 no open P1/P2 review finding.
 
 **Milestone 1 may go live (C3) only when all hold:** B0–B7 done, with no migration merged between B2 and B6; `verify-production-catalog.sql` all ok after the
-import (scope still off); `verify-api-closed.sql` all ok; C1 and C2 accepted on a phone. `scan_resolver` (C5) is not part of this gate: it follows only when real labels are validated.
+import (scope still off); `verify-api-closed.sql` all ok; **B6.5 done: a valid run (exit 0) with
+`release gate (proposed): MET`**, against the gate as the owner confirmed it (until confirmed, the proposal above), the
+run id recorded; C1 and C2 accepted on a phone. After C3 the HTTP check of B6.5, with its stop rule. `scan_resolver` (C5) is not part of this gate: it follows only when real labels are validated.
 
 **Milestone 2 may open (C7) only when all hold:** A2 merged; C6 done (moderation answers); `verify-api-closed.sql` all ok
 with the community still closed; a moderator available during the first 72 hours.
@@ -257,6 +329,8 @@ with the community still closed; a moderator available during the first 72 hours
 | Migration list after B2                                            |       |
 | Rights log row (B4): date, actor, evidence line                    |       |
 | Import runs (B6): ids, counts                                      |       |
+| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16          |       |
+| HTTP check after C3 / C4: route p95, time window                   |       |
 | Each C step: date, GO, phone acceptance (model, iOS, screenshots)  |       |
 | 72-hour watch: incidents, decisions                                |       |
 
@@ -271,7 +345,9 @@ with the community still closed; a moderator available during the first 72 hours
   - the database says it is production.
 
   Every other tool still refuses production. The URL may carry no query parameter but `sslmode`, and through the
-  pooler only port 5432.
+  pooler only port 5432. The one exception, after every check on that URL: the acceptance's search connections (B6.5,
+  read-only transactions only) use the same project's transaction pooler (6543), because 16 concurrent searches need
+  more clients than the session pooler allows.
 
 - **Imports**:
   - The records import is idempotent; a run withdraws what a complete file no longer has.
@@ -296,6 +372,7 @@ with the community still closed; a moderator available during the first 72 hours
 | People's search at 16 concurrent searches | Staging (`perf16`)      | **Growth target**, not met on Micro: SQL p95 2,079 ms before 0055, 1,648 ms after (run 46166107062); kept unchanged (owner, 2026-11-28)                                                                                      |
 | Search CPU after 0055                     | Local, 2 cores          | 41–56% less execution per search, identical results (`PERF-OPTIMISATION.md`)                                                                                                                                                 |
 | Search at 1/2/4/8/16 concurrent           | Staging (`perf-ladder`) | Run 46202256528 on Micro: SQL p95 96 / 131 / **270** / **533** ms at 1 / 2 / 4 / 8; proposal (under 250 at 4) not met on staging; production estimate ~240–250 at 4 (`PERF-LADDER.md` §5a); the gate is the owner's decision |
+| Search at 1/2/4/8/16 concurrent           | Production (B6.5)       | Not run yet: mandatory before C3; `production-catalog.yml` mode `acceptance` (hidden path, `PERF-LADDER.md` §9)                                                                                                              |
 | Requests per typed name                   | App                     | Debounce 350 ms (#155); a cancelled search runs no SQL where the platform cancels it (#154)                                                                                                                                  |
 
 ### perf16: how concurrency is measured, and what passes

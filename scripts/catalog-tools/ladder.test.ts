@@ -473,6 +473,38 @@ describe("messages: one read-only transaction each", () => {
       }),
     ).toThrow(/member/);
   });
+  it("the hidden path: the implementation with the scopes array['off'], as the owner role, read-only", () => {
+    const sql = messageSql(
+      [
+        { q: "l'ermita", type: null, country: null, household: h },
+        { q: "cha", type: null, country: null, household: h },
+      ],
+      { ...O, path: "hidden", transactionTimeoutMs: 120000 },
+    );
+    expect(
+      sql.startsWith(
+        "begin transaction read only; set local role none; set local statement_timeout = 15000; set local transaction_timeout = 120000",
+      ),
+    ).toBe(true);
+    expect(sql.endsWith("; commit")).toBe(true);
+    // no person's claims: the implementation is not a person's search
+    expect(sql).toContain("set_config('request.jwt.claims', '', true)");
+    expect(sql).toContain(
+      "from private.catalog_search_impl('cccccccc-0000-0000-0000-000000000001'::uuid, 'l''ermita', null, null, null, 20, array['off'])",
+    );
+    expect(sql.match(/array\['off'\]\)/g)).toHaveLength(2);
+    expect(sql).not.toMatch(/'public'|'pilot'|catalog_search_pilot|public\.catalog_search\(/);
+    expect(isReadOnlyText(sql)).toBe(true);
+    expect(sql).not.toMatch(
+      /\b(insert|update|delete|merge|create|alter|drop|truncate|grant|admin_)\b/i,
+    );
+    // the other paths are unchanged: no scopes argument
+    expect(
+      messageSql([{ q: "cha", type: null, country: null, household: h }], { ...O, path: "pilot" }),
+    ).toContain(
+      "public.catalog_search_pilot('cccccccc-0000-0000-0000-000000000001'::uuid, 'cha', null, null, null, 20); ",
+    );
+  });
   it("refuses anything but a uuid as a household", () => {
     expect(() =>
       messageSql([{ q: "x", type: null, country: null, household: "1; drop table x" }], {
@@ -524,6 +556,37 @@ describe("the read-only guard", () => {
       "commit",
       "select 1; delete from public.wines",
       "select pg_terminate_backend(1)",
+    ])
+      expect(() => assertReadStatement(bad), bad).toThrow(/read-only guard/);
+    // the implementation: only as the hidden path calls it, with the scopes array['off'] and nothing else
+    const impl = (scopes: string) =>
+      `select count(*)::int as n from private.catalog_search_impl('x'::uuid, 'a', null, null, null, 20, ${scopes})`;
+    expect(() => assertReadStatement(impl("array['off']"))).not.toThrow();
+    for (const bad of [
+      "array['public']",
+      "array['pilot', 'public']",
+      "array['off', 'public']",
+      "array['pilot']",
+      "null",
+    ])
+      expect(() => assertReadStatement(impl(bad)), bad).toThrow(/read-only guard/);
+    expect(() =>
+      assertReadStatement(
+        "select count(*)::int as n from private.catalog_search_impl('x'::uuid, ', array[''off''])', null, null, null, 20, array['public'])",
+      ),
+    ).toThrow(/read-only guard/);
+    // a second call with other scopes before the hidden one is refused too (review of #158)
+    expect(() =>
+      assertReadStatement(
+        "select count(*) from private.catalog_search_impl('x'::uuid, 'a', null, null, null, 20, array['public']), private.catalog_search_impl('x'::uuid, 'a', null, null, null, 20, array['off'])",
+      ),
+    ).toThrow(/read-only guard/);
+    expect(() => assertReadStatement("set local role none")).not.toThrow();
+    for (const bad of [
+      "set local role postgres",
+      "set role none",
+      "reset role",
+      "set local role anon",
     ])
       expect(() => assertReadStatement(bad), bad).toThrow(/read-only guard/);
     // a word inside a wine's name is text, not SQL

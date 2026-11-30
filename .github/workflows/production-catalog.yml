@@ -1,7 +1,8 @@
 # Ratings sprint, PR 4: the PRODUCTION catalogue import (X-Wines records and rating aggregates). Started by hand only,
 # on the reviewed main, inside the `cellr-production-catalog` GitHub Environment, whose required reviewer (the
 # owner) approves every run and which alone holds the production database URL. It never changes a provider's rights,
-# scope or the app's feature switches: those are the owner's own steps (docs/sprints/ratings/ACTIVATION.md).
+# scope or the app's feature switches: those are the owner's own steps (docs/sprints/ratings/ACTIVATION.md). Mode
+# `acceptance` is the read-only production acceptance after the import and before the source is made public (B6.5).
 # The repository is public, so its Actions logs are too: logs carry pass/fail and the provider's catalogue counts
 # only, never anything about people, and no artifact is uploaded.
 name: Production catalogue (manual)
@@ -10,10 +11,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "preflight = read-only checks; dry-run = classify the files, write nothing; import = records then ratings (each refuses to finish unless it adds up); verify = read-only counts after the import"
+        description: "preflight = read-only checks; dry-run = classify the files, write nothing; import = records then ratings (each refuses to finish unless it adds up); verify = read-only counts after the import; acceptance = read-only production acceptance before C3 (ACTIVATION.md B6.5: state, benchmark and search at 1-16 concurrent over the records while their scope is off)"
         required: true
         type: choice
-        options: [preflight, dry-run, import, verify]
+        options: [preflight, dry-run, import, verify, acceptance]
         default: preflight
       confirm_project_ref:
         description: "Type the production project ref to confirm"
@@ -56,7 +57,7 @@ jobs:
           set -euo pipefail
           [ -n "$PRODUCTION_DB_URL" ] || { echo "no PRODUCTION_DB_URL secret in the cellr-production-catalog environment"; exit 1; }
           [ "$CONFIRM_REF" = "$PRODUCTION_REF" ] || { echo "the typed ref is not the production project"; exit 1; }
-          case "$MODE" in preflight|dry-run|import|verify) ;; *) echo "unknown mode"; exit 1;; esac
+          case "$MODE" in preflight|dry-run|import|verify|acceptance) ;; *) echo "unknown mode"; exit 1;; esac
           PW=$(node -e 'try{process.stdout.write(decodeURIComponent(new URL(process.env.PRODUCTION_DB_URL).password))}catch{}')
           if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
           echo "::add-mask::$PRODUCTION_DB_URL"
@@ -77,6 +78,8 @@ jobs:
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/XWines_Full_100K_wines.csv" \
             "https://drive.usercontent.google.com/download?id=1uEEipmKNxdiKUAhjH-K14JOSQ2BLRFss&export=download&confirm=t"
           echo "$XW_SHA  $RUNNER_TEMP/XWines_Full_100K_wines.csv" | sha256sum -c --quiet
+          # the acceptance reads only the wines file (the benchmark's coverage), never the ratings
+          if [ "$MODE" = acceptance ]; then echo "wines file verified"; exit 0; fi
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/XWines_Full_21M_ratings.zip" \
             "https://drive.usercontent.google.com/download?id=1tI-3XOoD4w_hYMGgj6OXU3EUI8xMQgj2&export=download&confirm=t"
           echo "$RT_ZIP_SHA  $RUNNER_TEMP/XWines_Full_21M_ratings.zip" | sha256sum -c --quiet
