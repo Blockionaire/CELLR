@@ -303,14 +303,40 @@ describe("ladder.ts run with stub connections", { timeout: 60_000 }, () => {
     a[a.indexOf("--db") + 1] = "env:CELLR_TEST_NO_SUCH_URL";
     await expect(main(a, { flushWaitMs: 0 })).rejects.toThrow(/refusing production/);
   });
+  it("a fixed --batch is 1 to 600 too, and --max-batch is refused beside it (it limits --batch auto only)", async () => {
+    for (const extra of [
+      ["--batch", "601"],
+      ["--batch", "0"],
+      ["--batch", "100", "--max-batch", "600"],
+    ]) {
+      const s = stubs();
+      await expect(main(argv(extra).argv, s.deps)).rejects.toThrow(/--batch|--max-batch/);
+      expect(s.search).toHaveLength(0);
+    }
+  });
   it("--max-batch: a whole number from 1 to 600, refused before any connection; 600 is accepted", async () => {
     for (const bad of ["0", "601", "1.5", "x"]) {
       const s = stubs();
-      await expect(main(argv(["--max-batch", bad]).argv, s.deps)).rejects.toThrow(/--max-batch/);
+      await expect(
+        main(argv(["--batch", "auto", "--max-batch", bad]).argv, s.deps),
+      ).rejects.toThrow(/--max-batch/);
       expect(s.search).toHaveLength(0);
     }
     const s = stubs();
-    const a = argv(["--levels", "1", "--searches", "600", "--warmup", "20", "--max-batch", "600"]);
+    const a = argv([
+      ...[
+        "--levels",
+        "1",
+        "--searches",
+        "600",
+        "--warmup",
+        "20",
+        "--batch",
+        "auto",
+        "--max-batch",
+        "600",
+      ],
+    ]);
     expect(await main(a.argv, s.deps)).toBe(0);
   });
   it("a valid measurement exits 0 (enough searches, N executing, no other load)", async () => {

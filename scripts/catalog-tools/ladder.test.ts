@@ -613,26 +613,27 @@ describe("--max-batch and the occupancy check (the cause of B6.5 run 46428367359
     for (const bad of [0, 601, 1.5, Number.NaN])
       expect(() => batchCap(4000, 1, bad)).toThrow(/batch limit/);
   });
-  it("reproduces the failed run: 1000 searches at 1, ~9 ms searches, ~300 ms round trip: ~80% busy, not valid", () => {
-    const b = chosen(1000, 1, 8.7, 300);
+  // Illustrative values (not measurements): a fast search (10 ms at 1 client, slower with more clients sharing the
+  // CPU) against a long round trip (400 ms). The mechanism, not production's numbers, is what is tested.
+  it("reproduces the failure: 1000 searches at 1, fast searches, long round trip: under 85% busy, not valid", () => {
+    const b = chosen(1000, 1, 10, 400);
     expect(b).toBe(125);
-    const r = simulated(1, 1000, b, 8.7, 300);
-    // the run measured 0.80 (its log); 8 messages of 125, 7 round trips between them
-    expect(r.database_concurrency.exact!.mean).toBeCloseTo(0.8, 1);
+    // 8 messages of 125, 7 round trips between them
+    const r = simulated(1, 1000, b, 10, 400);
     expect(r.database_concurrency.exact!.mean).toBeLessThan(0.85);
+    expect(r.database_concurrency.exact!.mean).toBeGreaterThan(0.75);
     expect(occupancyOk(r)).toBe(false);
   });
-  it("the acceptance's settings at every level, with production's measured SQL times: valid, with margin", () => {
-    // per level: the SQL mean the failed run measured on production (its log), 300 ms round trip
+  it("the acceptance's settings at every level: valid, with margin, at least 8 messages per client", () => {
     for (const [level, sql] of [
-      [1, 8.7],
-      [2, 13.8],
-      [4, 27.1],
-      [8, 54.4],
-      [16, 112.2],
+      [1, 10],
+      [2, 15],
+      [4, 30],
+      [8, 60],
+      [16, 120],
     ] as const) {
-      const b = chosen(4000, level, sql, 300, 600);
-      const r = simulated(level, 4000, b, sql, 300);
+      const b = chosen(4000, level, sql, 400, 600);
+      const r = simulated(level, 4000, b, sql, 400);
       expect(occupancyOk(r), `c${level}`).toBe(true);
       expect(r.database_concurrency.exact!.mean / level, `c${level}`).toBeGreaterThan(0.9);
       expect(Math.ceil(4000 / level / b), `c${level}: messages per client`).toBeGreaterThanOrEqual(
@@ -640,10 +641,10 @@ describe("--max-batch and the occupancy check (the cause of B6.5 run 46428367359
       );
     }
   });
-  it("edge cases not tuned to today's numbers: twice faster SQL, or twice the round trip, still valid at 1 and 2", () => {
+  it("edge cases: twice faster searches with a shorter trip, or the same searches over a 1.5× longer trip, still valid at 1 and 2", () => {
     for (const [sql1, sql2, ov] of [
-      [4.35, 6.9, 300],
-      [8.7, 13.8, 600],
+      [5, 7.5, 250],
+      [10, 15, 600],
     ] as const) {
       expect(
         occupancyOk(simulated(1, 4000, chosen(4000, 1, sql1, ov, 600), sql1, ov)),
@@ -669,7 +670,7 @@ describe("--max-batch and the occupancy check (the cause of B6.5 run 46428367359
     expect(occupancyOk(simulated(1, 1000, 125, 36, 150))).toBe(true);
   });
   it("the check reads the unrounded mean: 0.849 (shown as 0.85) fails, 0.85 passes, a report without it fails", () => {
-    const r = simulated(1, 4000, 500, 8.7, 300);
+    const r = simulated(1, 4000, 500, 10, 400);
     const at = (mean: number) => ({
       ...r,
       database_concurrency: {

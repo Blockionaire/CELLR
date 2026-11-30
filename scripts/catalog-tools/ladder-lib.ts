@@ -335,14 +335,9 @@ export function buildMix(input: MixInput): Mix {
 }
 
 /**
- * --batch auto: how many searches per message, so that between two messages (the round trip at the client) each
- * backend is idle at most `idle` (2%) of the time: batch × sql ≥ overhead × (1 − idle) / idle. From the warm-up's
- * median overhead per message and mean SQL time per search; 1 to `cap`. Pure.
- */
-/**
  * The most searches one message may carry. 200 is the default (staging: unchanged); the production acceptance asks
- * for more with --max-batch, up to MAX_BATCH_LIMIT, because there a search takes ~9 ms against a ~300 ms round trip
- * and 200 cannot keep one backend 85% busy (run 46428367359; PERF-LADDER.md §9a). A message of 600 searches is ~600
+ * for more with --max-batch, up to MAX_BATCH_LIMIT, because when a search is fast against the runner's round trip a
+ * batch of 200 cannot keep one backend 85% busy at level 1 (PERF-LADDER.md §9a). A message of 600 searches is ~600
  * short statements in one read-only transaction: seconds, far inside the statement and message timeouts.
  */
 export const MAX_BATCH_DEFAULT = 200;
@@ -358,11 +353,16 @@ export function batchCap(measured: number, level: number, maxBatch = MAX_BATCH_D
   return Math.max(1, Math.min(maxBatch, Math.floor(measured / (8 * level))));
 }
 
+/**
+ * --batch auto: how many searches per message, so that between two messages (the round trip at the client) each
+ * backend is idle at most `idle` (2%) of the time: batch × sql ≥ overhead × (1 − idle) / idle. From the warm-up's
+ * median overhead per message and mean SQL time per search; 1 to `cap`. Pure.
+ */
 export function autoBatch(
   overheadsMs: readonly number[],
   sqlMs: readonly number[],
   idle = 0.02,
-  cap = 200,
+  cap = MAX_BATCH_DEFAULT,
 ): number {
   const o = [...overheadsMs].filter(Number.isFinite).sort((a, b) => a - b);
   const s = sqlMs.filter(Number.isFinite);
@@ -631,7 +631,11 @@ export function measurementChecks(r: Judged, c: MeasureCriteria = MEASURE): Chec
       fin(dc.exact.mean) &&
       dc.exact.mean >= c.minMeanShare * L,
     dc
-      ? `peak ${dc.peak}, median ${dc.median}, mean ${dc.mean}, at ${L}: ${Math.round(dc.steady_share_at_target * 100)}% of the steady state, ${dc.backends} backends`
+      ? `peak ${dc.peak}, median ${dc.median}, mean ${
+          dc.exact
+            ? dc.exact.mean.toFixed(3)
+            : `${dc.mean} (report predates unrounded values: re-run)`
+        }, at ${L}: ${Math.round(dc.steady_share_at_target * 100)}% of the steady state, ${dc.backends} backends`
       : "not measured",
   );
   const s = r.activity_sampler;

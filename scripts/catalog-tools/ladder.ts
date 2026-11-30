@@ -210,14 +210,23 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   if (searches.length !== levels.length) throw new Error("--searches needs one number per level");
   const warmup = Number(str(args, "warmup", "150"));
   const batchArg = str(args, "batch", "auto");
-  if (batchArg !== "auto" && !(Number.isInteger(Number(batchArg)) && Number(batchArg) >= 1))
-    throw new Error("--batch auto|<searches per message>");
+  if (
+    batchArg !== "auto" &&
+    !(
+      Number.isInteger(Number(batchArg)) &&
+      Number(batchArg) >= 1 &&
+      Number(batchArg) <= MAX_BATCH_LIMIT
+    )
+  )
+    throw new Error(`--batch auto|<searches per message, 1 to ${MAX_BATCH_LIMIT}>`);
   if (batchArg === "auto" && warmup < 10)
     throw new Error("--batch auto needs a warm-up of at least 10");
   // the most searches per message for --batch auto (ladder-lib.ts batchCap); 200 unless asked (the acceptance: 600)
   const maxBatch = Number(str(args, "max-batch", String(MAX_BATCH_DEFAULT)));
   if (!Number.isInteger(maxBatch) || maxBatch < 1 || maxBatch > MAX_BATCH_LIMIT)
     throw new Error(`--max-batch is a whole number from 1 to ${MAX_BATCH_LIMIT}`);
+  if (typeof args["max-batch"] === "string" && batchArg !== "auto")
+    throw new Error("--max-batch limits --batch auto only; with a fixed --batch leave it out");
   const timeoutMs = Number(str(args, "timeout-ms", "15000"));
   const messageTimeoutMs = Number(str(args, "message-timeout-ms", "120000"));
   if (!Number.isInteger(messageTimeoutMs) || messageTimeoutMs < 1000)

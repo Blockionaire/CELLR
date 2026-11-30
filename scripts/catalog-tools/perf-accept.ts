@@ -282,7 +282,11 @@ export function judgePerf(r: PerfReport, a: typeof ACCEPT = ACCEPT): Check[] {
       fin(dc.exact.steady_share_at_target) &&
       dc.exact.steady_share_at_target >= a.min_steady_share_at_target,
     dc
-      ? `peak ${dc.peak}, median ${dc.median}, mean ${dc.mean}, at ≥${dc.target}: ${Math.round((dc.steady_share_at_target ?? NaN) * 100)}% of the steady state (${Math.round(dc.share_at_target * 100)}% of all ${Math.round(dc.window_ms)} ms)`
+      ? `peak ${dc.peak}, median ${dc.median}, mean ${dc.mean}, at ≥${dc.target}: ${
+          dc.exact
+            ? `${(dc.exact.steady_share_at_target * 100).toFixed(1)}%`
+            : `${Math.round((dc.steady_share_at_target ?? NaN) * 100)}% (report predates unrounded values: re-run)`
+        } of the steady state (${Math.round(dc.share_at_target * 100)}% of all ${Math.round(dc.window_ms)} ms)`
       : "not measured",
   );
   // a sanity guard only (pids over the whole run say nothing about simultaneity; the peak and the share do)
