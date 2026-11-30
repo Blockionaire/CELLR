@@ -21,3 +21,8 @@ export function logError(event: string, error: unknown, fields: Fields = {}): vo
 export function logWarn(event: string, fields: Fields = {}): void {
   console.warn(JSON.stringify({ level: "warn", event, ...fields }));
 }
+
+/** For a few deliberate, low-volume lines an owner watches (e.g. one per Sommelier answer while a V1+ part is on). */
+export function logInfo(event: string, fields: Fields = {}): void {
+  console.info(JSON.stringify({ level: "info", event, ...fields }));
+}

@@ -49,6 +49,8 @@ import type { SommelierIntelligence } from "@/server/sommelier/intelligence";
 import { isFactQuestion, type SommelierFallback } from "@/server/sommelier/parts/fallback";
 import { seeCardWords } from "@/server/sommelier/parts/serving-words";
 import { cardOnlyWords } from "@/server/sommelier/parts/check-words";
+import { sommelierAnswerLog } from "@/server/sommelier/parts/answer-log";
+import { logInfo } from "@/server/log";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
 import {
   parseSommelier,
@@ -663,7 +665,21 @@ export function createSommelierService(deps: SommelierDeps) {
         profiles: new Map(),
         asked: new Set(),
       };
-      return finish(await v1.ask(request, observe, seen), request, seen);
+      const started = performance.now();
+      const answer = await finish(await v1.ask(request, observe, seen), request, seen);
+      // With a V1+ part on, one line of codes and counts for the owner to watch it by (parts/answer-log.ts).
+      // Nothing with no part on: V1 is unchanged, and so is its log.
+      if (deps.parts && deps.parts.on.size > 0)
+        logInfo("sommelier_answer", {
+          ...sommelierAnswerLog(
+            deps.parts,
+            request.mode === "tonight" ? "tonight" : "chat",
+            answer,
+            seen.engines,
+            performance.now() - started,
+          ),
+        });
+      return answer;
     },
   };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildTasteProfile,
   DomainError,
@@ -1860,4 +1860,83 @@ describe("Sommelier V1+ `menu` with `annotate` and `quantities` (and `check`)", 
         expect(result.text).toBe("From Bollinger Special Cuvée to port.");
       }
     });
+});
+
+describe("Sommelier V1+ monitoring: one line of codes per answer while a part is on", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const lines = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls
+      .map((c) => JSON.parse(String(c[0])) as Record<string, unknown>)
+      .filter((l) => l.event === "sommelier_answer");
+
+  for (const [name, parts] of [
+    ["absent", undefined],
+    ["empty", parseSommelierParts("")],
+    ["only unknown names", parseSommelierParts("all,bogus")],
+  ] as const)
+    it(`writes nothing with no part on (${name}): V1's log is unchanged`, async () => {
+      const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+      const { service } = setup(parts ? { parts } : {});
+      await service.ask(ask("What goes with roast lamb?"));
+      expect(lines(spy)).toEqual([]);
+    });
+
+  it("writes exactly one line per answer, with codes, counts and timings only", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { service } = setup({
+      parts: parseSommelierParts("check,annotate,quantities,menu,fallback"),
+    });
+    await service.ask(ask("What goes with roast lamb for 6 people?"));
+    await service.ask({ ...ask("Wat past bij een biefstuk?"), mode: "tonight" });
+    const written = lines(spy);
+    expect(written).toHaveLength(2);
+    expect(Object.keys(written[0]!).sort()).toEqual(
+      [
+        "level",
+        "event",
+        "parts",
+        "mode",
+        "source",
+        "reason",
+        "basic",
+        "check",
+        "checkCodes",
+        "serving",
+        "annotations",
+        "quantity",
+        "menuCourses",
+        "fallback",
+        "cards",
+        "ms",
+      ].sort(),
+    );
+    expect(written[0]).toMatchObject({
+      level: "info",
+      parts: "check,annotate,quantities,menu,fallback",
+      mode: "chat",
+      fallback: false,
+    });
+    expect(written[1]).toMatchObject({ mode: "tonight" });
+    for (const l of written)
+      for (const v of Object.values(l))
+        expect(["string", "number", "boolean"]).toContain(v === null ? "boolean" : typeof v);
+    // Never the question, a wine or an id.
+    const raw = spy.mock.calls.map((c) => String(c[0])).join("\n");
+    for (const secret of ["lamb", "biefstuk", "Margaux", "Pavillon", "Bollinger", "-0000-4000-"])
+      expect(raw).not.toContain(secret);
+  });
+
+  it("says when the model gave no answer and why", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { service } = setup({ parts: parseSommelierParts("check"), answer: "unavailable" });
+    await service.ask(ask("What goes with roast lamb?"));
+    expect(lines(spy)).toEqual([
+      expect.objectContaining({
+        parts: "check",
+        source: "basic",
+        reason: "ai-down",
+        fallback: false,
+      }),
+    ]);
+  });
 });

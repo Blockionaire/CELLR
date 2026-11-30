@@ -514,7 +514,11 @@ const components = [
       "Cellar, storage, Tonight, taste profile",
       "Wine profiles (annotate part)",
     ],
-    outputs: ["Structured answer", "AI usage records"],
+    outputs: [
+      "Structured answer",
+      "AI usage records",
+      "One `sommelier_answer` log line per answer while a V1+ part is on (codes, counts, timings; parts/answer-log.ts)",
+    ],
     sources: [
       W + "server/sommelier/service.ts",
       W + "server/sommelier/intelligence.ts",
@@ -779,7 +783,10 @@ const components = [
     responsibility:
       "One LLM provider for every task: picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
     inputs: ["Task, prompt, schema", "AI settings"],
-    outputs: ["Structured result + usage"],
+    outputs: [
+      "Structured result + usage",
+      "`ai_budget_unguarded` warning when a call was not guarded by the budget (task, cause, outcome; throttled)",
+    ],
     env: [
       "AI_BASE_URL",
       "AI_MODEL_CHAT",
@@ -804,6 +811,13 @@ const components = [
         title: "Budget, rate-limit and outage paths not verified on the deployment",
         detail:
           "Unit tests cover the paths; the real AI settings and fallback of the hosted deployment are not visible from the repository (architecture review P1).",
+      },
+      {
+        id: "R-AI-2",
+        severity: "medium",
+        title: "The budget fails open for the existing tasks",
+        detail:
+          "When the budget cannot be checked or none is configured, the five existing tasks (the sommelier included) go ahead, bounded only by each person's rate limit. Deliberate and unchanged; since 2026-11-29 such a call writes a throttled `ai_budget_unguarded` warning. Whether the hosted deployment sets AI_BUDGET_DAILY_USD and AI_BUDGET_MONTHLY_USD, and a hard limit at the provider, is not visible from the repository.",
       },
     ],
   },
@@ -922,7 +936,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured error log. Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and a few low-volume info lines an owner watches, ids and codes only). Feature switches fail closed.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -3024,7 +3038,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.14.1",
+  version: "1.15.0",
   reviewedOn: "2026-11-30",
   repository: "Blockionaire/CELLR",
   components,
