@@ -158,6 +158,12 @@ records, the pending list of the trigram index, a quiet-hour rerun if other load
 optimisation decision to the owner with its cost; then run B6.5 again. A run that is not valid (exit 1) says nothing:
 find why, then run it again.
 
+**Status (2026-11-30): B6.5 is not done.** The first run (46428367359) was **not valid**: one check failed, the
+occupancy at level 1, because the batch limit could not hide the runner's round trip when searches are this fast
+(`PERF-LADDER.md` §9a). Its numbers are indicative only and are not acceptance evidence. The measurement was fixed
+without changing any criterion; B6.5 needs a new, valid run, with the owner's GO, and B1.1 checked again for
+`backup_checked_on` (today or yesterday in UTC).
+
 **HTTP response time: a post-activation measurement.** The ladder measures SQL only, and before C3 the endpoint cannot
 return X-Wines results, so the full HTTP time of `/api/v1/catalog/search` (sign-in, the app server, the network) can only
 be measured once the source is public. `route.ts` sets no `Server-Timing` header; Vercel's observability (the route's
@@ -340,18 +346,18 @@ with the community still closed; a moderator available during the first 72 hours
 
 ## Release record (filled in at the close)
 
-| Field                                                              | Value |
-| ------------------------------------------------------------------ | ----- |
-| Dataset version, both SHA-256 checksums                            |       |
-| Staging runs (ratings-verify, pool-check, perf16): ids and results |       |
-| Production backup time (B1), dump checksum                         |       |
-| Migration list after B2                                            |       |
-| Rights log row (B4): date, actor, evidence line                    |       |
-| Import runs (B6): ids, counts                                      |       |
-| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16          |       |
-| HTTP check after C3 / C4: route p95, time window                   |       |
-| Each C step: date, GO, phone acceptance (model, iOS, screenshots)  |       |
-| 72-hour watch: incidents, decisions                                |       |
+| Field                                                                                                                       | Value |
+| --------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Dataset version, both SHA-256 checksums                                                                                     |       |
+| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                          |       |
+| Production backup time (B1), dump checksum                                                                                  |       |
+| Migration list after B2                                                                                                     |       |
+| Rights log row (B4): date, actor, evidence line                                                                             |       |
+| Import runs (B6): ids, counts                                                                                               |       |
+| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a) |       |
+| HTTP check after C3 / C4: route p95, time window                                                                            |       |
+| Each C step: date, GO, phone acceptance (model, iOS, screenshots)                                                           |       |
+| 72-hour watch: incidents, decisions                                                                                         |       |
 
 ## What is checked where
 

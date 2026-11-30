@@ -36,6 +36,12 @@ export interface Concurrency {
   /** The same share in the steady state: the window without its first and last 10% (ramp-up and ramp-down). */
   steady_share_at_target: number;
   target: number;
+  /**
+   * The same three shares, NOT rounded. The fields above are rounded to two decimals for reports; a check compares
+   * these instead, so a value just under its threshold can never round up to pass (run 46428367359: mean 1.695 shown
+   * as 1.7). A report without them (written before they existed) fails every check that needs them.
+   */
+  exact?: { mean: number; share_at_target: number; steady_share_at_target: number };
 }
 
 /** Piecewise-constant concurrency: [t0, t1) with `level` executing. */
@@ -100,6 +106,7 @@ export function concurrencyOf(intervals: readonly Interval[], target: number): C
       share_at_target: 0,
       steady_share_at_target: 0,
       target,
+      exact: { mean: 0, share_at_target: 0, steady_share_at_target: 0 },
     };
   // ends before starts at the same instant: touching intervals do not overlap
   const events = ok
@@ -145,14 +152,20 @@ export function concurrencyOf(intervals: readonly Interval[], target: number): C
     }
   }
   const r2 = (n: number) => Math.round(n * 100) / 100;
+  const exact = {
+    mean: window > 0 ? weighted / window : peak,
+    share_at_target: window > 0 ? atTarget / window : 0,
+    steady_share_at_target: hi > lo ? steadyAt / (hi - lo) : 0,
+  };
   return {
     window_ms: r2(window),
     peak,
-    mean: window > 0 ? r2(weighted / window) : peak,
+    mean: r2(exact.mean),
     median,
-    share_at_target: window > 0 ? r2(atTarget / window) : 0,
-    steady_share_at_target: hi > lo ? r2(steadyAt / (hi - lo)) : 0,
+    share_at_target: r2(exact.share_at_target),
+    steady_share_at_target: r2(exact.steady_share_at_target),
     target,
+    exact,
   };
 }
 
@@ -264,10 +277,16 @@ export function judgePerf(r: PerfReport, a: typeof ACCEPT = ACCEPT): Check[] {
     !!dc &&
       dc.target === a.target &&
       dc.peak >= a.target &&
-      fin(dc.steady_share_at_target) &&
-      dc.steady_share_at_target >= a.min_steady_share_at_target,
+      // the unrounded share: a rounded 0.795 must not pass a threshold of 0.8
+      !!dc.exact &&
+      fin(dc.exact.steady_share_at_target) &&
+      dc.exact.steady_share_at_target >= a.min_steady_share_at_target,
     dc
-      ? `peak ${dc.peak}, median ${dc.median}, mean ${dc.mean}, at ≥${dc.target}: ${Math.round((dc.steady_share_at_target ?? NaN) * 100)}% of the steady state (${Math.round(dc.share_at_target * 100)}% of all ${Math.round(dc.window_ms)} ms)`
+      ? `peak ${dc.peak}, median ${dc.median}, mean ${dc.mean}, at ≥${dc.target}: ${
+          dc.exact
+            ? `${(dc.exact.steady_share_at_target * 100).toFixed(1)}%`
+            : `${Math.round((dc.steady_share_at_target ?? NaN) * 100)}% (report predates unrounded values: re-run)`
+        } of the steady state (${Math.round(dc.share_at_target * 100)}% of all ${Math.round(dc.window_ms)} ms)`
       : "not measured",
   );
   // a sanity guard only (pids over the whole run say nothing about simultaneity; the peak and the share do)

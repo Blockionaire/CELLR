@@ -5,7 +5,7 @@
  *
  *   tsx ladder.ts run --db <url> [--staging-project <ref> | --production <ref> --confirm <ref>]
  *     --set ../../eval/catalog/benchmark.json --out-dir <dir>
- *     [--levels 1,2,4,8,16] [--searches 1000,2000,4000,4000,4000] [--warmup 150] [--batch auto|<n>]
+ *     [--levels 1,2,4,8,16] [--searches 1000,2000,4000,4000,4000] [--warmup 150] [--batch auto|<n>] [--max-batch 200]
  *     [--path pilot|public|hidden] [--limit 20] [--mix kind=share,…] [--households all|with-bottles] [--provider xwines]
  *     [--records 40000] [--seed 2026] [--timeout-ms 15000] [--message-timeout-ms 120000] [--pooler auto|transaction]
  *     [--gate-p95 250 --gate-level 4 --gate-report 8]
@@ -53,6 +53,9 @@ import { CATALOG_SEARCH } from "@cellr/domain";
 import { isLocalHost, parseArgs, str, type Args } from "./lib";
 import {
   autoBatch,
+  batchCap,
+  MAX_BATCH_DEFAULT,
+  MAX_BATCH_LIMIT,
   buildMix,
   GATE_PROPOSAL,
   HOT_SHARE,
@@ -207,10 +210,23 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
   if (searches.length !== levels.length) throw new Error("--searches needs one number per level");
   const warmup = Number(str(args, "warmup", "150"));
   const batchArg = str(args, "batch", "auto");
-  if (batchArg !== "auto" && !(Number.isInteger(Number(batchArg)) && Number(batchArg) >= 1))
-    throw new Error("--batch auto|<searches per message>");
+  if (
+    batchArg !== "auto" &&
+    !(
+      Number.isInteger(Number(batchArg)) &&
+      Number(batchArg) >= 1 &&
+      Number(batchArg) <= MAX_BATCH_LIMIT
+    )
+  )
+    throw new Error(`--batch auto|<searches per message, 1 to ${MAX_BATCH_LIMIT}>`);
   if (batchArg === "auto" && warmup < 10)
     throw new Error("--batch auto needs a warm-up of at least 10");
+  // the most searches per message for --batch auto (ladder-lib.ts batchCap); 200 unless asked (the acceptance: 600)
+  const maxBatch = Number(str(args, "max-batch", String(MAX_BATCH_DEFAULT)));
+  if (!Number.isInteger(maxBatch) || maxBatch < 1 || maxBatch > MAX_BATCH_LIMIT)
+    throw new Error(`--max-batch is a whole number from 1 to ${MAX_BATCH_LIMIT}`);
+  if (typeof args["max-batch"] === "string" && batchArg !== "auto")
+    throw new Error("--max-batch limits --batch auto only; with a fixed --batch leave it out");
   const timeoutMs = Number(str(args, "timeout-ms", "15000"));
   const messageTimeoutMs = Number(str(args, "message-timeout-ms", "120000"));
   if (!Number.isInteger(messageTimeoutMs) || messageTimeoutMs < 1000)
@@ -433,7 +449,7 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
               warmAnswered.map((s) => s.end! - s.start!),
               0.02,
               // at least 8 messages per client, so the level's end (the last messages) stays short
-              Math.max(1, Math.min(200, Math.floor(plan.measured.length / (8 * level)))),
+              batchCap(plan.measured.length, level, maxBatch),
             )
           : Number(batchArg);
       const sink: Sink = { sent: 0, samples: [], overheads: [] };
@@ -535,7 +551,7 @@ export async function run(args: Args, over: Partial<Deps> = {}) {
       loop: "closed: exactly N clients, each sends its next message (one read-only transaction of `batch` searches) when the previous returns, no think time",
       batch_rule:
         batchArg === "auto"
-          ? "auto: per level from its warm-up, enough searches per message that the round trip leaves each backend idle at most 2% of the time (1 to 200, and at most searches / (8 × N) so each client sends at least 8)"
+          ? `auto: per level from its warm-up, enough searches per message that the round trip leaves each backend idle at most 2% of the time (1 to ${maxBatch}, and at most searches / (8 × N) so each client sends at least 8)`
           : `fixed: ${batchArg}`,
     };
   }

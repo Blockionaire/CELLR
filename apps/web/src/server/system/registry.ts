@@ -1350,7 +1350,7 @@ const components = [
         severity: "medium",
         title: "A workflow can write the production catalogue",
         detail:
-          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment.",
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md §9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200).",
       },
       {
         id: "R-CI-1",
@@ -3038,7 +3038,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.15.0",
+  version: "1.15.1",
   reviewedOn: "2026-11-30",
   repository: "Blockionaire/CELLR",
   components,
