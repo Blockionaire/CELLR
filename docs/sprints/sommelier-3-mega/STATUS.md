@@ -7,30 +7,27 @@ then continues at **Next action**.
 ## Resume block
 
 ```text
-UPDATED:     2026-11-29
+UPDATED:     2026-11-30
 PROJECT:     Sommelier V1+ (D-46): V1 with AI chooses; code adds facts, checks, limits and a no-model fallback.
-ON MAIN:     P1 (#122), P2 (#123), P3 `check` (#128), P4+P5 `annotate`, `quantities` (#129), P6 `menu` (#133,
-             merged 2026-11-29). Every part is off by default.
-OPEN PRs:    #141 P7 `fallback` (claude/sommelier-v1plus-p7, head d6a014b = main with #133 merged in; the same tree
-             as the rehearsed P3–P7 combination): local checks, the 32 combinations, the V1 proof and 94 sommelier
-             browser tests green; full CI by hand, see the PR. GO/NO-GO is given on that run.
-PREPARED:    claude/sommelier-v1plus-monitoring (on top of P7): one `sommelier_answer` log line per answer while a
-             part is on (production-readiness P1-1; MONITORING.md). Opened as its own PR after #141 is merged.
-             The final small PR from main: the combined tests, the journey and UX sweep, the P8 tooling and docs.
-INTEGRATION: claude/lucid-knuth-ck7ge0 = every part merged together plus the tests, tools and documents that are not
-             on main yet. The source of the final small pull request; never merged as a whole.
-RELEASE:     RELEASE_DASHBOARD.md (GO/NO-GO per part: every part NO-GO for production today),
-             PRODUCTION_READINESS.md (findings, Preview limits, phases, rollback, the read-only configuration form,
-             the budget's fail-open path), P8_ACCEPTANCE_MATRIX.md, PR_STATUS.md, review/owner-phone-checklist.nl.md.
-P8 PREP:     P8_MEASUREMENT_PLAN.md: paid runs executable, NOT run; estimate 1,622 calls, $2.53 high, $4.14
-             reserved of the proposed $5 (re-checked 2026-11-29 offline). The definitive holdout (60, blind) is scored
-             once per arm (v6 and v7), only after freeze.
-OLD STACK:   #100, #104, #106: proposed to close now; #95 after P6 (now possible; do not delete its branch: #97 is
-             stacked on it). #94 and #97 stay out of the release; their migration numbers clash with main's.
-             Nothing is closed by the agent (PR_STATUS.md has the comments).
+ON MAIN:     P1 (#122), P2 (#123), P3 `check` (#128), P4+P5 `annotate`, `quantities` (#129), P6 `menu` (#133),
+             P7 `fallback` (#141), monitoring (#160: `sommelier_answer`, `ai_budget_unguarded`). Every part is off by
+             default; nothing is on in Production.
+OPEN PR:     the final P8 PR (claude/sommelier-v1plus-p8): the combined tests (32 combinations), the journey and UX
+             sweep, the P8 tooling, the review forms and the release documents. Only files main lacks, and the P8
+             scripts main has not changed since; nothing older overwrites main.
+STAGING:     branch `staging/sommelier` (from main; to be synced after the P8 PR). The owner has set its
+             branch-scoped Preview variables (staging database, a separate model key, a $1 daily / $5 monthly app
+             budget), a hard limit on the separate provider project, the allow-list and Vercel Authentication.
+             STAGING_PREVIEW.md has the steps and checks; no staging deployment without the owner's go-ahead.
+RELEASE:     RELEASE_DASHBOARD.md (every part NO-GO for Production today), PRODUCTION_READINESS.md, ACCEPTANCE_RUN.md,
+             P8_ACCEPTANCE_MATRIX.md, PR_STATUS.md, MONITORING.md, review/ (forms, the owner's phone checklist).
+P8 PAID:     executable, NOT run; estimate 1,622 calls, $2.53 high, $4.14 reserved of the proposed $5. No
+             authorisation given (D-51). Separate from the staging testers' budget (STAGING_PREVIEW.md F4). The
+             definitive holdout (60, blind) is scored once per version (v6, v7), only after freeze.
+OLD STACK:   #100, #104, #106, #95: proposed to close (do not delete #95's branch: #97 is stacked on it). #94 and #97
+             stay out of the release; their migration numbers clash with main's. Nothing is closed by the agent.
 MIGRATIONS:  V1+ needs none and adds none.
-SWITCHES:    nothing new is on anywhere. Production configuration NOT verified (the connector answers 403).
-PAID CALLS:  none made. No authorisation given; the $5 is a proposal (D-51).
+PAID CALLS:  none made.
 PRODUCTION:  not touched. No merge, deploy, db push, flag change or production write by the agent.
 ```
 
@@ -49,16 +46,11 @@ PRODUCTION:  not touched. No merge, deploy, db push, flag change or production w
 
 ## Next action
 
-1. The owner merges **#141** on its green full CI. P7 stays off in production until the wine professional has
-   approved the engines' knowledge.
-2. Then, without force-push: merge `origin/main` into `claude/sommelier-v1plus-monitoring`, open it as its own PR,
-   full CI. And one small PR from a new branch off `main` with only what is missing there:
-   `service-v1plus.test.ts`, `e2e/sommelier-journey.spec.ts`, `e2e/sommelier-ux-sweep.spec.ts`, the benchmarks and
-   P8 scripts under `scripts/sommelier-eval/`, the results and review files, the P8 and release documents,
-   `V1PLUS_REPORT.md` and this file; full CI. Never the integration branch as a whole.
-3. Waiting on the owner (RELEASE_DASHBOARD.md, last section of the session report): the paid runs' authorisation,
-   the read-only configuration form, the budget mitigation, the people, the stop criteria's numbers, closing the
-   old PRs.
+1. The owner merges the P8 PR on its green full CI.
+2. Sync `staging/sommelier` with `main`; the read-only checks of STAGING_PREVIEW.md (C, B); stop before the first
+   staging deployment until the owner approves it; then D1–D6 and a STAGING GO/NO-GO.
+3. The acceptance run (ACCEPTANCE_RUN.md): steps without money first; the paid P8 runs only after the owner's
+   recorded yes (P8_MEASUREMENT_PLAN.md §7). `fallback` stays off until the wine professional approves the knowledge.
 
 Known unrelated flakes in CI: `e2e/scan-records.spec.ts:430` (the route announcer; #116 is open for it) and
 `src/features/cellar/storage3d/premium-look.test.ts` (timing under load). A run that fails only on one of them is
