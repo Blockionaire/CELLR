@@ -1364,7 +1364,7 @@ const components = [
         severity: "high",
         title: "No restore of the hosted project has been observed",
         detail:
-          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2).",
+          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2). For milestone 1 the owner accepted this risk on 2026-11-30 and deliberately deferred B1.2–B1.5 (Storage backup, production export, separate restore, equivalence check): none of them was done for that release, and recovery rests on the daily hosted backup alone (ACTIVATION.md, R-BAK-1 decision). Stays open until B1.2–B1.5 and a hosted restore rehearsal with timing are done after milestone 1.",
       },
     ],
   },
@@ -3024,8 +3024,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.14.0",
-  reviewedOn: "2026-11-29",
+  version: "1.14.1",
+  reviewedOn: "2026-11-30",
   repository: "Blockionaire/CELLR",
   components,
   edges,
