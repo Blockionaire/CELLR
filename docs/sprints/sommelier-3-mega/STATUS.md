@@ -21,9 +21,9 @@ STAGING:     branch `staging/sommelier` (from main; to be synced after the P8 PR
              STAGING_PREVIEW.md has the steps and checks; no staging deployment without the owner's go-ahead.
 RELEASE:     RELEASE_DASHBOARD.md (every part NO-GO for Production today), PRODUCTION_READINESS.md, ACCEPTANCE_RUN.md,
              P8_ACCEPTANCE_MATRIX.md, PR_STATUS.md, MONITORING.md, review/ (forms, the owner's phone checklist).
-P8 PAID:     executable, NOT run; estimate 1,622 calls, $2.53 high, $4.14 reserved of the proposed $5. No
-             authorisation given (D-51). Separate from the staging testers' budget (STAGING_PREVIEW.md F4). The
-             definitive holdout (60, blind) is scored once per version (v6, v7), only after freeze.
+P8 PAID:     approved by the owner on 2026-11-30: at most $5.00, §10 steps 1–3 (P8_MEASUREMENT_PLAN.md §7).
+             Runs on a frozen build of main after this PR; estimate 1,622 calls, $2.53 high, $4.14 reserved. Not
+             covered: the definitive holdout (its own approval). Separate from the staging testers' budget.
 OLD STACK:   #100, #104, #106, #95: proposed to close (do not delete #95's branch: #97 is stacked on it). #94 and #97
              stay out of the release; their migration numbers clash with main's. Nothing is closed by the agent.
 MIGRATIONS:  V1+ needs none and adds none.

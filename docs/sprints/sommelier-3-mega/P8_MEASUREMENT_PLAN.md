@@ -19,7 +19,7 @@ budget file exists. Every number below is the free estimate of `pnpm --filter @c
 identical scenarios; the 60 definitive blind dishes are scored **once per version** (`v1plus-ai:none` and
 `v1plus-ai:check`, nothing else), after the build is frozen; menus (the 18-menu set, `menu-courses.csv`) and the
 fallback (the wine professional's knowledge review) are judged separately; the stop rules of §9 stand unchanged.
-The budget is still a proposal of $5: **no paid call until the owner's approval is recorded** in §7.
+The owner's approval of at most $5 is recorded in §7 (2026-11-30), with its scope and conditions.
 
 What the plan can and cannot show at these sizes: [`P8_POWER_ANALYSIS.md`](P8_POWER_ANALYSIS.md). Where the results
 are written: [`P8_RESULTS_TEMPLATE.md`](P8_RESULTS_TEMPLATE.md) (technical validation, AI measurement and human
@@ -157,6 +157,20 @@ network proxy adds the credential of the provider account connected to that sess
 account, not on Production's app key. The owner names the account (preferably the separate test project of
 `STAGING_PREVIEW.md` A3, with its blocking limit) together with the yes. The guard's own total (`--total-usd 5`) stops
 the run first either way.
+
+**Owner's answer, recorded 2026-11-30: YES, at most $5.00 USD in total.** The owner of CELLR authorised the paid
+evaluation of Sommelier V1 against V1+ for exactly this scope:
+
+- §7 and §10 steps 1 and 2: every planned v6-against-v7 comparison (`main`, `holdout-dev`, `holdout-test`), the
+  serving, guests and annotation probe, and the menu set including the two optional menu runs;
+- §10 step 3: the free report and the cost check.
+
+Conditions with the approval: one persistent budget file outside the repository with `--total-usd 5`; the per-run
+maxima and the stop rules of §9 unchanged; a stop rule or a risk of going over stops the work at once, without an
+automatic restart; the runs only on a clean, frozen build of `main` after the final P8 pull request is merged; the
+account that pays is shown before the first paid call and is not the CELLR production project, and its spend stays
+apart from the staging testers' budget. **Not covered:** the definitive human holdout (§10 step 5, its own approval),
+any amount above $5.00, any change to the method or the stop rules, any repeated scoring of a blind set.
 
 ## 8. People (no money involved; not part of the budget)
 

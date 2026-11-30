@@ -94,7 +94,7 @@ Check: open the branch address in a private window without signing in: no cellar
 | ------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Who calls the model | the staging Preview, with the A3 key                              | the evaluation harness, from where the owner lets it run                         |
 | Bounded by          | the A3 project's hard limit (F1) and staging's `AI_BUDGET_*` (C3) | the guard's budget file, `--total-usd 5` (plan §5), and that account's own limit |
-| Approved by         | the owner, when setting A4 and C3                                 | the owner's yes in `P8_MEASUREMENT_PLAN.md` §7 (not given yet)                   |
+| Approved by         | the owner, when setting A4 and C3                                 | the owner's yes in `P8_MEASUREMENT_PLAN.md` §7 (given 2026-11-30, at most $5)    |
 
 The $5 covers the P8 runs only, never the testers. Use a different provider project for each, or at least read them
 apart on the provider's usage page per project. Check: after D4, the usage appears under the A3 project only.
