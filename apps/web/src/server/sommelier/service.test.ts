@@ -782,9 +782,10 @@ describe("the sommelier and your own taste", () => {
   });
 });
 
-describe("Sommelier V1+ parts (CELLR_SOMMELIER): a part that is not on, or not built, changes nothing", () => {
-  // `check`, `annotate`, `quantities` and `menu` (P3–P6) are built: they have their own tests below. `fallback`
-  // is not yet.
+describe("Sommelier V1+ parts (CELLR_SOMMELIER): a part that is not on, or not wired, changes nothing", () => {
+  // `check`, `annotate`, `quantities` and `menu` (P3–P6) have their own tests below. `fallback` (P7) is wired
+  // through its own dependency, absent here: naming it alone changes nothing (parts/fallback.test.ts has the service
+  // with it).
   const all = parseSommelierParts(
     SOMMELIER_PARTS.filter((p) => !["check", "annotate", "quantities", "menu"].includes(p)).join(
       ",",
@@ -799,7 +800,7 @@ describe("Sommelier V1+ parts (CELLR_SOMMELIER): a part that is not on, or not b
   const variants: Array<[string, SommelierParts | undefined]> = [
     ["absent", undefined],
     ["empty", parseSommelierParts("")],
-    ["every part that is not built", all],
+    ["fallback without its engines", all],
     ["an unknown name", parseSommelierParts("all,bogus")],
   ];
   for (const noAi of [false, true]) {

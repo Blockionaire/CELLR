@@ -141,9 +141,10 @@ export default defineConfig({
       env: {
         ...APP_ENV,
         CELLR_FEATURES: "all,catalog_ratings,community_reviews",
-        // Every Sommelier V1+ part, and a name that is not one (ignored). Built so far: `check`
-        // (e2e/sommelier-check.spec.ts), `annotate`, `quantities` (e2e/sommelier-cards.spec.ts) and `menu`
-        // (e2e/sommelier-menu.spec.ts). The default server names none: V1 as it was, and the specs ask it too.
+        // Every Sommelier V1+ part, and a name that is not one (ignored). Built: `check`
+        // (e2e/sommelier-check.spec.ts), `annotate`, `quantities` (e2e/sommelier-cards.spec.ts), `menu`
+        // (e2e/sommelier-menu.spec.ts) and `fallback` (e2e/sommelier-fallback.spec.ts). The default server names none:
+        // V1 as it was, and the specs ask it too.
         CELLR_SOMMELIER: "check,annotate,quantities,menu,fallback,not-a-part",
         CELLR_SMART_CELLAR: "write",
         CELLR_SMART_CELLAR_3D: "1",
