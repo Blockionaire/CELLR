@@ -125,6 +125,24 @@ describe("one wine's bottles, said by the app", () => {
   });
 });
 
+describe("a wine the cellar does not have", () => {
+  it("is said to be missing before the question back", () => {
+    const stock = stockAdvice({ kind: "which", candidates: [], missing: true }, six);
+    expect(stockLines(stock, [], t.nl as never)[0]).toBe(
+      "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
+    );
+  });
+});
+
+describe("a wine the cellar does not have", () => {
+  it("is said to be missing before the question back", () => {
+    const stock = stockAdvice({ kind: "which", candidates: [], missing: true }, six);
+    expect(stockLines(stock, [], t.nl as never)[0]).toBe(
+      "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
+    );
+  });
+});
+
 describe("the hint the screen sends back", () => {
   const answer = (ids: string[]): Turn => ({
     role: "sommelier",

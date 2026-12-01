@@ -17,7 +17,7 @@ import {
   peopleForIn,
   peopleStatedIn,
 } from "./sommelier-quantities";
-import type { ChatMessage } from "./sommelier";
+import { detectIntent, type ChatMessage } from "./sommelier";
 
 /**
  * ONE WINE'S BOTTLES, IN A CONVERSATION ABOUT IT. "Hoeveel heb ik hiervan?", "heb ik genoeg voor zes personen?",
@@ -60,13 +60,22 @@ const POINTS_BACK = new RegExp(
     "\\bhow many (?:of )?(?:these|those|them)\\b",
   ].join("|"),
 );
+/** The plain ways of pointing back at the wine itself: then a word that looks like a name is not a wine meant. */
+const EXPLICIT =
+  /\b(?:hiervan|daarvan|hier van|daar van|ervan)\b|\b(?:deze|die|dit|dat) (?:wijn|fles|flessen|jaargang)\b|\b(?:this|that) (?:one|wine|bottle|vintage)\b|\bof (?:it|this|that|these|those|them)\b/;
+/** "Heb ik deze wijn nog?", "do I still have this one?": whether (and so how many) there still are. */
+const HAVE_QUESTION =
+  /\b(?:heb ik|hebben we|hebben wij|heb je|is er|zijn er|do i|do we|have i|have we)\b(?: \w+){0,3} (?:nog|still|left|got)\b|\b(?:heb ik|hebben we|do i (?:still )?have|do we (?:still )?have)\b.{0,20}\b(?:nog|still|left)\b/;
 /** "Is dat genoeg?", "is that enough for 8?": the wine just discussed, and an amount. */
 const THAT_ENOUGH =
   /\b(?:is|zijn|ben|blijft) (?:dat|het|die|deze|dit) (?:dan |nog |wel |echt )?(?:genoeg|voldoende)\b|\b(?:is|will|would) (?:that|it|this|these|those) (?:be )?(?:\w+ )?enough\b|\b(?:that|it) s (?:\w+ )?enough\b/;
 const HOW_MANY = /\b(?:hoeveel|how many|how much|aantal)\b/;
-/** A question about a price, or about other wines like it: not about this wine's bottles. */
+/**
+ * A question about a price, about other wines like it, or about serving and keeping (degrees, years, hours, time to
+ * decant): not about this wine's bottles (V1 and its serving facts answer those, as before).
+ */
 const NOT_STOCK =
-  /\b(?:kost|kosten|kostte|prijs|prijzen|waard|euro|euros|cost|costs|price|prices|priced|worth|pay|paid|betaald|betalen|lijkt|lijken|lijkend|vergelijkbaar|soortgelijk|similar|like this|like that|alike)\b/;
+  /\b(?:kost|kosten|kostte|prijs|prijzen|waard|euro|euros|cost|costs|price|prices|priced|worth|pay|paid|betaald|betalen|lijkt|lijken|lijkend|vergelijkbaar|soortgelijk|similar|like this|like that|alike|graden|graad|temperatuur|degrees|degree|temperature|jaar|jaren|year|years|uur|uren|hour|hours|minuten|minuut|minutes|minute|decant|decanting|decanteren|decanteer|karaf|carafe|koelen)\b|\b(?:genoeg|enough|voldoende|hoeveel|how much) (?:tijd|time)\b|\b(?:tijd|time) (?:genoeg|enough)\b|\btime to\b/;
 const NEEDED = /\b(?:nodig|need|needed|require|required)\b/;
 /** "Enough" as an amount: "genoeg voor zes", "enough of it", "have enough", "genoeg flessen". */
 const ENOUGH_AMOUNT =
@@ -100,7 +109,7 @@ export function readStockQuestion(question: string): StockQuestion | null {
     (HOW_MANY.test(said) && NEEDED.test(said)) ||
     thatEnough ||
     (ENOUGH_AMOUNT.test(said) && !adjective);
-  const counts = need || HOW_MANY.test(said);
+  const counts = need || HOW_MANY.test(said) || (EXPLICIT.test(said) && HAVE_QUESTION.test(said));
   // Pointing back alone is not enough: it must ask for a number ("Heb ik er ook een witte bij?" does not).
   if (need || (pointsBack && counts)) return { pointsBack, need, counts };
   return null;
@@ -139,21 +148,21 @@ function withoutNumbers(question: string): string {
 }
 
 /**
- * Whether an unknown word is said as a name: capitalised inside the sentence ("van de Sassicaia"), or right after
- * "de/het/the" ("of the sassicaia"). Lower-case filler words ("kerst", "lekker") are not names.
+ * Whether the question names a wine the cellar does not have: an unknown word where a wine is the object of the
+ * question ("van de Sassicaia", "of the Opus", "hoeveel flessen Opus", "genoeg Sassicaia"), and no plain pointing
+ * back at the wine discussed ("hiervan", "deze wijn", "this one"). A dish, a person or an occasion ("bij de
+ * lamsbout", "met Jan en Els", "voor het kerstdiner") is never a wine meant.
  */
-function namesIn(question: string, unknown: readonly string[]): boolean {
-  const words = question
-    .slice(0, 800)
-    .split(/[^\p{L}\p{N}']+/u)
-    .filter(Boolean);
-  return words.some((w, i) => {
-    const plain = normalizeText(w);
-    if (!unknown.includes(plain)) return false;
-    const capital = i > 0 && /^\p{Lu}/u.test(w);
-    const before = normalizeText(words[i - 1] ?? "");
-    return capital || before === "de" || before === "het" || before === "the";
-  });
+function namesAbsentWine(question: string, unknown: readonly string[]): boolean {
+  const said = normalizeText(question.slice(0, 800));
+  if (EXPLICIT.test(said)) return false;
+  const objects = [
+    /\b(?:van|of) (?:de|het|the|die|that) (\w+)/g,
+    /\b(?:hoeveel|how many|genoeg|enough|voldoende) (?:flessen |fles |bottles of |bottles |of )?(\w+)/g,
+  ];
+  return objects.some((pattern) =>
+    [...said.matchAll(pattern)].some((m) => unknown.includes(m[1]!)),
+  );
 }
 
 // ---- Which wine ------------------------------------------------------------------------------------------------
@@ -168,8 +177,16 @@ export interface StockContext {
 
 export type StockTarget =
   | { kind: "wine"; item: CellarItem; from: "named" | "conversation" }
-  /** Not clear which wine: ask, naming these (none: nothing was discussed). */
-  | { kind: "which"; candidates: CellarItem[] };
+  /**
+   * Not clear which wine: ask, naming these (none: nothing was discussed). `missing`: the question named a wine the
+   * cellar does not have, so that is said first.
+   */
+  | { kind: "which"; candidates: CellarItem[]; missing?: boolean }
+  /**
+   * Asks what is needed for a meal, with no wine discussed or named ("8 guests, roast lamb: do I have enough?"): V1's
+   * advice (its wines, the guests counted by the `quantities` part), never the cellar's totals.
+   */
+  | { kind: "advice" };
 
 /** At most this many wines are named in the question asked back. */
 export const STOCK_CANDIDATES_MAX = 4;
@@ -178,8 +195,8 @@ export const STOCK_CANDIDATES_MAX = 4;
  * The wine a stock question is about: named in it, else the conversation's latest cards (the kept ones first, else
  * the screen's hint), every id checked against `items` (the household's own cellar, read under row-level security):
  * an id that is not one of its wines is ignored. A year or a kind of wine in the question, and the person's previous
- * question, narrow the choice. Null when the question is not this path's after all (it names a wine the cellar does
- * not have, without pointing back): it is then answered as before.
+ * question, narrow the choice. A question this path accepted is never answered with the cellar's totals: a wine
+ * it cannot make clear is asked about (a wine the cellar does not have is said to be missing).
  */
 export function resolveStockWine(
   question: string,
@@ -187,7 +204,7 @@ export function resolveStockWine(
   previousQuestion: string | null,
   items: readonly CellarItem[],
   context: StockContext,
-): StockTarget | null {
+): StockTarget {
   const byId = new Map(items.map((i) => [i.vintageId, i]));
   const valid = (ids: readonly string[] | null) =>
     [...new Set(ids ?? [])].flatMap((id) => byId.get(id) ?? []);
@@ -195,25 +212,31 @@ export function resolveStockWine(
   const shown = kept.length > 0 ? kept : valid(context.hint);
   const { words, unknown } = wineWordsIn(items, withoutNumbers(question), [], STOCK_WORDS);
   const { year, type } = yearAndTypeIn(question);
-  const which = (pool: readonly CellarItem[]): StockTarget => ({
+  const which = (pool: readonly CellarItem[], missing = false): StockTarget => ({
     kind: "which",
     candidates: pool.slice(0, STOCK_CANDIDATES_MAX),
+    ...(missing ? { missing: true } : {}),
   });
 
   let pool: CellarItem[];
   let from: "named" | "conversation";
   if (words.length > 0) {
     const named = itemsWithWords(items, words);
-    if (named.length === 0) return null;
+    // Words of two different wines ("Musar Tignanello"): which one?
+    if (named.length === 0) return which(shown);
     const discussed = named.filter((i) => shown.includes(i));
     pool = discussed.length > 0 ? discussed : named;
     from = "named";
   } else {
-    // A name the cellar does not have ("… van de Sassicaia?", "Opus One"): never another wine counted in its place.
-    // V1 answers it as before (its counted facts say it is not in the cellar).
-    if (unknown.length > 0 && (!read.pointsBack || namesIn(question, unknown))) return null;
-    // Nothing discussed: asked back which wine (the need, if any, is still given), never the whole cellar's count.
-    if (shown.length === 0) return (read.pointsBack && read.counts) || read.need ? which([]) : null;
+    // A wine the cellar does not have ("… van de Sassicaia?", "hoeveel flessen Opus One"): said to be missing, never
+    // another wine counted in its place. Other unknown words are the meal, the people, the occasion.
+    if (unknown.length > 0 && namesAbsentWine(question, unknown)) return which([], true);
+    // Nothing discussed. A meal to pour for ("8 guests, roast lamb: enough?") is V1's advice; otherwise the person
+    // is asked which wine (the need, if any, is still given). Never the whole cellar's count.
+    if (shown.length === 0)
+      return !read.pointsBack && detectIntent(question).dish !== null
+        ? { kind: "advice" }
+        : which([]);
     pool = shown;
     from = "conversation";
     // "And the 2016?" about a wine shown in 2018: its other vintages in the cellar.
@@ -228,8 +251,8 @@ export function resolveStockWine(
   }
   if (type !== null) {
     const ofType = pool.filter((i) => i.type === type);
-    // "How many whites of these?" about a red: not about the discussed wine (V1 answers it as before).
-    if (ofType.length === 0 && from === "conversation") return null;
+    // "How many whites of these?" about a red: not the discussed wine; asked which (never the cellar's totals).
+    if (ofType.length === 0 && from === "conversation") return which([]);
     if (ofType.length > 0) pool = ofType;
   }
   // Several discussed: the one the person's previous question named, if it named exactly some of them.
@@ -295,6 +318,8 @@ export interface StockAdvice {
   need: PourNeed | null;
   /** Need against what is free to open of the wine, in 75 cl bottles (short and spare may be halves). */
   enough: { verdict: "short" | "exact" | "more"; short: number; spare: number } | null;
+  /** The question named a wine the cellar does not have: said so before asking which wine. */
+  missing?: boolean | undefined;
   /** A number of people the person said that the app does not count for (outside 1–500): said so, no need given. */
   peopleOutOfRange?: number | undefined;
   /** What happened to the model's words: numbers that differ from these were left out. Absent for a plain answer. */
@@ -386,7 +411,7 @@ export function pourNeed(messages: readonly ChatMessage[]): PourNeed | null {
 
 /** The whole advice: the wine's stock, what is needed, and whether it is enough. */
 export function stockAdvice(
-  target: StockTarget,
+  target: Exclude<StockTarget, { kind: "advice" }>,
   need: PourNeed | null,
   outOfRange: number | null = null,
 ): StockAdvice {
@@ -398,6 +423,7 @@ export function stockAdvice(
       candidates: target.candidates.map((c) => c.vintageId),
       need,
       enough: null,
+      ...(target.missing ? { missing: true } : {}),
       ...extra,
     };
   const wine = wineStock(target.item);
@@ -452,6 +478,7 @@ export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
       spare: amount,
     })
     .nullable(),
+  missing: z.boolean().optional(),
   peopleOutOfRange: z.number().int().min(0).max(100_000).optional(),
   words: z.enum(["kept", "trimmed", "replaced"]).optional(),
 });
@@ -510,7 +537,7 @@ export function stockFactsText(
   const e = advice.enough;
   if (e)
     lines.push(
-      `- Compared: ${free} free to open against ${n!.bottles} needed: ${e.verdict === "short" ? `${e.short} short` : e.verdict === "exact" ? "exactly enough" : `more than enough (${e.spare} to spare)`}.`,
+      `- Compared, in standard 75 cl bottles: ${free} free to open against ${n!.bottles} needed: ${e.verdict === "short" ? `${e.short} short` : e.verdict === "exact" ? "exactly enough" : `more than enough (${e.spare} to spare)`}.`,
     );
   lines.push(
     n
@@ -542,6 +569,9 @@ const KIND_FREE =
 const KIND_SHORT = /^(?:tekort|short|weinig|missing|ontbreken|extra|bijkopen|more)$/;
 const KIND_SPARE = /^(?:over|spare|left|surplus|overhouden|overhoudt)$/;
 const NEED_WORD = /^(?:need|needs|needed|require|required)$/;
+/** A sentence that speaks of 75 cl bottles' worth, or weighs what is free against the need. */
+const EQUIVALENT_WORDS =
+  /\b(?:75 cl|75cl|standaardflessen|standaardfles|standard|equivalent|equivalents|omgerekend|worth|nodig|need|needed|tegenover|against|vs)\b/;
 /** "Niet tekort", "not short": enough. Then: saying it is not enough; and saying it is. */
 const NOT_SHORT = /\b(?:niet|not|geen|no|never|nooit|nothing) (?:\w+ ){0,2}?(?:tekort|short)\b/g;
 const NOT_ENOUGH =
@@ -570,29 +600,41 @@ export function reconcileStockClaims(
   const n = advice.need;
   const e = advice.enough;
   const exact = (x: number | undefined, y: number) => [y, ...(x === undefined ? [] : [x])];
-  const freeCounts = w ? [w.free, ...exact(w.standardFreeExact, w.standardFree)] : [];
-  const all = new Set<number>(
-    w
-      ? [
-          w.bottles,
-          w.reserved,
-          ...freeCounts,
-          ...exact(w.standardExact, w.standard),
-          ...w.formats.map((f) => f.count),
-          ...(n ? [n.bottles] : []),
-          ...(e ? [e.short, e.spare] : []),
-        ]
-      : n
-        ? [n.bottles]
-        : [],
-  );
-  const byKind = {
-    reserved: new Set(w ? [w.reserved] : []),
-    free: new Set(
-      [...freeCounts, ...(n ? [n.bottles] : [])].filter((x) => !w || x <= Math.max(...freeCounts)),
-    ),
-    short: new Set(e ? [e.short] : []),
-    spare: new Set(e ? [e.spare, ...freeCounts] : freeCounts),
+  /**
+   * The counts a sentence may state. Bottles are counted as bottles ("je hebt er 3"); a figure in 75 cl bottles
+   * (a magnum is two) only where the sentence says so ("75 cl", "standaardflessen", "equivalent") or weighs it
+   * against the need ("3 nodig", "against 3 needed").
+   */
+  const countsFor = (equivalents: boolean) => {
+    const freeCounts = w
+      ? [w.free, ...(equivalents ? exact(w.standardFreeExact, w.standardFree) : [])]
+      : [];
+    const all = new Set<number>(
+      w
+        ? [
+            w.bottles,
+            w.reserved,
+            ...freeCounts,
+            ...(equivalents ? exact(w.standardExact, w.standard) : []),
+            ...w.formats.map((f) => f.count),
+            ...(n ? [n.bottles] : []),
+            ...(e ? [e.short, e.spare] : []),
+          ]
+        : n
+          ? [n.bottles]
+          : [],
+    );
+    const byKind = {
+      reserved: new Set(w ? [w.reserved] : []),
+      free: new Set(
+        [...freeCounts, ...(n ? [n.bottles] : [])].filter(
+          (x) => !w || x <= Math.max(...freeCounts),
+        ),
+      ),
+      short: new Set(e ? [e.short] : []),
+      spare: new Set(e ? [e.spare, ...freeCounts] : freeCounts),
+    };
+    return { all, byKind };
   };
   const glasses = new Set<number>(
     n
@@ -617,6 +659,7 @@ export function reconcileStockClaims(
   for (const sentence of sentences) {
     // "1,5 fles" is one number: decimals are kept as such before the words are normalised.
     const said = normalizeText(sentence.replace(/(\d)[.,](\d)/g, "$1d$2"));
+    const { all, byKind } = countsFor(EQUIVALENT_WORDS.test(said));
     const tokens = said.split(" ");
     const valueOf = (token: string) =>
       /^\d+d\d+$/.test(token) ? Number(token.replace("d", ".")) : numberToken(token);

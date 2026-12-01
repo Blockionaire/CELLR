@@ -57,17 +57,19 @@ export function stockLines(
   } else {
     const names = stock.candidates.flatMap((id) => name(id) ?? []);
     const last = names.pop();
-    lines.push(
-      t("stock.which", {
-        count: last === undefined ? 0 : names.length + 1,
-        names:
-          last === undefined
-            ? ""
-            : names.length > 0
-              ? `${names.join(", ")}${t("stock.or")}${last}`
-              : last,
-      }),
-    );
+    if (stock.missing) lines.push(t("stock.missing"));
+    else
+      lines.push(
+        t("stock.which", {
+          count: last === undefined ? 0 : names.length + 1,
+          names:
+            last === undefined
+              ? ""
+              : names.length > 0
+                ? `${names.join(", ")}${t("stock.or")}${last}`
+                : last,
+        }),
+      );
   }
   const n = stock.need;
   if (n) {

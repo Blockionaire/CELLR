@@ -653,7 +653,8 @@
       "more": "More than enough: {free} free to open, {needed} needed ({spare} to spare).",
       "which": "{count, plural, =0 {Which wine do you mean? Name it and I will count its bottles.} other {Which wine do you mean: {names}? Or name another one.}}",
       "or": " or ",
-      "outOfRange": "I count for 1 to 500 people; {people} is outside that, so I give no number needed."
+      "outOfRange": "I count for 1 to 500 people; {people} is outside that, so I give no number needed.",
+      "missing": "That wine is not in your cellar. Which wine do you mean? Name it and I will count its bottles."
     }
   },
   "profile": {

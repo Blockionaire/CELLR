@@ -382,7 +382,7 @@ export function createSommelierService(deps: SommelierDeps) {
     question: string,
     items: readonly CellarItem[],
     context: SommelierAskContext | undefined,
-  ): Promise<StockAdvice | Stock | null> {
+  ): Promise<StockAdvice | Stock | "advice" | null> {
     const previous = request.messages.slice(0, -1).findLast((m) => m.role === "user")?.text ?? null;
     let read = readStockQuestion(question);
     // The reply to the question asked back ("De 2018"): only after a stock question, and only when the kept
@@ -398,7 +398,9 @@ export function createSommelierService(deps: SommelierDeps) {
       kept: kept?.cards ?? null,
       hint: replying ? null : (request.shown ?? null),
     });
-    if (!target || (replying && target.kind !== "wine")) return null;
+    if (replying && target.kind !== "wine") return null;
+    // A meal to pour for with no wine discussed: V1's advice, never the cellar's totals.
+    if (target.kind === "advice") return "advice";
     // A number of people out of range is said to be so; an older number never takes its place.
     const advice = stockAdvice(
       target,
@@ -449,7 +451,7 @@ export function createSommelierService(deps: SommelierDeps) {
       // nothing is counted, spent or asked of a model. Not for Tonight, nor for an empty cellar.
       const resolved =
         !tonight && items.length > 0 ? await stockFor(request, question, items, context) : null;
-      if (resolved && !("target" in resolved)) {
+      if (resolved && resolved !== "advice" && !("target" in resolved)) {
         seen.facts = true;
         const candidates = new Map(items.map((i) => [i.vintageId, i]));
         return {
@@ -464,7 +466,9 @@ export function createSommelierService(deps: SommelierDeps) {
           stock: resolved,
         };
       }
-      const stock = resolved;
+      const stock = resolved === "advice" ? null : resolved;
+      /** A question this path accepted is never answered with the cellar's totals. */
+      const noCellarFacts = resolved !== null;
       // A question about the cellar itself is answered from counted facts: the places and spots are only read
       // for such a question, never for wine advice.
       // "Which wine do I have for the oysters?" asks what to open, not for an inventory: with the engines on, a
@@ -477,7 +481,7 @@ export function createSommelierService(deps: SommelierDeps) {
         /\b(for|with|voor|bij|met)\b/i.test(question) &&
         deps.intelligence.readsDish(question);
       const facts =
-        !stock && !tonight && isCellarQuestion(question) && !pairingInDisguise
+        !noCellarFacts && !tonight && isCellarQuestion(question) && !pairingInDisguise
           ? cellarFacts(items, ...(await Promise.all([deps.storage(), deps.racks()])), question)
           : null;
       /** A question of fact: the cellar's (`facts`) or one wine's bottles (`stock`). */

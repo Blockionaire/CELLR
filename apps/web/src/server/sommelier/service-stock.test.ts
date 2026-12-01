@@ -544,8 +544,56 @@ describe("review of #181", () => {
       kept: keptTignanello,
       refs: [],
     });
-    expect(run.answer.stock).toBeUndefined();
-    expect(run.asked[0]!.user).toContain('Wines matching "sassicaia');
+    expect(run.answer.stock).toMatchObject({ wine: null, candidates: [], missing: true });
+    expect(run.asked).toHaveLength(0);
+  });
+
+  it("dishes, people and occasions in the question: still the discussed wine, never the cellar's totals", async () => {
+    for (const text of [
+      "Hoeveel flessen heb ik nodig voor 6 personen bij de lamsbout en hoeveel daarvan liggen er al in mijn kelder?",
+      "Hoeveel heb ik hiervan voor het kerstdiner met de schoonfamilie?",
+      "Hoeveel heb ik hiervan voor het diner met Jan en Els?",
+      "Hoeveel heb ik hiervan bij de Bourgondische stoofpot?",
+      "Heb ik deze wijn nog?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock?.wine?.vintageId, text).toBe(TIGNANELLO.vintageId);
+      expect(run.asked[0]!.user, text).not.toContain("different wines");
+    }
+  });
+
+  it("a need with no wine discussed never puts the cellar's totals in the prompt", async () => {
+    const which = await ask(
+      {
+        messages: [
+          { role: "user", text: "Ik geef een diner voor 6, hoeveel flessen heb ik nodig?" },
+        ],
+      },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(which.answer.stock).toMatchObject({ wine: null, need: { guests: 6, bottles: 3 } });
+    expect(which.asked).toHaveLength(0);
+    // A meal: V1's advice with the guests counted, no cellar totals.
+    const meal = await ask(
+      { messages: [{ role: "user", text: "8 guests, roast lamb. Do I have enough bottles?" }] },
+      { parts: PRODUCTION, kept: null, locale: "en" },
+    );
+    expect(meal.answer.stock).toBeUndefined();
+    expect(meal.asked[0]!.user).not.toContain("Cellar facts");
+    expect(meal.asked[0]!.user).toContain("- 8 people, a dinner.");
+    expect(meal.answer.quantity).toMatchObject({ guests: 8 });
+  });
+
+  it("serving and keeping questions stay V1's (no count)", async () => {
+    for (const text of [
+      "Hoeveel graden moet deze wijn hebben?",
+      "Hoeveel jaar kan deze wijn nog liggen?",
+      "Is twee uur decanteren genoeg voor deze wijn?",
+      "Do I have enough time to decant this one?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock, text).toBeUndefined();
+    }
   });
 
   it("'is dat genoeg voor 8 personen met kerst?' is the discussed wine, for 8", async () => {

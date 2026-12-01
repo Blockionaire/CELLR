@@ -233,7 +233,7 @@ describe("which wine it is", () => {
         "Hoeveel flessen Opus One heb ik nodig voor 6 personen?",
         ctx([tignanello.vintageId]),
       ),
-    ).toBeNull();
+    ).toEqual({ kind: "which", candidates: [], missing: true });
   });
 });
 
@@ -564,13 +564,22 @@ describe("review of #181: follow-ups that are not about this wine's bottles stay
   });
 
   it("a kind of wine the discussed wine is not: not about it", () => {
-    expect(resolve("Hoeveel witte heb ik hiervan?", tig)).toBeNull();
+    expect(resolve("Hoeveel witte heb ik hiervan?", tig)).toEqual({
+      kind: "which",
+      candidates: [],
+    });
     expect(resolve("Hoeveel rode heb ik hiervan?", tig)).toMatchObject({ item: tignanello });
   });
 
   it("a named wine the cellar does not have is never counted as the discussed one", () => {
-    expect(resolve("Hoeveel heb ik er nog van de Sassicaia?", tig)).toBeNull();
-    expect(resolve("How many of the sassicaia do I have of these?", tig)).toBeNull();
+    expect(resolve("Hoeveel heb ik er nog van de Sassicaia?", tig)).toEqual({
+      kind: "which",
+      candidates: [],
+      missing: true,
+    });
+    expect(resolve("Do I have enough of the sassicaia for 6 people?", tig)).toMatchObject({
+      missing: true,
+    });
     // Lower-case filler words are not names: still the discussed wine.
     expect(resolve("Is dat genoeg voor 8 personen met kerst?", tig)).toMatchObject({
       item: tignanello,
@@ -727,5 +736,53 @@ describe("review of #181: the reply to 'which wine?'", () => {
         person("Tignanello"),
       ]),
     ).toEqual({ cards: [], asked: true });
+  });
+});
+
+describe("re-review of #181: dishes, people and occasions are not wines; nothing accepted gets cellar totals", () => {
+  const tig = ctx([tignanello.vintageId]);
+  it.each([
+    "Hoeveel flessen heb ik nodig voor 6 personen bij de lamsbout en hoeveel daarvan liggen er al in mijn kelder?",
+    "Hoeveel heb ik hiervan voor het kerstdiner met de schoonfamilie?",
+    "Hoeveel heb ik hiervan voor het diner met Jan en Els?",
+    "Hoeveel heb ik hiervan bij de Bourgondische stoofpot?",
+    "Heb ik deze wijn nog?",
+    "Do I still have this one?",
+  ])("counts the discussed wine: %s", (question) => {
+    expect(resolve(question, tig)).toMatchObject({ kind: "wine", item: tignanello });
+  });
+
+  it("a need for a meal with no wine discussed is V1's advice; a need without one asks which wine", () => {
+    expect(resolve("8 guests, roast lamb. Do I have enough bottles?", ctx(null))).toEqual({
+      kind: "advice",
+    });
+    expect(resolve("Ik geef een diner voor 6, hoeveel flessen heb ik nodig?", ctx(null))).toEqual({
+      kind: "which",
+      candidates: [],
+    });
+  });
+
+  it.each([
+    "Hoeveel graden moet deze wijn hebben?",
+    "Hoeveel jaar kan deze wijn nog liggen?",
+    "Is twee uur decanteren genoeg voor deze wijn?",
+    "Do I have enough time to decant this one?",
+  ])("serving and keeping stay V1's: %s", (question) => {
+    expect(readStockQuestion(question)).toBeNull();
+  });
+
+  it("a count of bottles must be the bottle count; a 75 cl figure only when worded as such", () => {
+    // 3 bottles: a magnum and two 75 cl, nothing reserved: 4 bottles of 75 cl.
+    const mixed = wine(40, {
+      count: 3,
+      formats: [
+        { ml: 1500, count: 1 },
+        { ml: 750, count: 2 },
+      ],
+    });
+    const advice = stockAdvice({ kind: "wine", item: mixed, from: "conversation" }, null);
+    expect(reconcileStockClaims("Je hebt er 4 van.", advice).text).toBeNull();
+    expect(reconcileStockClaims("Je hebt er 3 van.", advice).dropped).toBe(0);
+    expect(reconcileStockClaims("Dat is 4 flessen van 75 cl.", advice).dropped).toBe(0);
   });
 });
