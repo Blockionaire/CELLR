@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { WineType } from "../cellar";
 import type { WineStructure } from "../pairing-engine/wine";
+import type { CellarItem } from "../cellar";
+import { reconcileServingClaims } from "../sommelier-serving-claims";
+import { annotateBottles } from "./annotate";
 import { bottlesFor, enoughFor } from "./quantity";
 import { servingAdvice } from "./serving";
 
@@ -38,7 +41,7 @@ describe("serving temperature", () => {
     expect(advise("sparkling", { body: 2.5 }).tempC).toEqual({ min: 8, max: 10 });
     expect(advise("sparkling", { body: 1, sweetness: 4 }).tempC).toEqual({ min: 6, max: 8 });
     expect(advise("dessert", { sweetness: 5 }).tempC).toEqual({ min: 8, max: 10 });
-    expect(advise("fortified", { sweetness: 0 }).tempC).toEqual({ min: 7, max: 9 });
+    expect(advise("fortified", { sweetness: 0, body: 2 }).tempC).toEqual({ min: 7, max: 9 });
     expect(advise("fortified", { sweetness: 4, tannin: 1 }).tempC).toEqual({ min: 12, max: 14 });
     expect(advise("fortified", { sweetness: 4.5, tannin: 4 }).tempC).toEqual({ min: 16, max: 18 });
   });
@@ -222,5 +225,101 @@ describe("red bands, as sommeliers serve them (second review)", () => {
   it("an old full red is still decanted off its sediment (the words leave air open)", () => {
     expect(advise("red", { body: 4.3, tannin: 3.3 }, 2008).decant.kind).toBe("sediment");
     expect(advise("red", { body: 4.2, tannin: 4.8 }, 2004).decant.kind).toBe("sediment");
+  });
+});
+
+describe("fortified, sparkling red and sweet bubbles (pre-beta review)", () => {
+  const NOW = new Date("2026-11-19T18:00:00Z");
+  let n = 0;
+  /** A cellar card read through the real wine knowledge, as the sommelier's cards are. */
+  const card = (wineName: string, type: WineType, appellation: string, year: number | null) => {
+    const [region, countryCode] = appellation === "Jerez" ? ["Andalucia", "ES"] : ["Douro", "PT"];
+    const item: CellarItem = {
+      vintageId: `${(0x600000 + ++n).toString(16)}aa-0000-4000-8000-000000000000`,
+      wineId: `w${n}`,
+      producer: "Bodega Ejemplo",
+      wineName,
+      type,
+      year,
+      region: region!,
+      appellation,
+      countryCode: countryCode!,
+      count: 1,
+      places: [],
+      unplaced: 0,
+      image: null,
+      favorite: false,
+      rating: null,
+      drink: {
+        source: "estimate",
+        reliable: false,
+        uncertain: false,
+        phase: "peak",
+        from: 2022,
+        until: 2031,
+        urgency: 5,
+        yearsUntilOpen: -4,
+        yearsLeft: 5,
+        position: 0.5,
+      },
+    };
+    const [annotation] = annotateBottles([item], { profiles: new Map(), now: NOW });
+    return { item, annotation: annotation! };
+  };
+  const sherry = (style: string) => card(style, "fortified", "Jerez", null).annotation.serving;
+  const port = (style: string, year: number | null) =>
+    card(style, "fortified", "Porto", year).annotation.serving;
+
+  it("fino and manzanilla cold; amontillado, palo cortado and oloroso cool", () => {
+    expect(sherry("Fino")?.tempC).toEqual({ min: 7, max: 9 });
+    expect(sherry("Manzanilla")?.tempC).toEqual({ min: 7, max: 9 });
+    expect(sherry("Amontillado")?.tempC).toEqual({ min: 12, max: 14 });
+    expect(sherry("Palo Cortado")?.tempC).toEqual({ min: 12, max: 14 });
+    expect(sherry("Oloroso")?.tempC).toEqual({ min: 12, max: 14 });
+    // By structure: dry and light stays cold, dry and fuller is cool.
+    expect(advise("fortified", { sweetness: 0, body: 1.8 }).tempC).toEqual({ min: 7, max: 9 });
+    expect(advise("fortified", { sweetness: 0.3, body: 4 }).tempC).toEqual({ min: 12, max: 14 });
+  });
+
+  it("a correct temperature for an oloroso is no longer removed from the model's words", () => {
+    const oloroso = card("Oloroso", "fortified", "Jerez", null);
+    const text = "Serve the oloroso at 13–15 °C.";
+    expect(reconcileServingClaims(text, [oloroso])).toEqual({ text, codes: [] });
+    // An ice-cold one still contradicts the card.
+    expect(reconcileServingClaims("Serve the oloroso at 6 °C.", [oloroso]).codes).toEqual([
+      "temperature",
+    ]);
+  });
+
+  it("vintage port is decanted at any age; an LBV is offered a carafe", () => {
+    expect(port("Vintage Port", 2022)?.decant).toEqual({ kind: "air", minutes: 120 });
+    expect(port("Vintage Port", 2003)?.decant).toEqual({ kind: "sediment", minutes: 0 });
+    expect(port("Late Bottled Vintage Port", 2020)?.decant).toEqual({
+      kind: "optional",
+      minutes: 0,
+    });
+    expect(advise("fortified", { sweetness: 4.3, tannin: 4 }, null).decant.kind).toBe("sediment");
+    // Ruby and tawny are ready from the bottle.
+    expect(port("Ruby Port", null)?.decant?.kind).toBe("no");
+    expect(port("10 Year Old Tawny Port", null)?.decant?.kind).toBe("no");
+  });
+
+  it("a sparkling red is served chilled: sweet (Brachetto) 6–8, dry or off-dry (Lambrusco) 10–12", () => {
+    const brachetto = { body: 1.8, tannin: 0.8, sweetness: 3.5, fizz: true };
+    const lambrusco = { body: 2.6, tannin: 1.9, sweetness: 1.2, fizz: true };
+    const sorbara = { body: 1.8, tannin: 1, sweetness: 0.6, fizz: true };
+    expect(advise("red", brachetto).tempC).toEqual({ min: 6, max: 8 });
+    expect(advise("red", lambrusco).tempC).toEqual({ min: 10, max: 12 });
+    expect(advise("red", sorbara).tempC).toEqual({ min: 10, max: 12 });
+    // A still red of the same weight keeps its band.
+    expect(advise("red", { ...lambrusco, fizz: false }).tempC).toEqual({ min: 14, max: 16 });
+  });
+
+  it("Moscato d'Asti filed as a dessert wine is served as cold as sweet bubbles: 6–8", () => {
+    const moscato = { body: 1.6, sweetness: 4, fizz: true };
+    expect(advise("dessert", moscato).tempC).toEqual({ min: 6, max: 8 });
+    expect(advise("sparkling", moscato).tempC).toEqual({ min: 6, max: 8 });
+    // A still dessert wine is unchanged.
+    expect(advise("dessert", { sweetness: 5 }).tempC).toEqual({ min: 8, max: 10 });
   });
 });

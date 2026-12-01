@@ -434,7 +434,7 @@
       "serve": {
         "temp": "{min}–{max} °C",
         "tempAbout": "about {min}–{max} °C",
-        "fridge": "about {minutes} min in the fridge",
+        "fridge": "about {minutes} min in the fridge from room temperature",
         "noChill": "no need to chill",
         "decant": {
           "no": "no need to decant",

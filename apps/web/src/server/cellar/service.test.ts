@@ -683,6 +683,29 @@ describe("the cellar view", () => {
   it("is empty for an empty cellar", () => {
     expect(aggregateInventory([])).toEqual({ items: [], bottleCount: 0 });
   });
+
+  it("says the bottle sizes when some are not 75 cl, largest first; all 75 cl says nothing", () => {
+    const view = aggregateInventory([
+      row({ bottleId: "1", formatMl: 375 }),
+      row({ bottleId: "2", formatMl: 1500 }),
+      row({ bottleId: "3", formatMl: 750 }),
+      row({ bottleId: "4", formatMl: 375 }),
+      row({ vintageId: "v2", bottleId: "5", formatMl: 750 }),
+      row({ vintageId: "v2", bottleId: "6" }),
+    ]);
+    const byId = Object.fromEntries(view.items.map((i) => [i.vintageId, i]));
+    expect(byId.v1).toMatchObject({
+      count: 4,
+      formats: [
+        { ml: 1500, count: 1 },
+        { ml: 750, count: 1 },
+        { ml: 375, count: 2 },
+      ],
+    });
+    expect(byId.v2!.count).toBe(2);
+    expect(byId.v2).not.toHaveProperty("formats");
+    expect(view.bottleCount).toBe(6);
+  });
 });
 
 describe("the home view", () => {
