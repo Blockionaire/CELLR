@@ -101,6 +101,42 @@ const NEED_FOR_PEOPLE = new RegExp(
 const NEED_TO_OPEN = new RegExp(
   `${COUNT_HEAD}(?: \\w+){0,4} (?:openen|opentrekken|ontkurken|open)\\b|\\b(?:hoeveel|how many) (?:flessen|bottles|magnums) (?:moet|moeten|zal|should|shall)\\b`,
 );
+/** Words that may follow "hoeveel"/"genoeg"/"enough" when what is counted is wine (or left out). */
+const WINE_OR_NOTHING = new Set(
+  (
+    "flessen fles wijnflessen bottles bottle wijn wine wijnen wines magnums magnum halve " +
+    "heb hebben hebt heeft moet moeten zal zullen kan kunnen should shall do does did will would can ik i we wij " +
+    "je jij u er hiervan daarvan ervan of van voor for om to is are zijn ben liggen ligt staan left over nog still " +
+    "in te too dan than dat it this deze die there in totaal"
+  ).split(" "),
+);
+
+/**
+ * What a count or need is about is wine: every "hoeveel / how many / how much / genoeg / voldoende / enough" is
+ * followed by bottles or wine, by a name (capitalised: "genoeg Musar"), or by no object at all ("hoeveel heb ik
+ * hiervan nodig", "is de Tignanello genoeg voor 6"). "Hoeveel hapjes / karaffen / glazen heb ik nodig" counts
+ * something else: V1's question, as before.
+ */
+function countsWine(question: string, said: string): boolean {
+  const raw = question
+    .slice(0, 800)
+    .split(/[^\p{L}\p{N}']+/u)
+    .filter(Boolean);
+  const named = (token: string) =>
+    raw.some((w, i) => i > 0 && /^\p{Lu}/u.test(w) && normalizeText(w) === token);
+  for (const m of said.matchAll(
+    /\b(?:hoeveel|how many|how much|genoeg|voldoende|enough|sufficient)(?: (\w+))?/g,
+  )) {
+    const next = m[1];
+    if (next === undefined || WINE_OR_NOTHING.has(next) || /^\d+$/.test(next) || named(next))
+      continue;
+    // A number of people right after it ("genoeg voor zes" is read above; "enough six" is not English).
+    if (numbersIn(next).length > 0) continue;
+    return false;
+  }
+  return true;
+}
+
 /** A count with no object at all: "hoeveel heb ik nog?", "how many do I have left?". */
 const BARE_COUNT =
   /^(?:en |and |ok |oke )?(?:hoeveel (?:heb|hebben|hebt) (?:ik|we|wij|je) (?:er )?(?:nog|over|nog over)|hoeveel (?:zijn|liggen) er nog|how many (?:do|have) (?:i|we) (?:still )?(?:have |got )?(?:left|still|got left)|how many are (?:still )?left|how many do i still have)$/;
@@ -138,11 +174,12 @@ export function readStockQuestion(question: string): StockQuestion | null {
   const thatEnough = THAT_ENOUGH.test(said) && !adjective;
   const pointsBack = POINTS_BACK.test(said) || thatEnough;
   const need =
-    (HOW_MANY.test(said) && NEEDED.test(said)) ||
-    NEED_FOR_PEOPLE.test(said) ||
-    NEED_TO_OPEN.test(said) ||
-    thatEnough ||
-    (ENOUGH_AMOUNT.test(said) && !adjective);
+    countsWine(question, said) &&
+    ((HOW_MANY.test(said) && NEEDED.test(said)) ||
+      NEED_FOR_PEOPLE.test(said) ||
+      NEED_TO_OPEN.test(said) ||
+      thatEnough ||
+      (ENOUGH_AMOUNT.test(said) && !adjective));
   const counts = need || HOW_MANY.test(said) || (EXPLICIT.test(said) && HAVE_QUESTION.test(said));
   // Asked what is needed: this path's, whatever else is said ("… of moet ik nog wat kopen voor 20 euro?").
   if (need) return { pointsBack, need, counts };

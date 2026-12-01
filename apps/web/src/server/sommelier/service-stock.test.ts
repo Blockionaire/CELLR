@@ -900,3 +900,28 @@ describe("fifth review of #181: no need for other nouns; 'ja' and 'beide' ask ag
     }
   });
 });
+
+describe("sixth review of #181: snacks, carafes and glasses are not wine", () => {
+  it("V1 answers them as before, with the guests where stated; the needs for wine still count it", async () => {
+    const discussed = (text: string): AskSommelier => ({
+      messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+    });
+    for (const text of [
+      "Hoeveel hapjes heb ik nodig voor 6 personen?",
+      "Hoeveel karaffen heb ik nodig?",
+      "Hoeveel glazen heb ik nodig voor 6?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock, text).toBeUndefined();
+      expect(run.asked, text).toHaveLength(1);
+    }
+    for (const text of [
+      "Hoeveel heb ik hiervan nodig voor 6?",
+      "Is de Tignanello genoeg voor 6?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock?.wine?.vintageId, text).toBe(TIGNANELLO.vintageId);
+      expect(run.answer.stock?.need?.bottles, text).toBe(3);
+    }
+  });
+});

@@ -896,3 +896,30 @@ describe("fifth review of #181: only bottles or wine are counted as a need", () 
       expect(doesNotChoose(reply), reply).toBe(false);
   });
 });
+
+describe("sixth review of #181: every need counts bottles or wine, nothing else", () => {
+  it.each([
+    "Hoeveel hapjes heb ik nodig voor 6 personen?",
+    "Hoeveel karaffen heb ik nodig?",
+    "Hoeveel glazen heb ik nodig voor 6?",
+    "How many glasses do I need for 6 people?",
+    "Heb ik genoeg glazen voor 8 personen?",
+    "Do I have enough chairs for 8 people?",
+  ])("V1's, not a need: %s", (question) => {
+    expect(readStockQuestion(question)).toBeNull();
+  });
+
+  it.each([
+    REPORTED,
+    "Hoeveel flessen heb ik voor 6 personen?",
+    "How many bottles should I open for 6 people?",
+    "Hoeveel flessen moet ik openen voor 6 personen?",
+    "Hoeveel heb ik hiervan nodig voor 6?",
+    "Is de Tignanello genoeg voor 6?",
+    "Heb ik genoeg Musar voor zes personen?",
+    "Do I have enough wine for 8 people?",
+    "How much do I need for 6?",
+  ])("still a need: %s", (question) => {
+    expect(readStockQuestion(question)).toMatchObject({ need: true });
+  });
+});
