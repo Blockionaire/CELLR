@@ -14,7 +14,7 @@ const PHONES = [
 
 test.describe("the scanner fits the phone", () => {
   for (const phone of PHONES) {
-    test(`${phone.name}: the three modes are clear, and shutter and library stay on screen in each`, async ({
+    test(`${phone.name}: the two modes are clear, and shutter and library stay on screen in each`, async ({
       browser,
     }) => {
       const context = await browser.newContext({
@@ -28,20 +28,25 @@ test.describe("the scanner fits the phone", () => {
       await page.goto("/scan");
       await expect(page.getByRole("heading", { level: 1, name: "Scan a label" })).toBeVisible();
       const modes = page.getByRole("radiogroup", { name: "How are you scanning?" });
-      await expect(modes.getByRole("radio", { name: "Single bottle" })).toHaveAttribute(
+      // Two ways to scan since Scanner 2.0: "Same wine" is the quantity on every review now.
+      await expect(modes.getByRole("radio")).toHaveCount(2);
+      await expect(modes.getByRole("radio", { name: "Same wine" })).toHaveCount(0);
+      await expect(modes.getByRole("radio", { name: "Single" })).toHaveAttribute(
         "aria-checked",
         "true",
       );
-      await expect(page.getByText("One label, one bottle. Check it and add it.")).toBeVisible();
+      // What the chosen mode does is said to a screen reader by the switch itself (its description), and the
+      // viewfinder shows a tip for the eye.
+      await expect(modes).toHaveAccessibleDescription(
+        "One label, one wine. Say how many bottles when you check it.",
+      );
+      await expect(page.getByText("Good light, no glare, and the label filling the picture.")).toBeVisible();
       await expectReachable(page);
-      for (const [mode, hint] of [
-        ["Same wine", /scan one label, then say how many/],
-        ["Batch", /a photo per label, one after another/],
-      ] as const) {
-        await modes.getByRole("radio", { name: mode }).click();
-        await expect(page.getByText(hint)).toBeVisible();
-        await expectReachable(page);
-      }
+      await modes.getByRole("radio", { name: "Bulk" }).click();
+      await expect(modes.getByRole("radio", { name: "Bulk" })).toHaveAttribute("aria-checked", "true");
+      await expect(modes).toHaveAccessibleDescription(/a photo per label, read while you go on/);
+      await expect(page.getByText("A photo per wine. Keep going: we read them meanwhile.")).toBeVisible();
+      await expectReachable(page);
       await page.screenshot({
         path: `test-results/shots/scan-fit-${phone.width}x${phone.height}.png`,
       });
@@ -68,7 +73,7 @@ test.describe("without a live camera, the phone's own camera takes over", () => 
       page.evaluate(() => (window as unknown as { cameraCalls: number }).cameraCalls);
     // Not allowed before: nothing is asked until the person wants the live camera.
     await expect(page.getByText("The live camera is off.")).toBeVisible();
-    await page.getByRole("radio", { name: "Batch" }).click();
+    await page.getByRole("radio", { name: "Bulk" }).click();
     expect(await calls()).toBe(0);
     await page.getByRole("button", { name: "Use the camera" }).first().click();
     await expect(page.getByText(/CELLR may not use the camera/)).toBeVisible();

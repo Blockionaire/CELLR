@@ -10,8 +10,11 @@ import {
   MATCH,
   matchLabel,
   scoreWine,
+  SCAN_BATCH_LIMIT,
+  SCAN_ITEM_READINGS,
   type AddBottlesResult,
   type ScanAccess,
+  type ScanSessionStart,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
@@ -138,6 +141,7 @@ export function ScanScreen({
   const tAdd = useTranslations("addBottle");
   const t3 = useTranslations("quickAdd");
   const te = useTranslations();
+  const ta = useTranslations("scanAccess");
   const scan = useScan();
   const wines = useWines();
   const queryClient = useQueryClient();
@@ -246,8 +250,9 @@ export function ScanScreen({
     if (sessionNow.current.id) return sessionNow.current.id;
     sessionStart.current ??= (async () => {
       try {
-        const started = await api.post<{ id: string } | null>("/scan-sessions", {});
-        const id = started?.id ?? null;
+        // `session: null`: this server does not keep sessions (yet); the batch runs on this device only
+        const started = await api.post<{ session: ScanSessionStart | null }>("/scan-sessions", {});
+        const id = started.session?.id ?? null;
         sessionNow.current.set(id);
         return id;
       } catch (e) {
@@ -279,8 +284,18 @@ export function ScanScreen({
     [ensureSession, readLabel],
   );
   const describeInBatch = useCallback(
-    (e: unknown) => (e instanceof PhotoLostError ? t("bulk.photoLost") : describe(e)),
-    [describe, t],
+    (e: unknown) => {
+      if (e instanceof PhotoLostError) return t("bulk.photoLost");
+      // What the server says about a photo of a session, in the batch's own words (scan-sessions/service.ts).
+      if (e instanceof ApiError && e.code === "FORBIDDEN") return ta("premiumRequired");
+      if (e instanceof ApiError && e.code === "CONFLICT")
+        return ta("batchFull", { limit: SCAN_BATCH_LIMIT });
+      if (e instanceof ApiError && e.code === "RATE_LIMITED")
+        return ta("tooManyReadings", { limit: SCAN_ITEM_READINGS });
+      if (e instanceof ApiError && e.code === SESSION_GONE) return ta("sessionEnded");
+      return describe(e);
+    },
+    [describe, t, ta],
   );
   const bulk = useBulkSession({ read: readInBatch, describe: describeInBatch, scope });
   useEffect(() => {
@@ -370,11 +385,11 @@ export function ScanScreen({
     if (bulk.serverSessionId)
       void api
         .post(`/scan-sessions/${bulk.serverSessionId}/complete`, {
-          wines: sum.wines,
-          bottles: sum.bottles,
+          winesAdded: sum.wines,
+          bottlesAdded: sum.bottles,
           skipped: o.skipped,
           failed: o.failed,
-          photos: contributions,
+          photosContributed: contributions,
         })
         .catch(() => undefined); // a session nobody closed expires by itself
     setStage({ name: "complete" });
