@@ -27,8 +27,9 @@ import type { Planned, SommelierIntelligence } from "@/server/sommelier/intellig
  *   the engines. The caller decides this before it asks; the same test is repeated here so a call made anyway is
  *   still refused;
  * - the engines' own limit is spent (`spend` throws RATE_LIMITED), or anything else fails, or the engines take longer
- *   than `FALLBACK_DEADLINE_MS`: a failure of the engines is not the person's problem, and the plain answer is always
- *   there. No general timeout is raised for this: the deadline is the fallback's own, and short;
+ *   than `FALLBACK_DEADLINE_MS` (or than the request's own deadline leaves them, `timeLeftMs`): a failure of the
+ *   engines is not the person's problem, and the plain answer is always there. No general timeout is raised for
+ *   this: the deadline is the fallback's own, and short;
  * - the engines decline the question (a general question about wine: the plan is null);
  * - the plan decided nothing and asks nothing, or asks only what a buyer is asked (a budget, where to buy, a
  *   receiver's taste): buying advice is off, so such a question would lead nowhere;
@@ -73,6 +74,12 @@ export interface FallbackInput {
   /** Whether the person's own taste may steer (the caller's `request.personal !== false && !explore`). */
   personal: boolean;
   locale: string;
+  /**
+   * The milliseconds the request's own deadline leaves the engines (the sommelier's, per request): they wait the
+   * smaller of this and their own deadline, and are not asked at all when nothing is left (the caller's plain
+   * answer then follows). Absent: their own deadline, as before.
+   */
+  timeLeftMs?: number;
 }
 
 export interface FallbackOptions {
@@ -158,11 +165,13 @@ export function createSommelierFallback(
   options: FallbackOptions = {},
 ): SommelierFallback {
   const deadlineMs = options.deadlineMs ?? FALLBACK_DEADLINE_MS;
-  return async ({ request, items, reason, personal, locale }) => {
+  return async ({ request, items, reason, personal, locale, timeLeftMs }) => {
     try {
       const question = request.messages?.at(-1)?.text;
       if (typeof question !== "string" || question.trim() === "") return null;
       if (items.length === 0 || isFactQuestion(question)) return null;
+      const wait = Math.min(deadlineMs, timeLeftMs ?? deadlineMs);
+      if (!(wait > 0)) return null;
       const work = (async () => {
         await deps.spend();
         return deps.intelligence.plan({
@@ -179,7 +188,7 @@ export function createSommelierFallback(
       work.catch(() => {});
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), deadlineMs);
+        timer = setTimeout(() => resolve(null), wait);
       });
       try {
         const planned = await Promise.race([work, late]);
