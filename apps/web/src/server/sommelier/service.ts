@@ -46,7 +46,11 @@ import {
 } from "@cellr/domain";
 import { annotateBottles, menuContext, servingFactsBlock } from "@cellr/domain/intelligence";
 import type { SommelierIntelligence } from "@/server/sommelier/intelligence";
-import { isFactQuestion, type SommelierFallback } from "@/server/sommelier/parts/fallback";
+import {
+  FALLBACK_DEADLINE_MS,
+  isFactQuestion,
+  type SommelierFallback,
+} from "@/server/sommelier/parts/fallback";
 import { seeCardWords } from "@/server/sommelier/parts/serving-words";
 import { cardOnlyWords } from "@/server/sommelier/parts/check-words";
 import { sommelierAnswerLog } from "@/server/sommelier/parts/answer-log";
@@ -69,6 +73,25 @@ import {
   SOMMELIER_SCHEMA_V7,
   SOMMELIER_SYSTEM_V7,
 } from "@/server/ai/prompts/sommelier-v7";
+
+/**
+ * One sommelier request's time, from its start to its answer: the reads, the model (its repair included) and the
+ * answer without it. Below the route's `maxDuration` (60 s, api/v1/sommelier/route.ts; a test holds the two
+ * apart), leaving room for the kept conversation's own reads and writes around it: a slow model ends in the
+ * fallback's or the plain answer, never in a function stopped at the limit with an error and no usage record.
+ */
+export const SOMMELIER_REQUEST_BUDGET_MS = 50_000;
+/** The model's own limit per attempt, as before the request had a deadline. */
+export const SOMMELIER_MODEL_TIMEOUT_MS = 30_000;
+/** What the answer without the model is given of the deadline after the fallback: the plain answer's reads. */
+export const PLAIN_RESERVE_MS = 3_000;
+/**
+ * Kept back from the model for the answer without it: the fallback's own limit on the engines, then the plain
+ * answer. The usage record is written in this time as well.
+ */
+export const NO_MODEL_RESERVE_MS = FALLBACK_DEADLINE_MS + PLAIN_RESERVE_MS;
+/** With less than this left for the model it is not asked: the answer without it comes at once. */
+export const MIN_MODEL_MS = 5_000;
 
 export interface SommelierDeps {
   cellar: () => Promise<CellarView>;
@@ -102,6 +125,8 @@ export interface SommelierDeps {
   profiles?: (vintageIds: readonly string[]) => Promise<ReadonlyMap<string, InsightOutput>>;
   /** The clock (a wine's age decides how it is decanted). Absent: now. */
   now?: () => Date;
+  /** Tests only: a monotonic clock in milliseconds, for the request's deadline. Absent: `performance.now()`. */
+  clockMs?: () => number;
   /**
    * V1+ part `fallback` (P7): the engines' plan for a question V1 cannot put to its model, instead of the plain
    * answer. Only asked when the part is on, and never when a model answered. Absent: the plain answer, as before.
@@ -150,6 +175,8 @@ interface Seen {
   /** Profiles read so far for this question, and the wines already asked for (each is asked for once). */
   profiles: Map<string, InsightOutput>;
   asked: Set<string>;
+  /** The milliseconds left of this request's deadline (`SOMMELIER_REQUEST_BUDGET_MS` from its start). */
+  timeLeft: () => number;
 }
 
 export function createSommelierService(deps: SommelierDeps) {
@@ -393,6 +420,8 @@ export function createSommelierService(deps: SommelierDeps) {
             reason,
             personal: request.personal !== false && !explore,
             locale: await deps.locale().catch(() => "en"),
+            // What the deadline leaves once the plain answer's own time is set aside.
+            timeLeftMs: seen.timeLeft() - PLAIN_RESERVE_MS,
           });
           if (planned) return planned;
         }
@@ -501,6 +530,11 @@ export function createSommelierService(deps: SommelierDeps) {
       const checking = deps.parts !== undefined && hasSommelierPart(deps.parts, "check");
       const baseSchema = checking ? SOMMELIER_SCHEMA_V7 : SOMMELIER_SCHEMA;
       const parseBase = checking ? parseSommelierV7 : parseSommelier;
+      // The request's deadline: the model has what is left of it, less the time kept for the answer without it. Too
+      // little left (slow reads) and it is not asked: the answer without it, as for a model that is down.
+      const forModel = () => seen.timeLeft() - NO_MODEL_RESERVE_MS;
+      if (forModel() < MIN_MODEL_MS)
+        return items.length === 0 ? { ...nothing, reason: "ai-down" } : withoutModel("ai-down");
       const result = await deps.llm.generateObject({
         task: "sommelier_chat",
         model: "chat",
@@ -521,7 +555,9 @@ export function createSommelierService(deps: SommelierDeps) {
           courses: planning ? parseMenuCourses(value) : null,
         }),
         maxOutputTokens: planning ? menuMaxOutputTokens(900, planning.courses.length) : 900,
-        timeoutMs: 30_000,
+        // Each attempt (the repair too) waits at most this, and at most what the deadline leaves the model.
+        timeoutMs: Math.floor(Math.min(SOMMELIER_MODEL_TIMEOUT_MS, forModel())),
+        timeLeftMs: forModel,
       });
       // The model call is paid for: the household is looked up inside the guarded promise, so neither reading it
       // nor writing the record can lose the answer.
@@ -659,12 +695,16 @@ export function createSommelierService(deps: SommelierDeps) {
       request: AskSommelier,
       observe?: { model?: (id: string) => void },
     ): Promise<SommelierAnswer> {
+      // The request's deadline starts here, and every step after it takes from what is left.
+      const tick = deps.clockMs ?? (() => performance.now());
+      const deadline = tick() + SOMMELIER_REQUEST_BUDGET_MS;
       const seen: Seen = {
         items: [],
         facts: false,
         engines: false,
         profiles: new Map(),
         asked: new Set(),
+        timeLeft: () => deadline - tick(),
       };
       const started = performance.now();
       const answer = await finish(await v1.ask(request, observe, seen), request, seen);

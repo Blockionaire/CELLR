@@ -508,7 +508,7 @@ const components = [
     status: "implemented",
     summary: "Answers from the person's own cellar, taste and Tonight",
     responsibility:
-      "Answers questions with the language model over facts read from the cellar, storage, Tonight and the taste profile; recommendations come from bottles that exist.",
+      "Answers questions with the language model over facts read from the cellar, storage, Tonight and the taste profile; recommendations come from bottles that exist. One deadline per question (SOMMELIER_REQUEST_BUDGET_MS, 50 s, below the route's 60 s maxDuration): the model's attempts and its repair get what is left less a reserve, and a model that runs out of time ends in the fallback's or the plain answer.",
     inputs: [
       "Question",
       "Cellar, storage, Tonight, taste profile",
@@ -3038,7 +3038,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.15.2",
+  version: "1.15.3",
   reviewedOn: "2026-12-01",
   repository: "Blockionaire/CELLR",
   components,
