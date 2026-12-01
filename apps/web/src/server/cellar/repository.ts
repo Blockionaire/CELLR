@@ -736,7 +736,7 @@ export function createCellarRepository(db: Db): CellarRepository {
         db
           .from("bottles")
           .select(
-            "id, created_at, front_image_id, location_id, loc_row, loc_col, purchase_price_cents, currency, wine_vintages!inner(id, year, wines!inner(id, name, wine_type, region, appellation, country_code, producers!inner(name))), cellar_locations(label)",
+            "id, created_at, front_image_id, format_ml, location_id, loc_row, loc_col, purchase_price_cents, currency, wine_vintages!inner(id, year, wines!inner(id, name, wine_type, region, appellation, country_code, producers!inner(name))), cellar_locations(label)",
           )
           .eq("household_id", householdId)
           .eq("status", "in_cellar")
@@ -779,6 +779,7 @@ export function createCellarRepository(db: Db): CellarRepository {
         priceCents: b.purchase_price_cents,
         currency: b.currency,
         addedAt: b.created_at,
+        formatMl: b.format_ml,
       }));
     },
     async mergeWines(sourceWineId, targetWineId) {

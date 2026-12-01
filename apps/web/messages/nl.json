@@ -435,7 +435,7 @@
       "serve": {
         "temp": "{min}–{max} °C",
         "tempAbout": "ongeveer {min}–{max} °C",
-        "fridge": "ongeveer {minutes} min in de koelkast",
+        "fridge": "ongeveer {minutes} min in de koelkast vanaf kamertemperatuur",
         "noChill": "koelen hoeft niet",
         "decant": {
           "no": "decanteren hoeft niet",
