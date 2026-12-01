@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOTTLE_PHOTO_LIMITS } from "@cellr/domain";
+import { BOTTLE_PHOTO_LIMITS, IMAGE_LIMITS } from "@cellr/domain";
 import {
   assessPhoto,
   edgeContact,
@@ -7,10 +7,12 @@ import {
   inspectPhoto,
   luminance,
   mainIssue,
+  preparedSize,
   QUALITY,
   QUALITY_ISSUES,
   reducedSize,
   sharpness,
+  tooSmallToSend,
   type Pixels,
 } from "./photo-quality";
 
@@ -296,6 +298,52 @@ describe("shape and size", () => {
     expect(assess(whole, { width: min - 1, height: 900 }).issues).toEqual(["small"]);
     expect(assess(whole, { width: min, height: 900 }).issues).toEqual([]);
     expect(assess(whole, { width: 900, height: min - 1 }).issues).toEqual(["small", "landscape"]);
+  });
+
+  it("judges the size the photo has when it is sent: reduced to the upload limit, never enlarged", () => {
+    expect(IMAGE_LIMITS.photoEdge).toBe(1600);
+    expect(preparedSize(3024, 4032)).toEqual({ width: 1200, height: 1600 });
+    expect(preparedSize(4032, 3024)).toEqual({ width: 1600, height: 1200 });
+    expect(preparedSize(900, 1600)).toEqual({ width: 900, height: 1600 });
+    expect(preparedSize(300, 500)).toEqual({ width: 300, height: 500 });
+  });
+
+  it("never calls a phone camera's photo too small, at any usual shape or resolution", () => {
+    const cameras: [number, number][] = [
+      [3024, 4032], // 12 MP, 4:3
+      [4284, 5712], // 24 MP
+      [6000, 8000], // 48 MP
+      [9000, 12000], // 108 MP
+      [2268, 4032], // 16:9
+      [1816, 4032], // 20:9
+      [1728, 4032], // 21:9
+      [3000, 3000], // square
+      [1080, 1920], // a video still
+      [720, 1280], // an old phone
+      [480, 640], // VGA, the smallest camera there ever was
+    ];
+    for (const [w, h] of cameras) {
+      expect(tooSmallToSend({ width: w, height: h })).toBe(false);
+      expect(tooSmallToSend({ width: h, height: w })).toBe(false);
+    }
+  });
+
+  it("calls a small picture too small, exactly at the server's limit", () => {
+    const min = BOTTLE_PHOTO_LIMITS.minEdge;
+    expect(tooSmallToSend({ width: min, height: min })).toBe(false);
+    expect(tooSmallToSend({ width: min - 1, height: 2000 })).toBe(true);
+    expect(tooSmallToSend({ width: 2000, height: min - 1 })).toBe(true);
+    expect(tooSmallToSend({ width: 150, height: 200 })).toBe(true);
+    expect(tooSmallToSend({ width: 0, height: 0 })).toBe(true);
+  });
+
+  it("calls a picture too small when reducing its long side leaves the short side too narrow", () => {
+    // 4 to 1 is the last shape that fits: 1600 × 400
+    expect(tooSmallToSend({ width: 1000, height: 4000 })).toBe(false);
+    expect(tooSmallToSend({ width: 996, height: 4000 })).toBe(true);
+    // a panorama: plenty of pixels, but 1600 × 200 once sent
+    expect(tooSmallToSend({ width: 8000, height: 1000 })).toBe(true);
+    expect(assess(whole, { width: 500, height: 4000 }).issues).toEqual(["small"]);
   });
 
   it("orders several issues by what matters most", () => {

@@ -2260,6 +2260,7 @@
       "blurry": "This one looks a bit blurry. Retake?"
     },
     "adviceKeep": "Only a tip: you can keep the photo as it is.",
+    "tooSmall": "That photo is too small for CELLR to work from, so it can’t be sent. Choose a larger one, or take a new photo.",
     "previewAlt": "Your bottle photo: {slot}",
     "consent": "Yes, CELLR may use these photos to make a 2D bottle picture of this wine and show that picture in the app, to everyone who has this wine.",
     "privacy": "Your photos themselves are never shown to anyone in the app: only the CELLR team sees them. They are deleted with your account.",

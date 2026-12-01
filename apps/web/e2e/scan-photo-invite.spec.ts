@@ -321,7 +321,7 @@ test.describe("the invitation on the scan's review", () => {
     expect((await contributions(user))[0]!.photos).toBe(2);
   });
 
-  test("advice about a photo is only advice: a sideways photo can still be kept and sent", async ({
+  test("a photo too small to accept is refused when chosen; other advice is only advice: a sideways photo can still be kept and sent", async ({
     page,
   }) => {
     const { email } = await arrive(page, "inviteadvice");
@@ -329,11 +329,20 @@ test.describe("the invitation on the scan's review", () => {
     const m = marker();
     await scanLabel(page, label({ producer: `Domaine Advies ${m}`, wine_name: "Liggend" }));
     const sheet = await openSheet(page);
+    // the one hard rule: a picture the server would refuse for its size is not taken, and it says why
+    await choosePhoto(page, 300, 500);
+    await expect(sheet.getByTestId("bottle-photo-too-small")).toContainText(
+      "That photo is too small for CELLR to work from",
+      SLOW,
+    );
+    await expect(previews(page)).toHaveCount(0);
+    await expect(slot(page, "front")).toHaveAttribute("data-state", "next");
     // wider than tall: the phone was held sideways
     await choosePhoto(page, 1600, 900);
     await expect(previews(page)).toHaveCount(1);
     const advice = sheet.getByTestId("bottle-photo-advice");
     await expect(advice).toHaveAttribute("data-issue", "landscape", SLOW);
+    await expect(sheet.getByTestId("bottle-photo-too-small")).toHaveCount(0);
     await expect(advice).toContainText("A bottle fits best with your phone held upright.");
     await expect(sheet.getByRole("status")).toContainText("you can keep the photo as it is");
     await sheet.getByRole("checkbox").check();

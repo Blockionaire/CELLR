@@ -83,23 +83,31 @@ back from the database (unrun at the time of writing).
 
 ## 3. Checks on the device
 
-`features/scan/photo-quality.ts` looks at each chosen photo once, after its preview is on screen, one photo at a time,
-when the browser is idle. The photo is drawn onto two canvases of at most 256 px (the whole frame, and its middle half
+`features/scan/photo-quality.ts` looks at each chosen photo once, when it is chosen, one photo at a time. The photo is drawn onto two canvases of at most 256 px (the whole frame, and its middle half
 for sharpness) and a few passes are made over the grey values. Nothing leaves the device for it. Where a canvas or a
 decoder is missing, or the browser scrambles canvas read-back (a strict anti-fingerprinting setting, detected with a
 known black square), there is simply no advice.
 
 What it finds is **advice** under the photo ("This one looks a bit blurry. Retake?"), announced to screen readers, with
-the line "you can keep the photo as it is". It never disables a button and never removes a photo.
+the line "you can keep the photo as it is". Advice never disables a button and never removes a photo.
 
-| Advice               | How it is found                                                                                                                | What it cannot see, or gets wrong                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Too small            | the shorter side is under 400 px (`BOTTLE_PHOTO_LIMITS.minEdge`)                                                               | Exact. This is the one check the server also makes, and there it does refuse (see section 5).                                                                                       |
-| Held sideways        | wider than tall by more than 10%                                                                                               | Exact about the shape; it does not know whether the bottle is lying down or the phone was.                                                                                          |
-| Dark                 | the average grey value is low **and** 90% of the frame is below a mid grey                                                     | Misses a dark bottle before a bright window. Wrong for a photo that is meant to be dark.                                                                                            |
-| Washed out           | half of the middle of the frame is pure white, or the whole frame is pale                                                      | Misses a blown-out label on a bottle held off-centre. Can be wrong for a large, correctly white label.                                                                              |
-| Top / bottom cut off | along that edge, the two ends are plain and alike and the middle is clearly different: something centred runs out of the frame | Says nothing with a busy or uneven background, a bottle as light as the wall, a bottle off to one side or filling the frame. Can be wrong for a lamp, reflection or shadow there.   |
-| Blurry               | the variance of a Laplacian over the middle half is low in itself **and** low for the contrast the picture has                 | Only clear blur (a shake, a missed focus): the picture looked at is about an eighth of a phone photo's size, so mild softness is invisible. Says nothing about dark or flat photos. |
+**One hard rule: too small.** A photo that would be under the server's smallest size once made ready for sending is
+not taken into the contribution, with a sentence that says why. The server would refuse it and the whole contribution
+with it, and in the scan flow that happens after the bottles are added, when "Try again" cannot help. What counts is
+the size **after** `preparePhoto` (longest side reduced to 1600 px, never enlarged): the shorter side must be at least
+400 px. So a picture is refused when it is simply small, or more elongated than 4 to 1. A phone camera's photo never
+is: at 4:3, 16:9 or 21:9 its shorter side is 1200, 900 or 686 px when sent (`photo-quality.test.ts` checks the usual
+shapes from VGA to 108 MP). The same rule is applied once more to the exact prepared size just before upload
+(`TooSmallPhotoError` in `useSendBottlePhoto`), for where the picker could not look at the photo.
+
+| Advice                          | How it is found                                                                                                                | What it cannot see, or gets wrong                                                                                                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Too small (refused, not advice) | the shorter side of the photo as it is sent is under 400 px (`tooSmallToSend`)                                                 | Exact: arithmetic on the size, the same as the server's rule.                                                                                                                       |
+| Held sideways                   | wider than tall by more than 10%                                                                                               | Exact about the shape; it does not know whether the bottle is lying down or the phone was.                                                                                          |
+| Dark                            | the average grey value is low **and** 90% of the frame is below a mid grey                                                     | Misses a dark bottle before a bright window. Wrong for a photo that is meant to be dark.                                                                                            |
+| Washed out                      | half of the middle of the frame is pure white, or the whole frame is pale                                                      | Misses a blown-out label on a bottle held off-centre. Can be wrong for a large, correctly white label.                                                                              |
+| Top / bottom cut off            | along that edge, the two ends are plain and alike and the middle is clearly different: something centred runs out of the frame | Says nothing with a busy or uneven background, a bottle as light as the wall, a bottle off to one side or filling the frame. Can be wrong for a lamp, reflection or shadow there.   |
+| Blurry                          | the variance of a Laplacian over the middle half is low in itself **and** low for the contrast the picture has                 | Only clear blur (a shake, a missed focus): the picture looked at is about an eighth of a phone photo's size, so mild softness is invisible. Says nothing about dark or flat photos. |
 
 The thresholds were set on synthetic pictures (`photo-quality.test.ts`: a dark rectangle with a label on a plain
 wall), **not tuned on real bottle photos**. Every check is built to stay silent when unsure. None of them knows what
@@ -214,8 +222,11 @@ would be started, if it is ever built, is step 3, by an admin, per wine.
 - **A refused or failed upload:** the service removes the files it stored for that request.
 - **On the server:** a contribution and its files are kept until the sender's account is deleted. There is no
   expiry, also not for rejected contributions, and no way for a person to withdraw one in the app.
-- **Deleting the account:** `purgeBottlePhotos` removes every file the rows name (`bottle_photo_paths_of`), then the
-  user is deleted and the rows go with it (`on delete cascade`).
+- **Deleting the account:** `purgeBottlePhotos` removes every file the rows name (`bottle_photo_paths_of`), then
+  everything else directly in the person's own folder `bottle-submissions/<user id>/` (`sweepPhotoFolder`: files no
+  row names, left by a request that died between storing and recording). Then the user is deleted and the rows go
+  with it (`on delete cascade`). The sweep is best effort: a listing or removal that fails is logged and does not
+  stop the deletion.
 - **Removing a bottle, leaving a household, a wine being merged or deleted:** the contribution stays (it belongs to
   the person); its links to the wine, vintage or household become empty and the names stored with it remain.
 - The illustration made from the photos is a separate asset with its own life (ART-LIFECYCLE.md); it is not deleted
@@ -246,18 +257,18 @@ What it cannot rely on: that the photos are good. The checks are advice; the adm
    repeated bytes; the device check is the only one. The same file can be sent again after a rejection, or by another
    person. A `content_sha256` column on `bottle_photo_images`, computed by the service from the sanitised bytes, would
    allow both to be seen (a migration; not written).
-3. **Orphan files after a crash.** Files are stored before the row is written. If the server process dies between the
-   two, the files stay in `bottle-submissions/<user id>/` with no row; nothing sweeps them, and account deletion
-   removes only files that rows name. Listing and removing the person's whole folder on account deletion would close
-   the privacy side of this without a migration.
+3. **Orphan files after a crash, until the account goes.** Files are stored before the row is written. If the server
+   process dies between the two, the files stay in `bottle-submissions/<user id>/` with no row. Account deletion now
+   removes them (section 10); nothing sweeps them while the account lives, and nobody but the service role can read
+   them meanwhile.
 4. **A retry after a lost response says "not needed"**, not "sent", because the app cannot tell its own earlier
    request from an older contribution. Nothing is lost; the points were written; the message is merely modest.
 5. **No retention limit and no withdrawal** for sent photos, including rejected ones (section 10).
 6. **The quality checks are uncalibrated** on real photos and deliberately weak (section 3). Mild blur, a bottle that
    is not centred and anything on a busy background pass without advice.
-7. **A photo under 400 px is advised against, not stopped**, on the device; the server then refuses the whole
-   contribution. In the scan flow that is after the bottles are added, and "Try again" cannot succeed with the same
-   photo. Phone cameras do not produce such photos; a small saved image can.
+7. **Too-small photos are stopped on the device only where the photo can be opened there.** Where it cannot (no
+   canvas), the size is still checked on the prepared photo before upload; in the scan flow that is after the bottles
+   are added, and the message then says the photo is too small instead of offering a retry that works.
 8. **No live viewfinder** for bottle photos: the framing guide is a drawing, and the checks run after the photo is
    taken, not while aiming.
 9. **A rejected contribution is not re-invited from a scan** (only on the wine's page), by the existing

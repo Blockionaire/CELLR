@@ -16,6 +16,7 @@ import {
   contributionKey,
   PhotoPicker,
   RewardPill,
+  TooSmallPhotoError,
   useSendBottlePhoto,
   type PickedPhoto,
 } from "@/features/cellar/bottle-photo";
@@ -351,7 +352,9 @@ export function useSendKeptPhotos() {
         message:
           e instanceof UnreadablePhotoError
             ? t("unreadable")
-            : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
+            : e instanceof TooSmallPhotoError
+              ? t("tooSmall")
+              : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
       };
     }
   };

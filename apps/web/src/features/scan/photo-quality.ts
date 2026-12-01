@@ -1,13 +1,17 @@
-import { BOTTLE_PHOTO_LIMITS } from "@cellr/domain";
+import { BOTTLE_PHOTO_LIMITS, IMAGE_LIMITS } from "@cellr/domain";
 
 /**
  * A quick look at a bottle photo on the device, before it is kept: is it sharp, lit, upright and whole? What it finds
- * is ADVICE beside the photo ("looks a bit blurry — retake?"). It never refuses a photo: the person can always keep
- * it, and the CELLR team still looks at every contribution.
+ * is ADVICE beside the photo ("looks a bit blurry — retake?"): the person can always keep the photo, and the CELLR
+ * team still looks at every contribution.
+ *
+ * One finding is not advice but a fact: "small". A photo that, once made ready for sending, is under the server's
+ * smallest size will be refused there together with the whole contribution, so the picker does not take it
+ * (`tooSmallToSend`). That is arithmetic on the photo's size, not a statistic, and cannot be wrong.
  *
  * Cheap by construction: the photo is drawn once onto two canvases of at most 256 px (the whole frame, and its
  * middle half for sharpness), read back once, and a few passes are made over at most 65,536 grey values. It runs once
- * per chosen photo, after the preview is on screen, never in a loop. Where a canvas or a decoder is missing, there is
+ * per chosen photo, when it is chosen, never in a loop. Where a canvas or a decoder is missing, there is
  * simply no advice.
  *
  * What it cannot do: it does not know what a bottle is. Every check is a statistic over pixels, with thresholds set
@@ -70,6 +74,34 @@ export const QUALITY = {
   cutSidesAlike: 18,
   cutSidesPlain: 20,
 } as const;
+
+/** The size a picture is reduced to: its longest side at most `edge`, never enlarged, at least 1 px. */
+export function reducedSize(width: number, height: number, edge: number = QUALITY.edge) {
+  const scale = Math.min(1, edge / Math.max(width, height, 1));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/**
+ * The size a photo has when it is sent: `preparePhoto` (lib/photo.ts) reduces it so its longest side is at most
+ * IMAGE_LIMITS.photoEdge, with this same rounding, and never enlarges it. This is the size the server judges.
+ */
+export const preparedSize = (width: number, height: number) =>
+  reducedSize(width, height, IMAGE_LIMITS.photoEdge);
+
+/**
+ * Whether the server would refuse this photo for its size: the shorter side of what is sent is under
+ * BOTTLE_PHOTO_LIMITS.minEdge. Two ways to get there: a picture that is simply small (a thumbnail saved from a
+ * message), or one so elongated that reducing its long side to the limit leaves the short side too narrow (a
+ * panorama: beyond 4 to 1 with today's limits). A photo from a phone's camera is neither: at 4:3, 16:9 or 21:9 its
+ * short side is 1200, 900 or 686 px when sent.
+ */
+export function tooSmallToSend(source: { width: number; height: number }): boolean {
+  const sent = preparedSize(source.width, source.height);
+  return Math.min(sent.width, sent.height) < BOTTLE_PHOTO_LIMITS.minEdge;
+}
 
 /** Grey values (0–255, Rec. 601 luma) of an RGBA picture. */
 export function luminance({ data, width, height }: Pixels): Float32Array {
@@ -211,8 +243,7 @@ export function edgeContact(grey: Float32Array, width: number, height: number) {
  * Everything together. `frame`: the whole photo, reduced. `detail`: its middle, reduced less (sharpness is judged
  * there; the frame is used when it is missing). `source`: the photo's real size, upright.
  *
- * "small" is the one issue the server also judges: it refuses a photo whose shorter side is under
- * BOTTLE_PHOTO_LIMITS.minEdge. Here it is still only said, not enforced.
+ * "small" is the one issue the server also judges (`tooSmallToSend`); the picker refuses such a photo.
  */
 export function assessPhoto(input: {
   frame: Pixels;
@@ -227,7 +258,7 @@ export function assessPhoto(input: {
   const edges = edgeContact(grey, frame.width, frame.height);
 
   const found = new Set<QualityIssue>();
-  if (Math.min(source.width, source.height) < BOTTLE_PHOTO_LIMITS.minEdge) found.add("small");
+  if (tooSmallToSend(source)) found.add("small");
   if (source.width > source.height * QUALITY.landscapeRatio) found.add("landscape");
   const dark = light.mean < QUALITY.darkMean && light.p90 < QUALITY.darkP90;
   if (dark) found.add("dark");
@@ -253,15 +284,6 @@ export function assessPhoto(input: {
 /** The one piece of advice to show for a photo, or none. */
 export const mainIssue = (quality: PhotoQuality | null | undefined): QualityIssue | null =>
   quality?.issues[0] ?? null;
-
-/** The size a picture is reduced to: its longest side at most `edge`, never enlarged, at least 1 px. */
-export function reducedSize(width: number, height: number, edge: number = QUALITY.edge) {
-  const scale = Math.min(1, edge / Math.max(width, height, 1));
-  return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
-  };
-}
 
 // ---- In the browser ---------------------------------------------------------------------------------------------
 

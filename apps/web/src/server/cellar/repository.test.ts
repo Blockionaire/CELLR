@@ -283,3 +283,117 @@ describe("the inventory", () => {
     ]);
   });
 });
+
+describe("adding bottles once per key: what the database answered", () => {
+  type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  const addOnce = async (rpc: Rpc) => {
+    const { createBottleAddOnce } = await import("./repository");
+    return createBottleAddOnce({ rpc } as unknown as Parameters<typeof createBottleAddOnce>[0]);
+  };
+  const row = {
+    vintageId: "v1",
+    formatMl: 750,
+    locationId: "u1",
+    row: 2,
+    col: 3,
+    priceCents: 1250,
+    currency: "EUR",
+    purchasedAt: "2026-12-01",
+  };
+  const stored = { bottleIds: ["b1"], placed: 1, unplaced: 0, firstRow: 2, firstCol: 3 };
+
+  it("before the database step is taken both calls answer null", async () => {
+    for (const code of ["PGRST202", "42883"]) {
+      const once = await addOnce(async () => ({ data: null, error: { code } }));
+      expect(await once.lookup("h1", "k1")).toBeNull();
+      expect(
+        await once.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+      ).toBeNull();
+    }
+  });
+
+  it("sends the rows as the bottles table names them, and numbers only next to them", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const once = await addOnce(async (_name, args) => {
+      sent.push(args);
+      return { data: { status: "added", result: stored }, error: null };
+    });
+    const outcome = await once.insert("h1", "k1", "hash", [row], {
+      placed: 1,
+      unplaced: 0,
+      firstSlot: { row: 2, col: 3 },
+    });
+    expect(outcome).toEqual({
+      status: "added",
+      answer: { bottleIds: ["b1"], placed: 1, unplaced: 0, firstSlot: { row: 2, col: 3 } },
+    });
+    expect(sent[0]).toEqual({
+      p_household: "h1",
+      p_key: "k1",
+      p_request_hash: "hash",
+      p_rows: [
+        {
+          vintage_id: "v1",
+          format_ml: 750,
+          location_id: "u1",
+          loc_row: 2,
+          loc_col: 3,
+          purchase_price_cents: 1250,
+          currency: "EUR",
+          purchased_at: "2026-12-01",
+          purchased_from: null,
+          notes: null,
+          front_image_id: null,
+        },
+      ],
+      p_summary: { placed: 1, unplaced: 0, firstRow: 2, firstCol: 3 },
+    });
+  });
+
+  it("reads a replay, a mismatch and a stored answer", async () => {
+    const replay = await addOnce(async () => ({
+      data: { status: "replayed", result: stored },
+      error: null,
+    }));
+    expect(
+      await replay.insert("h1", "k1", "hash", [row], { placed: 9, unplaced: 9, firstSlot: null }),
+    ).toMatchObject({ status: "replayed", answer: { bottleIds: ["b1"], placed: 1 } });
+    const mismatch = await addOnce(async () => ({ data: { status: "mismatch" }, error: null }));
+    expect(
+      await mismatch.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+    ).toEqual({ status: "mismatch" });
+    const known = await addOnce(async () => ({
+      data: { hash: "abc", result: stored },
+      error: null,
+    }));
+    expect(await known.lookup("h1", "k1")).toEqual({
+      hash: "abc",
+      answer: { bottleIds: ["b1"], placed: 1, unplaced: 0, firstSlot: { row: 2, col: 3 } },
+    });
+    const unknown = await addOnce(async () => ({ data: null, error: null }));
+    expect(await unknown.lookup("h1", "k1")).toBeNull();
+  });
+
+  it("a spot that was just taken is the same conflict as the plain insert gives", async () => {
+    const once = await addOnce(async () => ({
+      data: null,
+      error: {
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "bottles_slot_unique"',
+      },
+    }));
+    await expect(
+      once.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("an answer it cannot read is an error, never bottles that may not exist", async () => {
+    const once = await addOnce(async () => ({
+      data: { status: "added", result: { bottleIds: "b1" } },
+      error: null,
+    }));
+    await expect(
+      once.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+    ).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+});

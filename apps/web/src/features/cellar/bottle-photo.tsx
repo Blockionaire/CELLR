@@ -5,13 +5,19 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BOTTLE_PHOTO_LIMITS,
   contributionView,
   ERROR_MESSAGES,
   type BottlePhotoResult,
   type ContributionState,
 } from "@cellr/domain";
 import { BottleGuide, BottleOutline } from "@/features/scan/bottle-guide";
-import { inspectPhoto, mainIssue, type QualityIssue } from "@/features/scan/photo-quality";
+import {
+  inspectPhoto,
+  mainIssue,
+  type PhotoQuality,
+  type QualityIssue,
+} from "@/features/scan/photo-quality";
 import {
   bySlot,
   canFill,
@@ -43,6 +49,18 @@ export interface PickedPhoto {
   hash?: string;
 }
 type Picked = PickedPhoto;
+
+/**
+ * A photo that, made ready for sending, is under the server's smallest size. The server would refuse it and the whole
+ * contribution with it, so it is stopped before anything is uploaded. The picker normally refuses such a photo when
+ * it is chosen; this is the same rule on the exact size that is sent, for where the picker could not look.
+ */
+export class TooSmallPhotoError extends Error {
+  constructor() {
+    super("photo too small");
+    this.name = "TooSmallPhotoError";
+  }
+}
 
 /** Where I stand with a wine's bottle photos (any vintage), read from the server: the same on every device. */
 export const contributionKey = (wineId: string) => ["bottle-photo-status", wineId] as const;
@@ -76,6 +94,8 @@ export function useSendBottlePhoto() {
   return useMutation({
     mutationFn: async ({ vintageId, files }: { vintageId: string; files: File[] }) => {
       const prepared = await Promise.all(files.map((f) => preparePhoto(f)));
+      if (prepared.some((p) => Math.min(p.width, p.height) < BOTTLE_PHOTO_LIMITS.minEdge))
+        throw new TooSmallPhotoError();
       const form = new FormData();
       prepared.forEach((p, i) => form.append("photo", p.photo, `bottle-${i + 1}.jpg`));
       form.set("vintageId", vintageId);
@@ -148,9 +168,11 @@ export function BottlePhotoSheet({
       setError(
         e instanceof UnreadablePhotoError
           ? t("unreadable")
-          : e instanceof ApiError && e.code === "CONFLICT"
-            ? t("alreadySent")
-            : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
+          : e instanceof TooSmallPhotoError
+            ? t("tooSmall")
+            : e instanceof ApiError && e.code === "CONFLICT"
+              ? t("alreadySent")
+              : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
       );
     }
   }
@@ -341,8 +363,15 @@ function whenIdle(work: () => void) {
 }
 
 /**
- * The advice for each chosen photo, by its preview address: looked at once per photo, one photo at a time (a phone
- * photo is large while it is open), after the preview is shown. No advice where the photo cannot be looked at.
+ * What was found when a file was looked at as it was chosen (`PhotoPicker`), so it is not opened a second time for
+ * its advice. Held only as long as the file itself.
+ */
+const looked = new WeakMap<File, PhotoQuality | null>();
+
+/**
+ * The advice for each chosen photo, by its preview address. A photo chosen in this picker was looked at when it was
+ * chosen; one that arrives another way (kept earlier, the sheet opened again) is looked at once here, one photo at a
+ * time (a phone photo is large while it is open), when the browser is idle. No advice where it cannot be looked at.
  */
 function usePhotoAdvice(picked: PickedPhoto[]) {
   const [advice, setAdvice] = useState<Record<string, QualityIssue | null>>({});
@@ -359,6 +388,14 @@ function usePhotoAdvice(picked: PickedPhoto[]) {
     for (const photo of picked) {
       if (started.current.has(photo.url)) continue;
       started.current.add(photo.url);
+      if (looked.has(photo.file)) {
+        const quality = looked.get(photo.file);
+        line.current = line.current.then(() => {
+          if (mounted.current)
+            setAdvice((known) => ({ ...known, [photo.url]: mainIssue(quality) }));
+        });
+        continue;
+      }
       line.current = line.current.then(
         () =>
           new Promise<void>((next) =>
@@ -387,7 +424,10 @@ function usePhotoAdvice(picked: PickedPhoto[]) {
  * One button fills the place that is next (or the empty place the person tapped). It is a plain file input for
  * pictures without `capture`, so a phone offers both its camera and its photo library.
  *
- * The same file chosen twice is refused, with the place that already holds it. Advice never refuses anything.
+ * Two things are refused, each with a sentence that says why: the same file chosen twice (with the place that already
+ * holds it), and a photo too small for the server to accept (the one hard rule about a photo's quality: it would
+ * fail the whole contribution later, when nothing can be done about it). Everything else is advice and refuses
+ * nothing.
  * `picked` always comes back in sending order (front, back, extra), each photo with its place.
  */
 export function PhotoPicker({
@@ -409,8 +449,8 @@ export function PhotoPicker({
   // the empty place the person tapped, while it can still take a photo; otherwise the first one free
   const [target, setTarget] = useState<PhotoRole | null>(null);
   const active = target && canFill(picked, target) ? target : nextRole(picked);
-  /** The place that already holds the file just chosen again. */
-  const [twin, setTwin] = useState<PhotoRole | null>(null);
+  /** Why the file just chosen was not taken: it is already in a place, or it is too small to be accepted. */
+  const [refused, setRefused] = useState<{ twin: PhotoRole } | "small" | null>(null);
   const advice = usePhotoAdvice(picked);
   const tiles = useRef<Partial<Record<PhotoRole, HTMLButtonElement | null>>>({});
 
@@ -433,15 +473,21 @@ export function PhotoPicker({
         const now = latest.current;
         if (!now.active) return;
         const same = hash ? duplicateOf(now.picked, hash) : null;
-        if (same) return setTwin(same);
+        if (same) return setRefused({ twin: same });
+        // One look at the photo (it is opened once, here, and its advice is kept for below). Too small for the
+        // server: not taken. A photo that cannot be looked at here is taken; the size is checked again when sending.
+        const quality = await inspectPhoto(file);
+        if (quality?.issues.includes("small")) return setRefused("small");
+        looked.set(file, quality);
+        if (!latest.current.active) return;
         const next = place<PickedPhoto>(
-          now.picked,
+          latest.current.picked,
           { file, url: URL.createObjectURL(file), ...(hash ? { hash } : {}) },
-          now.active,
+          latest.current.active,
         );
         if (!next) return;
         latest.current = { picked: next, active: nextRole(next) };
-        setTwin(null);
+        setRefused(null);
         setTarget(null);
         onPicked(next);
       });
@@ -451,7 +497,7 @@ export function PhotoPicker({
 
   const remove = (photo: PickedPhoto & { role: PhotoRole }) => {
     onDrop([photo]);
-    setTwin(null);
+    setRefused(null);
     setTarget(null);
     onPicked(picked.filter((x) => x.url !== photo.url));
     // the button that was pressed is gone: focus goes to the place it left empty
@@ -582,9 +628,14 @@ export function PhotoPicker({
         className="flex flex-col gap-1 empty:-mt-4"
         data-testid="bottle-photo-notes"
       >
-        {twin && (
+        {refused === "small" && (
+          <p className="text-small text-danger" data-testid="bottle-photo-too-small">
+            {t("tooSmall")}
+          </p>
+        )}
+        {refused && refused !== "small" && (
           <p className="text-small text-danger" data-testid="bottle-photo-duplicate">
-            {t("duplicate", { slot: twin })}
+            {t("duplicate", { slot: refused.twin })}
           </p>
         )}
         {picked.length > 0 && !slots.front && (

@@ -2260,6 +2260,7 @@
       "blurry": "Deze lijkt een beetje onscherp. Opnieuw maken?"
     },
     "adviceKeep": "Het is maar een tip: je mag de foto ook gewoon houden.",
+    "tooSmall": "Die foto is te klein voor CELLR om mee te werken, dus hij kan niet worden verstuurd. Kies een grotere of maak een nieuwe foto.",
     "previewAlt": "Je flesfoto: {slot}",
     "consent": "Ja, CELLR mag deze foto's gebruiken om een 2D-flesafbeelding van deze wijn te maken en die afbeelding in de app te tonen aan iedereen die deze wijn heeft.",
     "privacy": "Je foto's zelf worden in de app aan niemand getoond: alleen het CELLR-team ziet ze. Ze worden verwijderd met je account.",
@@ -3117,5 +3118,12 @@
     "modified": "Namen genormaliseerd door CELLR",
     "notFound": "Deze wijn staat niet in de catalogus.",
     "nv": "NV"
+  },
+  "scanAccess": {
+    "premiumRequired": "Bulk Scan hoort bij Premium. Eén wijn tegelijk scannen blijft gratis.",
+    "unavailable": "We konden je abonnement zojuist niet controleren. Scan ondertussen één wijn tegelijk en probeer Bulk Scan later opnieuw.",
+    "sessionEnded": "Deze reeks is afgesloten. Begin een nieuwe om verder te gaan.",
+    "batchFull": "In één reeks passen {limit} foto's. Rond deze af en begin dan de volgende.",
+    "tooManyReadings": "Deze foto is al {limit} keer gelezen. Vul de wijn zelf in of maak een nieuwe foto."
   }
 }
