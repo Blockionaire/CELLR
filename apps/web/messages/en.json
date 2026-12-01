@@ -651,8 +651,9 @@
       "short": "{short, plural, one {# bottle} other {# bottles}} short: {free} free to open against {needed} needed.",
       "exact": "Exactly enough: {free} free to open, {needed} needed.",
       "more": "More than enough: {free} free to open, {needed} needed ({spare} to spare).",
-      "which": "{count, plural, =0 {Which wine do you mean? Name it and I will count its bottles.} other {Which wine do you mean: {names}?}}",
-      "or": " or "
+      "which": "{count, plural, =0 {Which wine do you mean? Name it and I will count its bottles.} other {Which wine do you mean: {names}? Or name another one.}}",
+      "or": " or ",
+      "outOfRange": "I count for 1 to 500 people; {people} is outside that, so I give no number needed."
     }
   },
   "profile": {

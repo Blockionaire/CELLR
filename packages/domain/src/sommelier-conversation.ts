@@ -154,11 +154,15 @@ export function shownInConversation(
     .slice(-answersSent)
     .reverse();
   for (const [n, answer] of answers.entries()) {
+    // The latest answer asked which wine was meant (with candidates or, nothing discussed, none): the reply is read
+    // as naming it ("Tignanello", "de 2016").
+    if (n === 0 && answer.stock && answer.stock.wine === null)
+      return { cards: [...answer.stock.candidates], asked: true };
     const cards = cardsOf(answer);
     if (cards.length > 0)
       return {
         cards,
-        asked: n === 0 && answer.stock?.wine === null && (answer.stock.candidates.length ?? 0) > 0,
+        asked: false,
       };
   }
   return null;

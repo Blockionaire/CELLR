@@ -115,11 +115,29 @@ test.describe("how many of the wine we talked about", () => {
     await ask(page, `How many of these do I have? ${m2}`);
     await expect(
       log.getByText(
-        "Which wine do you mean: Antinori Tignanello 2018 or Château Margaux Pavillon Rouge 2015?",
+        "Which wine do you mean: Antinori Tignanello 2018 or Château Margaux Pavillon Rouge 2015? Or name another one.",
       ),
     ).toBeVisible();
     expect(await modelCalls(m2)).toHaveLength(0);
     await expect(log).not.toContainText("Your cellar holds");
+
+    // The reply naming one of them is counted (the clarifying answer is marked in the kept conversation).
+    const m3 = marker();
+    await program(m3, {
+      content: {
+        answer: "You have 6 bottles of it.",
+        bottle_refs: [refOf(ids["Tignanello"]!)],
+        verdict: "not_pairing",
+        buy: [],
+        used_taste: false,
+      },
+    });
+    await ask(page, `The Tignanello ${m3}`);
+    await expect(
+      log.getByText(
+        "Antinori Tignanello 2018: 6 bottles in your cellar, 0 reserved, 6 free to open.",
+      ),
+    ).toBeVisible();
   });
 });
 

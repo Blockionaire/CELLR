@@ -49,8 +49,9 @@ export function stockLines(
                     : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
             )
             .join(", "),
-          standard: w.standard,
-          standardFree: w.standardFree,
+          // Three half bottles are 1.5 bottles of 75 cl, not 1.
+          standard: w.standardExact ?? w.standard,
+          standardFree: w.standardFreeExact ?? w.standardFree,
         }),
       );
   } else {
@@ -80,13 +81,15 @@ export function stockLines(
       }),
     );
   }
+  if (stock.peopleOutOfRange !== undefined)
+    lines.push(t("stock.outOfRange", { people: stock.peopleOutOfRange }));
   const e = stock.enough;
   if (w && n && e)
     lines.push(
       t(`stock.${e.verdict}`, {
         short: e.short,
         spare: e.spare,
-        free: w.standardFree,
+        free: w.standardFreeExact ?? w.standardFree,
         needed: n.bottles,
       }),
     );

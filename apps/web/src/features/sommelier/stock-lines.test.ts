@@ -69,6 +69,16 @@ describe("one wine's bottles, said by the app", () => {
     ]);
   });
 
+  it("half bottles in 75 cl equivalents (1.5, not 1), and a number of people out of range", () => {
+    const halves = item(5, { count: 3, formats: [{ ml: 375, count: 3 }] });
+    const stock = stockAdvice({ kind: "wine", item: halves, from: "named" }, null, 1000);
+    expect(stockLines(stock, [toSommelierBottle(halves)], t.en as never)).toEqual([
+      "Antinori Tignanello 2018: 3 bottles in your cellar, 0 reserved, 3 free to open.",
+      "Sizes: 3 half bottles (37.5 cl); 1.5 bottles of 75 cl in all, 1.5 of them free to open.",
+      "I count for 1 to 500 people; 1000 is outside that, so I give no number needed.",
+    ]);
+  });
+
   it("exactly and more than enough; all 75 cl says no sizes; glasses as the person said", () => {
     const plain = item(2, { count: 4, wineName: "Pavillon", producer: "Margaux" });
     const exact = stockAdvice(
@@ -106,7 +116,7 @@ describe("one wine's bottles, said by the app", () => {
       stock: which,
     };
     expect(plainSentence(answer, t.nl as never)).toBe(
-      "Welke wijn bedoel je: Château Musar Rouge 2015 of Château Musar Rouge 2016? Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
+      "Welke wijn bedoel je: Château Musar Rouge 2015 of Château Musar Rouge 2016? Of noem een andere. Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
     );
     const none = stockAdvice({ kind: "which", candidates: [] }, null);
     expect(plainSentence({ ...answer, bottles: [], stock: none }, t.en as never)).toBe(
@@ -137,5 +147,13 @@ describe("the hint the screen sends back", () => {
       ]),
     ).toEqual(["v1", "v2"]);
     expect(shownCards([{ role: "user", text: "a" }])).toEqual([]);
+    // Only within the turns the server is sent (the last 10): an older answer's cards are not a hint.
+    const filler: Turn[] = Array.from({ length: 10 }, (_, i) =>
+      i % 2 === 0 ? { role: "user", text: `q${i}` } : answer([]),
+    );
+    expect(shownCards([{ role: "user", text: "a" }, answer(["v1"]), ...filler])).toEqual([]);
+    expect(shownCards([{ role: "user", text: "a" }, answer(["v1"]), ...filler.slice(2)])).toEqual([
+      "v1",
+    ]);
   });
 });

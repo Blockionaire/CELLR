@@ -194,6 +194,8 @@ describe("the reported scenario: a conversation about one wine, then how many fo
         ],
         standard: 4,
         standardFree: 2,
+        standardExact: 4,
+        standardFreeExact: 2,
       },
       candidates: [],
       need: {
@@ -504,5 +506,98 @@ describe("routing", () => {
     );
     expect(run.answer.stock).toBeUndefined();
     expect(run.reads.kept).toBe(0);
+  });
+});
+
+describe("review of #181", () => {
+  const discussed = (text: string): AskSommelier => ({
+    messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+  });
+
+  it("follow-ups about other wines, where it lies or its price stay V1's (never its stock)", async () => {
+    for (const text of [
+      "Heb ik er ook een witte wijn bij?",
+      "Heb ik er een dessertwijn bij?",
+      "Waar ligt deze wijn?",
+      "Heb ik nog iets dat op deze wijn lijkt?",
+      "Hoeveel kost deze wijn?",
+    ]) {
+      const run = await ask(discussed(text), {
+        parts: PRODUCTION,
+        kept: keptTignanello,
+        refs: [],
+      });
+      expect(run.answer.stock, text).toBeUndefined();
+    }
+    // Where: V1's own counted facts of where, as on main.
+    const where = await ask(discussed("Waar ligt deze wijn?"), {
+      parts: PRODUCTION,
+      kept: keptTignanello,
+      refs: [],
+    });
+    expect(where.asked[0]!.user).toContain("In the cellar: 13 bottles");
+  });
+
+  it("a named wine the cellar does not have is never counted as the discussed one", async () => {
+    const run = await ask(discussed("Hoeveel heb ik er nog van de Sassicaia?"), {
+      parts: PRODUCTION,
+      kept: keptTignanello,
+      refs: [],
+    });
+    expect(run.answer.stock).toBeUndefined();
+    expect(run.asked[0]!.user).toContain('Wines matching "sassicaia');
+  });
+
+  it("'is dat genoeg voor 8 personen met kerst?' is the discussed wine, for 8", async () => {
+    const run = await ask(discussed("Is dat genoeg voor 8 personen met kerst?"), {
+      kept: keptTignanello,
+    });
+    expect(run.answer.stock).toMatchObject({
+      wine: { vintageId: TIGNANELLO.vintageId },
+      need: { guests: 8, bottles: 4 },
+      enough: { verdict: "short", short: 2 },
+    });
+  });
+
+  it("a first question of what is needed: which wine, with the need, never the cellar's totals", async () => {
+    const run = await ask(
+      { messages: [{ role: "user", text: "Hoeveel flessen heb ik nodig voor 6 personen?" }] },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(run.answer.stock).toMatchObject({ wine: null, candidates: [], need: { bottles: 3 } });
+    expect(run.answer.facts).toBeNull();
+    expect(run.asked).toHaveLength(0);
+  });
+
+  it("the reply naming the wine after 'which wine do you mean?' is counted", async () => {
+    const run = await ask(
+      {
+        messages: [
+          { role: "user", text: "Hoeveel heb ik hiervan voor 6 personen?" },
+          { role: "assistant", text: "Welke wijn bedoel je?" },
+          { role: "user", text: "Tignanello" },
+        ],
+      },
+      { kept: { cards: [], asked: true } },
+    );
+    expect(run.answer.stock).toMatchObject({
+      wine: { vintageId: TIGNANELLO.vintageId },
+      need: { guests: 6, bottles: 3 },
+    });
+  });
+
+  it("a number of people out of range is said to be so; the older number does not take its place", async () => {
+    const run = await ask(
+      {
+        messages: [
+          { role: "user", text: "We zijn met 6. Vertel me over de Tignanello." },
+          { role: "assistant", text: "De Tignanello 2018." },
+          { role: "user", text: "Heb ik hier genoeg van voor 1000 mensen?" },
+        ],
+      },
+      { kept: keptTignanello },
+    );
+    expect(run.answer.stock).toMatchObject({ need: null, enough: null, peopleOutOfRange: 1000 });
+    expect(run.asked[0]!.user).toContain("The person named 1000 people");
   });
 });

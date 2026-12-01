@@ -22,6 +22,7 @@ import {
   cellarFactsText,
   cellarQuestionKind,
   isCellarQuestion,
+  peopleOutOfRange,
   pourNeed,
   readStockQuestion,
   reconcileStockClaims,
@@ -398,7 +399,12 @@ export function createSommelierService(deps: SommelierDeps) {
       hint: replying ? null : (request.shown ?? null),
     });
     if (!target || (replying && target.kind !== "wine")) return null;
-    const advice = stockAdvice(target, pourNeed(request.messages));
+    // A number of people out of range is said to be so; an older number never takes its place.
+    const advice = stockAdvice(
+      target,
+      pourNeed(request.messages),
+      peopleOutOfRange(request.messages),
+    );
     return target.kind === "wine" ? { target, advice } : advice;
   }
 

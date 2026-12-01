@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { normalizeText, type CellarItem } from "./cellar";
-import { isCellarQuestion, itemsWithWords, wineWordsIn, yearAndTypeIn } from "./cellar-facts";
+import { cellarQuestionKind, itemsWithWords, wineWordsIn, yearAndTypeIn } from "./cellar-facts";
 import { STANDARD_BOTTLE_ML } from "./buying/offers";
 import {
   BOTTLES_PER_PERSON,
-  bottlesFor,
   GATHERINGS,
   standardBottlesFree,
   type Gathering,
@@ -16,6 +15,7 @@ import {
   GUESTS_MIN,
   numbersIn,
   peopleForIn,
+  peopleStatedIn,
 } from "./sommelier-quantities";
 import type { ChatMessage } from "./sommelier";
 
@@ -50,7 +50,8 @@ const POINTS_BACK = new RegExp(
     "\\ber (?:genoeg|voldoende|nog|wel|ook|al) van\\b",
     "\\b(?:deze|die|dit|dat|zelfde) (?:wijn|wijnen|fles|flessen|jaargang|ene|exemplaar|exemplaren)\\b",
     "\\bvan (?:deze|die|dit|dat|hem)\\b",
-    "\\b(?:heb|hebben|hebt|heeft) (?:ik|we|wij|je|jij|u) (?:er|die|deze|ze|hem|dat|dit)\\b",
+    // "Hoeveel heb ik er nog?" (not "heb ik er een witte bij?": that asks for other wines).
+    "\\bhoeveel (?:\\w+ ){0,2}(?:heb|hebben|hebt|heeft) (?:ik|we|wij|je|jij|u) (?:er|ze|hem)\\b",
     // English
     "\\bof (?:it|this|that|these|those|them)\\b",
     "\\b(?:this|that|these|those|same) (?:one|ones|wine|wines|bottle|bottles|vintage)\\b",
@@ -59,7 +60,13 @@ const POINTS_BACK = new RegExp(
     "\\bhow many (?:of )?(?:these|those|them)\\b",
   ].join("|"),
 );
+/** "Is dat genoeg?", "is that enough for 8?": the wine just discussed, and an amount. */
+const THAT_ENOUGH =
+  /\b(?:is|zijn|ben|blijft) (?:dat|het|die|deze|dit) (?:dan |nog |wel |echt )?(?:genoeg|voldoende)\b|\b(?:is|will|would) (?:that|it|this|these|those) (?:be )?(?:\w+ )?enough\b|\b(?:that|it) s (?:\w+ )?enough\b/;
 const HOW_MANY = /\b(?:hoeveel|how many|how much|aantal)\b/;
+/** A question about a price, or about other wines like it: not about this wine's bottles. */
+const NOT_STOCK =
+  /\b(?:kost|kosten|kostte|prijs|prijzen|waard|euro|euros|cost|costs|price|prices|priced|worth|pay|paid|betaald|betalen|lijkt|lijken|lijkend|vergelijkbaar|soortgelijk|similar|like this|like that|alike)\b/;
 const NEEDED = /\b(?:nodig|need|needed|require|required)\b/;
 /** "Enough" as an amount: "genoeg voor zes", "enough of it", "have enough", "genoeg flessen". */
 const ENOUGH_AMOUNT =
@@ -78,17 +85,24 @@ export interface StockQuestion {
 }
 
 /**
- * Whether a question is one for this path: it points back at a discussed wine and asks about the cellar, or it asks
- * what is needed / whether there is enough. Null otherwise (the question is answered as before).
+ * Whether a question is one for this path: it points back at a discussed wine and asks for a number of it, or it
+ * asks what is needed / whether there is enough ("is dat genoeg?" included). Not a question of where (V1's own), of a
+ * price, or for other wines like it. Null otherwise (the question is answered as before).
  */
 export function readStockQuestion(question: string): StockQuestion | null {
   const said = normalizeText(question.slice(0, 800));
-  const pointsBack = POINTS_BACK.test(said);
+  // "Waar ligt deze wijn?" stays V1's question of where; a price or "something like it" is not about its bottles.
+  if (cellarQuestionKind(question) === "location" || NOT_STOCK.test(said)) return null;
+  const adjective = ENOUGH_ADJECTIVE.test(said);
+  const thatEnough = THAT_ENOUGH.test(said) && !adjective;
+  const pointsBack = POINTS_BACK.test(said) || thatEnough;
   const need =
     (HOW_MANY.test(said) && NEEDED.test(said)) ||
-    (ENOUGH_AMOUNT.test(said) && !ENOUGH_ADJECTIVE.test(said));
+    thatEnough ||
+    (ENOUGH_AMOUNT.test(said) && !adjective);
   const counts = need || HOW_MANY.test(said);
-  if (need || (pointsBack && isCellarQuestion(question))) return { pointsBack, need, counts };
+  // Pointing back alone is not enough: it must ask for a number ("Heb ik er ook een witte bij?" does not).
+  if (need || (pointsBack && counts)) return { pointsBack, need, counts };
   return null;
 }
 
@@ -100,12 +114,15 @@ const STOCK_WORDS = new Set(
       "dit die dat ene zelfde liggen ligt staan staat al nog ook wel er zo ongeveer glazen glas glaasjes per " +
       "elk ieder iedereen tafel diner etentje feest borrel receptie avond vanavond morgen zaterdag zondag vrijdag " +
       "openen open schenken heeft hebben hebt moet moeten kan kunnen zou welke wijnflessen totaal nodig " +
-      "zessen achten vieren tienen en of als dan want maar met zijn onze ons hem haar ze zij " +
+      "zessen achten vieren tienen en of als dan want maar met zijn onze ons hem haar ze zij is ben blijft " +
+      "kerst kerstmis kerstdiner pasen oudjaar oudejaarsavond nieuwjaar verjaardag jubileum bruiloft feestje " +
+      "vrienden familie collega collegas schoonouders ouders rest echt dan heel helemaal zowat " +
       // English
       "need needed needs require required enough sufficient people persons person guests guest each per " +
       "glass glasses for and with them those these this that one ones same already left still serve pour " +
       "dinner party evening tonight tomorrow saturday sunday friday open should would could can will " +
-      "bottle bottles enough are there got have has it its how many much need",
+      "bottle bottles enough are there got have has it its how many much need christmas easter birthday " +
+      "anniversary wedding friends family party will would be really then",
   ).split(" "),
 );
 
@@ -119,6 +136,24 @@ function withoutNumbers(question: string): string {
     from = n.end;
   }
   return out + said.slice(from);
+}
+
+/**
+ * Whether an unknown word is said as a name: capitalised inside the sentence ("van de Sassicaia"), or right after
+ * "de/het/the" ("of the sassicaia"). Lower-case filler words ("kerst", "lekker") are not names.
+ */
+function namesIn(question: string, unknown: readonly string[]): boolean {
+  const words = question
+    .slice(0, 800)
+    .split(/[^\p{L}\p{N}']+/u)
+    .filter(Boolean);
+  return words.some((w, i) => {
+    const plain = normalizeText(w);
+    if (!unknown.includes(plain)) return false;
+    const capital = i > 0 && /^\p{Lu}/u.test(w);
+    const before = normalizeText(words[i - 1] ?? "");
+    return capital || before === "de" || before === "het" || before === "the";
+  });
 }
 
 // ---- Which wine ------------------------------------------------------------------------------------------------
@@ -174,11 +209,11 @@ export function resolveStockWine(
     pool = discussed.length > 0 ? discussed : named;
     from = "named";
   } else {
-    // A name the cellar does not have, and nothing that points back: not about the discussed wine.
-    if (unknown.length > 0 && !read.pointsBack) return null;
-    // Nothing discussed: "how many of these?" is asked back (never the whole cellar's count for it); anything else
-    // that only sounded like pointing back is answered as before.
-    if (shown.length === 0) return read.pointsBack && read.counts ? which([]) : null;
+    // A name the cellar does not have ("… van de Sassicaia?", "Opus One"): never another wine counted in its place.
+    // V1 answers it as before (its counted facts say it is not in the cellar).
+    if (unknown.length > 0 && (!read.pointsBack || namesIn(question, unknown))) return null;
+    // Nothing discussed: asked back which wine (the need, if any, is still given), never the whole cellar's count.
+    if (shown.length === 0) return (read.pointsBack && read.counts) || read.need ? which([]) : null;
     pool = shown;
     from = "conversation";
     // "And the 2016?" about a wine shown in 2018: its other vintages in the cellar.
@@ -191,8 +226,10 @@ export function resolveStockWine(
     if (thatYear.length === 0) return which(pool);
     pool = thatYear;
   }
-  if (type !== null && pool.length > 1) {
+  if (type !== null) {
     const ofType = pool.filter((i) => i.type === type);
+    // "How many whites of these?" about a red: not about the discussed wine (V1 answers it as before).
+    if (ofType.length === 0 && from === "conversation") return null;
     if (ofType.length > 0) pool = ofType;
   }
   // Several discussed: the one the person's previous question named, if it named exactly some of them.
@@ -229,16 +266,22 @@ export interface WineStock {
   standard: number;
   /** Free to open in standard 75 cl bottles, reserved bottles taken from the largest, rounded down (quantity.ts). */
   standardFree: number;
+  /**
+   * The same two without rounding down (two decimals): three half bottles are 1.5, not 1. What is shown, and what the
+   * need is compared with. Absent on advice kept before it was added.
+   */
+  standardExact?: number | undefined;
+  standardFreeExact?: number | undefined;
 }
 
 export interface PourNeed {
   guests: number;
   gathering: Gathering;
-  /** Glasses each: the person's own number, or the app's rule for the gathering. */
+  /** Glasses each: the person's own number, or the app's rule for the gathering (as shown). */
   glassesEach: number;
   basis: "stated" | "rule";
   glassesPerBottle: number;
-  /** Standard 75 cl bottles needed, rounded up. */
+  /** Standard 75 cl bottles needed, rounded up: guests × glasses each ÷ glasses per bottle. */
   bottles: number;
 }
 
@@ -248,12 +291,28 @@ export interface StockAdvice {
   wine: WineStock | null;
   /** The wines the person is asked to choose between (cards of the answer); empty when the wine is clear. */
   candidates: string[];
-  /** What the people named need; null when no number of people was said. */
+  /** What the people named need; null when no number of people was said (or one out of range). */
   need: PourNeed | null;
-  /** Need against what is free to open of the wine, in 75 cl bottles. */
+  /** Need against what is free to open of the wine, in 75 cl bottles (short and spare may be halves). */
   enough: { verdict: "short" | "exact" | "more"; short: number; spare: number } | null;
+  /** A number of people the person said that the app does not count for (outside 1–500): said so, no need given. */
+  peopleOutOfRange?: number | undefined;
   /** What happened to the model's words: numbers that differ from these were left out. Absent for a plain answer. */
   words?: "kept" | "trimmed" | "replaced" | undefined;
+}
+
+const two = (n: number) => Math.round(n * 100) / 100;
+
+/** 75 cl bottles' worth, reserved bottles taken from the largest, not rounded down. */
+function standardExact(formats: WineStock["formats"], reserved: number): number {
+  let toSkip = reserved;
+  let ml = 0;
+  for (const f of formats) {
+    const skipped = Math.min(f.count, toSkip);
+    toSkip -= skipped;
+    ml += (f.count - skipped) * f.ml;
+  }
+  return two(ml / STANDARD_BOTTLE_ML);
 }
 
 export function wineStock(item: CellarItem): WineStock {
@@ -278,22 +337,33 @@ export function wineStock(item: CellarItem): WineStock {
     formats,
     standard: standardBottlesFree(bottles, 0, item.formats),
     standardFree: standardBottlesFree(bottles, reserved, item.formats),
+    standardExact: standardExact(formats, 0),
+    standardFreeExact: standardExact(formats, reserved),
   };
 }
 
 /** Rounding up that a float's last digit cannot tip over. */
 const up = (n: number) => Math.ceil(n - 1e-9);
 
+/** A number of people the latest message states but the app does not count for (outside 1–500); null otherwise. */
+export function peopleOutOfRange(messages: readonly ChatMessage[]): number | null {
+  const last = messages.filter((m) => m.role === "user").at(-1);
+  const stated = last ? peopleStatedIn(last.text) : null;
+  return stated !== null && (stated < GUESTS_MIN || stated > GUESTS_MAX) ? stated : null;
+}
+
 /**
  * What the people the person named need of one wine: the person's latest statement of how many (in this question
  * first, "for six" included, then earlier ones) and, when they said it, how many glasses each. Without glasses the
- * app's rule for the gathering holds (quantity.ts: a bottle each for two at dinner, six glasses a bottle). Null when
- * no number of people was said: never one bottle per person, never a guess.
+ * app's rule for the gathering holds (quantity.ts: half a bottle each at dinner, six glasses a bottle), rounded to
+ * the half glass it is shown as, and the bottles follow from the glasses shown. Null when no number of people was
+ * said, or the latest message said one out of range (an older number does not take its place): never one bottle
+ * per person, never a guess.
  */
 export function pourNeed(messages: readonly ChatMessage[]): PourNeed | null {
   const own = messages.filter((m) => m.role === "user");
   const last = own.at(-1);
-  if (!last) return null;
+  if (!last || peopleOutOfRange(messages) !== null) return null;
   const here = guestsIn([last]);
   const forN = here ? null : peopleForIn(last.text);
   const before = guestsIn(own);
@@ -302,27 +372,25 @@ export function pourNeed(messages: readonly ChatMessage[]): PourNeed | null {
   const gathering: Gathering = here?.gathering ?? before?.gathering ?? "dinner";
   let stated: number | null = null;
   for (let i = own.length - 1; i >= 0 && stated === null; i--) stated = glassesEachIn(own[i]!.text);
-  if (stated !== null)
-    return {
-      guests,
-      gathering,
-      glassesEach: stated,
-      basis: "stated",
-      glassesPerBottle: GLASSES_PER_BOTTLE,
-      bottles: Math.max(1, up((guests * stated) / GLASSES_PER_BOTTLE)),
-    };
+  const glassesEach =
+    stated ?? Math.round(BOTTLES_PER_PERSON[gathering] * GLASSES_PER_BOTTLE * 2) / 2;
   return {
     guests,
     gathering,
-    glassesEach: Math.round(BOTTLES_PER_PERSON[gathering] * GLASSES_PER_BOTTLE * 10) / 10,
-    basis: "rule",
+    glassesEach,
+    basis: stated !== null ? "stated" : "rule",
     glassesPerBottle: GLASSES_PER_BOTTLE,
-    bottles: bottlesFor(guests, { gathering }).bottles,
+    bottles: Math.max(1, up((guests * glassesEach) / GLASSES_PER_BOTTLE)),
   };
 }
 
 /** The whole advice: the wine's stock, what is needed, and whether it is enough. */
-export function stockAdvice(target: StockTarget, need: PourNeed | null): StockAdvice {
+export function stockAdvice(
+  target: StockTarget,
+  need: PourNeed | null,
+  outOfRange: number | null = null,
+): StockAdvice {
+  const extra = outOfRange !== null ? { peopleOutOfRange: outOfRange } : {};
   if (target.kind === "which")
     return {
       v: 1,
@@ -330,24 +398,27 @@ export function stockAdvice(target: StockTarget, need: PourNeed | null): StockAd
       candidates: target.candidates.map((c) => c.vintageId),
       need,
       enough: null,
+      ...extra,
     };
   const wine = wineStock(target.item);
+  const free = wine.standardFreeExact ?? wine.standardFree;
   const enough = need
     ? {
         verdict:
-          wine.standardFree < need.bottles
+          free < need.bottles - 1e-9
             ? ("short" as const)
-            : wine.standardFree === need.bottles
+            : Math.abs(free - need.bottles) < 1e-9
               ? ("exact" as const)
               : ("more" as const),
-        short: Math.max(0, need.bottles - wine.standardFree),
-        spare: Math.max(0, wine.standardFree - need.bottles),
+        short: two(Math.max(0, need.bottles - free)),
+        spare: two(Math.max(0, free - need.bottles)),
       }
     : null;
-  return { v: 1, wine, candidates: [], need, enough };
+  return { v: 1, wine, candidates: [], need, enough, ...extra };
 }
 
 const count = z.number().int().min(0).max(100_000);
+const amount = z.number().min(0).max(100_000);
 export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
   v: z.literal(1),
   wine: z
@@ -359,6 +430,8 @@ export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
       formats: z.array(z.object({ ml: z.number().int().min(1).max(30_000), count })).max(12),
       standard: count,
       standardFree: count,
+      standardExact: amount.optional(),
+      standardFreeExact: amount.optional(),
     })
     .nullable(),
   candidates: z.array(z.string().min(1).max(64)).max(STOCK_CANDIDATES_MAX),
@@ -375,10 +448,11 @@ export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
   enough: z
     .object({
       verdict: z.enum(["short", "exact", "more"]),
-      short: count,
-      spare: count,
+      short: amount,
+      spare: amount,
     })
     .nullable(),
+  peopleOutOfRange: z.number().int().min(0).max(100_000).optional(),
   words: z.enum(["kept", "trimmed", "replaced"]).optional(),
 });
 
@@ -416,26 +490,32 @@ export function stockFactsText(
   from: "named" | "conversation",
 ): string {
   const w = advice.wine!;
+  const all = w.standardExact ?? w.standard;
+  const free = w.standardFreeExact ?? w.standardFree;
   const lines = [
     "Cellar facts (counted from the database just now, for the one wine this question is about; these are the only numbers to state):",
     `- The wine: ${ref ?? "(not in the list)"} | ${label(item.producer)} — ${label(item.wineName)} | ${item.year ?? "NV"} | ${item.type}${from === "conversation" ? " (the person did not name it: it is the wine of the conversation, the one shown last)" : ""}.`,
     `- In the cellar: ${w.bottles} ${w.bottles === 1 ? "bottle" : "bottles"} of this wine and vintage; ${w.reserved} reserved for an occasion; ${w.free} free to open.`,
-    `- Sizes: ${formatsText(w.formats) || "none"}; in standard 75 cl bottles: ${w.standard} in all, ${w.standardFree} free to open.`,
+    `- Sizes: ${formatsText(w.formats) || "none"}; in standard 75 cl bottles: ${all} in all, ${free} free to open.`,
   ];
   const n = advice.need;
   if (n)
     lines.push(
       `- Needed for ${n.guests} ${n.guests === 1 ? "person" : "people"} at ${GATHERING_TEXT[n.gathering]}: ${n.bottles} standard 75 cl ${n.bottles === 1 ? "bottle" : "bottles"}, assuming ${n.basis === "stated" ? `${n.glassesEach} glasses each, as the person said` : `about ${n.glassesEach} glasses each (the app's rule for ${GATHERING_TEXT[n.gathering]})`}, ${n.glassesPerBottle} glasses per 75 cl bottle.`,
     );
+  if (advice.peopleOutOfRange !== undefined)
+    lines.push(
+      `- The person named ${advice.peopleOutOfRange} people: the app counts for 1 to ${GUESTS_MAX} people only, so no number needed is given. Say so; do not work one out.`,
+    );
   const e = advice.enough;
   if (e)
     lines.push(
-      `- Compared: ${w.standardFree} free to open against ${n!.bottles} needed: ${e.verdict === "short" ? `${e.short} short` : e.verdict === "exact" ? "exactly enough" : `more than enough (${e.spare} to spare)`}.`,
+      `- Compared: ${free} free to open against ${n!.bottles} needed: ${e.verdict === "short" ? `${e.short} short` : e.verdict === "exact" ? "exactly enough" : `more than enough (${e.spare} to spare)`}.`,
     );
   lines.push(
     n
       ? "Say these numbers as they are and say the assumption (glasses each, glasses per bottle), so the person can change it. Do not give the cellar's total number of bottles or wines, and do not work out another number of bottles."
-      : "Say these numbers as they are. Do not give the cellar's total number of bottles or wines. No number of people was said: do not assume one.",
+      : "Say these numbers as they are. Do not give the cellar's total number of bottles or wines. No number of people was counted for: do not assume one.",
   );
   return lines.join("\n");
 }
@@ -449,9 +529,21 @@ const UNIT_PEOPLE = /^(?:personen|persoon|people|persons|person|guests|gasten|me
 const UNIT_WINES = /^(?:wines|wijnen)$/;
 /** A number followed by one of these is not a count of wine (a size, a year, a price, a temperature). */
 const UNIT_OTHER =
-  /^(?:cl|ml|l|liter|litre|liters|litres|euro|euros|eur|jaar|jaren|year|years|graden|degrees|c|minuten|minutes|uur|hours|procent|percent)$/;
+  /^(?:cl|ml|l|liter|litre|liters|litres|euro|euros|eur|jaar|jaren|year|years|graden|degrees|c|minuten|minutes|uur|hours|procent|percent|keer|times|dagen|days|weken|weeks)$/;
+/** Right after a number, these make it a count of this wine's bottles: "5 van", "five of them", "7 liggen". */
+const COUNT_AFTER =
+  /^(?:van|of|liggen|ligt|liggend|staan|staat|over|vrij|left|free|remaining|beschikbaar|available|gereserveerd|reserved|stuks|exemplaren|in)$/;
+/** Right before a number, these make it a count of this wine's bottles: "er nog 7", "you have 5", "still 4". */
+const COUNT_BEFORE = /^(?:er|nog|still|have|hebt|heb|hebben|has|got|only|maar|slechts|just)$/;
+/** Words that say which count a number is: reserved, free to open (or to be opened), short, to spare. */
+const KIND_RESERVED = /^(?:gereserveerd|reserved|apart|kept)$/;
+const KIND_FREE =
+  /^(?:vrij|free|beschikbaar|available|openen|open|ontkurk|ontkurken|schenk|schenken|pour)$/;
+const KIND_SHORT = /^(?:tekort|short|weinig|missing|ontbreken|extra|bijkopen|more)$/;
+const KIND_SPARE = /^(?:over|spare|left|surplus|overhouden|overhoudt)$/;
 const NEED_WORD = /^(?:need|needs|needed|require|required)$/;
-/** Saying it is not enough; and saying it is (once those are taken out). */
+/** "Niet tekort", "not short": enough. Then: saying it is not enough; and saying it is. */
+const NOT_SHORT = /\b(?:niet|not|geen|no|never|nooit|nothing) (?:\w+ ){0,2}?(?:tekort|short)\b/g;
 const NOT_ENOUGH =
   /\b(?:niet genoeg|not enough|te weinig|tekort|short|onvoldoende|niet voldoende|isn t enough|isnt enough)\b/;
 const ENOUGH_SAID = /\b(?:genoeg|enough|voldoende|plenty|sufficient)\b/;
@@ -464,9 +556,11 @@ const numberToken = (token: string | undefined) => {
 
 /**
  * The app's numbers lead: a sentence of the model's that states a count of bottles, glasses, people or wines that
- * is not one of this advice's, or a number needed other than the app's, is left out. Deterministic, sentence by
- * sentence, English and Dutch; no second call to the model. Years and sizes (75 cl) are not counts; "a bottle" /
- * "een fles" is an article.
+ * is not one of this advice's, a number needed other than the app's, or the wrong verdict, is left out. A count is
+ * a number with a unit ("6 flessen"), or one said as a count of this wine ("er nog 7", "5 van", "five of them", "7
+ * liggen"); a count said as reserved, free to open, short or to spare must be that count. A range ("2 à 3 glazen")
+ * is kept when the app's number is in it. Deterministic, sentence by sentence, English and Dutch; no second call to
+ * the model. Years and sizes (75 cl) are not counts; "a bottle" / "een fles" is an article.
  */
 export function reconcileStockClaims(
   text: string,
@@ -474,26 +568,37 @@ export function reconcileStockClaims(
 ): { text: string | null; dropped: number } {
   const w = advice.wine;
   const n = advice.need;
-  const bottles = new Set<number>(
+  const e = advice.enough;
+  const exact = (x: number | undefined, y: number) => [y, ...(x === undefined ? [] : [x])];
+  const freeCounts = w ? [w.free, ...exact(w.standardFreeExact, w.standardFree)] : [];
+  const all = new Set<number>(
     w
       ? [
           w.bottles,
           w.reserved,
-          w.free,
-          w.standard,
-          w.standardFree,
+          ...freeCounts,
+          ...exact(w.standardExact, w.standard),
           ...w.formats.map((f) => f.count),
           ...(n ? [n.bottles] : []),
-          ...(advice.enough ? [advice.enough.short, advice.enough.spare] : []),
+          ...(e ? [e.short, e.spare] : []),
         ]
       : n
         ? [n.bottles]
         : [],
   );
+  const byKind = {
+    reserved: new Set(w ? [w.reserved] : []),
+    free: new Set(
+      [...freeCounts, ...(n ? [n.bottles] : [])].filter((x) => !w || x <= Math.max(...freeCounts)),
+    ),
+    short: new Set(e ? [e.short] : []),
+    spare: new Set(e ? [e.spare, ...freeCounts] : freeCounts),
+  };
   const glasses = new Set<number>(
     n
       ? [
           n.glassesPerBottle,
+          n.glassesEach,
           Math.floor(n.glassesEach),
           Math.ceil(n.glassesEach),
           Math.round(n.guests * n.glassesEach),
@@ -505,33 +610,84 @@ export function reconcileStockClaims(
     n !== null &&
     (unit === "glass"
       ? glasses.has(value)
-      : value === n.bottles || (advice.enough !== null && value === advice.enough.short));
+      : value === n.bottles || (e !== null && value === e.short));
 
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim().length > 0);
   const kept: string[] = [];
   for (const sentence of sentences) {
-    const said = normalizeText(sentence);
+    // "1,5 fles" is one number: decimals are kept as such before the words are normalised.
+    const said = normalizeText(sentence.replace(/(\d)[.,](\d)/g, "$1d$2"));
     const tokens = said.split(" ");
+    const valueOf = (token: string) =>
+      /^\d+d\d+$/.test(token) ? Number(token.replace("d", ".")) : numberToken(token);
     let wrong = false;
-    for (const number of numbersIn(said)) {
-      const word = !/^\d+$/.test(said.slice(number.at, number.end).trim());
+    for (let i = 0; i < tokens.length; i++) {
+      const value = valueOf(tokens[i]!);
+      if (value === null) continue;
+      const word = !/^[\dd]+$/.test(tokens[i]!);
       // "a bottle", "een fles", "one of them": an article, not a count.
-      if (word && number.value === 1) continue;
-      if (number.value >= 1800 && number.value <= 2100) continue;
-      const after = said.slice(number.end).trim().split(" ").slice(0, 3);
+      if (word && value === 1) continue;
+      if (value >= 1800 && value <= 2100) continue;
+      // A range: "2 à 3 glazen", "2 tot 3 flessen", "2 to 3 glasses": kept when the app's number is in it.
+      const joined = tokens[i + 1];
+      const high =
+        joined && /^(?:a|tot|to|of|or)$/.test(joined) ? valueOf(tokens[i + 2] ?? "") : null;
+      const after = tokens.slice(i + (high !== null ? 3 : 1), i + (high !== null ? 6 : 4));
       let unit: "bottle" | "glass" | "people" | "wines" | null = null;
+      let other = false;
       for (const token of after) {
-        if (UNIT_OTHER.test(token)) break;
+        if (UNIT_OTHER.test(token)) {
+          other = true;
+          break;
+        }
         if (UNIT_BOTTLE.test(token)) unit = "bottle";
         else if (UNIT_GLASS.test(token)) unit = "glass";
         else if (UNIT_PEOPLE.test(token)) unit = "people";
         else if (UNIT_WINES.test(token)) unit = "wines";
         if (unit) break;
       }
-      if (unit === "bottle" && !bottles.has(number.value)) wrong = true;
-      if (unit === "glass" && !glasses.has(number.value)) wrong = true;
-      if (unit === "people" && n !== null && number.value !== n.guests) wrong = true;
-      if (unit === "wines" && number.value > 1) wrong = true;
+      if (other) continue;
+      if (!unit && (COUNT_AFTER.test(after[0] ?? "") || COUNT_BEFORE.test(tokens[i - 1] ?? "")))
+        unit = "bottle";
+      if (!unit) continue;
+      // The words that say which count it is: just before it and after it, never past another number.
+      const around: string[] = [];
+      for (let j = i - 1; j >= Math.max(0, i - 2) && valueOf(tokens[j]!) === null; j--)
+        around.push(tokens[j]!);
+      for (let j = i + 1; j < Math.min(tokens.length, i + 4) && valueOf(tokens[j]!) === null; j++)
+        around.push(tokens[j]!);
+      if (high !== null) {
+        const inRange = (x: number) => x >= value && x <= high;
+        const ok =
+          unit === "glass"
+            ? n !== null && inRange(n.glassesEach)
+            : unit === "bottle"
+              ? [...all].some(inRange)
+              : true;
+        if (!ok) wrong = true;
+        i += 2;
+        continue;
+      }
+      if (unit === "bottle") {
+        const kind = around.some((t) => KIND_RESERVED.test(t))
+          ? "reserved"
+          : around.some((t) => KIND_SHORT.test(t))
+            ? "short"
+            : around.some((t) => KIND_FREE.test(t))
+              ? "free"
+              : around.some((t) => KIND_SPARE.test(t))
+                ? "spare"
+                : null;
+        // Free to open and reserved are exact counts; "short", "left" and "over" may be any of this wine's counts.
+        const ok =
+          kind === "free" || kind === "reserved"
+            ? byKind[kind].has(value)
+            : (kind !== null && byKind[kind].has(value)) || all.has(value);
+        if (!ok) wrong = true;
+      }
+      if (unit === "glass" && !glasses.has(value)) wrong = true;
+      if (unit === "people" && n !== null && value !== n.guests) wrong = true;
+      if (unit === "wines" && value > 1) wrong = true;
     }
     // "You need 6 bottles", "je hebt 6 flessen nodig": the number needed is the app's. The nearest number after
     // "need" (or before "nodig"), within four words.
@@ -542,19 +698,29 @@ export function reconcileStockClaims(
           ? [i - 1, i - 2, i - 3, i - 4]
           : [];
       for (const j of range) {
-        const value = numberToken(tokens[j]);
+        const value = valueOf(tokens[j] ?? "");
         if (value === null) continue;
         const unitWord = tokens[j + 1] ?? "";
-        if (UNIT_OTHER.test(unitWord) || (value === 1 && !/^\d+$/.test(tokens[j]!))) break;
+        if (UNIT_OTHER.test(unitWord) || (value === 1 && !/^\d/.test(tokens[j]!))) break;
+        // "2 à 3 glazen nodig": a range, read above.
+        if (
+          /^(?:a|tot|to|of|or)$/.test(tokens[j - 1] ?? "") &&
+          valueOf(tokens[j - 2] ?? "") !== null
+        )
+          break;
+        if (/^(?:a|tot|to|of|or)$/.test(unitWord)) break;
         if (!neededOk(value, UNIT_GLASS.test(unitWord) ? "glass" : "bottle")) wrong = true;
         break;
       }
     });
-    // "Ruim genoeg" when the app counts it short, "te weinig" when it is enough: the verdict is the app's.
-    const e = advice.enough;
+    // "Ruim genoeg" when the app counts it short, "te weinig" when it is enough: the verdict is the app's. "Niet
+    // tekort" / "not short" says it is enough.
     if (e && !sentence.trim().endsWith("?")) {
-      const negative = NOT_ENOUGH.test(said);
-      const positive = ENOUGH_SAID.test(said.replace(new RegExp(NOT_ENOUGH, "g"), " "));
+      const notShort = new RegExp(NOT_SHORT.source).test(said);
+      const rest = said.replace(NOT_SHORT, " ");
+      const negative = NOT_ENOUGH.test(rest);
+      const positive =
+        notShort || ENOUGH_SAID.test(rest.replace(new RegExp(NOT_ENOUGH.source, "g"), " "));
       if (e.verdict === "short" ? positive && !negative : negative) wrong = true;
     }
     if (!wrong) kept.push(sentence.trim());

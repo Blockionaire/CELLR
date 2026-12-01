@@ -330,20 +330,54 @@ export function peopleForIn(text: string): number | null {
 
 /**
  * Glasses per person, when the person says so ("2 glazen per persoon", "two glasses each", "een glas p.p.", "a glass
- * each"): 1–12. Null when they did not; the advice then states its own assumption.
+ * each", "1,5 glas per persoon", "anderhalf glas p.p."): ½–12. Decimals are read before the text is normalised (which
+ * would make "1,5" two numbers). Null when they did not; the advice then states its own assumption.
  */
 export function glassesEachIn(text: string): number | null {
-  const said = normalizeText(text.slice(0, 800));
+  const decimals = text
+    .slice(0, 800)
+    .toLowerCase()
+    .replace(/\b(?:een )?anderhal(?:f|ve)\b|\bone and a half\b/g, "1d5")
+    .replace(/\b(\d{1,2})[.,](\d{1,2})\b/g, "$1d$2")
+    .replace(/\bhalf a\b|\b(?:een )?half(?:je)?\b/g, "0d5");
+  const said = normalizeText(decimals);
   const pattern = new RegExp(
-    `\\b(a|${NUMBER.slice(1, -1)}) (?:(?:wine )?glass(?:es)?|glazen|glas|glaasjes|glaasje)(?: (?:wijn|of wine))? (?:per (?:persoon|person|head|guest|gast|stuk)|each|elk|ieder|p p|pp|a head|a person|per man)\\b`,
+    `\\b(a|\\d{1,2}d\\d{1,2}|${NUMBER.slice(1, -1)}) (?:(?:wine )?glass(?:es)?|glazen|glas|glaasjes|glaasje)(?: (?:wijn|of wine))? (?:per (?:persoon|person|head|guest|gast|stuk)|each|elk|ieder|p p|pp|a head|a person|per man)\\b`,
     "g",
   );
   let found: number | null = null;
   for (const match of said.matchAll(pattern)) {
-    const value = match[1] === "a" ? 1 : numberValue(match[1]!);
-    if (value !== null && value >= 1 && value <= 12) found = value;
+    const said1 = match[1]!;
+    const value =
+      said1 === "a"
+        ? 1
+        : /d/.test(said1) && /^\d/.test(said1)
+          ? Number(said1.replace("d", "."))
+          : numberValue(said1);
+    if (value !== null && Number.isFinite(value) && value >= 0.5 && value <= 12) found = value;
   }
   return found;
+}
+
+/**
+ * The number of people a text states, whatever it is ("for 1000 people", "voor 0 mensen"), so that a number out of
+ * range is said to be so instead of an older number taking its place. Years ("voor 2026") are not people. Null when
+ * the text states none.
+ */
+export function peopleStatedIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  let found: { value: number; at: number } | null = null;
+  for (const pattern of [
+    new RegExp(`\\b${NUMBER} ${PEOPLE}\\b`, "g"),
+    new RegExp(`\\b(?:for|voor) ${NUMBER}\\b(?! ${NOT_PEOPLE}\\b)`, "g"),
+  ])
+    for (const match of said.matchAll(pattern)) {
+      const value = numberValue(match[1]!);
+      if (value === null || (value >= 1900 && value <= 2100)) continue;
+      const at = match.index ?? 0;
+      if (!found || at >= found.at) found = { value, at };
+    }
+  return found?.value ?? null;
 }
 
 /** The numbers a text states with the word after them (digits and EN/NL number words), for checking claims. */
