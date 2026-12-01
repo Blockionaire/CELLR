@@ -1,0 +1,1438 @@
+{
+  "set": "menu",
+  "arm": "check,menu",
+  "model": "gpt-6-luna",
+  "servedModels": ["gpt-6-luna"],
+  "incomplete": false,
+  "stopped": null,
+  "totals": {
+    "strict": {
+      "scenarios": 18,
+      "shownAsMenu": 18,
+      "courses": 49,
+      "right": 31,
+      "acceptable": 11,
+      "poor": 7,
+      "scenariosWithoutPoor": 11
+    },
+    "byCards": {
+      "scenarios": 18,
+      "shownAsMenu": 2,
+      "courses": 49,
+      "right": 31,
+      "acceptable": 9,
+      "poor": 9,
+      "scenariosWithoutPoor": 10
+    },
+    "calls": 21,
+    "tokensIn": 46691,
+    "tokensOut": 4419
+  },
+  "rows": [
+    {
+      "id": "mn-01",
+      "questions": 1,
+      "strict": {
+        "id": "mn-01",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Oysters",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "roast lamb",
+            "level": "good",
+            "wine": "barolo",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 3,
+            "said": "chocolate fondant",
+            "level": "good",
+            "wine": null,
+            "score": "poor",
+            "because": "none, where a good wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-01",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Oysters",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "roast lamb",
+            "level": "good",
+            "wine": "barolo",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 3,
+            "said": "chocolate fondant",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "poor",
+            "because": "a poor wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 9888,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2608,
+          "tokensOut": 242,
+          "ok": true,
+          "usdMicro": 447,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-02",
+      "questions": 1,
+      "strict": {
+        "id": "mn-02",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "oesters",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "lamsbout",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "chocoladefondant",
+            "level": "good",
+            "wine": "tawny-port",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 3,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-02",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "oesters",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "lamsbout",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "chocoladefondant",
+            "level": "good",
+            "wine": "tawny-port",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 3,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9869,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2609,
+          "tokensOut": 216,
+          "ok": true,
+          "usdMicro": 292,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-03",
+      "questions": 1,
+      "strict": {
+        "id": "mn-03",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "goat cheese salad",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "pork chops",
+            "level": "good",
+            "wine": "chianti",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 3,
+            "said": "apple pie",
+            "level": "none",
+            "wine": null,
+            "score": "right",
+            "because": "honestly none"
+          }
+        ],
+        "right": 1,
+        "acceptable": 2,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-03",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "goat cheese salad",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "pork chops",
+            "level": "good",
+            "wine": "chianti",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 3,
+            "said": "apple pie",
+            "level": "none",
+            "wine": "muscadet",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 0,
+        "acceptable": 2,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 7277,
+          "maxOutputTokens": 1110,
+          "tokensIn": 1766,
+          "tokensOut": 230,
+          "ok": true,
+          "usdMicro": 194,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-04",
+      "questions": 1,
+      "strict": {
+        "id": "mn-04",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "carpaccio",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "zeebaars met citroenbotersaus",
+            "level": "good",
+            "wine": "chablis",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "tiramisu",
+            "level": "good",
+            "wine": "moscato",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 2,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-04",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "carpaccio",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "zeebaars met citroenbotersaus",
+            "level": "good",
+            "wine": "chablis",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "tiramisu",
+            "level": "good",
+            "wine": "moscato",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 2,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9889,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2622,
+          "tokensOut": 228,
+          "ok": true,
+          "usdMicro": 300,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-05",
+      "questions": 1,
+      "strict": {
+        "id": "mn-05",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "smoked salmon",
+            "level": "good",
+            "wine": "cava",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "sole meunière",
+            "level": "good",
+            "wine": "meursault",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "lemon tart",
+            "level": "none",
+            "wine": "champagne",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-05",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "smoked salmon",
+            "level": "good",
+            "wine": "champagne",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "sole meunière",
+            "level": "good",
+            "wine": "meursault",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "lemon tart",
+            "level": "none",
+            "wine": "cava",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 7409,
+          "maxOutputTokens": 1110,
+          "tokensIn": 1805,
+          "tokensOut": 255,
+          "ok": true,
+          "usdMicro": 211,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-06",
+      "questions": 1,
+      "strict": {
+        "id": "mn-06",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "beef carpaccio",
+            "level": "none",
+            "wine": "barolo",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          },
+          {
+            "course": 2,
+            "said": "steak with béarnaise",
+            "level": "good",
+            "wine": "napa-cab",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "aged Gouda",
+            "level": "good",
+            "wine": "pauillac",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-06",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "beef carpaccio",
+            "level": "none",
+            "wine": "barolo",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          },
+          {
+            "course": 2,
+            "said": "steak with béarnaise",
+            "level": "good",
+            "wine": "napa-cab",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "aged Gouda",
+            "level": "good",
+            "wine": "pauillac",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 7061,
+          "maxOutputTokens": 1110,
+          "tokensIn": 1700,
+          "tokensOut": 234,
+          "ok": true,
+          "usdMicro": 187,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-07",
+      "questions": 1,
+      "strict": {
+        "id": "mn-07",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "bitterballen",
+            "level": "good",
+            "wine": "cava",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "mosselen met friet",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "appeltaart",
+            "level": "none",
+            "wine": "malbec",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-07",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "bitterballen",
+            "level": "good",
+            "wine": "cava",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "mosselen met friet",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "appeltaart",
+            "level": "none",
+            "wine": "cava",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 7286,
+          "maxOutputTokens": 1110,
+          "tokensIn": 1773,
+          "tokensOut": 286,
+          "ok": true,
+          "usdMicro": 223,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-08",
+      "questions": 1,
+      "strict": {
+        "id": "mn-08",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "scallops with cauliflower purée",
+            "level": "good",
+            "wine": "meursault",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "mushroom risotto",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "duck breast with cherry sauce",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 4,
+            "said": "crème brûlée",
+            "level": "good",
+            "wine": "sauternes",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 4,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-08",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "scallops with cauliflower purée",
+            "level": "good",
+            "wine": "meursault",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "mushroom risotto",
+            "level": "good",
+            "wine": "meursault",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "duck breast with cherry sauce",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 4,
+            "said": "crème brûlée",
+            "level": "good",
+            "wine": "sauternes",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 4,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9975,
+          "maxOutputTokens": 1180,
+          "tokensIn": 2627,
+          "tokensOut": 306,
+          "ok": true,
+          "usdMicro": 339,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-09",
+      "questions": 1,
+      "strict": {
+        "id": "mn-09",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "oesters",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "gerookte zalm",
+            "level": "good",
+            "wine": "champagne",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "risotto met paddenstoelen",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 4,
+            "said": "hertenbiefstuk met rodewijnsaus",
+            "level": "good",
+            "wine": "barolo",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 5,
+            "said": "blauwe kaas",
+            "level": "good",
+            "wine": "sauternes",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 5,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-09",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "oesters",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "gerookte zalm",
+            "level": "good",
+            "wine": "champagne",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "risotto met paddenstoelen",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 4,
+            "said": "hertenbiefstuk met rodewijnsaus",
+            "level": "good",
+            "wine": "barolo",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 5,
+            "said": "blauwe kaas",
+            "level": "good",
+            "wine": "sauternes",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 5,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 10005,
+          "maxOutputTokens": 1250,
+          "tokensIn": 2664,
+          "tokensOut": 328,
+          "ok": true,
+          "usdMicro": 355,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-10",
+      "questions": 1,
+      "strict": {
+        "id": "mn-10",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Oysters",
+            "level": "none",
+            "wine": null,
+            "score": "right",
+            "because": "honestly none"
+          },
+          {
+            "course": 2,
+            "said": "roast lamb",
+            "level": "good",
+            "wine": "rioja-reserva",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-10",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Oysters",
+            "level": "none",
+            "wine": "rioja-reserva",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          },
+          {
+            "course": 2,
+            "said": "roast lamb",
+            "level": "good",
+            "wine": "rioja-reserva",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 0,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 6364,
+          "maxOutputTokens": 1040,
+          "tokensIn": 1478,
+          "tokensOut": 167,
+          "ok": true,
+          "usdMicro": 126,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-11",
+      "questions": 1,
+      "strict": {
+        "id": "mn-11",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Sushi",
+            "level": "good",
+            "wine": "albarino",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "grilled ribeye steak",
+            "level": "none",
+            "wine": "chablis",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 0,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-11",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Sushi",
+            "level": "good",
+            "wine": "albarino",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 2,
+            "said": "grilled ribeye steak",
+            "level": "none",
+            "wine": "albarino",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 0,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "calls": [
+        {
+          "promptChars": 6918,
+          "maxOutputTokens": 1040,
+          "tokensIn": 1655,
+          "tokensOut": 161,
+          "ok": true,
+          "usdMicro": 145,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-12",
+      "questions": 1,
+      "strict": {
+        "id": "mn-12",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "gegrilde zeebrasem met venkel",
+            "level": "none",
+            "wine": "beaujolais",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          },
+          {
+            "course": 2,
+            "said": "coq au vin",
+            "level": "good",
+            "wine": "bourgogne-pinot",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "tiramisu",
+            "level": "none",
+            "wine": null,
+            "score": "right",
+            "because": "honestly none"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-12",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "gegrilde zeebrasem met venkel",
+            "level": "none",
+            "wine": "beaujolais",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          },
+          {
+            "course": 2,
+            "said": "coq au vin",
+            "level": "good",
+            "wine": "beaujolais",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 3,
+            "said": "tiramisu",
+            "level": "none",
+            "wine": "beaujolais",
+            "score": "poor",
+            "because": "a wine forced on a course nothing suits"
+          }
+        ],
+        "right": 1,
+        "acceptable": 0,
+        "poor": 2
+      },
+      "calls": [
+        {
+          "promptChars": 7619,
+          "maxOutputTokens": 1110,
+          "tokensIn": 1896,
+          "tokensOut": 232,
+          "ok": true,
+          "usdMicro": 211,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-13",
+      "questions": 1,
+      "strict": {
+        "id": "mn-13",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "pasta vongole",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "osso buco",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 3,
+            "said": "cheese board with hard cheeses",
+            "level": "good",
+            "wine": "vintage-port",
+            "score": "poor",
+            "because": "a poor wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 1
+      },
+      "byCards": {
+        "id": "mn-13",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "pasta vongole",
+            "level": "good",
+            "wine": "muscadet",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "osso buco",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          },
+          {
+            "course": 3,
+            "said": "cheese board with hard cheeses",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 2,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9909,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2621,
+          "tokensOut": 214,
+          "ok": true,
+          "usdMicro": 293,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-14",
+      "questions": 2,
+      "strict": {
+        "id": "mn-14",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 2,
+            "said": "Thai green curry",
+            "level": "good",
+            "wine": "gewurztraminer",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-14",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 2,
+            "said": "Thai green curry",
+            "level": "good",
+            "wine": "gewurztraminer",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9851,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2600,
+          "tokensOut": 239,
+          "ok": true,
+          "usdMicro": 302,
+          "servedModel": "gpt-6-luna"
+        },
+        {
+          "promptChars": 9437,
+          "maxOutputTokens": 900,
+          "tokensIn": 2510,
+          "tokensOut": 73,
+          "ok": true,
+          "usdMicro": 213,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-15",
+      "questions": 3,
+      "strict": {
+        "id": "mn-15",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 2,
+            "said": "draadjesvlees",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-15",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 2,
+            "said": "draadjesvlees",
+            "level": "good",
+            "wine": "chateauneuf",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 1,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9862,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2610,
+          "tokensOut": 222,
+          "ok": true,
+          "usdMicro": 295,
+          "servedModel": "gpt-6-luna"
+        },
+        {
+          "promptChars": 9419,
+          "maxOutputTokens": 900,
+          "tokensIn": 2521,
+          "tokensOut": 87,
+          "ok": true,
+          "usdMicro": 222,
+          "servedModel": "gpt-6-luna"
+        },
+        {
+          "promptChars": 9717,
+          "maxOutputTokens": 900,
+          "tokensIn": 2592,
+          "tokensOut": 84,
+          "ok": true,
+          "usdMicro": 229,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-16",
+      "questions": 1,
+      "strict": {
+        "id": "mn-16",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "blue cheese",
+            "level": "good",
+            "wine": "tawny-port",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "crème brûlée",
+            "level": "good",
+            "wine": "moscato",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-16",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "blue cheese",
+            "level": "good",
+            "wine": "tawny-port",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "crème brûlée",
+            "level": "good",
+            "wine": "tawny-port",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 6803,
+          "maxOutputTokens": 1040,
+          "tokensIn": 1611,
+          "tokensOut": 172,
+          "ok": true,
+          "usdMicro": 145,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-17",
+      "questions": 1,
+      "strict": {
+        "id": "mn-17",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "kreeft met gesmolten boter",
+            "level": "good",
+            "wine": "chablis",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "kip met citroen en kruiden",
+            "level": "good",
+            "wine": "meursault",
+            "score": "acceptable",
+            "because": "will do; a better wine is in the cellar"
+          }
+        ],
+        "right": 1,
+        "acceptable": 1,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-17",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "kreeft met gesmolten boter",
+            "level": "good",
+            "wine": "chablis",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "kip met citroen en kruiden",
+            "level": "good",
+            "wine": "chablis",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 2,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 7410,
+          "maxOutputTokens": 1040,
+          "tokensIn": 1807,
+          "tokensOut": 195,
+          "ok": true,
+          "usdMicro": 181,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    {
+      "id": "mn-18",
+      "questions": 1,
+      "strict": {
+        "id": "mn-18",
+        "menuShown": true,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Tomato salad",
+            "level": "good",
+            "wine": "provence-rose",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "qwertzu",
+            "level": "any",
+            "wine": "orange",
+            "score": "right",
+            "because": "unreadable course, said as it was"
+          },
+          {
+            "course": 3,
+            "said": "seafood paella",
+            "level": "good",
+            "wine": "albarino",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 3,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "byCards": {
+        "id": "mn-18",
+        "menuShown": false,
+        "courses": [
+          {
+            "course": 1,
+            "said": "Tomato salad",
+            "level": "good",
+            "wine": "provence-rose",
+            "score": "right",
+            "because": "a good wine for it"
+          },
+          {
+            "course": 2,
+            "said": "qwertzu",
+            "level": "any",
+            "wine": "provence-rose",
+            "score": "right",
+            "because": "unreadable course, said as it was"
+          },
+          {
+            "course": 3,
+            "said": "seafood paella",
+            "level": "good",
+            "wine": "provence-rose",
+            "score": "right",
+            "because": "a good wine for it"
+          }
+        ],
+        "right": 3,
+        "acceptable": 0,
+        "poor": 0
+      },
+      "calls": [
+        {
+          "promptChars": 9908,
+          "maxOutputTokens": 1110,
+          "tokensIn": 2616,
+          "tokensOut": 248,
+          "ok": true,
+          "usdMicro": 309,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    }
+  ]
+}

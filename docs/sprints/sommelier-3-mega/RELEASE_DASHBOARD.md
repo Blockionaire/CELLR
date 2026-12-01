@@ -1,6 +1,10 @@
 # Sommelier V1+ — release dashboard (GO / NO-GO per part)
 
-State on 2026-11-30. Facts only; nothing below is marked done that has not happened. Every part is **off** everywhere
+> **Two gates since 2026-12-01:** PRIVATE BETA GO (the owner and a small, allow-listed test group on the current
+> production app) and PUBLIC LAUNCH GO (everything below, plus App Store readiness). The beta proposal, from the P8
+> results: [`PRIVATE_BETA.md`](PRIVATE_BETA.md). The table below is the public-launch view.
+
+State on 2026-12-01. Facts only; nothing below is marked done that has not happened. Every part is **off** everywhere
 (`CELLR_SOMMELIER` unset by default; production configuration **not verified**, see `PRODUCTION_READINESS.md` §8.1).
 Automated tests, the paid AI measurement and human assessment are separate columns and never stand in for each other.
 
@@ -24,8 +28,7 @@ What each NO-GO waits for:
   ordinary question).
 - **`fallback`:** the wine professional approves the engines' knowledge. Until then it stays off in Production
   whatever the other results are.
-- **All:** the read-only configuration form (§8.1), the budget mitigation before broad release (§8.2), the monitoring
-  PR merged before the `menu` phase, and a Preview with the limits of §8.3.
+- **All:** the read-only configuration form (§8.1), the budget mitigation before broad release (§8.2), and a Preview with the limits of §8.3.
 
 ## Phased activation (after the gates; `PRODUCTION_READINESS.md` §4–§5)
 
