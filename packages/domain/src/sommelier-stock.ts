@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { normalizeText, WINE_TYPES, type CellarItem, type WineType } from "./cellar";
-import { cellarQuestionKind, itemsWithWords, wineWordsIn, yearAndTypeIn } from "./cellar-facts";
+import {
+  cellarQuestionKind,
+  itemsWithWholeWord,
+  itemsWithWords,
+  wineWordsIn,
+  yearAndTypeIn,
+} from "./cellar-facts";
 import { STANDARD_BOTTLE_ML } from "./buying/offers";
 import {
   BOTTLES_PER_PERSON,
@@ -93,14 +99,49 @@ const NEEDED = /\b(?:nodig|need|needed|require|required)\b/;
  * ik openen"), followed by the verb. Another noun ("hoeveel dagen", "how many glasses", "hoeveel gasten", "hoeveel
  * gangen") is not wine: not a need.
  */
-const COUNT_HEAD =
-  "\\b(?:hoeveel|how many)(?: (?:flessen|fles|wijnflessen|bottles|bottle|wijn|wine|magnums|magnum))? (?:heb|hebben|hebt|moet|moeten|zal|zullen|kan|should|shall|do|will|would|can|ik|i|we|wij|er)\\b";
-const NEED_FOR_PEOPLE = new RegExp(
-  `${COUNT_HEAD}(?: \\w+){0,5} (?:voor|for) (?:\\w+ ){1,2}?(?:personen|persoon|mensen|gasten|eters|people|persons|guests)\\b`,
+const COUNTED_WINE = new Set(
+  "flessen fles wijnflessen bottles bottle wijn wine wijnen wines magnums magnum halve van of de het the".split(
+    " ",
+  ),
 );
-const NEED_TO_OPEN = new RegExp(
-  `${COUNT_HEAD}(?: \\w+){0,4} (?:openen|opentrekken|ontkurken|open)\\b|\\b(?:hoeveel|how many) (?:flessen|bottles|magnums) (?:moet|moeten|zal|should|shall)\\b`,
+const COUNT_VERB = new Set(
+  "heb hebben hebt heeft moet moeten zal zullen kan kunnen should shall do does will would can ik i we wij er hiervan daarvan ervan zijn liggen".split(
+    " ",
+  ),
 );
+const OPENING = /\b(?:openen|opentrekken|ontkurken|open|uncork)\b/;
+/**
+ * "Hoeveel / how many", then what is counted, then the verb: what is counted must be bottles, wine, a kind of wine
+ * or a word of a wine in the cellar ("hoeveel flessen Tignanello moet ik", "hoeveel rode heb ik"), or nothing
+ * ("hoeveel moet ik openen"). Another noun ("hoeveel dagen", "how many glasses", "hoeveel gasten") is not wine.
+ */
+function countHeadOfWine(question: string, said: string, items: readonly CellarItem[]): boolean {
+  const tokens = said.split(" ");
+  const named = capitalised(question);
+  for (let i = 0; i < tokens.length; i++) {
+    let j: number;
+    if (tokens[i] === "hoeveel") j = i + 1;
+    else if (tokens[i] === "how" && (tokens[i + 1] === "many" || tokens[i + 1] === "much"))
+      j = i + 2;
+    else continue;
+    let skipped = 0;
+    while (
+      j < tokens.length &&
+      skipped < 4 &&
+      !COUNT_VERB.has(tokens[j]!) &&
+      (COUNTED_WINE.has(tokens[j]!) ||
+        yearAndTypeIn(tokens[j]!).type !== null ||
+        itemsWithWholeWord(items, tokens[j]!).length > 0 ||
+        // A name, even of a wine the cellar does not have ("hoeveel flessen Opus One"): said to be missing.
+        (named.has(tokens[j]!) && !NOT_WINE.has(tokens[j]!)))
+    ) {
+      j++;
+      skipped++;
+    }
+    if (j >= tokens.length || COUNT_VERB.has(tokens[j]!)) return true;
+  }
+  return false;
+}
 /** Words that may follow "hoeveel"/"genoeg"/"enough" when what is counted is wine (or left out). */
 const WINE_OR_NOTHING = new Set(
   (
@@ -137,7 +178,7 @@ function countsWine(question: string, said: string, items: readonly CellarItem[]
       named(next) ||
       // A kind of wine ("rode", "rood", "white"), or a word of a wine in the household's cellar ("tignanello").
       yearAndTypeIn(next).type !== null ||
-      itemsWithWords(items, [next]).length > 0
+      itemsWithWholeWord(items, next).length > 0
     )
       continue;
     // A number of people right after it ("genoeg voor zes" is read above; "enough six" is not English).
@@ -145,6 +186,15 @@ function countsWine(question: string, said: string, items: readonly CellarItem[]
     return false;
   }
   return true;
+}
+
+/** The words a question writes with a capital, not at its start (names), normalised. */
+function capitalised(question: string): Set<string> {
+  const raw = question
+    .slice(0, 800)
+    .split(/[^\p{L}\p{N}']+/u)
+    .filter(Boolean);
+  return new Set(raw.flatMap((w, i) => (i > 0 && /^\p{Lu}/u.test(w) ? [normalizeText(w)] : [])));
 }
 
 /** Things people count for a dinner that are not wine. */
@@ -198,9 +248,11 @@ export function readStockQuestion(
   const pointsBack = POINTS_BACK.test(said) || thatEnough;
   const need =
     countsWine(question, said, items) &&
-    ((HOW_MANY.test(said) && NEEDED.test(said)) ||
-      NEED_FOR_PEOPLE.test(said) ||
-      NEED_TO_OPEN.test(said) ||
+    ((countHeadOfWine(question, said, items) &&
+      (NEEDED.test(said) ||
+        OPENING.test(said) ||
+        guestsIn([{ role: "user", text: question }]) !== null ||
+        peopleForIn(question) !== null)) ||
       thatEnough ||
       (ENOUGH_AMOUNT.test(said) && !adjective));
   const counts = need || HOW_MANY.test(said) || (EXPLICIT.test(said) && HAVE_QUESTION.test(said));

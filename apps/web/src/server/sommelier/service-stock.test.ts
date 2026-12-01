@@ -955,3 +955,95 @@ describe("seventh review of #181: no totals for a need, whatever it names", () =
     expect(snacks.asked[0]!.user).not.toContain("In the cellar: 13 bottles");
   });
 });
+
+describe("eighth review of #181: the invariant over a generated matrix, through the service", () => {
+  // The same cross product as packages/domain/src/sommelier-stock.fixtures.ts (not importable across packages).
+  const heads = [
+    "hoeveel",
+    "hoeveel flessen",
+    "how many",
+    "how many bottles",
+    "heb ik genoeg",
+    "is … genoeg",
+    "do I have enough",
+  ];
+  const objects = [
+    "",
+    "hiervan",
+    "deze wijn",
+    "this one",
+    "tignanello",
+    "Tignanello",
+    "rode",
+    "red",
+    "Sassicaia",
+  ];
+  const verbs = [
+    "heb ik",
+    "moet ik openen",
+    "heb ik nodig",
+    "should I open",
+    "do I need",
+    "do I have",
+  ];
+  const tails = ["voor 6 personen", "for 6 people", "voor 6", "we zijn met 8", ""];
+  const questions: Array<{ text: string; guarded: boolean }> = [];
+  for (const head of heads)
+    for (const object of objects)
+      for (const verb of verbs)
+        for (const tail of tails) {
+          const start =
+            head === "is … genoeg" ? `Is ${object || "dat"} genoeg` : `${head} ${object}`;
+          const text = `${start} ${verb} ${tail}`.replace(/\s+/g, " ").trim() + "?";
+          questions.push({
+            text: text[0]!.toUpperCase() + text.slice(1),
+            guarded:
+              /genoeg|enough/.test(head) || /openen|open|nodig|need/.test(verb) || tail !== "",
+          });
+        }
+
+  it("no prompt carries the cellar's totals for a question with people or a need word, with and without a wine discussed", async () => {
+    expect(questions).toHaveLength(7 * 9 * 6 * 5);
+    const leaks: string[] = [];
+    for (const q of questions.filter((x) => x.guarded))
+      for (const discussed of [true, false]) {
+        const run = await ask(
+          {
+            messages: discussed
+              ? [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text: q.text }]
+              : [{ role: "user", text: q.text }],
+          },
+          { parts: PRODUCTION, kept: discussed ? keptTignanello : null, refs: [] },
+        );
+        for (const call of run.asked)
+          // The cellar's totals lines (a stock answer's own "In the cellar: N bottles of this wine" is not them).
+          if (/- In the cellar: \d+ bottles of \d+ different wines|- By kind: /.test(call.user))
+            leaks.push(`${discussed ? "discussed" : "first turn"}: ${q.text}`);
+      }
+    expect(leaks).toEqual([]);
+  }, 180_000);
+
+  it("the three leaks of the eighth review get the stock answer", async () => {
+    const discussed = (text: string): AskSommelier => ({
+      messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+    });
+    for (const text of [
+      "Hoeveel flessen Tignanello moet ik openen voor 6 personen?",
+      "Hoeveel Tignanello moet ik openen voor 6?",
+    ])
+      for (const request of [discussed(text), { messages: [{ role: "user" as const, text }] }]) {
+        const run = await ask(request, { parts: PRODUCTION, kept: keptTignanello });
+        expect(run.answer.stock, text).toMatchObject({
+          wine: { vintageId: TIGNANELLO.vintageId },
+          need: { guests: 6, bottles: 3 },
+          enough: { verdict: "short" },
+        });
+      }
+    const kind = await ask(discussed("Hoeveel flessen rode heb ik voor 6 personen?"), {
+      parts: PRODUCTION,
+      kept: keptTignanello,
+    });
+    expect(kind.answer.stock).toMatchObject({ wine: null, need: { guests: 6 } });
+    expect(kind.asked).toHaveLength(0);
+  });
+});

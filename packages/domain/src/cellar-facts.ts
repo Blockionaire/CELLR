@@ -1,3 +1,4 @@
+import { guestsIn, peopleForIn } from "./sommelier-quantities";
 import {
   normalizeText,
   type CellarItem,
@@ -127,7 +128,8 @@ export interface CellarFacts {
 }
 
 /** Asks what is needed, or whether there is enough: never answered with the cellar's totals. */
-const ASKS_NEED = /\b(?:nodig|need|needed|require|required|genoeg|enough|voldoende|sufficient)\b/;
+const ASKS_NEED =
+  /\b(?:nodig|need|needed|needs|require|required|genoeg|enough|voldoende|sufficient|open|openen|opentrekken|ontkurken|uncork)\b/;
 /** Says it is about the cellar as a whole. */
 const ASKS_WHOLE =
   /\b(?:in totaal|totaal|in total|total|altogether|all together|alles bij elkaar|bij elkaar|in (?:mijn|de|je|onze|m n|mn) (?:kelder|wijnkelder|collectie|verzameling|wijnkast|klimaatkast)|in my (?:cellar|collection|wine fridge)|all my wines?|al mijn wijnen?|alle wijnen|(?:mijn|de) hele kelder|whole cellar|entire cellar)\b/;
@@ -200,6 +202,13 @@ export function wineWordsIn(
     unknown: candidates.filter((w) => !known(w)),
   };
 }
+
+/**
+ * The cellar wines that have this exact word in their producer, name or region (a whole word, at least three letters:
+ * "vis" is not "Visconti", "do" is nothing).
+ */
+export const itemsWithWholeWord = (items: readonly CellarItem[], word: string) =>
+  word.length < 3 ? [] : items.filter((i) => itemText(i).includes(` ${word} `));
 
 /** The cellar wines that have every one of these words (see `wineWordsIn`). */
 export const itemsWithWords = (items: readonly CellarItem[], words: readonly string[]) =>
@@ -288,7 +297,12 @@ function wholeOrNot(
   matched: number,
 ): { totals: boolean; room: boolean } {
   const said = normalizeText(question.slice(0, 800));
-  const need = ASKS_NEED.test(said);
+  // Structural: a number of people, or a word of need, opening or enough, makes it a question for the evening, never
+  // one about the whole cellar ("hoeveel flessen rode heb ik voor 6 personen?").
+  const need =
+    ASKS_NEED.test(said) ||
+    guestsIn([{ role: "user", text: question }]) !== null ||
+    peopleForIn(question) !== null;
   const namesNoWine = asked === null || (asked.words.length === 0 && asked.unknown.length === 0);
   // A choice among all the cellar's wines ("welke wijn heb ik daarvoor", "what wine do I have") is about the
   // whole cellar (as V1 always answered it), unless it names a wine.

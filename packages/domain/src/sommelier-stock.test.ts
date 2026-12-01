@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CellarItem } from "./cellar";
-import { matchCellarItems } from "./cellar-facts";
+import { cellarFacts, cellarFactsText, matchCellarItems } from "./cellar-facts";
+import { matrixQuestions } from "./sommelier-stock.fixtures";
 import type { ChatMessage, SommelierAnswer } from "./sommelier";
 import { isStoredAnswer, shownInConversation } from "./sommelier-conversation";
 import {
@@ -80,7 +81,7 @@ const REPORTED =
   "Hoeveel flessen heb ik nodig voor 6 personen en hoeveel daarvan liggen er al in mijn kelder?";
 
 function resolve(question: string, context: StockContext, previous: string | null = null) {
-  const read = readStockQuestion(question);
+  const read = readStockQuestion(question, CELLAR);
   if (!read) throw new Error(`not a stock question: ${question}`);
   return resolveStockWine(question, read, previous, CELLAR, context);
 }
@@ -951,5 +952,54 @@ describe("seventh review of #181: cellar words and kinds are wine; a kind asks w
   it("'Hoeveel Hapjes …' is not a wine, however it is written", () => {
     expect(read("Hoeveel Hapjes heb ik nodig voor 6?")).toBeNull();
     expect(read("How many Glasses do I need for 6?")).toBeNull();
+  });
+});
+
+describe("eighth review of #181: the invariant over a generated matrix", () => {
+  const questions = matrixQuestions();
+  it("is the whole cross product (7 heads × 9 objects × 6 verbs × 5 people tails)", () => {
+    expect(questions).toHaveLength(7 * 9 * 6 * 5);
+    expect(questions.filter((q) => q.guarded).length).toBeGreaterThan(1500);
+  });
+
+  it("V1's counted facts never carry the cellar's totals for a question with people or a need word", () => {
+    const leaks = questions
+      .filter((q) => q.guarded)
+      .filter((q) => {
+        const text = cellarFactsText(
+          cellarFacts(CELLAR, [], { units: [], unplaced: [] }, q.text),
+          () => null,
+        );
+        return text.includes("- In the cellar: ") || text.includes("- By kind: ");
+      })
+      .map((q) => q.text);
+    expect(leaks).toEqual([]);
+  });
+});
+
+describe("eighth review of #181: the three leaks are stock questions", () => {
+  const tig = ctx([tignanello.vintageId]);
+  it.each([
+    "Hoeveel flessen Tignanello moet ik openen voor 6 personen?",
+    "Hoeveel Tignanello moet ik openen voor 6?",
+  ])("the Tignanello, counted: %s", (q) => {
+    expect(readStockQuestion(q, CELLAR)).toMatchObject({ need: true });
+    expect(resolve(q, tig)).toMatchObject({ kind: "wine", item: tignanello });
+    expect(resolve(q, ctx(null))).toMatchObject({ kind: "wine", item: tignanello });
+    expect(pourNeed([person(q)])).toMatchObject({ guests: 6, bottles: 3 });
+  });
+
+  it("a kind: the one question back", () => {
+    const q = "Hoeveel flessen rode heb ik voor 6 personen?";
+    expect(readStockQuestion(q, CELLAR)).toMatchObject({ need: true });
+    expect(resolve(q, tig)).toMatchObject({ kind: "which" });
+  });
+
+  it("a cellar word is a whole word ('vis' is not Visconti, 'do' is nothing)", () => {
+    const visconti = wine(50, { producer: "Visconti", wineName: "Lugana", type: "white" });
+    expect(readStockQuestion("Heb ik genoeg vis voor 6 personen?", [visconti])).toBeNull();
+    expect(readStockQuestion("Heb ik genoeg visconti voor 6 personen?", [visconti])).toMatchObject({
+      need: true,
+    });
   });
 });
