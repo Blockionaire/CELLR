@@ -118,3 +118,27 @@ P8 read → (S-CORE-1, S-CORE-2 merged; a short re-measure only if the answer pa
 GO → owner on a phone + 3–5 users + the wine professional's forms → owner actions OPS-1/2/3/4 → phase 0 (baseline
 week) → phase 1 `check` → phase 2 `annotate` + `quantities` → phase 3 `menu` → phase 4 `fallback` (after D-49), each
 at least a week, with the stop criteria fixed beforehand.
+
+## 5. Actions: what the agent prepares, what the owner does or approves
+
+### Staging (one shielded Preview on the staging database; STAGING_PREVIEW.md)
+
+| #   | Action                                                                                                                                     | Agent prepares (no deploy, no config change)                                                           | Owner does or approves                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| S1  | Bring `staging/sommelier` to the commit to be tested (main after the PRs chosen for the trial)                                             | names the exact commit and its CI run; the push itself starts a Preview build                          | approves the push (= a Preview deployment)                               |
+| S2  | Branch-scoped variables (staging database, separate model key, budgets, `CELLR_SOMMELIER`, `CELLR_FEATURES` empty, `DESIGN_GALLERY` empty) | the exact list of names per phase, with the expected value class (never a secret)                      | sets them in Vercel (done for the first set; check C5 once)              |
+| S3  | Staging Auth: site URL and one redirect on the stable branch address; e-mail only; allow-list                                              | the SQL and dashboard steps with their checks (B1–B6)                                                  | runs them; adds testers to the allow-list                                |
+| S4  | Isolation proof D1–D6 after the first build                                                                                                | runs the read-only checks it can (staging SQL counts, logs) and the browser checks of D2–D5 on request | signs in (D1), confirms production counts unchanged, approves STAGING GO |
+| S5  | `CELLR_ADMIN_USER_IDS` for staging                                                                                                         | the query to find the staging user id; an invalid value fails closed (nobody is admin)                 | sets it after the first sign-in                                          |
+| S6  | Phase per trial (`annotate,quantities` first; `check`/`menu` only after P8 is read; `fallback` owner only)                                 | a checklist per phase (QA-7)                                                                           | edits `CELLR_SOMMELIER` for the branch and redeploys                     |
+
+### Production (PRODUCTION_READINESS.md §4, §5, §8)
+
+| #   | Action                                                                            | Agent prepares                                                          | Owner does or approves                                          |
+| --- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
+| P1  | The read-only configuration form §8.1 rows 1–8                                    | the form, the `vercel env ls` commands, what each answer means          | fills it in (names only), or grants the connector read access   |
+| P2  | Daily and monthly budgets; a blocking hard limit on Production's provider project | the check on the admin AI page; the meaning of `ai_budget_unguarded`    | sets the variables and the provider limit                       |
+| P3  | Log retention or a drain; one test alert                                          | which events to keep and alert on (MONITORING.md)                       | connects a drain / alert in the hosting provider                |
+| P4  | Phase 0: baseline week, one timed redeploy and one timed instant rollback         | the baseline queries and the record template                            | runs the redeploy and rollback, notes the times                 |
+| P5  | Stop criteria per phase fixed before phase 1 (OPS-6 wording)                      | the proposal (a probe "failed", or an error rate over at least N calls) | decides the numbers                                             |
+| P6  | Each phase: `check` → `annotate`+`quantities` → `menu` → `fallback` (after D-49)  | the gate evidence per part on the dashboard                             | approves each phase separately; changes the Production variable |
