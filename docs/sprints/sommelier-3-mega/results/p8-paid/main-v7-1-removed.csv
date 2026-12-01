@@ -1,0 +1,5 @@
+﻿"Filled in by (name, role):",
+Date:,
+"Nothing on this sheet counts as reviewed until the person named above has signed it. Every verdict column starts empty; no verdict was written by an AI or by code."
+
+row,run,set,scenario,turn,question,cards (wines the answer showed),cellar wines named in the sentence,"sentence (the model's words; refs written as wine names)",what the check did (removed / replaced),"code the check flagged (heuristic, set by code - not a judgement)",YOUR VERDICT: rightly removed? (yes / no / unsure),reviewer note
