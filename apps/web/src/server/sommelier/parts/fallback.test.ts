@@ -418,6 +418,33 @@ describe("the fallback is never the person's problem", () => {
     expect(settled).toBeNull();
   });
 
+  it("waits no longer than the request's deadline leaves it, when that is shorter than its own", async () => {
+    vi.useFakeTimers();
+    const items = [chablis()];
+    const fallback = createSommelierFallback({
+      intelligence: { plan: () => new Promise(() => {}) },
+      spend: async () => {},
+    });
+    let settled: SommelierAnswer | null | "pending" = "pending";
+    const pending = fallback(input(OYSTERS, items, { timeLeftMs: 500 })).then((a) => (settled = a));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(settled).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(settled).toBeNull();
+  });
+
+  it("is not asked at all when the request's deadline leaves nothing, and keeps its own when more is left", async () => {
+    const items = [chablis()];
+    const { fallback, calls } = counted(engines(items));
+    expect(await fallback(input(OYSTERS, items, { timeLeftMs: 0 }))).toBeNull();
+    expect(await fallback(input(OYSTERS, items, { timeLeftMs: -1_000 }))).toBeNull();
+    expect(calls).toEqual({ spent: 0, planned: 0 });
+    const roomy = await fallback(input(OYSTERS, items, { timeLeftMs: 40_000 }));
+    expect(roomy).toEqual(await fallback(input(OYSTERS, items)));
+    expect(roomy?.source).toBe("basic");
+  });
+
   it("does not leave a late failure unhandled", async () => {
     vi.useFakeTimers();
     const unhandled: unknown[] = [];

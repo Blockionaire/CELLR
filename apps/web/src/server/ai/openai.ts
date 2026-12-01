@@ -33,6 +33,13 @@ interface ChatResponse {
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 /**
+ * With a caller's deadline (`timeLeftMs`), the repair is only made when at least this much of it is left: less is
+ * rarely enough for a model to answer again, and the caller's answer without the model is then the better use of
+ * the time. Without a deadline it plays no part.
+ */
+export const MIN_REPAIR_MS = 5_000;
+
+/**
  * The provider's short reason for an error ("insufficient_quota", "rate_limit_exceeded", …), for our log: an
  * account without credit and a busy minute both answer 429, and only this tells them apart. Never its text.
  */
@@ -108,6 +115,16 @@ export function createOpenAiProvider(
         usage.reported = false;
         return fail(kind);
       };
+      /**
+       * How long the next attempt may wait: `timeoutMs`, or less when the caller's deadline leaves less (never under
+       * 1 ms: AbortSignal.timeout wants a positive whole number). Without a deadline, `timeoutMs` as before.
+       */
+      const attemptTimeout = (): number => {
+        const left = request.timeLeftMs?.();
+        return left === undefined
+          ? request.timeoutMs
+          : Math.max(1, Math.floor(Math.min(request.timeoutMs, left)));
+      };
 
       // A question that needs today's facts goes through the Responses API with web search: one attempt (a
       // repair would search again and cost as much), the answer held to the same strict schema.
@@ -139,7 +156,7 @@ export function createOpenAiProvider(
                 },
               },
             }),
-            signal: AbortSignal.timeout(request.timeoutMs),
+            signal: AbortSignal.timeout(attemptTimeout()),
           });
         } catch (error) {
           const timedOut =
@@ -219,6 +236,11 @@ export function createOpenAiProvider(
       ];
 
       for (let attempt = 1; attempt <= 2; attempt++) {
+        // The caller's deadline leaves too little for a repair: the answer stays the invalid one.
+        if (attempt === 2 && request.timeLeftMs && request.timeLeftMs() < MIN_REPAIR_MS) {
+          logWarn("ai_invalid_output", { task: request.task, model, repair: "no-time" });
+          return fail("invalid");
+        }
         let response: Response;
         try {
           response = await fetcher(`${env.baseUrl}/chat/completions`, {
@@ -235,7 +257,7 @@ export function createOpenAiProvider(
                 json_schema: { name: request.schemaName, strict: true, schema: request.jsonSchema },
               },
             }),
-            signal: AbortSignal.timeout(request.timeoutMs),
+            signal: AbortSignal.timeout(attemptTimeout()),
           });
         } catch (error) {
           const timedOut =
