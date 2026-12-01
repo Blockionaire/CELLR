@@ -29,7 +29,8 @@
     "p8": "tsx --conditions=react-server p8.ts",
     "cost-check": "tsx --conditions=react-server cost-check.ts",
     "forms-check": "tsx --conditions=react-server forms-check.ts",
-    "review-sheets": "tsx --conditions=react-server review-sheets.ts"
+    "review-sheets": "tsx --conditions=react-server review-sheets.ts",
+    "realistic:check": "tsx --conditions=react-server realistic-check.ts"
   },
   "dependencies": {
     "@cellr/domain": "workspace:*",

@@ -7,6 +7,7 @@ import { ReservedNote } from "@/features/cellar/reserved-note";
 import { useLocale, useTranslations } from "next-intl";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -66,6 +67,8 @@ const PERSONAL_CHIPS = ["love", "new", "match"] as const;
 const EMPTY_CHIPS = ["bottles", "space"] as const;
 /** On a phone, this many example questions show; the rest wait behind "More ideas". */
 const SHOWN_ON_PHONE = 2;
+/** A wait this long gets a second, calmer line under "Thinking…". */
+const STILL_WORKING_AFTER_MS = 8000;
 
 /** The general sommelier: anything about the cellar. Its conversation is kept (see sommelier-conversation.ts). */
 export function SommelierScreen({
@@ -191,6 +194,7 @@ export function SommelierChat({
   const [personal, setPersonal] = useState(true);
   const [moreIdeas, setMoreIdeas] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const newest = useRef<HTMLLIElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
   // Opened again after the kept conversation's 7 days (the app stayed open): its old copy goes, unseen and unsent.
@@ -199,10 +203,23 @@ export function SommelierChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on arrival only
   }, []);
 
-  // Keep the newest words in view.
+  // Keep the newest words in view, only when the conversation moves on (a reader who scrolled up stays put): a
+  // question and the wait at the end; a new answer as well, unless it is taller than the screen, which is then
+  // shown from its top (on a phone, a menu with its cards would otherwise open at its last line).
+  const waiting = pending || turns.at(-1)?.role === "user";
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns.length, pending]);
+    const answer = waiting ? null : newest.current;
+    if (answer && answer.getBoundingClientRect().top < 0) answer.scrollIntoView({ block: "start" });
+  }, [turns.length, waiting]);
+
+  // The question box grows with its question, up to its maximum height (about four lines); beyond that it scrolls.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
 
   // What an answer without words of its own says: the plain answer's sentence, or, for an AI answer whose words the
   // check replaced (V1+ `check`), the sentence made from its cards. It is also what goes along as the chat so far.
@@ -468,7 +485,7 @@ export function SommelierChat({
         <div role="log" aria-label={t("conversation")} aria-live="polite">
           <ol className="flex flex-col gap-5">
             {turns.map((turn, i) => (
-              <li key={i}>
+              <li key={i} ref={i === turns.length - 1 ? newest : undefined} className="scroll-mt-4">
                 {turn.role === "user" && <UserBubble text={turn.text} />}
                 {turn.role === "sommelier" && (
                   <Answer
@@ -500,18 +517,7 @@ export function SommelierChat({
                 )}
               </li>
             ))}
-            {pending && (
-              <li role="status">
-                <span className="inline-flex items-center gap-2.5 rounded-full bg-surface py-2 pl-4 pr-5 text-small text-ink-2 ring-1 ring-hairline">
-                  <span aria-hidden="true" className="flex items-center gap-1">
-                    <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse" />
-                    <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:200ms]" />
-                    <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:400ms]" />
-                  </span>
-                  <span className="motion-safe:animate-pulse">{t("thinking")}</span>
-                </span>
-              </li>
-            )}
+            {pending && <Waiting />}
           </ol>
         </div>
         <div ref={end} className="scroll-mb-44" />
@@ -531,7 +537,7 @@ export function SommelierChat({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
-              className="max-h-32 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-body text-ink placeholder:text-ink-3 focus-visible:outline-none"
+              className="max-h-29 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-body text-ink placeholder:text-ink-3 focus-visible:outline-none"
             />
             <Button
               type="submit"
@@ -584,6 +590,36 @@ function PurchaseCheckEntry() {
       </span>
       <ChevronRightIcon size={18} className="shrink-0 text-ink-3" />
     </Link>
+  );
+}
+
+/**
+ * The sommelier at work. A long wait gets a second, calmer line, said once (the status is a polite live region); it
+ * goes with the answer or the error, when this goes.
+ */
+function Waiting() {
+  const t = useTranslations("sommelier");
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLong(true), STILL_WORKING_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <li role="status">
+      <span className="inline-flex items-center gap-2.5 rounded-full bg-surface py-2 pl-4 pr-5 text-small text-ink-2 ring-1 ring-hairline">
+        <span aria-hidden="true" className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse" />
+          <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:200ms]" />
+          <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:400ms]" />
+        </span>
+        <span className="motion-safe:animate-pulse">{t("thinking")}</span>
+      </span>
+      {long && (
+        <p data-testid="still-working" className="mt-2 pl-4 text-small text-ink-3">
+          {t("stillWorking")}
+        </p>
+      )}
+    </li>
   );
 }
 

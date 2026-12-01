@@ -18,7 +18,7 @@ without them has **not** been measured: that needs the paid comparison the close
 | `menu`       | [#133](https://github.com/Blockionaire/CELLR/pull/133) | `claude/sommelier-v1plus-p6`       | One checked wine per course in V1's one call; a choice between two cellar wines                 |
 | `fallback`   | [#141](https://github.com/Blockionaire/CELLR/pull/141) | `claude/sommelier-v1plus-p7`       | The engines' plan only when V1 has no model answer                                              |
 
-**Update 2026-11-29:** #128, #129 and #133 are merged; #141 is green and awaits the owner. Current state per part:
+**Update 2026-12-01:** all of P3–P7 are merged (#128, #129, #133, #141), with the monitoring (#160) and the P8 tooling (#164). Current state per part:
 [`RELEASE_DASHBOARD.md`](RELEASE_DASHBOARD.md); every pull request: [`PR_STATUS.md`](PR_STATUS.md).
 
 `claude/lucid-knuth-ck7ge0` holds all four merged together, the tests that only make sense with every part
