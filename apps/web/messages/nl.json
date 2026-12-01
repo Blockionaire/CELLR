@@ -331,7 +331,6 @@
       "mergeBody": "Foto {n} leest als dezelfde wijn als foto {into}: {wine}. Daar meetellen als één fles extra? Foto {into} staat dan voor {count, plural, one {# fles} other {# flessen}}. Er wordt nog niets toegevoegd.",
       "mergeConfirm": "Ja, {count, plural, one {# fles} other {# flessen}} van deze wijn",
       "mergeCancel": "Nee, houd ze apart",
-      "merged": "Geteld als één wijn.",
       "more": "Meer voor foto {n}",
       "addFailed": "Niet toegevoegd: {reason}",
       "sameMerge": "Dezelfde wijn als foto {n}. Samenvoegen?",

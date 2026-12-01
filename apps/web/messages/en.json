@@ -331,7 +331,6 @@
       "mergeBody": "Photo {n} reads as the same wine as photo {into}: {wine}. Count it there as one more bottle? Photo {into} then stands for {count, plural, one {# bottle} other {# bottles}}. Nothing is added yet.",
       "mergeConfirm": "Yes, {count, plural, one {# bottle} other {# bottles}} of this wine",
       "mergeCancel": "No, keep them apart",
-      "merged": "Counted as one wine.",
       "more": "More for photo {n}",
       "addFailed": "Not added: {reason}",
       "sameMerge": "Same wine as photo {n}. Merge?",

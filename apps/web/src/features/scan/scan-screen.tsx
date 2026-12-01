@@ -651,7 +651,8 @@ export function ScanScreen({
                 onSkip: (item) => bulk.queue.skip(item.id),
                 onRemove: (item) => bulk.queue.remove(item.id),
                 onMerge: (item, intoId) => {
-                  if (bulk.queue.merge(item.id, intoId)) toast.show(t("bulk.merged"));
+                  // no toast: the photo moving to "left out" as "counted with photo N" says it
+                  bulk.queue.merge(item.id, intoId);
                 },
                 onUnmerge: (item) => bulk.queue.unmerge(item.id),
               }}

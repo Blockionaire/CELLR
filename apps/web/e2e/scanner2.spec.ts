@@ -92,7 +92,9 @@ const uniqueSize = (): PhotoSize => {
   counter += 1;
   const worker = test.info().parallelIndex;
   return {
-    width: 487 + worker * 47 + counter * 3 + (Date.now() % 83),
+    // A size is how the fake model tells photos apart, and it remembers every call for as long as the local stack
+    // lives: a random part keeps a photo of this run from meeting one of an earlier run or another worker.
+    width: 487 + worker * 47 + counter * 3 + Math.floor(Math.random() * 397),
     height: 631 + counter * 7 + worker * 17,
   };
 };
@@ -101,7 +103,7 @@ const smallSize = (): PhotoSize => {
   counter += 1;
   const worker = test.info().parallelIndex;
   return {
-    width: 203 + worker * 37 + counter * 2 + (Date.now() % 31),
+    width: 203 + worker * 37 + counter * 2 + Math.floor(Math.random() * 211),
     height: 271 + counter * 5 + worker * 11,
   };
 };
@@ -628,7 +630,8 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     await expect(workspaceRow(page, 2)).toHaveAttribute("data-group", "out");
     await expect(workspaceRow(page, 2).getByTestId("state")).toHaveText("Counted with photo 1");
     await expect(quantityOf(page, 1)).toHaveText("3");
-    await expect(page.getByText("Counted as one wine.")).toBeVisible();
+    // (no toast for it: the row itself, under "left out", is what says so)
+    await expect(page.getByText("Counted as one wine.")).toHaveCount(0);
     await page.screenshot({ path: shot(`merged-${project()}`), fullPage: true });
 
     // Undone: both are as they were.
