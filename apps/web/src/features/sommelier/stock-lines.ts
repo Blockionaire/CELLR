@@ -58,6 +58,8 @@ export function stockLines(
     const names = stock.candidates.flatMap((id) => name(id) ?? []);
     const last = names.pop();
     if (stock.missing) lines.push(t("stock.missing"));
+    else if (stock.notOfKind)
+      lines.push(t("stock.notOfKind", { names: [...names, ...(last ? [last] : [])].join(", ") }));
     else
       lines.push(
         t("stock.which", {

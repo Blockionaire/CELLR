@@ -113,7 +113,25 @@ export interface CellarFacts {
   matches: CellarMatch[];
   /** What the question wants to know about them. */
   kind: CellarQuestionKind;
+  /**
+   * Whether the model is shown the cellar's totals (bottles, wines, by kind, places): only for a question about the
+   * cellar as a whole ("hoeveel flessen heb ik in totaal", "how many bottles are in my cellar", "hoeveel rode"), or
+   * beside a wine the question named and found. Never for a question that names nothing and asks what is needed, and
+   * never as the answer to a question about a wine that is not there. Absent: shown (facts made before it existed).
+   */
+  totals?: boolean;
+  /** The question asks about room (free spots): the places are shown even without the totals. */
+  room?: boolean;
 }
+
+/** Asks what is needed, or whether there is enough: never answered with the cellar's totals. */
+const ASKS_NEED = /\b(?:nodig|need|needed|require|required|genoeg|enough|voldoende|sufficient)\b/;
+/** Says it is about the cellar as a whole. */
+const ASKS_WHOLE =
+  /\b(?:in totaal|totaal|in total|total|altogether|all together|alles bij elkaar|bij elkaar|in (?:mijn|de|je|onze|m n|mn) (?:kelder|wijnkelder|collectie|verzameling|wijnkast|klimaatkast)|in my (?:cellar|collection|wine fridge)|all my wines?|al mijn wijnen?|alle wijnen|(?:mijn|de) hele kelder|whole cellar|entire cellar)\b/;
+/** Asks about room: free spots, space left. */
+const ASKS_ROOM =
+  /\b(?:ruimte|plek(?:ken)?\b.{0,20}\b(?:vrij|over)|vrije? plek(?:ken)?|(?:free|empty) (?:spot|place|slot|space)s?|(?:room|space) (?:left|in))\b/;
 
 /**
  * Every wine in the cellar that fits the words, year and kind of wine in the question. A word that names a
@@ -245,6 +263,7 @@ export function cellarFacts(
     free: storage.reduce((s, u) => s + u.free, 0),
     asked,
     kind: cellarQuestionKind(question),
+    ...wholeOrNot(question, asked, matches.length),
     matches: matches.map((item) => ({
       item,
       spots: (spotsOf.get(item.vintageId) ?? []).sort(
@@ -253,6 +272,27 @@ export function cellarFacts(
       unplaced: unplacedOf.get(item.vintageId) ?? 0,
     })),
   };
+}
+
+/**
+ * Whether a question about the cellar is about the cellar as a whole (its totals), and whether it asks about room.
+ * A question that names nothing, or only a kind or a year ("hoeveel rode"), is about the whole cellar, unless it asks
+ * what is needed. A question that named a wine the cellar has keeps the totals beside it (as V1 always did: the
+ * golden record of "How many bottles of Tignanello do I have?"); one whose wine is not there does not.
+ */
+function wholeOrNot(
+  question: string,
+  asked: CellarFacts["asked"],
+  matched: number,
+): { totals: boolean; room: boolean } {
+  const said = normalizeText(question.slice(0, 800));
+  const need = ASKS_NEED.test(said);
+  const namesNoWine = asked === null || (asked.words.length === 0 && asked.unknown.length === 0);
+  // A choice among all the cellar's wines ("welke wijn heb ik daarvoor", "what wine do I have") is about the
+  // whole cellar (as V1 always answered it), unless it names a wine.
+  const choosing = cellarQuestionKind(question) === "selection" && (asked?.words.length ?? 0) === 0;
+  const whole = !need && (ASKS_WHOLE.test(said) || namesNoWine || choosing);
+  return { totals: whole || (asked !== null && matched > 0), room: ASKS_ROOM.test(said) };
 }
 
 /** At most this many wines are listed with their spots; the rest are counted. */
@@ -269,11 +309,20 @@ export function cellarFactsText(facts: CellarFacts, refOf: (vintageId: string) =
         `"${p.label.replace(/["\n]/g, " ")}" (${p.kind}): ${p.capacity} spots, ${p.used} taken, ${p.free} free`,
     )
     .join("; ");
+  // The cellar's totals only for a question about the cellar as a whole (see `wholeOrNot`): never the answer to a
+  // question about one wine, or about what is needed.
+  const totals = facts.totals !== false;
   const lines = [
     "Cellar facts (counted from the database just now; these are the only numbers and places to state):",
-    `- In the cellar: ${facts.bottles} bottles of ${facts.wines} different wines (${facts.vintages} wine-and-vintage combinations); ${facts.unplaced} bottles have no place yet.`,
-    `- By kind: ${types || "none"}.`,
-    `- Places: ${places || "none"}. Free spots in all: ${facts.free}.`,
+    ...(totals
+      ? [
+          `- In the cellar: ${facts.bottles} bottles of ${facts.wines} different wines (${facts.vintages} wine-and-vintage combinations); ${facts.unplaced} bottles have no place yet.`,
+          `- By kind: ${types || "none"}.`,
+        ]
+      : []),
+    ...(totals || facts.room
+      ? [`- Places: ${places || "none"}. Free spots in all: ${facts.free}.`]
+      : []),
   ];
   if (facts.asked) {
     const named = [

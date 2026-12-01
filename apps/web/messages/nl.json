@@ -654,7 +654,8 @@
       "which": "{count, plural, =0 {Welke wijn bedoel je? Noem hem, dan tel ik de flessen.} other {Welke wijn bedoel je: {names}? Of noem een andere.}}",
       "or": " of ",
       "outOfRange": "Ik reken voor 1 tot 500 personen; {people} valt daarbuiten, dus ik geef geen aantal nodig.",
-      "missing": "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen."
+      "missing": "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
+      "notOfKind": "{names} is niet dat soort wijn. Welke wijn bedoel je? Noem hem, dan tel ik de flessen."
     }
   },
   "profile": {

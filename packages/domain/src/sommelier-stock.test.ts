@@ -564,9 +564,11 @@ describe("review of #181: follow-ups that are not about this wine's bottles stay
   });
 
   it("a kind of wine the discussed wine is not: not about it", () => {
+    // The discussed wine is red: said so, and asked which wine.
     expect(resolve("Hoeveel witte heb ik hiervan?", tig)).toEqual({
       kind: "which",
-      candidates: [],
+      candidates: [tignanello],
+      notOfKind: "white",
     });
     expect(resolve("Hoeveel rode heb ik hiervan?", tig)).toMatchObject({ item: tignanello });
   });
@@ -784,5 +786,40 @@ describe("re-review of #181: dishes, people and occasions are not wines; nothing
     expect(reconcileStockClaims("Je hebt er 4 van.", advice).text).toBeNull();
     expect(reconcileStockClaims("Je hebt er 3 van.", advice).dropped).toBe(0);
     expect(reconcileStockClaims("Dat is 4 flessen van 75 cl.", advice).dropped).toBe(0);
+  });
+});
+
+describe("third review of #181: a count with a time, a year, a price or 'waar' in it is still a count", () => {
+  const tig = ctx([tignanello.vintageId]);
+  it.each([
+    "Hoeveel heb ik hiervan voor 6 personen? We eten om 19 uur.",
+    "Hoeveel heb ik hiervan voor de verjaardag van mijn vader, hij wordt 60 jaar?",
+    "Do I have enough of this one for 6 people on New Year's Eve?",
+    "Heb ik hiervan genoeg voor 8 personen, of moet ik nog wat kopen voor 20 euro?",
+    "Hoeveel flessen heb ik hiervan en waar liggen ze?",
+  ])("%s", (question) => {
+    expect(resolve(question, tig)).toMatchObject({ kind: "wine", item: tignanello });
+  });
+
+  it("a first need question with a long evening of 5 hours: which wine, with the need", () => {
+    expect(
+      resolve(
+        "Hoeveel flessen heb ik nodig voor 6 personen? Het wordt een lange avond van 5 uur.",
+        ctx(null),
+      ),
+    ).toEqual({ kind: "which", candidates: [] });
+    expect(
+      pourNeed([
+        person(
+          "Hoeveel flessen heb ik nodig voor 6 personen? Het wordt een lange avond van 5 uur.",
+        ),
+      ]),
+    ).toMatchObject({ guests: 6, gathering: "long-evening", bottles: 5 });
+  });
+
+  it("a Dutch meal with no wine discussed is V1's advice", () => {
+    expect(resolve("We zijn met 8 en eten lamsvlees, heb ik genoeg wijn?", ctx(null))).toEqual({
+      kind: "advice",
+    });
   });
 });

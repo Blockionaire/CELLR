@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeText, type CellarItem } from "./cellar";
+import { normalizeText, WINE_TYPES, type CellarItem, type WineType } from "./cellar";
 import { cellarQuestionKind, itemsWithWords, wineWordsIn, yearAndTypeIn } from "./cellar-facts";
 import { STANDARD_BOTTLE_ML } from "./buying/offers";
 import {
@@ -60,6 +60,9 @@ const POINTS_BACK = new RegExp(
     "\\bhow many (?:of )?(?:these|those|them)\\b",
   ].join("|"),
 );
+/** A meal being eaten, in Dutch words the pairing's own dish words do not have ("we eten lamsvlees"). */
+const MEAL =
+  /\b(?:lams\w*|lam|vlees|vis|kip|stoof\w*|gourmet\w*|fondue|wild|eend|biefstuk|zalm|kreeft|oesters|mosselen|asperges|kaas\w*|pasta|risotto|eten|eet)\b/;
 /** The plain ways of pointing back at the wine itself: then a word that looks like a name is not a wine meant. */
 const EXPLICIT =
   /\b(?:hiervan|daarvan|hier van|daar van|ervan)\b|\b(?:deze|die|dit|dat) (?:wijn|fles|flessen|jaargang)\b|\b(?:this|that) (?:one|wine|bottle|vintage)\b|\bof (?:it|this|that|these|those|them)\b/;
@@ -71,11 +74,15 @@ const THAT_ENOUGH =
   /\b(?:is|zijn|ben|blijft) (?:dat|het|die|deze|dit) (?:dan |nog |wel |echt )?(?:genoeg|voldoende)\b|\b(?:is|will|would) (?:that|it|this|these|those) (?:be )?(?:\w+ )?enough\b|\b(?:that|it) s (?:\w+ )?enough\b/;
 const HOW_MANY = /\b(?:hoeveel|how many|how much|aantal)\b/;
 /**
- * A question about a price, about other wines like it, or about serving and keeping (degrees, years, hours, time to
- * decant): not about this wine's bottles (V1 and its serving facts answer those, as before).
+ * Questions whose HEAD is about serving or keeping ("hoeveel graden", "hoeveel jaar kan hij nog liggen", "hoe lang
+ * decanteren", "enough time to decant"): V1 and its serving facts answer those, as before. Tied to the head, not to
+ * any word in the sentence: "we eten om 19 uur" or "hij wordt 60 jaar" next to a count does not end the count.
  */
-const NOT_STOCK =
-  /\b(?:kost|kosten|kostte|prijs|prijzen|waard|euro|euros|cost|costs|price|prices|priced|worth|pay|paid|betaald|betalen|lijkt|lijken|lijkend|vergelijkbaar|soortgelijk|similar|like this|like that|alike|graden|graad|temperatuur|degrees|degree|temperature|jaar|jaren|year|years|uur|uren|hour|hours|minuten|minuut|minutes|minute|decant|decanting|decanteren|decanteer|karaf|carafe|koelen)\b|\b(?:genoeg|enough|voldoende|hoeveel|how much) (?:tijd|time)\b|\b(?:tijd|time) (?:genoeg|enough)\b|\btime to\b/;
+const SERVING_HEAD =
+  /\bhoeveel (?:graden|graad|jaar|jaren|uur|uren|minuten|tijd)\b|\bhow (?:many|much) (?:degrees|years|hours|minutes|time)\b|\bhoe lang\b|\bhow long\b|\b(?:genoeg|enough|voldoende) (?:tijd|time)\b|\b(?:tijd|time) (?:genoeg|enough)\b|\btime to decant\b|\b(?:decanteren|decanteer|decant|decanting)\b(?: \w+){0,4} (?:genoeg|enough|voldoende)\b|\b(?:op )?welke temperatuur\b|\bwhat temperature\b/;
+/** A price or other wines like it: not about this wine's bottles, unless the question asks what is needed. */
+const PRICE_OR_LIKE =
+  /\b(?:kost|kosten|kostte|prijs|prijzen|waard|cost|costs|price|prices|priced|worth|lijkt|lijken|lijkend|vergelijkbaar|soortgelijk|similar|like this|like that|alike)\b/;
 const NEEDED = /\b(?:nodig|need|needed|require|required)\b/;
 /** "Enough" as an amount: "genoeg voor zes", "enough of it", "have enough", "genoeg flessen". */
 const ENOUGH_AMOUNT =
@@ -100,8 +107,8 @@ export interface StockQuestion {
  */
 export function readStockQuestion(question: string): StockQuestion | null {
   const said = normalizeText(question.slice(0, 800));
-  // "Waar ligt deze wijn?" stays V1's question of where; a price or "something like it" is not about its bottles.
-  if (cellarQuestionKind(question) === "location" || NOT_STOCK.test(said)) return null;
+  // A head about serving or keeping is V1's, whatever else the question says.
+  if (SERVING_HEAD.test(said)) return null;
   const adjective = ENOUGH_ADJECTIVE.test(said);
   const thatEnough = THAT_ENOUGH.test(said) && !adjective;
   const pointsBack = POINTS_BACK.test(said) || thatEnough;
@@ -110,8 +117,15 @@ export function readStockQuestion(question: string): StockQuestion | null {
     thatEnough ||
     (ENOUGH_AMOUNT.test(said) && !adjective);
   const counts = need || HOW_MANY.test(said) || (EXPLICIT.test(said) && HAVE_QUESTION.test(said));
+  // Asked what is needed: this path's, whatever else is said ("… of moet ik nog wat kopen voor 20 euro?").
+  if (need) return { pointsBack, need, counts };
+  // Without a need: a price or "something like it" is not about its bottles, and "waar ligt deze wijn?" stays V1's
+  // question of where, unless it also asks how many ("hoeveel heb ik hiervan en waar liggen ze?": the count).
+  if (PRICE_OR_LIKE.test(said)) return null;
+  if (cellarQuestionKind(question) === "location" && !(pointsBack && HOW_MANY.test(said)))
+    return null;
   // Pointing back alone is not enough: it must ask for a number ("Heb ik er ook een witte bij?" does not).
-  if (need || (pointsBack && counts)) return { pointsBack, need, counts };
+  if (pointsBack && counts) return { pointsBack, need, counts };
   return null;
 }
 
@@ -181,7 +195,7 @@ export type StockTarget =
    * Not clear which wine: ask, naming these (none: nothing was discussed). `missing`: the question named a wine the
    * cellar does not have, so that is said first.
    */
-  | { kind: "which"; candidates: CellarItem[]; missing?: boolean }
+  | { kind: "which"; candidates: CellarItem[]; missing?: boolean; notOfKind?: WineType }
   /**
    * Asks what is needed for a meal, with no wine discussed or named ("8 guests, roast lamb: do I have enough?"): V1's
    * advice (its wines, the guests counted by the `quantities` part), never the cellar's totals.
@@ -212,10 +226,15 @@ export function resolveStockWine(
   const shown = kept.length > 0 ? kept : valid(context.hint);
   const { words, unknown } = wineWordsIn(items, withoutNumbers(question), [], STOCK_WORDS);
   const { year, type } = yearAndTypeIn(question);
-  const which = (pool: readonly CellarItem[], missing = false): StockTarget => ({
+  const which = (
+    pool: readonly CellarItem[],
+    missing = false,
+    notOfKind: WineType | null = null,
+  ): StockTarget => ({
     kind: "which",
     candidates: pool.slice(0, STOCK_CANDIDATES_MAX),
     ...(missing ? { missing: true } : {}),
+    ...(notOfKind ? { notOfKind } : {}),
   });
 
   let pool: CellarItem[];
@@ -234,7 +253,8 @@ export function resolveStockWine(
     // Nothing discussed. A meal to pour for ("8 guests, roast lamb: enough?") is V1's advice; otherwise the person
     // is asked which wine (the need, if any, is still given). Never the whole cellar's count.
     if (shown.length === 0)
-      return !read.pointsBack && detectIntent(question).dish !== null
+      return !read.pointsBack &&
+        (detectIntent(question).dish !== null || MEAL.test(normalizeText(question)))
         ? { kind: "advice" }
         : which([]);
     pool = shown;
@@ -252,7 +272,7 @@ export function resolveStockWine(
   if (type !== null) {
     const ofType = pool.filter((i) => i.type === type);
     // "How many whites of these?" about a red: not the discussed wine; asked which (never the cellar's totals).
-    if (ofType.length === 0 && from === "conversation") return which([]);
+    if (ofType.length === 0 && from === "conversation") return which(pool, false, type);
     if (ofType.length > 0) pool = ofType;
   }
   // Several discussed: the one the person's previous question named, if it named exactly some of them.
@@ -318,6 +338,11 @@ export interface StockAdvice {
   need: PourNeed | null;
   /** Need against what is free to open of the wine, in 75 cl bottles (short and spare may be halves). */
   enough: { verdict: "short" | "exact" | "more"; short: number; spare: number } | null;
+  /**
+   * The question asked for a kind of wine ("hoeveel witte hiervan?") the discussed wine (`candidates`) is not: said
+   * so before asking which wine.
+   */
+  notOfKind?: WineType | undefined;
   /** The question named a wine the cellar does not have: said so before asking which wine. */
   missing?: boolean | undefined;
   /** A number of people the person said that the app does not count for (outside 1–500): said so, no need given. */
@@ -424,6 +449,7 @@ export function stockAdvice(
       need,
       enough: null,
       ...(target.missing ? { missing: true } : {}),
+      ...(target.notOfKind ? { notOfKind: target.notOfKind } : {}),
       ...extra,
     };
   const wine = wineStock(target.item);
@@ -479,6 +505,7 @@ export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
     })
     .nullable(),
   missing: z.boolean().optional(),
+  notOfKind: z.enum(WINE_TYPES).optional(),
   peopleOutOfRange: z.number().int().min(0).max(100_000).optional(),
   words: z.enum(["kept", "trimmed", "replaced"]).optional(),
 });

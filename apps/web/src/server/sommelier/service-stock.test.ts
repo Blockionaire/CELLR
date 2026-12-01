@@ -649,3 +649,110 @@ describe("review of #181", () => {
     expect(run.asked[0]!.user).toContain("The person named 1000 people");
   });
 });
+
+describe("third review of #181: no cellar totals unless the whole cellar is asked about", () => {
+  const discussed = (text: string): AskSommelier => ({
+    messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+  });
+  const TOTALS = "In the cellar: 13 bottles";
+
+  it("the reported scenario and five phrasings with a time, a year, a price or 'waar': that wine, no totals", async () => {
+    for (const text of [
+      REPORTED,
+      "Hoeveel heb ik hiervan voor 6 personen? We eten om 19 uur.",
+      "Hoeveel heb ik hiervan voor de verjaardag van mijn vader, hij wordt 60 jaar?",
+      "Do I have enough of this one for 6 people on New Year's Eve?",
+      "Heb ik hiervan genoeg voor 8 personen, of moet ik nog wat kopen voor 20 euro?",
+      "Hoeveel flessen heb ik hiervan en waar liggen ze?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock?.wine?.vintageId, text).toBe(TIGNANELLO.vintageId);
+      expect(run.asked[0]!.user, text).not.toContain(TOTALS);
+      expect(run.asked[0]!.user, text).not.toContain("different wines");
+    }
+  });
+
+  it("a first need question with a long evening: which wine and the need, no model, no totals", async () => {
+    const run = await ask(
+      {
+        messages: [
+          {
+            role: "user",
+            text: "Hoeveel flessen heb ik nodig voor 6 personen? Het wordt een lange avond van 5 uur.",
+          },
+        ],
+      },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(run.answer.stock).toMatchObject({ wine: null, need: { guests: 6, bottles: 5 } });
+    expect(run.asked).toHaveLength(0);
+  });
+
+  it("a Dutch meal with no wine discussed: V1's advice with the guests, no cellar facts", async () => {
+    const run = await ask(
+      {
+        messages: [{ role: "user", text: "We zijn met 8 en eten lamsvlees, heb ik genoeg wijn?" }],
+      },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(run.answer.stock).toBeUndefined();
+    expect(run.asked[0]!.user).not.toContain("Cellar facts");
+    expect(run.answer.quantity).toMatchObject({ guests: 8 });
+  });
+
+  it("a need naming a wine the cellar does not have: said missing, no model, no totals", async () => {
+    const run = await ask(
+      {
+        messages: [
+          { role: "user", text: "Hoeveel flessen Opus One heb ik nodig voor 6 personen?" },
+        ],
+      },
+      { kept: null, refs: [] },
+    );
+    expect(run.answer.stock).toMatchObject({ wine: null, missing: true, need: { guests: 6 } });
+    expect(run.asked).toHaveLength(0);
+  });
+
+  it("V1's own facts path (no stock question) leaves the totals out for a wine that is not there", async () => {
+    const run = await ask(
+      { messages: [{ role: "user", text: "How many bottles of Opus One do I have?" }] },
+      { kept: null, refs: [], locale: "en" },
+    );
+    expect(run.answer.stock).toBeUndefined();
+    expect(run.asked[0]!.user).toContain("Cellar facts");
+    expect(run.asked[0]!.user).not.toContain(TOTALS);
+  });
+
+  it("genuine whole-cellar questions still get the totals (NL and EN, parts on and off)", async () => {
+    for (const parts of [PRODUCTION, undefined])
+      for (const text of [
+        "Hoeveel flessen heb ik in totaal?",
+        "Hoeveel flessen liggen er in mijn kelder?",
+        "How many bottles are in my cellar?",
+        "How many bottles do I have?",
+      ]) {
+        const run = await ask(discussed(text), {
+          ...(parts ? { parts } : {}),
+          kept: keptTignanello,
+          refs: [],
+        });
+        expect(run.answer.stock, text).toBeUndefined();
+        expect(run.asked[0]!.user, text).toContain(
+          "In the cellar: 13 bottles of 11 different wines",
+        );
+      }
+  });
+
+  it("'hoeveel witte heb ik hiervan?' about a red: says so and asks which wine", async () => {
+    const run = await ask(discussed("Hoeveel witte heb ik hiervan?"), {
+      parts: PRODUCTION,
+      kept: keptTignanello,
+    });
+    expect(run.answer.stock).toMatchObject({
+      wine: null,
+      candidates: [TIGNANELLO.vintageId],
+      notOfKind: "white",
+    });
+    expect(run.asked).toHaveLength(0);
+  });
+});

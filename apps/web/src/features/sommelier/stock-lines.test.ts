@@ -143,6 +143,18 @@ describe("a wine the cellar does not have", () => {
   });
 });
 
+describe("a kind the discussed wine is not", () => {
+  it("names it and asks which wine", () => {
+    const stock = stockAdvice(
+      { kind: "which", candidates: [tignanello], notOfKind: "white" },
+      null,
+    );
+    expect(stockLines(stock, [toSommelierBottle(tignanello)], t.en as never)).toEqual([
+      "Antinori Tignanello 2018 is not that kind of wine. Which wine do you mean? Name it and I will count its bottles.",
+    ]);
+  });
+});
+
 describe("the hint the screen sends back", () => {
   const answer = (ids: string[]): Turn => ({
     role: "sommelier",
