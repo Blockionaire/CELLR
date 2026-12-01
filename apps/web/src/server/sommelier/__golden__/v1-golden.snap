@@ -1,0 +1,639 @@
+{
+  "prompt": {
+    "version": "sommelier_chat@v6",
+    "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+    "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519"
+  },
+  "scenarios": {
+    "pairing, English": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: English.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nQuestion: What goes with roast lamb?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "ok"
+        }
+      ],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [
+        "chat-model"
+      ],
+      "answer": {
+        "source": "ai",
+        "text": "Open the Pavillon Rouge: its ripe Bordeaux fruit suits the lamb.",
+        "basic": null,
+        "bottles": [
+          {
+            "vintageId": "700001dd-0000-4000-8000-000000000000",
+            "producer": "Château Margaux",
+            "wineName": "Pavillon Rouge",
+            "year": 2015,
+            "type": "red",
+            "region": "Bordeaux",
+            "countryCode": "FR",
+            "count": 3,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          },
+          {
+            "vintageId": "700003dd-0000-4000-8000-000000000000",
+            "producer": "Antinori",
+            "wineName": "Tignanello",
+            "year": 2018,
+            "type": "red",
+            "region": "Tuscany",
+            "countryCode": "IT",
+            "count": 6,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "ready",
+            "rating": null,
+            "reserved": {
+              "count": 2,
+              "title": "Anniversary",
+              "on": null
+            },
+            "image": null
+          }
+        ],
+        "verdict": "match",
+        "buy": [],
+        "reason": null,
+        "personal": false
+      }
+    },
+    "pairing, Dutch": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: Dutch.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nQuestion: Wat past bij gegrilde zalm?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "ok"
+        }
+      ],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [
+        "chat-model"
+      ],
+      "answer": {
+        "source": "ai",
+        "text": "De Chablis kan, maar is wat licht voor gegrilde zalm.",
+        "basic": null,
+        "bottles": [
+          {
+            "vintageId": "700004dd-0000-4000-8000-000000000000",
+            "producer": "William Fèvre",
+            "wineName": "Chablis Premier Cru",
+            "year": 2020,
+            "type": "white",
+            "region": "Burgundy",
+            "countryCode": "FR",
+            "count": 2,
+            "places": [
+              "Cellar rack"
+            ],
+            "drinkPhase": "past",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          }
+        ],
+        "verdict": "partial",
+        "buy": [
+          {
+            "wine": "Pouilly-Fuissé, bv. Domaine Ferret",
+            "why": "Voller wit.",
+            "price": "ongeveer €30"
+          }
+        ],
+        "reason": null,
+        "personal": false
+      }
+    },
+    "a follow-up": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: English.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nChat so far:\nPerson: What should I open this weekend?\nSommelier: The Tignanello is ready; two of its six bottles are reserved for your anniversary.\n\nQuestion: And with oysters on Friday?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "ok"
+        }
+      ],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [
+        "chat-model"
+      ],
+      "answer": {
+        "source": "ai",
+        "text": "With oysters, the Bollinger.",
+        "basic": null,
+        "bottles": [
+          {
+            "vintageId": "700002dd-0000-4000-8000-000000000000",
+            "producer": "Bollinger",
+            "wineName": "Special Cuvée",
+            "year": null,
+            "type": "sparkling",
+            "region": "Champagne",
+            "countryCode": "FR",
+            "count": 2,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          }
+        ],
+        "verdict": "match",
+        "buy": [],
+        "reason": null,
+        "personal": false
+      }
+    },
+    "tonight, with a budget": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: Dutch.\n\nThis is about tonight: what to drink with the dish or the evening described. Judge the pairing.\n\nBudget for buying, per bottle: €15–30.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nQuestion: Wat drinken we vanavond bij Thaise curry?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "ok"
+        }
+      ],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [
+        "chat-model"
+      ],
+      "answer": {
+        "source": "ai",
+        "text": "Niets in je kelder past echt bij de pittige curry.",
+        "basic": null,
+        "bottles": [],
+        "verdict": "none",
+        "buy": [
+          {
+            "wine": "Riesling Kabinett, bv. Dr. Loosen",
+            "why": "Zoetje tegen de pit.",
+            "price": "ongeveer €18"
+          }
+        ],
+        "reason": null,
+        "personal": false
+      }
+    },
+    "a question of fact": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: English.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nCellar facts (counted from the database just now; these are the only numbers and places to state):\n- In the cellar: 13 bottles of 4 different wines (4 wine-and-vintage combinations); 0 bottles have no place yet.\n- By kind: red 9 bottles (2 wines), sparkling 2 bottles (1 wines), white 2 bottles (1 wines).\n- Places: none. Free spots in all: 0.\n- Wines matching \"tignanello\": 1 (6 bottles):\n  - 700003 | Antinori — Tignanello | 2018 | red | ×6 | no place recorded\n\nQuestion: How many bottles of Tignanello do I have?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "ok"
+        }
+      ],
+      "tonight": [],
+      "storageRead": 1,
+      "racksRead": 1,
+      "logged": [],
+      "observedModels": [
+        "chat-model"
+      ],
+      "answer": {
+        "source": "ai",
+        "text": "You have 6 bottles of Tignanello 2018; 2 are reserved.",
+        "basic": null,
+        "bottles": [
+          {
+            "vintageId": "700003dd-0000-4000-8000-000000000000",
+            "producer": "Antinori",
+            "wineName": "Tignanello",
+            "year": 2018,
+            "type": "red",
+            "region": "Tuscany",
+            "countryCode": "IT",
+            "count": 6,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "ready",
+            "rating": null,
+            "reserved": {
+              "count": 2,
+              "title": "Anniversary",
+              "on": null
+            },
+            "image": null
+          }
+        ],
+        "verdict": null,
+        "buy": [],
+        "reason": null,
+        "personal": false
+      }
+    },
+    "the model is down": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: English.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nQuestion: What goes with roast lamb?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "error"
+        }
+      ],
+      "tonight": [
+        {
+          "dish": "lamb",
+          "occasion": "anything"
+        }
+      ],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [],
+      "answer": {
+        "source": "basic",
+        "text": null,
+        "basic": "pairing",
+        "bottles": [
+          {
+            "vintageId": "700001dd-0000-4000-8000-000000000000",
+            "producer": "Château Margaux",
+            "wineName": "Pavillon Rouge",
+            "year": 2015,
+            "type": "red",
+            "region": "Bordeaux",
+            "countryCode": "FR",
+            "count": 3,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          },
+          {
+            "vintageId": "700002dd-0000-4000-8000-000000000000",
+            "producer": "Bollinger",
+            "wineName": "Special Cuvée",
+            "year": null,
+            "type": "sparkling",
+            "region": "Champagne",
+            "countryCode": "FR",
+            "count": 2,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          }
+        ],
+        "reason": "ai-down",
+        "personal": false
+      }
+    },
+    "the model's answer fails its check": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: English.\n\nCellar (4 wines):\n700001 | Château Margaux — Pavillon Rouge | 2015 | red | Bordeaux, FR | ×3 | drink: peak\n700002 | Bollinger — Special Cuvée | NV | sparkling | Champagne, FR | ×2 | drink: peak\n700003 | Antinori — Tignanello | 2018 | red | Tuscany, IT | ×6 | drink: ready · reserved: 2 of 6 kept for \"Anniversary\"\n700004 | William Fèvre — Chablis Premier Cru | 2020 | white | Burgundy, FR | ×2 | drink: past\n\nQuestion: What goes with roast lamb?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "invalid_output"
+        }
+      ],
+      "tonight": [
+        {
+          "dish": "lamb",
+          "occasion": "anything"
+        }
+      ],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [],
+      "answer": {
+        "source": "basic",
+        "text": null,
+        "basic": "pairing",
+        "bottles": [
+          {
+            "vintageId": "700001dd-0000-4000-8000-000000000000",
+            "producer": "Château Margaux",
+            "wineName": "Pavillon Rouge",
+            "year": 2015,
+            "type": "red",
+            "region": "Bordeaux",
+            "countryCode": "FR",
+            "count": 3,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          },
+          {
+            "vintageId": "700002dd-0000-4000-8000-000000000000",
+            "producer": "Bollinger",
+            "wineName": "Special Cuvée",
+            "year": null,
+            "type": "sparkling",
+            "region": "Champagne",
+            "countryCode": "FR",
+            "count": 2,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          }
+        ],
+        "reason": "ai-down",
+        "personal": false
+      }
+    },
+    "no model configured": {
+      "requests": [],
+      "spent": 0,
+      "usage": [],
+      "tonight": [
+        {
+          "dish": "lamb",
+          "occasion": "anything"
+        }
+      ],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [],
+      "answer": {
+        "source": "basic",
+        "text": null,
+        "basic": "pairing",
+        "bottles": [
+          {
+            "vintageId": "700001dd-0000-4000-8000-000000000000",
+            "producer": "Château Margaux",
+            "wineName": "Pavillon Rouge",
+            "year": 2015,
+            "type": "red",
+            "region": "Bordeaux",
+            "countryCode": "FR",
+            "count": 3,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          },
+          {
+            "vintageId": "700002dd-0000-4000-8000-000000000000",
+            "producer": "Bollinger",
+            "wineName": "Special Cuvée",
+            "year": null,
+            "type": "sparkling",
+            "region": "Champagne",
+            "countryCode": "FR",
+            "count": 2,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "peak",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          }
+        ],
+        "reason": "ai-off",
+        "personal": false
+      }
+    },
+    "the chat budget is used up": {
+      "requests": [],
+      "spent": 0,
+      "usage": [],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [],
+      "answer": {
+        "source": "basic",
+        "text": null,
+        "basic": "soon",
+        "bottles": [
+          {
+            "vintageId": "700003dd-0000-4000-8000-000000000000",
+            "producer": "Antinori",
+            "wineName": "Tignanello",
+            "year": 2018,
+            "type": "red",
+            "region": "Tuscany",
+            "countryCode": "IT",
+            "count": 6,
+            "places": [
+              "Fridge"
+            ],
+            "drinkPhase": "ready",
+            "rating": null,
+            "reserved": {
+              "count": 2,
+              "title": "Anniversary",
+              "on": null
+            },
+            "image": null
+          },
+          {
+            "vintageId": "700004dd-0000-4000-8000-000000000000",
+            "producer": "William Fèvre",
+            "wineName": "Chablis Premier Cru",
+            "year": 2020,
+            "type": "white",
+            "region": "Burgundy",
+            "countryCode": "FR",
+            "count": 2,
+            "places": [
+              "Cellar rack"
+            ],
+            "drinkPhase": "past",
+            "rating": null,
+            "reserved": null,
+            "image": null
+          }
+        ],
+        "reason": "limit"
+      }
+    },
+    "an empty cellar": {
+      "requests": [],
+      "spent": 0,
+      "usage": [],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [],
+      "answer": {
+        "source": "basic",
+        "text": null,
+        "basic": "nothing",
+        "bottles": [],
+        "reason": null
+      }
+    },
+    "an empty cellar, tonight": {
+      "requests": [
+        {
+          "task": "sommelier_chat",
+          "model": "chat",
+          "systemSha256": "9e26932f655c0d50c14600d8e22150631ccc1edd5149710bd69924f2ceb8f68b",
+          "user": "Answer in: English.\n\nThis is about tonight: what to drink with the dish or the evening described. Judge the pairing.\n\nCellar: empty (nothing to open; suggest what to buy).\n\nQuestion: What goes with a cheese board?",
+          "schemaName": "sommelier_answer",
+          "jsonSchemaSha256": "98729e5ab68ebebfcef766817cbfbf564ce01d0b412facb653df0922d29cf519",
+          "maxOutputTokens": 900,
+          "timeoutMs": 30000
+        }
+      ],
+      "spent": 1,
+      "usage": [
+        {
+          "householdId": "h1",
+          "task": "sommelier_chat",
+          "status": "ok"
+        }
+      ],
+      "tonight": [],
+      "storageRead": 0,
+      "racksRead": 0,
+      "logged": [],
+      "observedModels": [
+        "chat-model"
+      ],
+      "answer": {
+        "source": "ai",
+        "text": "Your cellar is empty; a Jura Savagnin would suit the cheese.",
+        "basic": null,
+        "bottles": [],
+        "verdict": "none",
+        "buy": [
+          {
+            "wine": "Arbois Savagnin, e.g. Tissot",
+            "why": "Nutty.",
+            "price": "about €25"
+          }
+        ],
+        "reason": null,
+        "personal": false
+      }
+    }
+  }
+}
