@@ -158,18 +158,33 @@ records, the pending list of the trigram index, a quiet-hour rerun if other load
 optimisation decision to the owner with its cost; then run B6.5 again. A run that is not valid (exit 1) says nothing:
 find why, then run it again.
 
-**Status (2026-11-30): B6.5 is not done.** The first run (46428367359) was **not valid**: one check failed, the
-occupancy at level 1, because the batch limit could not hide the runner's round trip when searches are this fast
-(`PERF-LADDER.md` §9a). Its numbers are indicative only and are not acceptance evidence. The measurement was fixed
-without changing any criterion; B6.5 needs a new, valid run, with the owner's GO, and B1.1 checked again for
-`backup_checked_on` (today or yesterday in UTC).
+**Status: B6.5 done, accepted by the owner on 2026-11-30** on run **46449726353** (mode `acceptance`, main
+`a5c5f25`): the measurement valid at every level, every criterion of the release gate above met; the figures are in the
+run's log, not in this repository. The first run (46428367359) stays on record as **not valid**, a historical finding
+and not acceptance evidence: the batch limit could not hide the runner's round trip when searches are this fast
+(`PERF-LADDER.md` §9a), fixed without changing any criterion (#165). perf16 (16 concurrent under 250 ms) was not part of
+the gate and is not met: a separate scalability question after milestone 1 (Blockionaire/CELLR#167).
+
+**Status: B7 closed with a decision (owner, 2026-11-30).** The link queue was empty by design (links are suggested
+only for canonical wines with a record's exact identity, B7), and no household wine is made canonical for it. R1 is
+accepted on a wine added from the external search after C4 (its record origin carries the ratings).
+
+**Status: C1 done technically (2026-12-01)**: `CELLR_FEATURES=catalog_ratings` (production only; no other switch),
+the production deployment of the same commit redeployed; `verify-api-closed.sql` all ok before and after, the source
+still `off`, the community closed, no runtime error. The owner's phone acceptance of C1 is pending. **Milestone 1 is
+not complete**: C2–C4, the HTTP check and phase D follow, each with its own GO.
 
 **HTTP response time: a post-activation measurement.** The ladder measures SQL only, and before C3 the endpoint cannot
 return X-Wines results, so the full HTTP time of `/api/v1/catalog/search` (sign-in, the app server, the network) can only
 be measured once the source is public. `route.ts` sets no `Server-Timing` header; Vercel's observability (the route's
 p95 and p99) and its runtime logs are the source. **Right after C3** (and again after C4), at the quiet moment of C3:
-on a phone and a desktop, signed in, type about ten known X-Wines names in "add a bottle" (each sends several prefix
-searches), then read the route's p95 over those minutes in Vercel → Observability (production). **Stop rule: over the
+on a phone and a desktop, signed in, send about ten searches for known X-Wines names, then read the route's p95 over
+those minutes in Vercel → Observability (production). Between C3 and C4 the "add a bottle" field does not use this
+endpoint yet (`wine_search` is off), but the endpoint itself needs only a signed-in session (`authed`), not
+`wine_search`: in the same browser where you are signed in to CELLR, open
+`/api/v1/catalog/search?q=<name>&limit=20` on the production domain once per name (with several prefixes of each, as
+typing would), so the check runs on the real route with a real session without switching C4 on early. After C4 the
+same check through "add a bottle". **Stop rule: over the
 limit (proposed: the Phase D limit, p95 300 ms), the source off at once** (`admin_catalog_provider_disable`, seconds),
 then investigate. This is measured with the source already visible to everyone (D1), for a few minutes: the owner
 decides whether that is acceptable.
@@ -254,6 +269,14 @@ release:
   architecture register until that is done.
 
 ## Phase C: visible, one switch at a time
+
+**Authorisation of C2–C4 (owner, 2026-12-01): one bundled, conditional GO.** The owner gave C2, C3 and C4 one GO in
+advance, valid only in this order and only when every check and acceptance of the step before is met and recorded; no
+new GO is asked between them then. Nothing else changes: each step still needs its change, its phone acceptance and
+`verify-api-closed.sql` before the next, the HTTP check and its 300 ms stop rule still follow C3 and C4, and any stop
+criterion after C3 switches the source off at once (rollback rules below) and stops the sequence. The phone
+acceptance of C1 and C2 may be done in one session, but C2 starts only after C1's acceptance, and C3 only after both.
+C5–C7 are not part of this GO.
 
 Each step: GO, the change, the phone acceptance (below), `verify-api-closed.sql`, then the next step. `CELLR_FEATURES`
 is the Vercel production environment variable: after a change, **redeploy the current production deployment** (the
@@ -346,18 +369,18 @@ with the community still closed; a moderator available during the first 72 hours
 
 ## Release record (filled in at the close)
 
-| Field                                                                                                                       | Value |
-| --------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Dataset version, both SHA-256 checksums                                                                                     |       |
-| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                          |       |
-| Production backup time (B1), dump checksum                                                                                  |       |
-| Migration list after B2                                                                                                     |       |
-| Rights log row (B4): date, actor, evidence line                                                                             |       |
-| Import runs (B6): ids, counts                                                                                               |       |
-| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a) |       |
-| HTTP check after C3 / C4: route p95, time window                                                                            |       |
-| Each C step: date, GO, phone acceptance (model, iOS, screenshots)                                                           |       |
-| 72-hour watch: incidents, decisions                                                                                         |       |
+| Field                                                                                                                                | Value                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Dataset version, both SHA-256 checksums                                                                                              |                                                                              |
+| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                                   |                                                                              |
+| Production backup time (B1), dump checksum                                                                                           |                                                                              |
+| Migration list after B2                                                                                                              |                                                                              |
+| Rights log row (B4): date, actor, evidence line                                                                                      |                                                                              |
+| Import runs (B6): ids, counts                                                                                                        |                                                                              |
+| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a)          | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log) |
+| HTTP check after C3 / C4: route p95, time window                                                                                     |                                                                              |
+| Each C step: date, GO, phone acceptance (model, iOS, screenshots); C2–C4: the owner's bundled conditional GO of 2026-12-01 (Phase C) |                                                                              |
+| 72-hour watch: incidents, decisions                                                                                                  |                                                                              |
 
 ## What is checked where
 

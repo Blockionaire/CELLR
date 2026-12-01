@@ -408,3 +408,7 @@ far inside the statement timeout (15 s per search) and the message and transacti
 20,000 searches instead of 15,000; the extra 5,000 are at levels 1 and 2 (one or two backends busy), so the run takes
 about a minute longer and is no heavier at its peak. Not verified until the next run: that the transaction pooler
 passes a ~200 KB message (a refusal would show as failed searches: not valid, nothing written).
+
+**The next run (2026-11-30, run 46449726353) was valid** at every level with these settings: no failed search, the
+messages of several hundred searches passed the transaction pooler, and every criterion of the release gate was met;
+the owner accepted B6.5 on it. The figures are in the run's log, not here (CLAUDE.md).
