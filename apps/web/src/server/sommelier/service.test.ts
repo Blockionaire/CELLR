@@ -1571,6 +1571,70 @@ describe("Sommelier V1+ `menu` (P6): a wine per course, and a choice between two
     courses,
   });
 
+  it.each([
+    ["a wrong vintage", "Your Pavillon Rouge 2009 has the tannin for the lamb."],
+    ["a wrong count", "You have 12 bottles of it, so pour freely."],
+    ["a wrong count, in Dutch", "Je hebt nog negen flessen Pavillon Rouge, schenk ruim."],
+    ["an action", "I've reserved the Pavillon Rouge for you."],
+    ["a shop", "Haal er nog een bij Gall & Gall."],
+    ["a wine named as owned that is not there", "Pour the Sassicaia with the lamb instead."],
+  ])(
+    "without `check`, a course reason with %s is left out; the course keeps its wine, V1's words and request stay",
+    async (_name, why) => {
+      const items = cellar();
+      const words = "A menu that goes from bubbles to port. You have 40 bottles of Tignanello.";
+      const { service, state } = setup({
+        items,
+        parts: menuPart,
+        answer: {
+          ...plan(items, [
+            { course: 1, ref: ref(items[0]!), why: "Bubbles and brine." },
+            { course: 2, ref: ref(items[1]!), why },
+            { course: 3, ref: ref(items[3]!), why: "Port loves chocolate." },
+          ]),
+          answer: words,
+          buy: [{ wine: "Chablis", why: "Lean.", price: "about €22" }],
+        },
+      });
+      const answer = await service.ask(ask(MENU));
+      expect(answer.menu?.courses.map((c) => [c.vintageId, c.why])).toEqual([
+        [items[0]!.vintageId, "Bubbles and brine."],
+        [items[1]!.vintageId, null],
+        [items[3]!.vintageId, "Port loves chocolate."],
+      ]);
+      // With `check` off, V1's own answer is left as it is: its words, its buy list, and no `check`.
+      expect(answer.text).toBe(words);
+      expect(answer.buy).toEqual([{ wine: "Chablis", why: "Lean.", price: "about €22" }]);
+      expect(answer).not.toHaveProperty("check");
+      expect(isStoredAnswer(JSON.parse(JSON.stringify(answer)))).toBe(true);
+      // The request is what the menu part sent before: reading the reasons happens after the answer.
+      const before = setup({ items: cellar(), parts: menuPart, answer: "invalid" });
+      await before.service.ask(ask(MENU));
+      expect(JSON.stringify(state.requests[0])).toBe(JSON.stringify(before.state.requests[0]));
+    },
+  );
+
+  it("without `check`, correct course reasons by name are kept word for word", async () => {
+    const items = cellar();
+    const reasons = [
+      "The Bollinger Special Cuvée and oysters belong together.",
+      "Your Pavillon Rouge 2015 has the tannin for the lamb; you have 2 bottles of it.",
+      "De Vintage Port 2000 van Taylor's is gemaakt voor chocolade.",
+    ];
+    const { service } = setup({
+      items,
+      parts: menuPart,
+      answer: plan(items, [
+        { course: 1, ref: ref(items[0]!), why: reasons[0] },
+        { course: 2, ref: ref(items[1]!), why: reasons[1] },
+        { course: 3, ref: ref(items[3]!), why: reasons[2] },
+      ]),
+    });
+    const answer = await service.ask(ask(MENU));
+    expect(answer.menu?.courses.map((c) => c.why)).toEqual(reasons);
+    expect(answer).not.toHaveProperty("check");
+  });
+
   it("one call: the courses numbered in the message, the schema extended, and one checked wine per course", async () => {
     const items = cellar();
     const { service, state } = setup({

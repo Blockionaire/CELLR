@@ -618,19 +618,24 @@ export function createSommelierService(deps: SommelierDeps) {
       // anyway becomes the cellar's own name. V1's price for something to buy is dropped (the budget band is
       // shown). The wines V1 chose (the cards) are never changed by it. The cellar is indexed once for the
       // question, however many texts are checked against it.
-      const claim = on("check")
-        ? prepareAnswerCheck({
-            digest,
-            items,
-            budget: request.budget ?? null,
-            facts: factsText,
-            now: clock(),
-          })
-        : null;
-      const words = claim ? claim({ text: checked.text, bottles, buy }) : null;
+      // The same check reads a menu's course reasons whenever there is a menu, with `check` off too: a reason is
+      // shown on its own under a course's wine, so a vintage, a count or a wine "you have" in it must be true, and a
+      // shop or an action is not shown. With `check` off, V1's answer text and buy list are left exactly as they are.
+      const claim =
+        on("check") || coursed
+          ? prepareAnswerCheck({
+              digest,
+              items,
+              budget: request.budget ?? null,
+              facts: factsText,
+              now: clock(),
+            })
+          : null;
+      const words = claim && on("check") ? claim({ text: checked.text, bottles, buy }) : null;
       // A menu's reasons are the model's words too: each is checked the same way, by the names it says and as words
-      // about that course's wine ("you have twelve of it"), and one that cannot be shown is left out (the course keeps its wine, which
-      // was checked against the list already). A reason never gets longer than a kept menu allows.
+      // about that course's wine ("you have twelve of it"), and one that cannot be shown is left out (the course
+      // keeps its wine, which was checked against the list already). A reason never gets longer than a kept menu
+      // allows. With `check` off what was found is not reported (the answer has no `check` then).
       const reasons =
         claim && coursed
           ? coursed.menu.courses.map((course) => {
