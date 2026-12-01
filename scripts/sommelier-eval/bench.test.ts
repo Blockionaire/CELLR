@@ -16,7 +16,7 @@ import { benchService, CONFIGS, listedWines, QUESTIONS, requestFor } from "./ben
 import { evalSetCost } from "./bench-eval-cost";
 import { measureCell } from "./bench-latency";
 import { wiredAgainstEngine } from "./fallback-wired";
-import { promptRows, type PromptRow } from "./bench-prompt";
+import { promptRows, requestsOf, type PromptRow } from "./bench-prompt";
 import { askMenuScenario, estimateMenuRun, menuTotals, scoreCourse, scoreMenu } from "./menu-score";
 import { MENU_SCENARIOS, menuExpectations, type MenuScenario } from "./scenarios-menu";
 import type { VectorFile } from "./vectors";
@@ -121,18 +121,33 @@ describe("the harness: the app's service with a fake model", () => {
   }, 60_000);
 });
 
+/**
+ * The recorded rows of configurations with `check` (in results/p8-quality-bench.json) are the historical measurement
+ * of prompt v7 in the P8 results (PR #172). Since check-v6 the service sends V1's own request with `check` on (v7
+ * chose worse wines), so those rows are no longer replayable by design. Each configuration with `check` is instead
+ * held to a stronger invariant: what it sends now equals what the same configuration WITHOUT `check` sends (the
+ * recorded numbers of that configuration where they exist, else that configuration replayed now). Configurations
+ * without `check` are still held to their recorded numbers. The results file itself is unchanged.
+ */
+const withoutCheck = (parts: string) =>
+  parts
+    .split(",")
+    .filter((p) => p !== "" && p !== "check")
+    .join(",");
+const hasCheck = (parts: string) => parts.split(",").includes("check");
+
 describe("the prompt each part sends", () => {
-  it("is V1's for an ordinary pairing, except check's system prompt and schema (v7)", async () => {
+  it("is V1's for an ordinary pairing: `check` (and `all`) send exactly V1's system prompt and schema", async () => {
     const rows = (await promptRows(120, 1, ["pairing", "serving"])).filter(
       (r) => r.question === "pairing",
     );
     for (const r of rows) {
       expect(r.userSameAsV1, r.config).toBe(true);
-      const check = r.config === "check" || r.config === "all";
-      expect(r.systemSameAsV1, r.config).toBe(!check);
-      expect(r.schemaSameAsV1, r.config).toBe(!check);
+      expect(r.systemSameAsV1, r.config).toBe(true);
+      expect(r.schemaSameAsV1, r.config).toBe(true);
       expect(r.maxOutputTokens).toBe(900);
     }
+    // Prompt v7 is kept for the P8 tooling, but no configuration sends it any more.
     expect(SOMMELIER_SYSTEM_V7.length).toBeGreaterThan(SOMMELIER_SYSTEM.length);
   }, 60_000);
 
@@ -146,11 +161,39 @@ describe("the prompt each part sends", () => {
     expect(cap("menu-8", "all")).toBe(1460);
   }, 60_000);
 
-  it("is recorded as measured (results/p8-quality-bench.json)", async () => {
+  it("is recorded as measured (results/p8-quality-bench.json); with `check`, as the same parts without it", async () => {
     const now = [...(await promptRows(120, 1)), ...(await promptRows(120, 12))];
     const committed = recorded.cost.rows.filter((r) => r.wines === 120);
-    expect(now).toEqual(committed);
-  }, 120_000);
+    expect(now.map((r) => [r.question, r.messages, r.config])).toEqual(
+      committed.map((r) => [r.question, r.messages, r.config]),
+    );
+    const partsOf = (config: string) => CONFIGS.find((c) => c.name === config)!.parts;
+    const same = (a: PromptRow, b: PromptRow) =>
+      a.wines === b.wines && a.question === b.question && a.messages === b.messages;
+    for (const row of now) {
+      const parts = partsOf(row.config);
+      if (!hasCheck(parts)) {
+        expect(row).toEqual(committed.find((c) => same(c, row) && c.config === row.config));
+        continue;
+      }
+      const counterpart = CONFIGS.find((c) => c.parts === withoutCheck(parts));
+      if (counterpart) {
+        // Recorded: `check` alone is V1, number for number.
+        const rec = committed.find((c) => same(c, row) && c.config === counterpart.name)!;
+        expect(row, `${row.config} / ${row.question}`).toEqual({ ...rec, config: row.config });
+      } else {
+        // `all` has no recorded counterpart: the same request as its parts without `check`, byte for byte.
+        const cellar = benchCellar(row.wines);
+        const a = await requestsOf(cellar, parts, row.question, row.messages);
+        const b = await requestsOf(cellar, withoutCheck(parts), row.question, row.messages);
+        expect(
+          a.map((r) => JSON.stringify(r)),
+          `${row.config} / ${row.question}`,
+        ).toEqual(b.map((r) => JSON.stringify(r)));
+        expect(a.map((r) => r.jsonSchema)).toEqual(b.map((r) => r.jsonSchema));
+      }
+    }
+  }, 240_000);
 });
 
 /** A model that answers a menu with the wine `choose` gives each course, as V1's model would (one call). */
@@ -201,13 +244,34 @@ describe("cost over an eval set", () => {
     expect(Math.round(v1.highEstimateMicro / 100) / 1e4).toBe(0.2031);
   }, 120_000);
 
-  it("is recorded as measured (results/p8-quality-bench.json)", async () => {
-    for (const r of recorded.cost.evalSets.rows.filter((x) => x.set === "holdout-dev")) {
-      const parts = r.parts === "(none: V1)" ? "" : r.parts;
+  it("is recorded as measured (results/p8-quality-bench.json); with `check`, as the same parts without it", async () => {
+    const rows = recorded.cost.evalSets.rows.filter((x) => x.set === "holdout-dev");
+    const partsOf = (r: (typeof rows)[number]) => (r.parts === "(none: V1)" ? "" : r.parts);
+    for (const r of rows) {
+      const parts = partsOf(r);
       const now = await evalSetCost("holdout-dev", parts);
-      expect({ ...r, ...now }).toEqual(r);
+      if (!hasCheck(parts)) {
+        expect({ ...r, ...now }).toEqual(r);
+        continue;
+      }
+      // The recorded row of the same parts without `check` (`check` alone: V1), else those parts replayed now.
+      const rec = rows.find((x) => partsOf(x) === withoutCheck(parts));
+      const base = rec ?? (await evalSetCost("holdout-dev", withoutCheck(parts)));
+      expect({ ...now, parts: r.parts }, r.config).toEqual({
+        set: base.set,
+        parts: r.parts,
+        scenarios: base.scenarios,
+        turns: base.turns,
+        calls: base.calls,
+        promptChars: base.promptChars,
+        inputTokens: base.inputTokens,
+        outputTokensAllowance: base.outputTokensAllowance,
+        highEstimateMicro: base.highEstimateMicro,
+        reservedMicro: base.reservedMicro,
+        highPerCallMicro: base.highPerCallMicro,
+      });
     }
-  }, 120_000);
+  }, 240_000);
 });
 
 describe("the menu set's scorer", () => {
@@ -290,11 +354,19 @@ describe("the menu set's scorer", () => {
     expect(scored).toMatchObject({ menuShown: false, poor: 3 });
   });
 
-  it("estimates one paid run without sending anything, as recorded", async () => {
-    for (const r of recorded.menu.estimate.runs) {
-      const parts = r.parts === "(none: V1)" ? "" : r.parts;
+  it("estimates one paid run without sending anything, as recorded; with `check`, as the same parts without it", async () => {
+    const runs = recorded.menu.estimate.runs;
+    const partsOf = (r: (typeof runs)[number]) => (r.parts === "(none: V1)" ? "" : r.parts);
+    for (const r of runs) {
+      const parts = partsOf(r);
       const now = await estimateMenuRun(parts);
-      expect(now).toEqual(r);
+      if (!hasCheck(parts)) expect(now).toEqual(r);
+      else {
+        // The recorded run of the same parts without `check`, else those parts replayed now.
+        const rec = runs.find((x) => partsOf(x) === withoutCheck(parts));
+        const base = rec ?? (await estimateMenuRun(withoutCheck(parts)));
+        expect({ ...now, parts: r.parts }, r.parts).toEqual({ ...base, parts: r.parts });
+      }
       expect(now.sent).toBe(0);
       expect(now.calls).toBe(MENU_SCENARIOS.reduce((n, s) => n + s.turns.length, 0));
     }
