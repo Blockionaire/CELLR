@@ -15,10 +15,12 @@ import {
 
 /**
  * Sommelier V1+, P3: the `check` part (docs/sprints/sommelier-3-mega/SOMMELIER_CLOSEOUT.md §6). On the features
- * server the model is asked with prompt v7 (a cellar wine is written as its ref, and there is no place for a price),
- * and what it says is checked: a ref becomes the cellar's own name and vintage; an invented bottle, a wrong vintage
- * or a wrong number of bottles takes the model's words away (the cards V1 chose stay); a price or a shop is left
- * out. The default server (the part off, as production is) asks with v6 and shows V1's answer as it always did.
+ * server the model is asked exactly as V1 asks it (prompt v6: a cellar wine is written by its name, and a wine to buy
+ * has a price), and what it says is checked by the names, vintages and counts in its words: an invented bottle, a
+ * wrong vintage or a wrong number of bottles takes the model's words away (the cards V1 chose stay); a price or a
+ * shop is left out, and V1's price for a wine to buy gives way to the person's own budget. A ref the model writes
+ * anyway still becomes the cellar's own name. The default server (the part off, as production is) shows V1's answer
+ * as it always did.
  */
 
 test.use({ baseURL: FEATURES_URL });
@@ -26,7 +28,7 @@ test.use({ baseURL: FEATURES_URL });
 const shot = (name: string) => `test-results/shots/${name}-${test.info().project.name}.png`;
 
 test.describe("the sommelier's words are checked (CELLR_SOMMELIER=check)", () => {
-  test("refs become the cellar's own names; a wine that is not owned can still be talked about", async ({
+  test("V1's own names are kept, a stray ref becomes the cellar's name; a wine that is not owned can still be talked about", async ({
     page,
     request,
   }) => {
@@ -36,7 +38,7 @@ test.describe("the sommelier's words are checked (CELLR_SOMMELIER=check)", () =>
     const m = marker();
     await program(m, {
       content: {
-        answer: `Open [[${refOf(ids["Tignanello"]!)}]] with the steak: it has more grip than [[${refOf(ids["Pavillon Rouge"]!)}]]. A Barolo would be the classic choice, but you have none.`,
+        answer: `Open Antinori Tignanello 2018 with the steak: it has more grip than [[${refOf(ids["Pavillon Rouge"]!)}]]. A Barolo would be the classic choice, but you have none.`,
         bottle_refs: [refOf(ids["Tignanello"]!)],
         verdict: "match",
         buy: [],
@@ -139,8 +141,12 @@ test.describe("the sommelier's words are checked (CELLR_SOMMELIER=check)", () =>
         bottle_refs: [],
         verdict: "none",
         buy: [
-          { wine: "Chablis, bv. William Fèvre", why: "Strak en mineraal." },
-          { wine: "Muscadet Sèvre et Maine", why: "Fris en zilt, voor maar €12 per fles." },
+          { wine: "Chablis, bv. William Fèvre", why: "Strak en mineraal.", price: "ongeveer €22" },
+          {
+            wine: "Muscadet Sèvre et Maine",
+            why: "Fris en zilt, voor maar €12 per fles.",
+            price: "ongeveer €12",
+          },
         ],
         used_taste: false,
       },
@@ -160,6 +166,7 @@ test.describe("the sommelier's words are checked (CELLR_SOMMELIER=check)", () =>
     // The budget the person chose (€15–30 until they choose another), said once; never the model's number.
     await expect(buy.getByTestId("buy-price")).toHaveText("€15–30, je budget");
     await expect(log).not.toContainText("€25");
+    await expect(log).not.toContainText("€22");
     await expect(log).not.toContainText("€12");
     await expect(log).not.toContainText("Gall");
     await expectNoSidewaysScroll(page);
@@ -171,7 +178,7 @@ test.describe("the sommelier's words are checked (CELLR_SOMMELIER=check)", () =>
 test.describe("the check and V1 (API)", () => {
   test.skip(({ isMobile }) => isMobile, "an API comparison: the screen does not take part");
 
-  test("the default server asks with v6 and shows V1's answer as it was; the features server asks with v7 and checks", async ({
+  test("the default server asks with v6 and shows V1's answer as it was; the features server asks the same and checks", async ({
     page,
     request,
   }) => {
@@ -205,9 +212,8 @@ test.describe("the check and V1 (API)", () => {
       buy: [{ wine: "Chablis", why: "Lean.", price: "about €22" }],
     });
     expect(v1.check).toBeUndefined();
-    // The part on: v7 (refs, no price), the same question, and the words checked.
-    expect(calls[1]!.system).toContain("[[a1b2c3]]");
-    expect(calls[1]!.system).not.toContain("about €20");
+    // The part on: the same prompt (v6) and the same question, and V1's words checked by name.
+    expect(calls[1]!.system).toEqual(calls[0]!.system);
     expect(calls[1]!.user).toEqual(calls[0]!.user);
     expect(plus).toMatchObject({
       source: "ai",

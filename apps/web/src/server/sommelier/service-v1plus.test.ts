@@ -9,8 +9,7 @@ import {
   type SommelierPart,
 } from "@cellr/domain";
 import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
-import { SOMMELIER_SYSTEM } from "@/server/ai/prompts/sommelier";
-import { SOMMELIER_SYSTEM_V7 } from "@/server/ai/prompts/sommelier-v7";
+import { SOMMELIER_SCHEMA, SOMMELIER_SYSTEM } from "@/server/ai/prompts/sommelier";
 import { createSommelierIntelligence } from "./intelligence";
 import { createSommelierFallback } from "./parts/fallback";
 import { createSommelierService } from "./service";
@@ -162,8 +161,7 @@ const sensible: Model = (request, items) => {
   const wantsCourses = (request.jsonSchema as { required?: string[] }).required?.includes(
     "courses",
   );
-  const v7 = request.system === SOMMELIER_SYSTEM_V7;
-  const name = (i: CellarItem) => (v7 ? `[[${ref(i)}]]` : `the ${i.wineName}`);
+  const name = (i: CellarItem) => `the ${i.wineName}`;
   return {
     answer: `Open ${name(items[2]!)}; ${name(items[1]!)} would be firmer.`,
     bottle_refs: [ref(items[2]!), ref(items[1]!)],
@@ -215,6 +213,19 @@ const QUESTIONS: Array<{ name: string; request: AskSommelier }> = [
     },
   },
   {
+    name: "a follow-up about a menu",
+    request: {
+      messages: [
+        {
+          role: "user",
+          text: "Dinner for 6 people: oysters to start, then roast lamb, and for dessert a chocolate fondant. Which wine with each course?",
+        },
+        { role: "assistant", text: "From the Special Cuvée to the Vintage Port." },
+        { role: "user", text: "And if we add a cheese course before dessert?" },
+      ],
+    },
+  },
+  {
     name: "a question of fact",
     request: { messages: [{ role: "user", text: "How many bottles of Tignanello do I have?" }] },
   },
@@ -247,9 +258,33 @@ describe("every combination of the five parts", () => {
           );
           const answer = await service.ask(q.request);
           expect(requests.length, label).toBeLessThanOrEqual(model === "none" ? 0 : 1);
-          // The prompt version follows `check`, and nothing else.
-          for (const r of requests)
-            expect(r.system, label).toBe(on("check") ? SOMMELIER_SYSTEM_V7 : SOMMELIER_SYSTEM);
+          // The prompt is V1's (v6) whatever the parts: only the user message gets the documented blocks of
+          // `annotate` (serving facts), `quantities` (the guests) and `menu` (a menu, a comparison), and a new menu
+          // the extended schema. `check` changes nothing of the request, so nothing of the wines chosen: the same
+          // parts without it send the same request byte for byte, and the same model output gives the same cards.
+          for (const r of requests) expect(r.system, label).toBe(SOMMELIER_SYSTEM);
+          if (on("check")) {
+            const without = world(
+              subset.filter((p) => p !== "check").join(","),
+              model === "answers" ? sensible : model,
+            );
+            const other = await without.service.ask(q.request);
+            expect(
+              requests.map((r) => JSON.stringify(r)),
+              label,
+            ).toEqual(without.requests.map((r) => JSON.stringify(r)));
+            expect(
+              requests.map((r) => r.jsonSchema),
+              label,
+            ).toEqual(without.requests.map((r) => r.jsonSchema));
+            expect(answer.bottles, label).toEqual(other.bottles);
+            expect(
+              answer.menu?.courses.map((c) => c.vintageId),
+              label,
+            ).toEqual(other.menu?.courses.map((c) => c.vintageId));
+          }
+          if (!on("annotate") && !on("quantities") && !on("menu"))
+            for (const r of requests) expect(r.jsonSchema, label).toBe(SOMMELIER_SCHEMA);
           if (!on("check")) expect(answer, label).not.toHaveProperty("check");
           if (!on("annotate")) expect(answer, label).not.toHaveProperty("annotations");
           if (!on("quantities")) expect(answer, label).not.toHaveProperty("quantity");
@@ -373,11 +408,9 @@ describe("one conversation with every part on", () => {
       return { answer, ...w };
     };
 
-    // 1. Advice: V1's first wine first, its name the cellar's own, facts on both cards.
+    // 1. Advice: V1's first wine first, V1's words kept as they are (they are true), facts on both cards.
     const advice = await turn("What goes with roast lamb?", sensible);
-    expect(advice.answer.text).toBe(
-      "Open Château Margaux Pavillon Rouge 2015; Antinori Tignanello 2018 would be firmer.",
-    );
+    expect(advice.answer.text).toBe("Open the Pavillon Rouge; the Tignanello would be firmer.");
     expect(advice.answer.bottles.map((b) => b.wineName)).toEqual(["Pavillon Rouge", "Tignanello"]);
     expect(advice.answer.check).toEqual({ v: 1, text: "kept", codes: [] });
     expect(advice.answer.annotations).toHaveLength(2);
@@ -385,13 +418,14 @@ describe("one conversation with every part on", () => {
     expect(advice.answer).not.toHaveProperty("quantity");
     expect(advice.requests).toHaveLength(1);
 
-    // 2. Serving the wine just named: the app's facts go to the model, and its card shows them.
+    // 2. Serving the wine just named: the app's facts go to the model, and its card shows them. (The answer before
+    //    named two wines in V1's own words, so both get their facts; the model points at the one it means.)
     const serving = await turn("How long should I decant it?", (request, items) => {
       expect(request.user).toContain("Serving facts (worked out by the app");
       expect(request.user).toContain("Château Margaux — Pavillon Rouge | 2015");
       return {
-        answer: `Pour [[${ref(items[2]!)}]] gently; it needs little air.`,
-        bottle_refs: [],
+        answer: "Pour the Pavillon Rouge gently; it needs little air.",
+        bottle_refs: [ref(items[2]!)],
         verdict: "not_pairing",
         buy: [],
         used_taste: false,
@@ -418,7 +452,7 @@ describe("one conversation with every part on", () => {
           buy: [],
           used_taste: false,
           courses: [
-            { course: 1, ref: ref(items[0]!), why: `[[${ref(items[0]!)}]] cuts the brine.` },
+            { course: 1, ref: ref(items[0]!), why: "The Bollinger cuts the brine." },
             { course: 2, ref: ref(items[2]!), why: "Your Sassicaia 2016 would be better still." },
             { course: 3, ref: ref(items[3]!), why: "Port loves chocolate, and costs about €40." },
           ],
@@ -427,7 +461,7 @@ describe("one conversation with every part on", () => {
     );
     expect(menu.requests).toHaveLength(1);
     expect(menu.answer.menu?.courses.map((c) => [c.vintageId !== null, c.why])).toEqual([
-      [true, "Bollinger Special Cuvée cuts the brine."],
+      [true, "The Bollinger cuts the brine."],
       [true, null],
       [true, null],
     ]);
@@ -449,16 +483,14 @@ describe("one conversation with every part on", () => {
       expect(request.user).toContain("- 6 people, a dinner.");
       expect((request.jsonSchema as { required: string[] }).required).not.toContain("courses");
       return {
-        answer: `Stay with [[${ref(items[2]!)}]] for the cheese.`,
+        answer: "Stay with the Pavillon Rouge for the cheese.",
         bottle_refs: [ref(items[2]!)],
         verdict: "match",
         buy: [],
         used_taste: false,
       };
     });
-    expect(follow.answer.text).toBe(
-      "Stay with Château Margaux Pavillon Rouge 2015 for the cheese.",
-    );
+    expect(follow.answer.text).toBe("Stay with the Pavillon Rouge for the cheese.");
     expect(follow.answer).not.toHaveProperty("menu");
     expect(follow.answer.quantity).toMatchObject({ guests: 6, mode: "alternatives" });
 

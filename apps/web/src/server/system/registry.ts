@@ -551,16 +551,17 @@ const components = [
       {
         name: "CELLR_SOMMELIER",
         kind: "env",
-        note: "Sommelier V1+ parts, a comma list (check, annotate, quantities, menu, fallback; D-52). Empty or unset: V1 unchanged. Not part of CELLR_FEATURES, no `all`; unknown names are ignored and logged. Built: check (P3: prompt v7 with refs for cellar wines and no price field; the answer's words and buying claims are checked in code, and what cannot be shown is left out or replaced by a sentence made from the cards); annotate (P4: the app's own facts on the cards, with the household's wine profiles for the wines shown) and quantities (P5: bottles for the people named, counted in code); menu (P6: a menu of several courses is put to the model as numbered courses in the one existing call and answered with one checked wine per course; a choice between two cellar wines keeps both on the list); fallback (P7: the engines' plan when V1 has no model answer, without buying advice; not to be switched on in production before the knowledge is reviewed, D-49).",
+        note: "Sommelier V1+ parts, a comma list (check, annotate, quantities, menu, fallback; D-52). Empty or unset: V1 unchanged. Not part of CELLR_FEATURES, no `all`; unknown names are ignored and logged. Built: check (P3: the model is asked exactly as V1 asks it, prompt v6, so the wines chosen are V1's; only V1's own words are checked in code, by the names, vintages and counts they say, with the buying claims and each menu reason, and what cannot be shown is left out or replaced by a sentence made from the cards; prompt v7, refs in the words and no price field, chose worse wines in the paid P8 evaluation and is kept in server/ai/prompts/sommelier-v7.ts for that tooling only, not sent); annotate (P4: the app's own facts on the cards, with the household's wine profiles for the wines shown) and quantities (P5: bottles for the people named, counted in code); menu (P6: a menu of several courses is put to the model as numbered courses in the one existing call and answered with one checked wine per course, and each course's reason is checked like the answer's words by the names it says, with or without check; a choice between two cellar wines keeps both on the list); fallback (P7: the engines' plan when V1 has no model answer, without buying advice; not to be switched on in production before the knowledge is reviewed, D-49).",
       },
     ],
     risks: [
       {
         id: "R-SOM-4",
         severity: "medium",
-        title: "The check part's rules are heuristics, and prompt v7 is not measured",
+        title:
+          "The check part's rules are heuristics, and their removals on real V1 text are not measured",
         detail:
-          "The check of the answer's words (packages/domain/src/sommelier-check.ts) reads English and Dutch sentences with rules that can miss a claim or remove a good sentence; its header lists what each rule cannot see. Prompt v7 changes what the model is asked, and its effect on the wines chosen has not been measured with a model. The part stays off until that comparison has been run and read (docs/sprints/sommelier-3-mega/progress/P3.md).",
+          "The check of the answer's words (packages/domain/src/sommelier-check.ts) reads English and Dutch sentences with rules that can miss a claim or remove a good sentence; its header lists what each rule cannot see. It now runs on V1's own answer (prompt v6, wines by name): the wines chosen are V1's by construction, but which sentences it removes from real v6 answers has only been measured on invented sets, not with a model. The part stays off until a paid run of v6 with and without the check has been read by a person.",
       },
       {
         id: "R-SOM-3",
@@ -3038,7 +3039,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.15.3",
+  version: "1.15.4",
   reviewedOn: "2026-12-01",
   repository: "Blockionaire/CELLR",
   components,
