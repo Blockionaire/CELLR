@@ -192,6 +192,11 @@ export const AddBottlesSchema = z
     slot: z
       .object({ row: z.number().int().min(1).max(30), col: z.number().int().min(1).max(30) })
       .optional(),
+    /**
+     * A key the client makes up once per "add" (a UUID) and sends again when it retries: the same key never adds
+     * the bottles twice, the answer of the first time comes back instead (`replayed`). Without it: as before.
+     */
+    idempotencyKey: z.uuid().optional(),
   })
   .refine((v) => v.slot === undefined || v.locationId !== null, {
     message: "A place needs a shelf and a position.",
@@ -429,6 +434,8 @@ export interface AddBottlesResult {
   placeLabel: string | null;
   /** The spot the first bottle took, when an exact spot was asked for. */
   firstSlot?: { row: number; col: number } | null;
+  /** True when this answers a repeated request (same `idempotencyKey`): these bottles were added the first time. */
+  replayed?: boolean;
 }
 
 // ---- Presentation helpers (pure) --------------------------------------------------------------------

@@ -70,6 +70,9 @@ export function ScanReview({
   currency,
   mode,
   inBatch,
+  initialQuantity = 1,
+  onQuantityChange,
+  addKey,
   preferredPlaceId,
   spot,
   onSpotChange,
@@ -91,6 +94,11 @@ export function ScanReview({
   mode: ScanMode;
   /** The photo is one of a batch (several bottles in a row). */
   inBatch: boolean;
+  /** How many bottles to start with (a photo of a batch keeps its own number; a single scan starts at one). */
+  initialQuantity?: number | undefined;
+  onQuantityChange?: ((quantity: number) => void) | undefined;
+  /** The idempotency key of this add (a photo of a batch has its own): a repeated save adds nothing twice. */
+  addKey?: string | undefined;
   preferredPlaceId: string | null | undefined;
   spot: PreferredSpot | null;
   onSpotChange: (spot: PreferredSpot | null) => void;
@@ -104,8 +112,21 @@ export function ScanReview({
   /** Saved to the wishlist instead: nothing was added. */
   onWished: (wine: WineSummary) => void;
   onAgain: () => void;
-  /** A photo of a batch: back to the batch, or leave this photo out (nothing is added). */
-  batch?: { onBack: () => void; onSkip: () => void } | undefined;
+  /**
+   * A photo of a batch: back to the batch, or leave this photo out (nothing is added). `index` of `total`: where
+   * this photo is among the ones still to review; `more`: another one follows it, so adding goes straight on.
+   * `note`: a line about this photo in its batch (the same wine as an earlier photo).
+   */
+  batch?:
+    | {
+        onBack: () => void;
+        onSkip: () => void;
+        n: number;
+        left: number;
+        more: boolean;
+        note?: string | undefined;
+      }
+    | undefined;
   /** This scan flow has not answered the invitation to send bottle photos yet. */
   photoInvite: boolean;
   onInviteStep: (step: InviteStep, wine: "existing" | "new", photos: number) => void;
@@ -301,6 +322,22 @@ export function ScanReview({
 
   return (
     <div className="flex flex-col gap-5" data-testid="scan-review">
+      {batch && (
+        // Where this photo is in its batch, and the way back, before anything else.
+        <div className="flex items-center justify-between gap-3" data-testid="batch-position">
+          <button
+            type="button"
+            onClick={batch.onBack}
+            className="-ml-2 flex min-h-11 items-center gap-1 rounded-full px-2 text-small font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+          >
+            <ChevronLeft />
+            {t("series.back")}
+          </button>
+          <p className="text-small text-ink-2 tnum" aria-live="polite">
+            {t("bulk.position", { n: batch.n, left: batch.left })}
+          </p>
+        </div>
+      )}
       <div className="rounded-[28px] bg-hero p-3 shadow-raised">
         <LabelImage
           image={result.image}
@@ -324,6 +361,11 @@ export function ScanReview({
           <p className="mt-1 text-body text-ink-2">{status.body}</p>
           {unsure && outcome !== "unread" && (
             <p className="mt-2 text-small text-ink">{t("hardToRead")}</p>
+          )}
+          {batch?.note && (
+            <p className="mt-2 text-small text-ink" data-testid="batch-note">
+              {batch.note}
+            </p>
           )}
         </div>
       </div>
@@ -488,8 +530,15 @@ export function ScanReview({
         onSpotChange={onSpotChange}
         savedHref={savedHref}
         savedLabel={savedLabel}
-        initialQuantity={mode === "same" && !inBatch ? 2 : 1}
-        quantityHint={mode === "same" && !inBatch ? t("modes.sameQuantity") : undefined}
+        initialQuantity={initialQuantity}
+        onQuantityChange={onQuantityChange}
+        stickySubmit
+        idempotencyKey={addKey}
+        // a wine of a batch gets its AI profile when it is asked for, not twenty at once
+        autoProfile={!inBatch}
+        submitLabel={
+          batch ? () => t(batch.more ? "bulk.confirmNext" : "bulk.confirmLast") : undefined
+        }
         initialYear={facts?.nonVintage ? null : (facts?.year ?? undefined)}
         imageId={result.image.id}
         labels={labels}
@@ -516,6 +565,7 @@ export function ScanReview({
             }
             hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
             open={photoInvite}
+            variant={inBatch ? "compact" : "card"}
             kept={kept}
             onKeep={(photos) => {
               // previews no longer kept are let go
@@ -538,14 +588,9 @@ export function ScanReview({
       />
 
       {batch ? (
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="ghost" size="lg" block onClick={batch.onBack}>
-            {t("series.back")}
-          </Button>
-          <Button variant="ghost" size="lg" block onClick={batch.onSkip}>
-            {t("series.skipPhoto")}
-          </Button>
-        </div>
+        <Button variant="ghost" size="lg" block onClick={batch.onSkip}>
+          {t("series.skipPhoto")}
+        </Button>
       ) : (
         <Button variant="ghost" size="lg" block onClick={onAgain}>
           {t("tryAnother")}
@@ -606,6 +651,24 @@ function Candidate({
         </p>
       )}
     </div>
+  );
+}
+
+function ChevronLeft() {
+  return (
+    <svg
+      width={18}
+      height={18}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m15 6-6 6 6 6" />
+    </svg>
   );
 }
 

@@ -99,7 +99,18 @@ export const useSetActiveHousehold = () =>
   useMutation({
     mutationFn: (householdId: string) => api.put<Me>("/households/active", { householdId }),
   });
-export const useSignOut = () => useMutation({ mutationFn: () => api.post("/auth/sign-out") });
+export const useSignOut = () =>
+  useMutation({
+    mutationFn: async () => {
+      const done = await api.post("/auth/sign-out");
+      // An unfinished Bulk Scan batch (its photos and answers) is kept on the device: it goes with the session, so
+      // the next person on this phone finds nothing of it. Never stops the sign-out.
+      await import("@/features/scan/session-store")
+        .then((store) => store.deleteAllSessions())
+        .catch(() => undefined);
+      return done;
+    },
+  });
 
 export const useUpdateHousehold = () =>
   useAccountMutation((input: { id: string; patch: UpdateHousehold }) =>

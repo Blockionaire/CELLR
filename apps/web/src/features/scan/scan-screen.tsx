@@ -1,8 +1,9 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ERROR_MESSAGES,
   formatVintage,
@@ -10,29 +11,37 @@ import {
   matchLabel,
   scoreWine,
   type AddBottlesResult,
+  type ScanAccess,
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
-import { CatalogScanNote } from "@/features/account/catalog-section";
 import { AddedDone } from "@/features/cellar/added-done";
 import { back3dHref, type AddOrigin, type PreferredSpot } from "@/features/cellar/add-spot";
 import {
   attachBackLabel,
+  useAddBottles,
+  useStorage,
   useWines,
   winesKey,
   type BackLabelAttempt,
 } from "@/features/cellar/hooks";
-import { ApiError, errorMessage } from "@/lib/api";
+import { track } from "@/lib/analytics";
+import { api, ApiError, errorMessage } from "@/lib/api";
 import { UnreadablePhotoError, type PreparedPhoto } from "@/lib/photo";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
+import { fade } from "@/ui/motion";
 import { PageHeader } from "@/ui/page-header";
+import { Sheet } from "@/ui/sheet";
 import { useToast } from "@/ui/toast";
-import { useCamera, type Camera } from "./camera";
+import { useCamera } from "./camera";
 import { BackLabelPicker, BackLabelResult, BackLabelRetries, type BackRetry } from "./back-label";
+import { BulkComplete, BulkGateSheet, TrayPhotoSheet } from "./bulk-complete";
+import { AddReviewedSheet, BulkWorkspace } from "./bulk-workspace";
+import { Capture, FramingGuide } from "./capture";
 import { useScan } from "./hooks";
 import { warmOcr } from "./ocr";
-import { ModeBar, type ScanMode } from "./modes";
+import { type ScanMode } from "./modes";
 import {
   KeptPhotoRetries,
   KeptPhotosResult,
@@ -41,14 +50,51 @@ import {
   type PhotoRetry,
   type SendOutcome,
 } from "./photo-invite";
+import {
+  BATCH_LIMIT,
+  overview,
+  photosOf,
+  PhotoLostError,
+  resultApprovable,
+  sameWine,
+  totals,
+  type AddedSummary,
+  type QueueItem,
+} from "./queue";
 import { ScanReview } from "./scan-review";
-import { SeriesTray, useScanSeries, type SeriesItem } from "./series";
+import { useBulkSession } from "./use-series";
+
+type SeriesItem = QueueItem;
+
+/**
+ * What the server answers about a Bulk Scan session (server/scan-sessions/service.ts): starting one that the plan
+ * does not include is FORBIDDEN; a photo sent for a session that is over (closed, expired, not this person's) is
+ * NOT_FOUND, which no other scan answers.
+ */
+const SESSION_GONE = "NOT_FOUND";
+const PREMIUM_REQUIRED = "FORBIDDEN";
+
+/** What an add contributed to its batch, as the server answered it: the completion screen's totals come from this. */
+const addedOf = (result: AddBottlesResult, photos: number): AddedSummary => ({
+  wineId: result.wine.id,
+  vintageId: result.vintageId,
+  wine: `${result.wine.producer} ${result.wine.name}`,
+  year: result.year,
+  bottles: result.bottleIds.length,
+  placeLabel: result.placeLabel,
+  unplaced: result.unplaced,
+  photos,
+});
 
 type Stage =
   | { name: "capture"; error: string | null; retry: File | null }
   | { name: "reading"; preview: string }
-  // `itemId`: the photo came from a series (several bottles in a row), see series.tsx
+  // `itemId`: the photo is one of a Bulk Scan batch (see queue.ts)
   | { name: "review"; result: ScanResult; itemId?: string | undefined }
+  /** The batch workspace: every photo of a Bulk Scan, and what is left to do. */
+  | { name: "batch" }
+  /** A batch, finished: what went in and where. */
+  | { name: "complete" }
   | {
       name: "done";
       result: AddBottlesResult;
@@ -71,8 +117,14 @@ export function ScanScreen({
   catalogSearch = false,
   catalogRatings = false,
   origin,
+  scope,
+  access,
 }: {
   currency: string;
+  /** `<userId>:<householdId>`: whose Bulk Scan batch this device keeps (never shown to another account). */
+  scope: string;
+  /** What this household may do with the scanner (decided by the server; the server enforces it again). */
+  access: ScanAccess;
   /** Started from a spot in the 3D cellar (sprint 7): the last screen offers to go back there. */
   origin?: AddOrigin | undefined;
   /** From "add a bottle here" in a rack: the first bottle scanned goes on that spot (unless changed). */
@@ -116,7 +168,10 @@ export function ScanScreen({
   const [inviteOpen, setInviteOpen] = useState(true);
   const [inviteShown, setInviteShown] = useState(false);
   const closeInvite = () => {
-    if (inviteShown) setInviteOpen(false);
+    // In a batch the invitation is a quiet line on each wine that can use a picture; it stops for the rest of the
+    // batch only when the person says "not now". In a single scan it is made once.
+    if (inviteShown && stageNow.current.name === "review" && !stageNow.current.itemId)
+      setInviteOpen(false);
   };
   const [photoRetries, setPhotoRetries] = useState<PhotoRetry[]>([]);
   const sendKept = useSendKeptPhotos();
@@ -131,6 +186,7 @@ export function ScanScreen({
     });
     // Still on its "added" screen: said there. Moved on (a series, or "Scan another" before the photos were
     // through): said where the person is, and a failure is listed to try again, never dropped.
+    if (itemId && outcome.state === "sent") setContributions((n) => n + 1);
     const now = stageNow.current;
     if (!itemId && now.name === "done" && now.result === result && now.photos) {
       setStage((s) =>
@@ -171,7 +227,77 @@ export function ScanScreen({
     [t, te],
   );
   const { mutateAsync: readLabel } = scan;
-  const series = useScanSeries(readLabel, describe);
+
+  // ---- Bulk Scan: the batch on this device, and its session on the server --------------------------------------
+  const [gate, setGate] = useState<"premium_required" | "unavailable" | null>(null);
+  // One start at a time: every photo of the batch waits for the same answer.
+  const sessionStart = useRef<Promise<string | null> | null>(null);
+  const sessionNow = useRef<{ id: string | null; set: (id: string | null) => void }>({
+    id: null,
+    set: () => undefined,
+  });
+  /**
+   * The server's session of this batch, started with its first photo. The server decides whether this household may
+   * (and counts the batch); refused, the photo is not sent and the reason is said. A server that does not know
+   * sessions yet (its database step is not taken) or cannot be reached answers nothing: the batch then runs on this
+   * device only, each photo an ordinary scan, as before Scanner 2.0.
+   */
+  const ensureSession = useCallback(async (): Promise<string | null> => {
+    if (sessionNow.current.id) return sessionNow.current.id;
+    sessionStart.current ??= (async () => {
+      try {
+        const started = await api.post<{ id: string } | null>("/scan-sessions", {});
+        const id = started?.id ?? null;
+        sessionNow.current.set(id);
+        return id;
+      } catch (e) {
+        if (e instanceof ApiError && e.code === PREMIUM_REQUIRED) {
+          setGate("premium_required");
+          throw e;
+        }
+        return null;
+      } finally {
+        sessionStart.current = null;
+      }
+    })();
+    return sessionStart.current;
+  }, []);
+  const readInBatch = useCallback(
+    async (file: File, item?: { addKey: string }) => {
+      const sessionId = await ensureSession();
+      const send = (id: string | null) =>
+        readLabel({ file, sessionId: id, sessionItem: item?.addKey ?? null });
+      try {
+        return await send(sessionId);
+      } catch (e) {
+        // The session ended meanwhile (a batch picked up again after days): a new one, and this photo once more.
+        if (!sessionId || !(e instanceof ApiError) || e.code !== SESSION_GONE) throw e;
+        sessionNow.current.set(null);
+        return send(await ensureSession());
+      }
+    },
+    [ensureSession, readLabel],
+  );
+  const describeInBatch = useCallback(
+    (e: unknown) => (e instanceof PhotoLostError ? t("bulk.photoLost") : describe(e)),
+    [describe, t],
+  );
+  const bulk = useBulkSession({ read: readInBatch, describe: describeInBatch, scope });
+  useEffect(() => {
+    sessionNow.current = { id: bulk.serverSessionId, set: bulk.setServerSessionId };
+  }, [bulk.serverSessionId, bulk.setServerSessionId]);
+  const series = bulk;
+  const storage = useStorage();
+  // Wines of a batch are added without their AI profile being written at once (twenty paid calls nobody asked for).
+  const addBottles = useAddBottles({ profile: false });
+  /** The photo "Add all reviewed" is adding right now. */
+  const [adding, setAdding] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [trayItem, setTrayItem] = useState<string | null>(null);
+  /** For how many wines of this batch bottle photos were sent. */
+  const [contributions, setContributions] = useState(0);
+  const bulkAllowed = access.bulk.allowed;
   // The camera belongs to the screen, not the viewfinder: going from a photo to its review and back does not
   // ask for the camera again (see camera.ts).
   const camera = useCamera(stage.name === "capture");
@@ -226,8 +352,108 @@ export function ScanScreen({
   }
 
   async function addToBatch(files: File[]) {
-    const { refused } = await series.queue.add(files);
+    const { refused } = await bulk.add(files);
     if (refused > 0) toast.show(t("series.full", { count: refused }));
+  }
+
+  /** The batch is done (nothing left to do in it): its last screen, and the server hears how it ended. */
+  function complete() {
+    const o = overview(bulk.queue.items);
+    const sum = totals(bulk.queue.items);
+    track("bulk_scan_completed", {
+      photos: o.total,
+      wines: sum.wines,
+      bottles: sum.bottles,
+      skipped: o.skipped,
+      failed: o.failed,
+    });
+    if (bulk.serverSessionId)
+      void api
+        .post(`/scan-sessions/${bulk.serverSessionId}/complete`, {
+          wines: sum.wines,
+          bottles: sum.bottles,
+          skipped: o.skipped,
+          failed: o.failed,
+          photos: contributions,
+        })
+        .catch(() => undefined); // a session nobody closed expires by itself
+    setStage({ name: "complete" });
+  }
+
+  /** Where to after a photo of the batch is settled: the next one that needs the person, the list, or the end. */
+  function onward(afterId: string) {
+    const item = bulk.queue.nextToReview(afterId);
+    if (item) return open(item);
+    if (overview(bulk.queue.items).finished) return complete();
+    setStage({ name: "batch" });
+  }
+
+  /**
+   * "Add all reviewed": the photos the person approved, one after another, each with its own idempotency key. One
+   * that fails (a place that went, no connection) stays approved with what went wrong on its row; the others go on.
+   */
+  async function addReviewed(placeId: string | null) {
+    if (adding) return;
+    setConfirming(false);
+    let bottles = 0;
+    let failed = 0;
+    for (const item of bulk.queue.reviewedItems()) {
+      // Matched again against the wines as they are now: a wine made from another photo of this batch meanwhile can
+      // turn "this one wine" into "one of these". Then it is not added on an approval given for another answer: the
+      // approval is taken back and the photo waits to be opened.
+      const r = item.result ? current(item.result) : null;
+      const wine = r?.matches[0]?.wine;
+      if (!r || !wine || !r.facts || !resultApprovable(r)) {
+        bulk.queue.unapprove(item.id);
+        failed += 1;
+        continue;
+      }
+      if (!bulk.queue.beginAdd(item.id)) continue;
+      setAdding(item.id);
+      try {
+        const result = await addBottles.mutateAsync({
+          wineId: wine.id,
+          year: r.facts.nonVintage ? null : r.facts.year,
+          quantity: item.quantity,
+          locationId: placeId,
+          priceCents: null,
+          purchasedAt: null,
+          formatMl: 750,
+          imageId: r.image.id,
+          idempotencyKey: item.addKey,
+        });
+        bottles += result.bottleIds.length;
+        bulk.queue.finish(
+          item.id,
+          t("series.added", {
+            count: result.bottleIds.length,
+            wine: `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`,
+          }),
+          addedOf(result, photosOf(bulk.queue.items, item)),
+        );
+      } catch (e) {
+        failed += 1;
+        bulk.queue.failAdd(item.id, describe(e));
+      }
+    }
+    setAdding(null);
+    track("bulk_scan_added", { bottles, failed });
+    navigator.vibrate?.(failed > 0 ? [10, 60, 10] : 14);
+    toast.show(
+      failed > 0
+        ? t("bulk.addedSome", { count: bottles, failed })
+        : t("bulk.addedAll", { count: bottles }),
+    );
+    if (overview(bulk.queue.items).finished) complete();
+  }
+
+  function newBatch() {
+    if (!bulk.reset()) return;
+    setContributions(0);
+    setInviteOpen(true);
+    setInviteShown(false);
+    setMode("batch");
+    setStage({ name: "capture", error: null, retry: null });
   }
 
   async function read(file: File) {
@@ -243,25 +469,24 @@ export function ScanScreen({
    * One photo of a series is handled: say so (unless something already did), then straight on to the next one
    * that is ready (if any).
    */
-  function handled(itemId: string, outcome: string, said = false) {
+  function handled(
+    itemId: string,
+    outcome: string,
+    added: AddedSummary | null = null,
+    said = false,
+  ) {
     // Once only: a second save of the same photo (a double tap) changes nothing.
-    if (!series.queue.finish(itemId, outcome)) return;
+    if (!series.queue.finish(itemId, outcome, added)) return;
     if (!said) toast.show(outcome);
-    next(itemId);
-  }
-
-  /** On to the next photo that is ready, or back to the batch. */
-  function next(afterId: string) {
-    const item = series.queue.nextReady(afterId);
-    if (item) open(item);
-    else setStage({ name: "capture", error: null, retry: null });
+    navigator.vibrate?.(14);
+    onward(itemId);
   }
 
   function skip(itemId: string) {
     closeInvite();
     series.queue.skip(itemId);
     toast.show(t("series.skipped"));
-    next(itemId);
+    onward(itemId);
   }
 
   const restart = () => {
@@ -269,43 +494,143 @@ export function ScanScreen({
     setStage({ name: "capture", error: null, retry: null });
   };
 
+  // ---- what the batch says about itself, wherever it is shown ---------------------------------------------------
+  const batchOverview = overview(bulk.items);
+  const reviewed = bulk.items.filter((i) => i.status === "ready" && i.reviewed);
+  const left = batchOverview.ready + batchOverview.attention;
+  const ownHeading =
+    stage.name === "capture" || stage.name === "batch" || stage.name === "complete";
+  const notices: ReactNode = (
+    <>
+      {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
+      {bulk.restored && bulk.items.length > 0 && (
+        <Notice
+          testid="batch-restored"
+          action={{ label: t("bulk.restoredOk"), onClick: bulk.dismissRestored }}
+        >
+          {t("bulk.restored", { count: bulk.restored.items })}
+        </Notice>
+      )}
+    </>
+  );
+  const stageItem =
+    stage.name === "review" && stage.itemId
+      ? (bulk.items.find((i) => i.id === stage.itemId) ?? null)
+      : null;
+  const stageSame = stageItem ? sameWine(bulk.items, stageItem) : null;
+
   return (
     <>
       <div
         ref={heading}
         tabIndex={-1}
-        className={cn("outline-none", stage.name === "capture" && "pt-4 lg:pt-10")}
+        className={cn("outline-none", ownHeading && "pt-4 lg:pt-10")}
       >
-        {stage.name !== "capture" && (
+        {!ownHeading && (
           <PageHeader title={stage.name === "done" ? tAdd("savedTitle") : t("title")} />
         )}
       </div>
       <div className="mx-auto w-full max-w-xl">
         {stage.name === "capture" && (
-          <div className="flex flex-col gap-6">
-            <Capture
-              camera={camera}
-              error={stage.error}
-              retry={stage.retry}
-              mode={mode}
-              onMode={setMode}
-              onFiles={(files) =>
-                mode === "batch" ? void addToBatch(files) : files[0] && void read(files[0])
+          <Capture
+            camera={camera}
+            error={stage.error}
+            retry={stage.retry}
+            mode={mode}
+            onMode={setMode}
+            locked={bulkAllowed ? [] : ["batch"]}
+            onLocked={() => {
+              track("bulk_scan_gated", { reason: access.bulk.reason ?? "premium_required" });
+              setGate(access.bulk.reason ?? "premium_required");
+            }}
+            onFiles={(files) =>
+              mode === "batch" ? void addToBatch(files) : files[0] && void read(files[0])
+            }
+            batch={
+              mode === "batch"
+                ? {
+                    items: bulk.items,
+                    limit: BATCH_LIMIT,
+                    onReview: () => setStage({ name: "batch" }),
+                    onOpen: (item) => setTrayItem(item.id),
+                  }
+                : undefined
+            }
+            notice={
+              <>
+                {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
+                {/* A batch left unfinished is one tap away, and never in the way of a single scan. */}
+                {mode === "single" &&
+                  bulkAllowed &&
+                  bulk.items.length > 0 &&
+                  !batchOverview.finished && (
+                    <Notice
+                      testid="batch-resume"
+                      action={{
+                        label: t("bulk.resume"),
+                        onClick: () => {
+                          setMode("batch");
+                          setStage({ name: "batch" });
+                        },
+                      }}
+                    >
+                      {t("bulk.unfinished", { count: bulk.items.length })}
+                    </Notice>
+                  )}
+              </>
+            }
+          />
+        )}
+
+        {stage.name === "batch" && (
+          <StageIn>
+            <BulkWorkspace
+              items={bulk.items}
+              paused={bulk.paused}
+              notices={notices}
+              adding={adding}
+              actions={{
+                onOpen: open,
+                onApprove: (item, approved) => {
+                  if (approved ? bulk.queue.approve(item.id) : bulk.queue.unapprove(item.id))
+                    navigator.vibrate?.(8);
+                },
+                onQuantity: (item, quantity) => bulk.queue.setQuantity(item.id, quantity),
+                onRetry: (item) => bulk.queue.retry(item.id),
+                onReadAnyway: (item) => bulk.queue.readAnyway(item.id),
+                onSkip: (item) => bulk.queue.skip(item.id),
+                onRemove: (item) => bulk.queue.remove(item.id),
+                onMerge: (item, intoId) => {
+                  if (bulk.queue.merge(item.id, intoId)) toast.show(t("bulk.merged"));
+                },
+                onUnmerge: (item) => bulk.queue.unmerge(item.id),
+              }}
+              onResume={() => bulk.queue.resume()}
+              onAddMore={() => setStage({ name: "capture", error: null, retry: null })}
+              onReviewNext={
+                bulk.queue.nextToReview()
+                  ? () => {
+                      const item = bulk.queue.nextToReview();
+                      if (item) open(item);
+                    }
+                  : undefined
               }
-              series={{ total: series.summary.total, done: series.summary.added }}
+              onSummary={batchOverview.finished ? complete : undefined}
+              onAddReviewed={() => setConfirming(true)}
+              onDiscard={() => setDiscarding(true)}
             />
-            <SeriesTray
-              items={series.items}
-              paused={series.paused}
-              onOpen={open}
-              onRetry={(item) => series.queue.retry(item.id)}
-              onRemove={(item) => series.queue.remove(item.id)}
-              onSkip={(item) => series.queue.skip(item.id)}
-              onReadAnyway={(item) => series.queue.readAnyway(item.id)}
-              onResume={() => series.queue.resume()}
-              onNewBatch={() => series.queue.clear()}
+          </StageIn>
+        )}
+
+        {stage.name === "complete" && (
+          <StageIn>
+            <BulkComplete
+              items={bulk.items}
+              photoContributions={contributions}
+              onNewBatch={newBatch}
+              onBack={() => setStage({ name: "batch" })}
             />
-          </div>
+          </StageIn>
         )}
 
         {stage.name === "reading" && (
@@ -337,143 +662,178 @@ export function ScanScreen({
         <KeptPhotoRetries items={photoRetries} onChange={setPhotoRetries} mode={mode} />
 
         {stage.name === "review" && (
-          <ScanReview
-            // A fresh review per photo: going straight on to the next one never carries its vintage over. Choosing
-            // another wine on it keeps everything typed (the key is the photo, not the wine).
-            key={stage.result.image.id}
-            result={stage.result}
-            wines={wines.data ?? []}
-            catalogSearch={catalogSearch}
-            catalogRatings={catalogRatings}
-            currency={currency}
-            mode={mode}
-            inBatch={!!stage.itemId}
-            preferredPlaceId={spot ? spot.locationId : stage.itemId ? lastPlace : undefined}
-            spot={spot}
-            onSpotChange={setSpot}
-            savedHref={
-              origin === "3d" && initialSpot ? back3dHref(initialSpot.locationId, null) : undefined
-            }
-            savedLabel={origin === "3d" ? t3("back3d") : undefined}
-            labels={
-              <BackLabelPicker
-                frontImageId={stage.result.image.id}
-                value={backFor(stage.result.image.id)}
-                onChange={(photo) => {
-                  const imageId = stage.result.image.id;
-                  const current = backChoice.current?.imageId === imageId;
-                  // Ready: shown, unless its bottles were added meanwhile (then it has gone with them) or another
-                  // label is on screen by now. Removed: nothing follows the bottles any more.
-                  if (photo && !current) return;
-                  if (!photo && current) backChoice.current = null;
-                  setBack(photo ? { imageId, photo } : null);
-                }}
-                onPreparing={(ready) => {
-                  backChoice.current = { imageId: stage.result.image.id, ready };
-                }}
-              />
-            }
-            photoInvite={inviteOpen}
-            onInviteStep={(step, wine, photos) => {
-              trackInvite(step, { wine, photos, mode: flowMode(stage.itemId) });
-              if (step === "shown") setInviteShown(true);
-              if (step === "later") setInviteOpen(false);
-            }}
-            onWished={(wine) => {
-              closeInvite();
-              if (stage.itemId)
-                handled(
-                  stage.itemId,
-                  t("series.wished", { wine: `${wine.producer} ${wine.name}` }),
-                  true, // the wishlist has said so already
-                );
-              else restart();
-            }}
-            onAgain={restart}
-            batch={
-              stage.itemId
-                ? {
-                    onBack: () => setStage({ name: "capture", error: null, retry: null }),
-                    onSkip: () => skip(stage.itemId!),
-                  }
-                : undefined
-            }
-            onDone={(result, placeId, photos) => {
-              closeInvite();
-              if (photos.length > 0) {
-                setInviteOpen(false);
-                void sendPhotos(result, photos, stage.itemId);
+          <StageIn key={stage.result.image.id} from={stage.itemId ? "side" : "below"}>
+            <ScanReview
+              // A fresh review per photo: going straight on to the next one never carries its vintage over. Choosing
+              // another wine on it keeps everything typed (the key is the photo, not the wine).
+              key={stage.result.image.id}
+              result={stage.result}
+              wines={wines.data ?? []}
+              catalogSearch={catalogSearch}
+              catalogRatings={catalogRatings}
+              currency={currency}
+              mode={mode}
+              inBatch={!!stage.itemId}
+              initialQuantity={stageItem?.quantity ?? 1}
+              onQuantityChange={
+                stage.itemId
+                  ? (quantity) => void bulk.queue.setQuantity(stage.itemId!, quantity)
+                  : undefined
               }
-              // The bottles are in. The back label (if any) follows on its own: whatever happens to it, the
-              // bottles stay added, and the photo is only uploaded now, so leaving earlier left nothing behind.
-              const shown = backFor(stage.result.image.id);
-              const choice =
-                backChoice.current?.imageId === stage.result.image.id
-                  ? backChoice.current.ready
-                  : null;
-              backChoice.current = null;
-              setBack(null);
-              // The photo to put on: the one chosen last, when it is ready (if it cannot be read, the one that was
-              // shown before it).
-              const coming = choice?.then((photo) => photo ?? shown) ?? null;
-              setSpot(null);
-              if (!stage.itemId) {
-                setStage({
-                  name: "done",
-                  result,
-                  placeId,
-                  back: coming && shown ? { photo: shown, outcome: "saving" } : undefined,
-                  photos:
-                    photos.length > 0
-                      ? { files: photos, outcome: { state: "sending" } }
-                      : undefined,
-                });
-                void coming?.then(async (photo) => {
-                  if (!photo) return;
-                  if (photo !== shown)
+              // A photo of a batch has its own key; a single scan gets one per photo, so a save sent twice (a lost
+              // answer, an impatient second tap after a reload) adds its bottles once.
+              addKey={stageItem?.addKey ?? singleKey(stage.result.image.id)}
+              // In a batch: the place last used in it, else the one chosen for the whole batch.
+              preferredPlaceId={
+                spot
+                  ? spot.locationId
+                  : stage.itemId
+                    ? lastPlace !== undefined
+                      ? lastPlace
+                      : bulk.defaultPlaceId
+                    : undefined
+              }
+              spot={spot}
+              onSpotChange={setSpot}
+              savedHref={
+                origin === "3d" && initialSpot
+                  ? back3dHref(initialSpot.locationId, null)
+                  : undefined
+              }
+              savedLabel={origin === "3d" ? t3("back3d") : undefined}
+              labels={
+                <BackLabelPicker
+                  frontImageId={stage.result.image.id}
+                  value={backFor(stage.result.image.id)}
+                  onChange={(photo) => {
+                    const imageId = stage.result.image.id;
+                    const current = backChoice.current?.imageId === imageId;
+                    // Ready: shown, unless its bottles were added meanwhile (then it has gone with them) or another
+                    // label is on screen by now. Removed: nothing follows the bottles any more.
+                    if (photo && !current) return;
+                    if (!photo && current) backChoice.current = null;
+                    setBack(photo ? { imageId, photo } : null);
+                  }}
+                  onPreparing={(ready) => {
+                    backChoice.current = { imageId: stage.result.image.id, ready };
+                  }}
+                />
+              }
+              photoInvite={inviteOpen}
+              onInviteStep={(step, wine, photos) => {
+                trackInvite(step, { wine, photos, mode: flowMode(stage.itemId) });
+                if (step === "shown") setInviteShown(true);
+                if (step === "later") setInviteOpen(false);
+              }}
+              onWished={(wine) => {
+                closeInvite();
+                if (stage.itemId)
+                  handled(
+                    stage.itemId,
+                    t("series.wished", { wine: `${wine.producer} ${wine.name}` }),
+                    null,
+                    true, // the wishlist has said so already
+                  );
+                else restart();
+              }}
+              onAgain={restart}
+              batch={
+                stage.itemId
+                  ? {
+                      onBack: () => setStage({ name: "batch" }),
+                      onSkip: () => skip(stage.itemId!),
+                      n: stageItem?.n ?? 0,
+                      left,
+                      more: bulk.queue.nextToReview(stage.itemId) !== undefined,
+                      note: stageSame
+                        ? t(stageSame.added ? "bulk.sameAdded" : "bulk.sameCheck", {
+                            n: stageSame.n,
+                          })
+                        : undefined,
+                    }
+                  : undefined
+              }
+              onDone={(result, placeId, photos) => {
+                closeInvite();
+                if (photos.length > 0) {
+                  // a single scan asks once; in a batch a person who sends photos is asked again for the next wine
+                  if (!stage.itemId) setInviteOpen(false);
+                  void sendPhotos(result, photos, stage.itemId);
+                }
+                // The bottles are in. The back label (if any) follows on its own: whatever happens to it, the
+                // bottles stay added, and the photo is only uploaded now, so leaving earlier left nothing behind.
+                const shown = backFor(stage.result.image.id);
+                const choice =
+                  backChoice.current?.imageId === stage.result.image.id
+                    ? backChoice.current.ready
+                    : null;
+                backChoice.current = null;
+                setBack(null);
+                // The photo to put on: the one chosen last, when it is ready (if it cannot be read, the one that was
+                // shown before it).
+                const coming = choice?.then((photo) => photo ?? shown) ?? null;
+                setSpot(null);
+                if (!stage.itemId) {
+                  setStage({
+                    name: "done",
+                    result,
+                    placeId,
+                    back: coming && shown ? { photo: shown, outcome: "saving" } : undefined,
+                    photos:
+                      photos.length > 0
+                        ? { files: photos, outcome: { state: "sending" } }
+                        : undefined,
+                  });
+                  void coming?.then(async (photo) => {
+                    if (!photo) return;
+                    if (photo !== shown)
+                      setStage((s) =>
+                        s.name === "done" && s.result === result
+                          ? { ...s, back: { photo, outcome: "saving" } }
+                          : s,
+                      );
+                    const outcome = await attachBackLabel(result.vintageId, photo);
                     setStage((s) =>
-                      s.name === "done" && s.result === result
-                        ? { ...s, back: { photo, outcome: "saving" } }
+                      s.name === "done" && s.result === result && s.back
+                        ? { ...s, back: { ...s.back, outcome } }
                         : s,
                     );
-                  const outcome = await attachBackLabel(result.vintageId, photo);
-                  setStage((s) =>
-                    s.name === "done" && s.result === result && s.back
-                      ? { ...s, back: { ...s.back, outcome } }
-                      : s,
-                  );
+                  });
+                  return;
+                }
+                // In a series nothing waits: an existing back label is kept; a failure stays listed with its
+                // wine and "Try again" until it is saved or dismissed.
+                void coming?.then(async (photo) => {
+                  if (!photo) return;
+                  const { outcome, imageId } = await attachBackLabel(result.vintageId, photo);
+                  const wine = `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`;
+                  if (outcome === "exists") toast.show(te("photo.backKeptFor", { wine }));
+                  if (outcome === "failed")
+                    setBackRetries((list) => [
+                      ...list,
+                      {
+                        key: `${result.vintageId}:${Date.now()}`,
+                        vintageId: result.vintageId,
+                        wine,
+                        photo,
+                        imageId,
+                      },
+                    ]);
                 });
-                return;
-              }
-              // In a series nothing waits: an existing back label is kept; a failure stays listed with its
-              // wine and "Try again" until it is saved or dismissed.
-              void coming?.then(async (photo) => {
-                if (!photo) return;
-                const { outcome, imageId } = await attachBackLabel(result.vintageId, photo);
-                const wine = `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`;
-                if (outcome === "exists") toast.show(te("photo.backKeptFor", { wine }));
-                if (outcome === "failed")
-                  setBackRetries((list) => [
-                    ...list,
-                    {
-                      key: `${result.vintageId}:${Date.now()}`,
-                      vintageId: result.vintageId,
-                      wine,
-                      photo,
-                      imageId,
-                    },
-                  ]);
-              });
-              setLastPlace(placeId);
-              handled(
-                stage.itemId,
-                t("series.added", {
-                  count: result.bottleIds.length,
-                  wine: `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`,
-                }),
-              );
-            }}
-          />
+                setLastPlace(placeId);
+                // the first place chosen in a batch becomes the batch's own, until another is chosen
+                if (bulk.defaultPlaceId === undefined) bulk.setDefaultPlaceId(placeId);
+                handled(
+                  stage.itemId,
+                  t("series.added", {
+                    count: result.bottleIds.length,
+                    wine: `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`,
+                  }),
+                  addedOf(result, stageItem ? photosOf(bulk.items, stageItem) : 1),
+                );
+              }}
+            />
+          </StageIn>
         )}
 
         {stage.name === "done" && stage.back && (
@@ -519,240 +879,117 @@ export function ScanScreen({
           />
         )}
       </div>
+
+      <AddReviewedSheet
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        wines={new Set(reviewed.map((i) => i.result?.matches[0]?.wine.id)).size}
+        bottles={reviewed.reduce((sum, i) => sum + i.quantity, 0)}
+        places={storage.data ?? []}
+        placeId={bulk.defaultPlaceId}
+        onPlace={bulk.setDefaultPlaceId}
+        onConfirm={() => void addReviewed(bulk.defaultPlaceId ?? null)}
+      />
+      <TrayPhotoSheet
+        item={bulk.items.find((i) => i.id === trayItem) ?? null}
+        onClose={() => setTrayItem(null)}
+        onRemove={(item) => {
+          bulk.queue.remove(item.id);
+          setTrayItem(null);
+        }}
+        onRetake={(item) => {
+          bulk.queue.remove(item.id);
+          setTrayItem(null);
+          toast.show(t("bulk.retakeNow"));
+        }}
+      />
+      <BulkGateSheet
+        open={gate !== null}
+        onClose={() => setGate(null)}
+        reason={gate ?? "premium_required"}
+      />
+      <Sheet
+        open={discarding}
+        onClose={() => setDiscarding(false)}
+        title={t("bulk.discardTitle")}
+        description={t("bulk.discardBody", { added: batchOverview.added })}
+      >
+        <div className="flex flex-col gap-2" data-testid="batch-discard">
+          <Button
+            block
+            variant="danger"
+            onClick={() => {
+              setDiscarding(false);
+              newBatch();
+            }}
+          >
+            {t("bulk.discardConfirm")}
+          </Button>
+          <Button block variant="ghost" onClick={() => setDiscarding(false)}>
+            {t("bulk.discardCancel")}
+          </Button>
+        </div>
+      </Sheet>
     </>
   );
 }
 
-/** Four gold corner brackets: the frame a label should fill. Decorative. */
-function FramingGuide({ className }: { className?: string }) {
-  const corner = "absolute size-9 border-hero-gold";
-  return (
-    <span aria-hidden="true" className={cn("pointer-events-none absolute", className)}>
-      <span
-        className={cn(corner, "left-0 top-0 rounded-tl-[28px] border-l-[3px] border-t-[3px]")}
-      />
-      <span
-        className={cn(corner, "right-0 top-0 rounded-tr-[28px] border-r-[3px] border-t-[3px]")}
-      />
-      <span
-        className={cn(corner, "bottom-0 left-0 rounded-bl-[28px] border-b-[3px] border-l-[3px]")}
-      />
-      <span
-        className={cn(corner, "bottom-0 right-0 rounded-br-[28px] border-b-[3px] border-r-[3px]")}
-      />
-    </span>
-  );
-}
-
-function Capture({
-  camera,
-  error,
-  retry,
-  mode,
-  onMode,
-  onFiles,
-  series,
-}: {
-  camera: Camera;
-  error: string | null;
-  retry: File | null;
-  mode: ScanMode;
-  onMode: (mode: ScanMode) => void;
-  onFiles: (files: File[]) => void;
-  /** Photos of a batch so far: how many, and how many are added. */
-  series: { total: number; done: number };
-}) {
-  const t = useTranslations("scan");
-  const { attach, state: cameraState, capture, start, retry: retryCamera } = camera;
-  const cameraInput = useRef<HTMLInputElement>(null);
-  const libraryInput = useRef<HTMLInputElement>(null);
-  const [flash, setFlash] = useState(0);
-  const live = cameraState === "live";
-  const batch = mode === "batch";
-
-  const pick = (multiple: boolean) => (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.target.files ?? [])];
-    event.target.value = ""; // choosing the same file again must work
-    if (files.length > 0) onFiles(multiple ? files : files.slice(0, 1));
-  };
-
-  async function shoot() {
-    // Without the live picture (not asked for, refused, none) the phone's own camera takes the photo.
-    if (!live) return cameraInput.current?.click();
-    const file = await capture();
-    if (!file) return cameraInput.current?.click();
-    navigator.vibrate?.(12);
-    setFlash((n) => n + 1);
-    onFiles([file]);
+/** One idempotency key per photo of a single scan, for as long as the screen lives. */
+const singleKeys = new Map<string, string>();
+function singleKey(imageId: string): string {
+  let key = singleKeys.get(imageId);
+  if (!key) {
+    key = crypto.randomUUID();
+    // a scan screen sees a handful of photos; the map never grows past the last few
+    if (singleKeys.size > 50) singleKeys.clear();
+    singleKeys.set(imageId, key);
   }
+  return key;
+}
 
-  const status =
-    cameraState === "idle"
-      ? t("camera.idle")
-      : cameraState === "starting"
-        ? t("camera.starting")
-        : cameraState === "denied"
-          ? t("camera.denied")
-          : cameraState === "unavailable"
-            ? t("camera.unavailable")
-            : cameraState === "error"
-              ? t("camera.error")
-              : null;
-
+/**
+ * A stage of the scanner arriving: a short fade with a small move (from below, or from the side for the next photo
+ * of a batch). Under reduced motion the app-wide MotionConfig keeps only the fade. Nothing waits for it.
+ */
+function StageIn({ children, from = "below" }: { children: ReactNode; from?: "below" | "side" }) {
   return (
-    // One screen tall, whatever the phone: the shutter always sits in the thumb zone, above the tab bar.
-    <div
-      data-testid="capture"
-      className="flex h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-var(--nav-height)-3rem)] min-h-[27rem] flex-col gap-3 lg:h-[min(80dvh,52rem)]"
+    <motion.div
+      initial={from === "side" ? { opacity: 0, x: 28 } : { opacity: 0, y: 14 }}
+      animate={{ opacity: 1, x: 0, y: 0 }}
+      transition={fade}
     >
-      {/* The phone's own camera and the photo library, opened by the buttons below. */}
-      <input
-        ref={cameraInput}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={pick(false)}
-        tabIndex={-1}
-        aria-hidden="true"
-        className="sr-only"
-      />
-      <input
-        ref={libraryInput}
-        type="file"
-        accept="image/*"
-        multiple={batch}
-        onChange={pick(batch)}
-        tabIndex={-1}
-        aria-hidden="true"
-        className="sr-only"
-      />
-      <h1 className="font-display text-[2rem] leading-none">{t("title")}</h1>
-      <ModeBar value={mode} onChange={onMode} />
-      {error && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-card bg-raised p-3 ring-1 ring-hairline"
-        >
-          <p className="text-small text-ink">{error}</p>
-          {retry && (
-            <Button size="sm" onClick={() => onFiles([retry])}>
-              {t("tryAgain")}
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* The viewfinder fills what is left; the controls float in its lower edge. */}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[28px] bg-hero text-hero-ink shadow-raised">
-        <video
-          ref={attach}
-          playsInline
-          muted
-          autoPlay
-          aria-label={t("camera.preview")}
-          data-state={cameraState}
-          className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-300",
-            live ? "opacity-100" : "opacity-0",
-          )}
-        />
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/55"
-        />
-        <FramingGuide className="inset-x-[14%] bottom-[28%] top-[16%] rounded-[28px] ring-1 ring-white/15" />
-        <p className="absolute inset-x-6 top-3 text-center text-small text-hero-ink/90">
-          {batch ? t("series.intro") : t("tips")}
-        </p>
-        {status && (
-          <div
-            role="status"
-            className="absolute inset-x-8 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3 text-center"
-          >
-            <p className="text-body text-hero-ink">{status}</p>
-            {cameraState === "idle" && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={start}
-                className="bg-white/15 text-hero-ink hover:bg-white/25"
-              >
-                {t("camera.start")}
-              </Button>
-            )}
-            {(cameraState === "denied" || cameraState === "error") && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={retryCamera}
-                className="bg-white/15 text-hero-ink hover:bg-white/25"
-              >
-                {t("camera.retry")}
-              </Button>
-            )}
-          </div>
-        )}
-        {flash > 0 && (
-          <span
-            key={flash}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-white opacity-0 motion-safe:animate-[shutter_220ms_ease-out]"
-          />
-        )}
-
-        <div className="absolute inset-x-0 bottom-0 grid grid-cols-3 items-center px-5 pb-5 pt-3">
-          <button
-            type="button"
-            onClick={() => libraryInput.current?.click()}
-            className="grid size-12 place-items-center justify-self-start rounded-full bg-white/15 text-hero-ink backdrop-blur-md transition-transform duration-150 ease-cellr active:scale-95"
-          >
-            <PhotosIcon />
-            <span className="sr-only">{batch ? t("series.choosePhotos") : t("choosePhoto")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void shoot()}
-            aria-label={t("takePhoto")}
-            data-testid="shutter"
-            className="grid size-[4.75rem] place-items-center justify-self-center rounded-full ring-[3px] ring-white/85 transition-transform duration-150 ease-cellr active:scale-95"
-          >
-            <span className="block size-[3.9rem] rounded-full bg-hero-ink shadow-raised" />
-          </button>
-          {series.total > 0 ? (
-            <a
-              href="#series-title"
-              aria-label={t("series.count", { done: series.done, total: series.total })}
-              className="justify-self-end rounded-full bg-white/15 px-3 py-2 text-small font-semibold text-hero-ink backdrop-blur-md tnum"
-            >
-              {series.done}/{series.total}
-            </a>
-          ) : (
-            <span />
-          )}
-        </div>
-      </div>
-      <p className="text-center text-caption text-ink-3">{t("privacy")}</p>
-      <CatalogScanNote />
-    </div>
+      {children}
+    </motion.div>
   );
 }
 
-function PhotosIcon() {
+/** A quiet line above the work: something to know (offline, a batch restored), with at most one thing to do. */
+function Notice({
+  children,
+  action,
+  testid,
+}: {
+  children: ReactNode;
+  action?: { label: string; onClick: () => void };
+  testid?: string;
+}) {
   return (
-    <svg
-      width={22}
-      height={22}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
+    <div
+      role="status"
+      data-testid={testid}
+      className="flex items-center justify-between gap-3 rounded-card bg-raised px-3.5 py-2.5 ring-1 ring-hairline"
     >
-      <rect x="3" y="4" width="18" height="16" rx="3" />
-      <circle cx="9" cy="10" r="1.75" />
-      <path d="m21 16-5.5-5.5L6 20" />
-    </svg>
+      <p className="min-w-0 text-small text-ink">{children}</p>
+      {action && (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={action.onClick}
+          className="shrink-0 bg-surface"
+        >
+          {action.label}
+        </Button>
+      )}
+    </div>
   );
 }

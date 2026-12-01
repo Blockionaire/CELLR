@@ -1,20 +1,30 @@
-# Scanning: modes, batch queue and the camera
+# Scanning: modes, the batch workspace and the camera
 
-## Three modes
+## Two modes (and one that is planned)
 
-| Mode                    | What it does                                                                            | AI readings |
-| ----------------------- | --------------------------------------------------------------------------------------- | ----------- |
-| Single bottle (default) | One label photo, reviewed, one bottle by default.                                       | 1           |
-| Same wine               | One label photo; the bottle form starts at 2 and the quantity covers every bottle.      | 1           |
-| Batch                   | A photo per wine (camera or several library photos), each read and reviewed on its own. | 1 per photo |
+| Mode             | What it does                                                                               | AI readings |
+| ---------------- | ------------------------------------------------------------------------------------------ | ----------- |
+| Single (default) | One label photo, reviewed; how many bottles of it is said on the review (starts at one).   | 1           |
+| Bulk             | Up to 20 photos, one per wine (camera or several library photos), each read once.          | 1 per photo |
+| Smart            | Planned (Mega Sprint B). A mode of the domain with its own entitlement; not on the screen. | n/a         |
 
-Switching mode never discards a batch: its photos stay in the tray, and no photo is sent by switching.
+"Same wine" was a third mode until Scanner 2.0. It only made the quantity start at 2; the quantity is on every review,
+so the mode is gone. Its analytics value `same` is no longer sent; `single` and `batch` are unchanged (Bulk is `batch`
+in code, analytics and tests).
+
+The scanner opens on the camera in Single: the mode switch sits beside the title and never stands between the person
+and the shutter. Switching mode never discards a batch, and no photo is sent by switching.
+
+Whether a household may use Bulk Scan is decided by the server (`docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`).
+By default everyone may, as before. Where a deployment restricts it, the Bulk switch shows a small lock and explains
+itself; the server refuses the batch whatever the screen does.
 
 ## One review screen
 
 Every scan, in every mode, is checked on one screen (`features/scan/scan-review.tsx`): the photo, the wine (the
 match, candidates, or the fields for a new wine), and the bottles (vintage, how many, where, price) with one "Add"
-button. The wine can be changed there (another candidate, your own wines, a new wine) without losing what was typed
+button, which stays in reach at the foot of the screen while the form is scrolled. However many bottles are added,
+the label was read once. The wine can be changed there (another candidate, your own wines, a new wine) without losing what was typed
 about the bottles. A new wine is created only when "Add" is tapped, once; an existing wine is never edited from a
 scan. With several candidates none is chosen for you.
 
@@ -22,10 +32,11 @@ Each field of the review says where it comes from (the label, CELLR's verified c
 confirmation, an external source to check, or unknown); a vintage the label does not show stays empty. A label that
 contradicts the wine found is shown beside it, and that wine is then not chosen for you.
 
-On the review, an optional card invites you to send 1 to 3 whole-bottle photos for the 2D bottle library ("Make your
-bottle visible in CELLR"). Photos are kept on the device and sent only after the bottles are added, with your yes.
-It is not shown for a wine with a picture or one you sent photos of, and only once per scan flow. See
-`docs/sprints/unified-scan/ART-LIFECYCLE.md`.
+On the review, an optional invitation asks for 1 to 3 whole-bottle photos (front, back, one more) for the 2D bottle
+library. Photos are kept on the device and sent only after the bottles are added, with your yes. It is not shown for
+a wine with a picture or one you sent photos of. In a single scan it is a card, made once per scan flow; in Bulk Scan
+it is one quiet line on each wine that can use a picture, and "not now" stops it for the rest of the batch. See
+`docs/sprints/scanner-2/PHOTOGRAPHY-LIFECYCLE.md` and `docs/sprints/unified-scan/ART-LIFECYCLE.md`.
 
 ## Recognition cache (identical photos)
 
@@ -39,20 +50,67 @@ households never benefit. Another photo of the same bottle is not recognised thi
 
 Details and the plans for different-photo recognition: `docs/RECOGNITION-ROADMAP.md`.
 
-## Batch queue (`apps/web/src/features/scan/queue.ts`)
+## Bulk Scan: capture, workspace, review, completion
 
-- At most two readings at once; at most 20 photos per batch (well inside the 40/hour scan limit).
+**Capture.** The camera stays open between photos. Each photo drops into a small tray over the viewfinder's foot (a
+mark says whether it is being read, ready, to check or not read), a counter shows how many of 20, and "Review" opens
+the workspace. A photo in the tray can be opened to take it out or take it again. Photos are read in the background,
+two at a time, while the person goes on.
+
+**Workspace** (`features/scan/bulk-workspace.tsx`). Every photo with its thumbnail, the wine and vintage read, and
+where it stands, in five groups: to review, reviewed, being read, added, left out. Four numbers sum it up.
+
+- A confident reading (one wine found, a vintage or NV, nothing hard to read, a label that does not contradict the
+  wine: `canApproveInline`, the same rule as the review's) can be approved on its row with one tap, with the number of
+  bottles beside it. That is "reviewed, not yet added". Nothing is ever approved for the person.
+- Everything else is opened and checked on the review.
+- "Add N reviewed bottles" asks once where they go and adds the approved photos one after another. An add that fails
+  leaves that photo approved, with the reason on its row; the others go on.
+- Two photos that read as the same wine are flagged. Merging them (the later one becomes more bottles of the earlier)
+  is offered and happens only after an explicit yes; it can be undone until the wine is added.
+
+**Review.** The same one-screen review as a single scan, with "Confirm & next": the bottles are added and the next
+photo that still needs the person opens by itself. The batch's destination (the first place chosen in it) is offered
+for each next photo; an exact rack spot is only ever one the person picked, and a taken spot is refused, never
+swapped.
+
+**Completion.** Wines and bottles added, where they went, bottles without a place, photos left out or not read,
+bottle photos sent, and "Start a new batch" (which keeps the destination).
+
+### The queue (`features/scan/queue.ts`)
+
+- At most two readings at once; at most 20 photos per batch.
 - Each reading carries a run number: a removed photo never comes back, a late answer never overwrites a retry.
-- Retries are explicit and per photo ("Try again" after a network failure, "Read again (1 scan)" after an
-  unread answer). Nothing is retried by itself.
-- When the household scan limit (`limit`) or the platform AI budget (`budget`) stops a reading, the photos not
-  yet sent are paused, uncharged, until the person resumes.
+- Retries are explicit and per photo ("Try again" after a network failure, "Read again (1 scan)" after an unread
+  answer). Nothing is retried by itself.
+- When the household scan limit (`limit`) or the platform AI budget (`budget`) stops a reading, the photos not yet
+  sent are paused, uncharged, until the person resumes.
 - The same photo added twice (same bytes) is held with a warning and not read unless the person says so.
-  Different photos that read as the same wine are flagged; the person decides whether they are more bottles.
-- A photo read earlier is matched again against the current wines when it is opened, so a wine created from
-  photo 2 is found for photo 3 instead of being created twice.
-- Nothing is added without the person confirming it; failed and skipped photos never create bottles, and a
+- A photo read earlier is matched again against the current wines when it is opened, so a wine created from photo 2
+  is found for photo 3 instead of being created twice.
+- Nothing is added without the person confirming it; failed, skipped and merged photos never create bottles, and a
   photo can only be finished once (double taps are ignored).
+- Every photo has one idempotency key for its add (`addKey`), sent with `POST /bottles`: an add whose answer was lost
+  can be sent again and gives the first result instead of the bottles twice.
+
+### A batch survives the app (`features/scan/session-store.ts`, `use-series.ts`)
+
+The batch is kept on the device (IndexedDB), per account and household: the photos' answers and what was decided
+about them, and the photo itself only until it has been read. After a refresh, a navigation or the app being closed,
+the scanner says an unfinished batch is waiting and the workspace picks it up as it was.
+
+- A restored batch never starts a paid reading by itself: photos that were not read yet come back paused, and the
+  person resumes them.
+- A photo whose file is no longer on the device (storage cleared) is said so and can only be left out or taken again.
+- The record is deleted when a new batch is started or the batch is discarded, and by itself after 7 days.
+- Where IndexedDB is not available (some private windows), scanning works as before and the batch is simply not kept.
+- Offline: taking photos goes on, readings fail with "no connection" and are tried again when asked.
+
+On the server a batch is a session (counts and ids only), which bounds it to 20 distinct photos and carries the usage
+of the batch. See `docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`.
+
+A wine added from a batch does not get its AI profile written at once (a single scan's does): twenty profiles nobody
+asked for at that moment are twenty paid calls. The wine's page offers it as for any wine without one.
 
 ## Camera permission: what CELLR controls, and what the browser does
 

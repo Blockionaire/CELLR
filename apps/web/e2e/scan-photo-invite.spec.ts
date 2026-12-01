@@ -6,6 +6,10 @@ import { apiClient, arrive, audit, chooseFile, makeJpeg, sql, stamp, STACK } fro
  * Unified Scan, PR 3: on the scan's review, an optional invitation to send 1 to 3 whole-bottle photos for the 2D
  * bottle library. The photos stay on the device until the bottles are saved, and are sent only then, with the
  * explicit yes, to the vintage just added. Adding never waits for them or depends on them.
+ *
+ * Scanner 2.0: the photos have three named places (front, back, extra view; front first, one is enough) and are sent
+ * in that order; the same file chosen twice is refused on the device; advice about a photo never stops it being kept;
+ * skipping is one tap. See docs/sprints/scanner-2/PHOTOGRAPHY-LIFECYCLE.md.
  */
 
 const marker = () => `${test.info().parallelIndex}${stamp()}`;
@@ -83,19 +87,39 @@ const vintageOf = async (householdId: string) =>
   ).map((r) => r.id);
 
 const invite = (page: Page) => page.getByTestId("scan-photo-invite");
+const sheetOf = (page: Page) => page.getByTestId("scan-photo-sheet");
+/** The three places of the picker, and the photos in them. */
+const slot = (page: Page, role: "front" | "back" | "extra") =>
+  sheetOf(page).getByTestId("bottle-photo-previews").locator(`li[data-slot="${role}"]`);
+const previews = (page: Page) => sheetOf(page).getByTestId("bottle-photo-previews").locator("img");
+
+/** Opens the invitation's sheet. */
+async function openSheet(page: Page) {
+  await invite(page).getByRole("button", { name: "Take bottle photos" }).click();
+  await expect(sheetOf(page)).toBeVisible();
+  return sheetOf(page);
+}
+
+/**
+ * One photo into the place that is next (the picker has one file input: on a phone it offers the camera and the
+ * library). Each photo here has its own width, so its bytes differ and its place can be read back from the database.
+ */
+async function choosePhoto(page: Page, width: number, height = 1600) {
+  await chooseFile(sheetOf(page).locator('input[type="file"]'), {
+    name: `bottle-${width}.jpg`,
+    mimeType: "image/jpeg",
+    buffer: await makeJpeg(page, { width, height }),
+  });
+}
 
 /** In the invitation's sheet: `n` photos, the yes (unless refused), and "keep". */
 async function keepPhotos(page: Page, n: number) {
-  await invite(page).getByRole("button", { name: "Take bottle photos" }).click();
-  const sheet = page.getByTestId("scan-photo-sheet");
-  await expect(sheet).toBeVisible();
-  for (let i = 0; i < n; i++)
-    await chooseFile(sheet.locator('input[type="file"]'), {
-      name: `bottle-${i}.jpg`,
-      mimeType: "image/jpeg",
-      buffer: await makeJpeg(page, { width: 900 + i, height: 1600 }),
-    });
-  await expect(sheet.getByTestId("bottle-photo-previews").locator("li")).toHaveCount(n);
+  const sheet = await openSheet(page);
+  for (let i = 0; i < n; i++) {
+    await choosePhoto(page, 900 + i);
+    // a photo is fingerprinted before it is placed: wait for it before choosing the next
+    await expect(previews(page)).toHaveCount(i + 1);
+  }
   const keep = sheet.getByRole("button", { name: /^Keep/ });
   // nothing is kept without the explicit yes
   await expect(keep).toBeDisabled();
@@ -119,7 +143,7 @@ test.describe("the invitation on the scan's review", () => {
         invite(page).getByRole("heading", { name: "Make your bottle visible in CELLR" }),
       ).toBeVisible();
       await expect(invite(page)).toContainText(
-        "Take 1–3 photos of your bottle and help build the 2D bottle library.",
+        "One photo of the whole bottle is enough. CELLR uses it to make a 2D picture of this wine",
       );
       let uploads = 0;
       page.on("request", (r) => {
@@ -158,13 +182,9 @@ test.describe("the invitation on the scan's review", () => {
     const m = marker();
     await scanLabel(page, label({ producer: `Domaine Later ${m}`, wine_name: "Un" }));
     // photos chosen but the yes not given: the sheet is closed, nothing is kept
-    await invite(page).getByRole("button", { name: "Take bottle photos" }).click();
-    const sheet = page.getByTestId("scan-photo-sheet");
-    await chooseFile(sheet.locator('input[type="file"]'), {
-      name: "b.jpg",
-      mimeType: "image/jpeg",
-      buffer: await makeJpeg(page, { width: 910, height: 1600 }),
-    });
+    const sheet = await openSheet(page);
+    await choosePhoto(page, 910);
+    await expect(previews(page)).toHaveCount(1);
     await expect(sheet.getByRole("button", { name: /^Keep/ })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(invite(page)).toHaveAttribute("data-state", "ask");
@@ -186,6 +206,166 @@ test.describe("the invitation on the scan's review", () => {
     });
     await expect(page.getByTestId("scan-review")).toBeVisible(SLOW);
     await expect(invite(page)).toHaveCount(0);
+  });
+
+  test("three named places, front first: sent in the order front, back, extra, however they were chosen", async ({
+    page,
+  }) => {
+    const { email } = await arrive(page, "inviteslots");
+    const user = await userOf(email);
+    const m = marker();
+    await scanLabel(page, label({ producer: `Domaine Plek ${m}`, wine_name: "Drie" }));
+    const sheet = await openSheet(page);
+    // how to frame it is drawn, with three short tips; then the three places, only the front open
+    await expect(sheet.getByTestId("bottle-guide")).toBeVisible();
+    await expect(sheet.getByTestId("bottle-guide").locator("li")).toHaveCount(3);
+    await expect(slot(page, "front")).toHaveAttribute("data-state", "next");
+    await expect(slot(page, "back")).toHaveAttribute("data-state", "locked");
+    await expect(slot(page, "extra")).toHaveAttribute("data-state", "locked");
+    await expect(sheet.getByRole("button", { name: "Back: add the front first" })).toBeDisabled();
+    await expect(sheet.getByText("Take or choose the front photo")).toBeVisible();
+    await expect(sheet.locator('input[type="file"]')).toHaveCount(1);
+
+    await choosePhoto(page, 900);
+    await expect(
+      slot(page, "front").getByRole("img", { name: "Your bottle photo: Front" }),
+    ).toBeVisible();
+    await expect(slot(page, "back")).toHaveAttribute("data-state", "next");
+    await expect(slot(page, "extra")).toHaveAttribute("data-state", "open");
+    // the open sheet, with a photo and two empty places: accessible as it stands
+    expect(await audit(page)).toEqual([]);
+
+    // the extra view before the back: tap its place, then choose
+    await sheet.getByRole("button", { name: "Extra view: no photo yet" }).click();
+    await expect(slot(page, "extra")).toHaveAttribute("data-state", "next");
+    await expect(sheet.getByText("Take or choose an extra view")).toBeVisible();
+    await choosePhoto(page, 902);
+    await expect(
+      slot(page, "extra").getByRole("img", { name: "Your bottle photo: Extra view" }),
+    ).toBeVisible();
+    await expect(slot(page, "back")).toHaveAttribute("data-state", "next");
+    await choosePhoto(page, 901);
+    await expect(
+      slot(page, "back").getByRole("img", { name: "Your bottle photo: Back" }),
+    ).toBeVisible();
+    // three is the most: nothing more to choose
+    await expect(sheet.locator('input[type="file"]')).toHaveCount(0);
+
+    // a photo can be taken out again, and its place filled anew
+    await sheet.getByRole("button", { name: "Remove this photo (Back)" }).click();
+    await expect(previews(page)).toHaveCount(2);
+    await expect(slot(page, "back")).toHaveAttribute("data-state", "next");
+    await choosePhoto(page, 901);
+    await expect(previews(page)).toHaveCount(3);
+
+    await sheet.getByRole("checkbox").check();
+    await sheet.getByRole("button", { name: "Keep 3 photos for adding" }).click();
+    const kept = invite(page).getByTestId("scan-photo-kept").locator("li");
+    await expect(kept).toHaveCount(3);
+    expect(
+      await kept.evaluateAll((items) => items.map((li) => li.getAttribute("data-slot"))),
+    ).toEqual(["front", "back", "extra"]);
+    expect(await audit(page)).toEqual([]);
+
+    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await expect(page.getByTestId("scan-photo-result")).toHaveAttribute("data-state", "sent", SLOW);
+    // the server keeps the order they arrive in: position 1 is the front, 2 the back, 3 the extra view
+    const stored = await sql<{ position: number; width: number }>(
+      `select i.position::int as position, i.width from public.bottle_photo_images i
+         join public.bottle_photo_submissions s on s.id = i.submission_id
+        where s.user_id = $1 order by i.position`,
+      [user],
+    );
+    expect(stored).toEqual([
+      { position: 1, width: 900 },
+      { position: 2, width: 901 },
+      { position: 3, width: 902 },
+    ]);
+  });
+
+  test("the same file chosen twice is refused on the device, with the place that holds it", async ({
+    page,
+  }) => {
+    const { email } = await arrive(page, "invitetwice");
+    const user = await userOf(email);
+    const m = marker();
+    await scanLabel(page, label({ producer: `Domaine Dubbel ${m}`, wine_name: "Twee" }));
+    const sheet = await openSheet(page);
+    const same = {
+      name: "IMG_0100.jpg",
+      mimeType: "image/jpeg",
+      buffer: await makeJpeg(page, { width: 920, height: 1600 }),
+    };
+    const input = sheet.locator('input[type="file"]');
+    await chooseFile(input, same);
+    await expect(previews(page)).toHaveCount(1);
+    // the same bytes again, under another name: refused, and said
+    await chooseFile(input, { ...same, name: "copy.jpg" });
+    const refusal = sheet.getByTestId("bottle-photo-duplicate");
+    await expect(refusal).toHaveText(
+      "That is the same photo as your front photo. Choose a different one.",
+    );
+    await expect(sheet.getByRole("status")).toContainText("That is the same photo");
+    await expect(previews(page)).toHaveCount(1);
+    await expect(slot(page, "back")).toHaveAttribute("data-state", "next");
+    // a different photo is taken, and the refusal is gone
+    await choosePhoto(page, 921);
+    await expect(previews(page)).toHaveCount(2);
+    await expect(refusal).toHaveCount(0);
+
+    await sheet.getByRole("checkbox").check();
+    await sheet.getByRole("button", { name: "Keep 2 photos for adding" }).click();
+    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await expect(page.getByTestId("scan-photo-result")).toHaveAttribute("data-state", "sent", SLOW);
+    expect(await contributions(user)).toHaveLength(1);
+    expect((await contributions(user))[0]!.photos).toBe(2);
+  });
+
+  test("advice about a photo is only advice: a sideways photo can still be kept and sent", async ({
+    page,
+  }) => {
+    const { email } = await arrive(page, "inviteadvice");
+    const user = await userOf(email);
+    const m = marker();
+    await scanLabel(page, label({ producer: `Domaine Advies ${m}`, wine_name: "Liggend" }));
+    const sheet = await openSheet(page);
+    // wider than tall: the phone was held sideways
+    await choosePhoto(page, 1600, 900);
+    await expect(previews(page)).toHaveCount(1);
+    const advice = sheet.getByTestId("bottle-photo-advice");
+    await expect(advice).toHaveAttribute("data-issue", "landscape", SLOW);
+    await expect(advice).toContainText("A bottle fits best with your phone held upright.");
+    await expect(sheet.getByRole("status")).toContainText("you can keep the photo as it is");
+    await sheet.getByRole("checkbox").check();
+    const keep = sheet.getByRole("button", { name: "Keep photo for adding" });
+    await expect(keep).toBeEnabled();
+    await keep.click();
+    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await expect(page.getByTestId("scan-photo-result")).toHaveAttribute("data-state", "sent", SLOW);
+    expect(await contributions(user)).toHaveLength(1);
+  });
+
+  test("skipping is one tap, before or after choosing photos: nothing is asked of the server for it, nothing is sent", async ({
+    page,
+  }) => {
+    const { email } = await arrive(page, "inviteskip");
+    const user = await userOf(email);
+    const m = marker();
+    await scanLabel(page, label({ producer: `Domaine Skip ${m}`, wine_name: "Een" }));
+    let uploads = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/bottle-photos")) uploads += 1;
+    });
+    // photos kept, then thought better of: one tap, and they are not sent
+    await keepPhotos(page, 2);
+    await invite(page).getByRole("button", { name: "Don’t send" }).click();
+    await expect(invite(page)).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await expect(page.getByText(/1 bottle of Domaine Skip/)).toBeVisible(SLOW);
+    await expect(page.getByTestId("scan-photo-result")).toHaveCount(0);
+    expect(uploads).toBe(0);
+    expect(await contributions(user)).toEqual([]);
   });
 
   test("an upload that fails leaves the bottle added; trying again sends it once", async ({

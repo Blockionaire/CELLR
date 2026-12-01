@@ -67,7 +67,9 @@ import type {
   StorageRow,
   TastingRow,
 } from "./types";
+import { createHash } from "node:crypto";
 import { runImport } from "./import-run";
+import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 
 /** How many times a add retries when two people grab the same free spot at the same moment. */
 const PLACEMENT_ATTEMPTS = 3;
@@ -422,8 +424,14 @@ export function createCellarService(
     reservations,
     drinkWindows,
     bottleArt,
+    addOnce,
   }: {
     userId: string;
+    /**
+     * Adds bottles once per `idempotencyKey` (Scanner 2.0). Missing, or its database step not taken = a key is
+     * ignored and bottles are added the plain way, as before.
+     */
+    addOnce?: BottleAddOnce;
     now?: () => Date;
     /** Bottles kept for an occasion, so a suggestion can say so. Missing or failing = nothing is reserved. */
     reservations?: () => Promise<{
@@ -1074,6 +1082,29 @@ export function createCellarService(
         throw new DomainError("NOT_FOUND", "We couldn't find that photo.");
       const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
 
+      const answered = (answer: BottleAddAnswer, replayed: boolean): AddBottlesResult => ({
+        wine,
+        vintageId,
+        year: input.year,
+        bottleIds: answer.bottleIds,
+        placed: answer.placed,
+        unplaced: answer.unplaced,
+        placeLabel: unit?.label ?? null,
+        ...(first ? { firstSlot: answer.firstSlot } : {}),
+        ...(replayed ? { replayed: true } : {}),
+      });
+      // A request with a key is done once. A repeat is recognised BEFORE spots are worked out: the spot the first
+      // try took is no longer free, and must not turn the retry into "that spot was just taken".
+      const once = addOnce && input.idempotencyKey ? { key: input.idempotencyKey } : null;
+      const requestHash = once ? addRequestHash(input) : "";
+      if (once && addOnce) {
+        const prior = await addOnce.lookup(householdId, once.key);
+        if (prior) {
+          if (prior.hash !== requestHash) throw new DomainError("VALIDATION");
+          return answered(prior.answer, true);
+        }
+      }
+
       for (let attempt = 1; ; attempt++) {
         const slots = unit
           ? slotsFor(
@@ -1102,7 +1133,21 @@ export function createCellarService(
           };
         });
         try {
-          const bottleIds = await repo.insertBottles(householdId, rows);
+          let bottleIds: string[] | null = null;
+          if (once && addOnce) {
+            const outcome = await addOnce.insert(householdId, once.key, requestHash, rows, {
+              placed: slots.length,
+              unplaced: input.quantity - slots.length,
+              firstSlot: first ? (slots[0] ?? null) : null,
+            });
+            // The same key arrived twice at once and the other request won: its answer, and none of what follows
+            // (the learning steps below ran with the request that added the bottles).
+            if (outcome?.status === "replayed") return answered(outcome.answer, true);
+            if (outcome?.status === "mismatch") throw new DomainError("VALIDATION");
+            // null: the database step is not taken yet, so the key cannot be kept; add the plain way.
+            bottleIds = outcome?.answer.bottleIds ?? null;
+          }
+          bottleIds ??= await repo.insertBottles(householdId, rows);
           // The person confirmed this wine by adding it: catalogue learning may count it (the database decides
           // whether it is switched on and allowed). It never costs an AI call, and never stops the bottles.
           // First what they did with a scan's proposal (kept, corrected, another wine), then the confirmation itself.
@@ -1136,6 +1181,26 @@ export function createCellarService(
       }
     },
   };
+}
+
+/**
+ * What an "add" asks for, as one fixed string hashed (SHA-256): kept with its idempotency key so the same key can
+ * only ever answer the same request. Only the hash is stored, never the fields.
+ */
+export function addRequestHash(input: AddBottles): string {
+  const asked = [
+    input.wineId,
+    input.year,
+    input.quantity,
+    input.locationId,
+    input.slot ? [input.slot.row, input.slot.col] : null,
+    input.priceCents,
+    input.purchasedAt,
+    input.purchasedFrom ?? null,
+    input.formatMl,
+    input.imageId ?? null,
+  ];
+  return createHash("sha256").update(JSON.stringify(asked)).digest("hex");
 }
 
 export type CellarService = ReturnType<typeof createCellarService>;

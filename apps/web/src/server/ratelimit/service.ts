@@ -35,6 +35,16 @@ export const LIMITS = {
   catalogSearch: { bucket: "catalog_search", limit: 600, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimit>;
 
+/**
+ * The scan budget for a plan's allowance (Scanner 2.0): the same `scans` bucket as always, so readings made before
+ * and after a plan or a setting changes count against one window. With the default allowance this is `LIMITS.scans`.
+ */
+export const scanLimitOf = (allowance: { limit: number; windowSeconds: number }): RateLimit => ({
+  bucket: LIMITS.scans.bucket,
+  limit: allowance.limit,
+  windowSeconds: allowance.windowSeconds,
+});
+
 export function createRateLimiter(repo: RateLimitRepository) {
   return {
     /** Counts this call, or throws RATE_LIMITED (retryable) when the budget is spent. */

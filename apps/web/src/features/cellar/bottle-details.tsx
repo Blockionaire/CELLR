@@ -51,8 +51,24 @@ interface BottleDetailsProps {
   initialYear?: number | null | undefined;
   /** A label photo already kept (from a scan): the new bottles are given it. */
   imageId?: string | undefined;
-  /** How many to start with (a scan of "the same wine, several bottles" starts at 2). */
+  /** How many to start with (a photo of a batch that stands for several bottles starts at that number). */
   initialQuantity?: number | undefined;
+  /** Hears the quantity as it is changed (a batch keeps it with its photo). */
+  onQuantityChange?: ((quantity: number) => void) | undefined;
+  /** What the "Add" button says instead of "Add N bottles" (a batch says "Confirm & next"). */
+  submitLabel?: ((quantity: number) => string) | undefined;
+  /**
+   * The "Add" button stays in reach at the bottom of the screen while the form is scrolled (the scan's review is a
+   * long screen on a phone); what went wrong is said right above it.
+   */
+  stickySubmit?: boolean | undefined;
+  /**
+   * One key for this add, sent with every try: a save whose answer was lost, sent again, gives the first result
+   * instead of the bottles twice (Scanner 2.0; the server ignores it until its database step is taken).
+   */
+  idempotencyKey?: string | undefined;
+  /** False: the wine's AI profile is not written by itself after the add (a wine of a batch; see `useAddBottles`). */
+  autoProfile?: boolean | undefined;
   /** A line beside the quantity, saying what it means here. */
   quantityHint?: string | undefined;
   /** Something to offer under the "Add" button (a scan offers "save to wishlist instead"). */
@@ -110,6 +126,11 @@ export function BottleDetails({
   imageId,
   initialQuantity = 1,
   quantityHint,
+  onQuantityChange,
+  submitLabel,
+  stickySubmit = false,
+  idempotencyKey,
+  autoProfile = true,
   footer,
   beforeSubmit,
   savedHref = "/cellar",
@@ -130,13 +151,17 @@ export function BottleDetails({
   const te = useTranslations();
   const locale = useLocale();
   const storage = useStorage();
-  const add = useAddBottles();
+  const add = useAddBottles({ profile: autoProfile });
 
   const [yearText, setYearText] = useState(
     typeof initialYear === "number" ? String(initialYear) : "",
   );
   const [nv, setNv] = useState(initialYear === null);
-  const [quantity, setQuantity] = useState(initialQuantity);
+  const [quantity, setQuantityState] = useState(initialQuantity);
+  const setQuantity = (next: number) => {
+    setQuantityState(next);
+    onQuantityChange?.(next);
+  };
   // One save at a time: a double tap (or Enter twice) never adds the bottles twice.
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -241,6 +266,7 @@ export function BottleDetails({
       purchasedFrom: extras.acquiredHow === "gift" ? null : shop,
       ...(imageId ? { imageId } : {}),
       ...(slot ? { slot } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
     });
     if (!parsed.success) return setError(checkMessage(parsed.error.issues, te));
     const extrasParsed = BottleExtrasSchema.safeParse(draftToInput(extras));
@@ -523,40 +549,51 @@ export function BottleDetails({
         </section>
 
         {beforeSubmit}
-        {error && (
-          <p role="alert" className="text-small text-danger" data-testid="add-error">
-            {error}
-          </p>
-        )}
-        {savedAfterAll ? (
-          <div className="flex flex-col gap-3" data-testid="add-saved-after-all">
-            <p role="status" className="text-small text-ink">
-              {tq("checkedSaved")}
+        <div
+          className={cn(
+            "flex flex-col gap-3",
+            // Above the tab bar on a phone, at the foot of the window on a desktop; a soft fade keeps what scrolls
+            // under it readable. Sticky only while the form is on screen, so it never covers what follows.
+            stickySubmit &&
+              "sticky bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom)+0.5rem)] z-10 -mx-4 bg-gradient-to-t from-canvas from-70% to-transparent px-4 pb-2 pt-5 lg:bottom-3",
+          )}
+          data-testid="add-actions"
+        >
+          {error && (
+            <p role="alert" className="text-small text-danger" data-testid="add-error">
+              {error}
             </p>
-            <Link
-              href={savedHref}
-              className={buttonStyles({ size: "lg", block: true })}
-              data-testid="add-saved-after-all-link"
+          )}
+          {savedAfterAll ? (
+            <div className="flex flex-col gap-3" data-testid="add-saved-after-all">
+              <p role="status" className="text-small text-ink">
+                {tq("checkedSaved")}
+              </p>
+              <Link
+                href={savedHref}
+                className={buttonStyles({ size: "lg", block: true })}
+                data-testid="add-saved-after-all-link"
+              >
+                {savedLabel ?? t("seeCellar")}
+              </Link>
+            </div>
+          ) : unsure ? (
+            <Button
+              type="button"
+              size="lg"
+              block
+              loading={checking}
+              onClick={() => void checkSpot()}
+              data-testid="add-check-spot"
             >
-              {savedLabel ?? t("seeCellar")}
-            </Link>
-          </div>
-        ) : unsure ? (
-          <Button
-            type="button"
-            size="lg"
-            block
-            loading={checking}
-            onClick={() => void checkSpot()}
-            data-testid="add-check-spot"
-          >
-            {tq("check")}
-          </Button>
-        ) : (
-          <Button type="submit" size="lg" block loading={busy || add.isPending}>
-            {t("submit", { count: quantity })}
-          </Button>
-        )}
+              {tq("check")}
+            </Button>
+          ) : (
+            <Button type="submit" size="lg" block loading={busy || add.isPending}>
+              {submitLabel ? submitLabel(quantity) : t("submit", { count: quantity })}
+            </Button>
+          )}
+        </div>
         {footer}
       </form>
 

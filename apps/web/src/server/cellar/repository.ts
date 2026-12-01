@@ -1301,3 +1301,125 @@ export function createCellarRepository(db: Db): CellarRepository {
     },
   };
 }
+
+// ---- Adding bottles exactly once (Scanner 2.0, migration 20261210000060) ------------------------------------
+
+/** What is kept with a key: which bottles the first request added and how many of them got a spot. Numbers and ids. */
+export interface BottleAddAnswer {
+  bottleIds: string[];
+  placed: number;
+  unplaced: number;
+  /** The spot the first bottle took, when an exact spot was asked for and given. */
+  firstSlot: { row: number; col: number } | null;
+}
+
+export type BottleAddOutcome =
+  | { status: "added" | "replayed"; answer: BottleAddAnswer }
+  /** The key was used before for another request: nothing was added. */
+  | { status: "mismatch" };
+
+/**
+ * Adds bottles once per key. Both calls answer NULL when the database step has not been taken (the function does not
+ * exist): the service then adds the plain way, as before.
+ */
+export interface BottleAddOnce {
+  /** What an earlier request with this key was answered, with the hash of what it asked; null when not known. */
+  lookup(
+    householdId: string,
+    key: string,
+  ): Promise<{ hash: string; answer: BottleAddAnswer } | null>;
+  /**
+   * Claims the key, inserts the rows and keeps the answer, in one transaction, as the signed-in person. A spot
+   * that was just taken throws CONFLICT exactly as `insertBottles` does, and leaves the key free.
+   */
+  insert(
+    householdId: string,
+    key: string,
+    requestHash: string,
+    rows: NewBottle[],
+    placement: Omit<BottleAddAnswer, "bottleIds">,
+  ): Promise<BottleAddOutcome | null>;
+}
+
+const missingFunction = (error: { code?: string }) =>
+  error.code === "PGRST202" || error.code === "42883";
+
+const whole = (value: unknown): number | null =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+
+/** Reads a stored answer; one that is not shaped as expected is treated as unknown, never guessed at. */
+function answerOf(raw: unknown): BottleAddAnswer | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const placed = whole(r.placed);
+  const unplaced = whole(r.unplaced);
+  if (!Array.isArray(r.bottleIds) || !r.bottleIds.every((id) => typeof id === "string"))
+    return null;
+  if (placed === null || unplaced === null) return null;
+  const row = whole(r.firstRow);
+  const col = whole(r.firstCol);
+  return {
+    bottleIds: r.bottleIds as string[],
+    placed,
+    unplaced,
+    firstSlot: row !== null && col !== null && row >= 1 && col >= 1 ? { row, col } : null,
+  };
+}
+
+/** Run as the signed-in person: the database function inserts under their own row-level security. */
+export function createBottleAddOnce(db: Db): BottleAddOnce {
+  return {
+    async lookup(householdId, key) {
+      const { data, error } = await db.rpc("bottle_add_lookup", {
+        p_household: householdId,
+        p_key: key,
+      });
+      if (error) {
+        if (missingFunction(error)) return null;
+        throw mapDbError(error);
+      }
+      const row = data as { hash?: unknown; result?: unknown } | null;
+      const answer = answerOf(row?.result);
+      return row && typeof row.hash === "string" && answer ? { hash: row.hash, answer } : null;
+    },
+
+    async insert(householdId, key, requestHash, rows, placement) {
+      const { data, error } = await db.rpc("add_bottles_once", {
+        p_household: householdId,
+        p_key: key,
+        p_request_hash: requestHash,
+        p_rows: rows.map((r) => ({
+          vintage_id: r.vintageId,
+          format_ml: r.formatMl,
+          location_id: r.locationId,
+          loc_row: r.row,
+          loc_col: r.col,
+          purchase_price_cents: r.priceCents,
+          currency: r.currency,
+          purchased_at: r.purchasedAt,
+          purchased_from: r.purchasedFrom ?? null,
+          notes: r.notes ?? null,
+          front_image_id: r.frontImageId ?? null,
+        })),
+        // numbers only: the database refuses anything else in here
+        p_summary: {
+          placed: placement.placed,
+          unplaced: placement.unplaced,
+          ...(placement.firstSlot
+            ? { firstRow: placement.firstSlot.row, firstCol: placement.firstSlot.col }
+            : {}),
+        },
+      });
+      if (error) {
+        if (missingFunction(error)) return null;
+        throw mapDbError(error);
+      }
+      const row = data as { status?: unknown; result?: unknown } | null;
+      if (row?.status === "mismatch") return { status: "mismatch" };
+      const answer = answerOf(row?.result);
+      if ((row?.status !== "added" && row?.status !== "replayed") || !answer)
+        throw new DomainError("INTERNAL");
+      return { status: row.status, answer };
+    },
+  };
+}

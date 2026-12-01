@@ -12,6 +12,7 @@ import { placementAccessIn, type PlacementAccess } from "@/lib/smart-cellar-plac
 import { cellarGalleryOpenIn } from "@/lib/cellar-gallery-gate";
 import { smartCellarAccessIn, type SmartCellarAccess } from "@/lib/smart-cellar-gate";
 import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
+import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, isDevelopment, type PublicEnv } from "@/lib/public-env";
 import { logWarn } from "./log";
@@ -260,4 +261,13 @@ export function getHealthEnv(): HealthEnv {
           }
         : null,
   };
+}
+
+/**
+ * Who may scan a batch here, and the scan allowance per plan (CELLR_BULK_SCAN: open | premium;
+ * CELLR_BULK_SCAN_INTRO_BATCHES; CELLR_SCAN_ALLOWANCE_FREE / CELLR_SCAN_ALLOWANCE_PREMIUM). Unset changes nothing:
+ * batch scanning open to everyone, 40 readings an hour. The rule and its reasons: lib/scan-bulk-gate.ts.
+ */
+export function getScanGate(): ScanGate {
+  return scanGateIn(process.env);
 }

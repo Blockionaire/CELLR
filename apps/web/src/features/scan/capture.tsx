@@ -1,0 +1,422 @@
+"use client";
+
+import { AnimatePresence, motion } from "motion/react";
+import { useTranslations } from "next-intl";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { CatalogScanNote } from "@/features/account/catalog-section";
+import { LabelImage } from "@/features/cellar/label-image";
+import { Button } from "@/ui/button";
+import { cn } from "@/ui/cn";
+import { CheckIcon } from "@/ui/icons";
+import { spring } from "@/ui/motion";
+import type { Camera } from "./camera";
+import { ModeBar, type ScanMode } from "./modes";
+import { bucketOf, type QueueItem } from "./queue";
+
+/** Four gold corner brackets: the frame a label should fill. Decorative. */
+export function FramingGuide({ className }: { className?: string }) {
+  const corner = "absolute size-9 border-hero-gold";
+  return (
+    <span aria-hidden="true" className={cn("pointer-events-none absolute", className)}>
+      <span
+        className={cn(corner, "left-0 top-0 rounded-tl-[28px] border-l-[3px] border-t-[3px]")}
+      />
+      <span
+        className={cn(corner, "right-0 top-0 rounded-tr-[28px] border-r-[3px] border-t-[3px]")}
+      />
+      <span
+        className={cn(corner, "bottom-0 left-0 rounded-bl-[28px] border-b-[3px] border-l-[3px]")}
+      />
+      <span
+        className={cn(corner, "bottom-0 right-0 rounded-br-[28px] border-b-[3px] border-r-[3px]")}
+      />
+    </span>
+  );
+}
+
+/** What the capture screen needs of a Bulk Scan batch: its photos so far, and the way on to the workspace. */
+export interface CaptureBatch {
+  items: readonly QueueItem[];
+  limit: number;
+  /** "Done capturing": opens the batch workspace. */
+  onReview: () => void;
+  /** A photo in the tray was tapped (to look at it, take it out or take it again). */
+  onOpen: (item: QueueItem) => void;
+}
+
+/**
+ * The scanner as it opens: the viewfinder, the shutter in the thumb zone, and nothing in between. The mode switch
+ * sits beside the title; in Bulk Scan the photos taken so far ride along in a small tray over the viewfinder's
+ * foot, with a counter and the way on to the batch, so the camera never has to be left between two labels.
+ */
+export function Capture({
+  camera,
+  error,
+  retry,
+  mode,
+  onMode,
+  locked,
+  onLocked,
+  onFiles,
+  batch,
+  notice,
+}: {
+  camera: Camera;
+  error: string | null;
+  retry: File | null;
+  mode: ScanMode;
+  onMode: (mode: ScanMode) => void;
+  /** Modes this household may not use yet, and what to do when one is chosen anyway. */
+  locked?: readonly ScanMode[];
+  onLocked?: (mode: ScanMode) => void;
+  onFiles: (files: File[]) => void;
+  /** The batch so far, in Bulk Scan. */
+  batch?: CaptureBatch | undefined;
+  /** A line above the viewfinder (an unfinished batch to go back to, being offline). */
+  notice?: ReactNode;
+}) {
+  const t = useTranslations("scan");
+  const { attach, state: cameraState, capture, start, retry: retryCamera } = camera;
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const libraryInput = useRef<HTMLInputElement>(null);
+  const [flash, setFlash] = useState(0);
+  const live = cameraState === "live";
+  const bulk = mode === "batch";
+  const count = batch?.items.length ?? 0;
+  const full = !!batch && count >= batch.limit;
+
+  const pick = (multiple: boolean) => (event: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = ""; // choosing the same file again must work
+    if (files.length > 0) onFiles(multiple ? files : files.slice(0, 1));
+  };
+
+  async function shoot() {
+    // Without the live picture (not asked for, refused, none) the phone's own camera takes the photo.
+    if (!live) return cameraInput.current?.click();
+    const file = await capture();
+    if (!file) return cameraInput.current?.click();
+    navigator.vibrate?.(12);
+    setFlash((n) => n + 1);
+    onFiles([file]);
+  }
+
+  const status =
+    cameraState === "idle"
+      ? t("camera.idle")
+      : cameraState === "starting"
+        ? t("camera.starting")
+        : cameraState === "denied"
+          ? t("camera.denied")
+          : cameraState === "unavailable"
+            ? t("camera.unavailable")
+            : cameraState === "error"
+              ? t("camera.error")
+              : null;
+
+  return (
+    // One screen tall, whatever the phone: the shutter always sits in the thumb zone, above the tab bar.
+    <div
+      data-testid="capture"
+      data-mode={mode}
+      className="flex h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-var(--nav-height)-3rem)] min-h-[27rem] flex-col gap-3 lg:h-[min(80dvh,52rem)]"
+    >
+      {/* The phone's own camera and the photo library, opened by the buttons below. */}
+      <input
+        ref={cameraInput}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={pick(false)}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
+      />
+      <input
+        ref={libraryInput}
+        type="file"
+        accept="image/*"
+        multiple={bulk}
+        onChange={pick(bulk)}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
+      />
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="min-w-0 font-display text-[1.75rem] leading-none">{t("title")}</h1>
+        <ModeBar
+          value={mode}
+          onChange={onMode}
+          {...(locked ? { locked } : {})}
+          {...(onLocked ? { onLocked } : {})}
+        />
+      </div>
+      {notice}
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-card bg-raised p-3 ring-1 ring-hairline"
+        >
+          <p className="text-small text-ink">{error}</p>
+          {retry && (
+            <Button size="sm" onClick={() => onFiles([retry])}>
+              {t("tryAgain")}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {/* The viewfinder fills what is left; the controls float in its lower edge. */}
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-[28px] bg-hero text-hero-ink shadow-raised">
+        <video
+          ref={attach}
+          playsInline
+          muted
+          autoPlay
+          aria-label={t("camera.preview")}
+          data-state={cameraState}
+          className={cn(
+            "absolute inset-0 size-full object-cover transition-opacity duration-300",
+            live ? "opacity-100" : "opacity-0",
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/60"
+        />
+        <FramingGuide
+          className={cn(
+            "inset-x-[14%] top-[16%] rounded-[28px] ring-1 ring-white/15",
+            bulk && count > 0 ? "bottom-[38%]" : "bottom-[28%]",
+          )}
+        />
+        <div className="absolute inset-x-4 top-3 flex items-start justify-center gap-3">
+          <p className="min-w-0 text-balance text-center text-small text-hero-ink/90">
+            {bulk ? t("bulk.captureHint") : t("tips")}
+          </p>
+        </div>
+        {status && (
+          <div
+            role="status"
+            className="absolute inset-x-8 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3 text-center"
+          >
+            <p className="text-body text-hero-ink">{status}</p>
+            {cameraState === "idle" && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={start}
+                className="bg-white/15 text-hero-ink hover:bg-white/25"
+              >
+                {t("camera.start")}
+              </Button>
+            )}
+            {(cameraState === "denied" || cameraState === "error") && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={retryCamera}
+                className="bg-white/15 text-hero-ink hover:bg-white/25"
+              >
+                {t("camera.retry")}
+              </Button>
+            )}
+          </div>
+        )}
+        {flash > 0 && (
+          <span
+            key={flash}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-white opacity-0 motion-safe:animate-[shutter_220ms_ease-out]"
+          />
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3 pb-5 pt-3">
+          {batch && count > 0 && <CaptureTray batch={batch} />}
+          <div className="grid grid-cols-3 items-center px-5">
+            <button
+              type="button"
+              onClick={() => libraryInput.current?.click()}
+              disabled={full}
+              className="grid size-12 place-items-center justify-self-start rounded-full bg-white/15 text-hero-ink backdrop-blur-md transition-transform duration-150 ease-cellr active:scale-95 disabled:opacity-40"
+            >
+              <PhotosIcon />
+              <span className="sr-only">{bulk ? t("series.choosePhotos") : t("choosePhoto")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void shoot()}
+              disabled={full}
+              aria-label={t("takePhoto")}
+              data-testid="shutter"
+              className="grid size-[4.75rem] place-items-center justify-self-center rounded-full ring-[3px] ring-white/85 transition-transform duration-150 ease-cellr active:scale-95 disabled:opacity-40"
+            >
+              <span className="block size-[3.9rem] rounded-full bg-hero-ink shadow-raised" />
+            </button>
+            {batch && count > 0 ? (
+              <button
+                type="button"
+                onClick={batch.onReview}
+                data-testid="capture-review"
+                className="flex h-12 items-center gap-1.5 justify-self-end rounded-full bg-hero-ink pl-4 pr-3 text-small font-semibold text-accent shadow-raised transition-transform duration-150 ease-cellr active:scale-95 dark:text-canvas"
+              >
+                {t("bulk.review")}
+                <span
+                  key={count}
+                  aria-hidden="true"
+                  className="pop-in grid min-w-6 place-items-center rounded-full bg-accent px-1.5 py-0.5 text-caption text-accent-ink tnum"
+                >
+                  {count}
+                </span>
+                <span className="sr-only">{t("bulk.reviewCount", { count })}</span>
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
+        </div>
+      </div>
+      {full ? (
+        <p role="status" className="text-center text-caption text-ink-2">
+          {t("bulk.full", { limit: batch.limit })}
+        </p>
+      ) : (
+        <p className="text-center text-caption text-ink-3">{t("privacy")}</p>
+      )}
+      <CatalogScanNote />
+    </div>
+  );
+}
+
+/**
+ * The photos of the batch so far, in a row over the viewfinder's foot: the newest slides in at the end, each shows
+ * how far it is (being read, ready, to check, not read), and a tap opens it to take it out or take it again.
+ */
+function CaptureTray({ batch }: { batch: CaptureBatch }) {
+  const t = useTranslations("scan");
+  const row = useRef<HTMLUListElement>(null);
+  const count = batch.items.length;
+  // The newest photo is always in view: the row follows it.
+  useEffect(() => {
+    const el = row.current;
+    if (el) el.scrollTo({ left: el.scrollWidth, behavior: "auto" });
+  }, [count]);
+  return (
+    <div className="flex items-center gap-2 pl-5" data-testid="capture-tray">
+      <p
+        className="shrink-0 rounded-full bg-black/35 px-2.5 py-1 text-caption font-semibold text-hero-ink backdrop-blur-md tnum"
+        aria-live="polite"
+        data-testid="capture-count"
+      >
+        <span aria-hidden="true">
+          {count}/{batch.limit}
+        </span>
+        <span className="sr-only">{t("bulk.counter", { count, limit: batch.limit })}</span>
+      </p>
+      <ul
+        ref={row}
+        aria-label={t("bulk.trayLabel")}
+        className="scrollbar-none flex min-w-0 flex-1 gap-2 overflow-x-auto py-1 pr-5"
+      >
+        <AnimatePresence initial={false}>
+          {batch.items.map((item) => (
+            <motion.li
+              key={item.id}
+              layout
+              initial={{ opacity: 0, scale: 0.5, y: -18 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.6 }}
+              transition={spring.snap}
+              className="shrink-0"
+              data-status={item.status}
+            >
+              <button
+                type="button"
+                onClick={() => batch.onOpen(item)}
+                aria-label={t("bulk.trayItem", { n: item.n, state: t(`bulk.dot.${dotOf(item)}`) })}
+                className="relative block size-12 rounded-[12px] ring-1 ring-white/40 transition-transform duration-150 ease-cellr active:scale-95"
+              >
+                <TrayThumb item={item} />
+                <TrayDot item={item} />
+              </button>
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+    </div>
+  );
+}
+
+type Dot = "reading" | "ready" | "attention" | "failed" | "added" | "out";
+const dotOf = (item: QueueItem): Dot => {
+  if (item.status === "failed") return "failed";
+  const bucket = bucketOf(item);
+  return bucket === "processing"
+    ? "reading"
+    : bucket === "added"
+      ? "added"
+      : bucket === "skipped"
+        ? "out"
+        : bucket === "attention"
+          ? "attention"
+          : "ready";
+};
+
+function TrayThumb({ item }: { item: QueueItem }) {
+  const className = cn(
+    "size-12 rounded-[12px] object-cover",
+    dotOf(item) === "out" && "opacity-40",
+  );
+  if (item.preview)
+    // eslint-disable-next-line @next/next/no-img-element -- a local preview of a photo just taken
+    return <img src={item.preview} alt="" className={className} />;
+  if (item.result)
+    return <LabelImage image={item.result.image} size="thumb" className={className} />;
+  return <span aria-hidden="true" className={cn(className, "block bg-white/15")} />;
+}
+
+/** How far the photo is, as a small mark on its corner (said in words on the button itself). */
+function TrayDot({ item }: { item: QueueItem }) {
+  const dot = dotOf(item);
+  if (dot === "out") return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "absolute -right-1 -top-1 grid size-[1.125rem] place-items-center rounded-full ring-2 ring-black/30",
+        dot === "reading" && "bg-white/85",
+        (dot === "ready" || dot === "added") && "bg-hero-gold text-black",
+        dot === "attention" && "bg-hero-ink text-accent",
+        dot === "failed" && "bg-danger text-white",
+      )}
+    >
+      {dot === "reading" && (
+        <span className="size-2.5 animate-spin rounded-full border-[1.5px] border-black/60 border-t-transparent motion-reduce:animate-none" />
+      )}
+      {(dot === "ready" || dot === "added") && <CheckIcon size={11} />}
+      {(dot === "attention" || dot === "failed") && (
+        <span className="text-[0.65rem] font-bold leading-none">!</span>
+      )}
+    </span>
+  );
+}
+
+function PhotosIcon() {
+  return (
+    <svg
+      width={22}
+      height={22}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <circle cx="9" cy="10" r="1.75" />
+      <path d="m21 16-5.5-5.5L6 20" />
+    </svg>
+  );
+}

@@ -12,11 +12,25 @@ import { readLabelText } from "./ocr";
  * Sends a label photo to be kept and read. The phone shrinks it first (and drops the location the camera
  * wrote into it); the answer says what wine it is, or that it could not be read: the photo is kept either way.
  */
+export interface ScanInput {
+  file: Blob;
+  /** The Bulk Scan session this photo belongs to (null: a single scan, or a batch the server does not track). */
+  sessionId: string | null;
+  /** This photo's own id within the batch (stable across retries); null outside a session. */
+  sessionItem?: string | null;
+}
+
 export function useScan() {
   return useMutation({
-    mutationFn: async (file: Blob) => {
+    mutationFn: async (input: Blob | ScanInput) => {
+      const { file, sessionId, sessionItem } =
+        input instanceof Blob ? { file: input, sessionId: null, sessionItem: null } : input;
       const prepared = await preparePhoto(file);
       const form = photoForm(prepared);
+      // A photo of a Bulk Scan session says so: the server counts it against the batch (and its limit of 20).
+      if (sessionId) form.set("sessionId", sessionId);
+      // …and which photo of it this is, so reading the same photo again is not counted as another photo.
+      if (sessionId && sessionItem) form.set("sessionItem", sessionItem);
       // The label's printed text, read on the phone within a short budget, from the already shrunk photo: the server
       // may then recognise a known catalogue wine without the vision model. Not tried, not ready or nothing read:
       // the photo is sent as before.

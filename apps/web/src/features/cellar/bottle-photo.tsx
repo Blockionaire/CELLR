@@ -3,24 +3,44 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BOTTLE_PHOTO_MAX,
   contributionView,
   ERROR_MESSAGES,
   type BottlePhotoResult,
   type ContributionState,
 } from "@cellr/domain";
+import { BottleGuide, BottleOutline } from "@/features/scan/bottle-guide";
+import { inspectPhoto, mainIssue, type QualityIssue } from "@/features/scan/photo-quality";
+import {
+  bySlot,
+  canFill,
+  duplicateOf,
+  fingerprint,
+  inRoleOrder,
+  nextRole,
+  PHOTO_ROLES,
+  place,
+  sendable,
+  type PhotoRole,
+} from "@/features/scan/photo-slots";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { preparePhoto, UnreadablePhotoError } from "@/lib/photo";
 import { Button } from "@/ui/button";
+import { cn } from "@/ui/cn";
 import { FileButton } from "@/ui/file-button";
 import { Sheet } from "@/ui/sheet";
 
-/** A photo chosen, with its local preview address (released when it goes). */
+/**
+ * A photo chosen, with its local preview address (released when it goes), the place it has in the contribution
+ * (front, back or extra view) and a fingerprint of its bytes (so the same file is not chosen twice). The last two
+ * are set by `PhotoPicker`; neither is sent.
+ */
 export interface PickedPhoto {
   file: File;
   url: string;
+  role?: PhotoRole;
+  hash?: string;
 }
 type Picked = PickedPhoto;
 
@@ -41,7 +61,8 @@ export function useContributionStatus(wineId: string) {
 }
 
 /**
- * Sends one contribution of 1 to 3 bottle photos with the explicit yes. Afterwards (sent, or refused because one was
+ * Sends one contribution of 1 to 3 bottle photos with the explicit yes, in the order given: the server numbers them
+ * as they arrive and keeps no role, so the caller sends the front first (`inRoleOrder`). Afterwards (sent, or refused because one was
  * already sent) my points and every contribution status are read again, and Home's invitation with them.
  */
 export function useSendBottlePhoto() {
@@ -113,10 +134,12 @@ export function BottlePhotoSheet({
   };
 
   async function submit() {
-    if (picked.length === 0 || !consent || send.isPending) return;
+    if (!sendable(picked) || !consent || send.isPending) return;
     setError(null);
     try {
-      setDone(await send.mutateAsync({ vintageId, files: picked.map((p) => p.file) }));
+      // front, back, extra: the order is all the server keeps of a photo's role
+      const files = inRoleOrder(picked).map((p) => p.file);
+      setDone(await send.mutateAsync({ vintageId, files }));
       onSent?.();
       drop(picked);
       setPicked([]);
@@ -141,7 +164,7 @@ export function BottlePhotoSheet({
         >
           <span
             aria-hidden="true"
-            className="grid size-14 place-items-center rounded-full bg-accent text-accent-ink font-display text-headline"
+            className="grid size-14 place-items-center rounded-full bg-accent font-display text-headline text-accent-ink motion-safe:animate-[pop-in_520ms_var(--ease-spring)_both]"
           >
             ✓
           </span>
@@ -178,7 +201,7 @@ export function BottlePhotoSheet({
           )}
           <Button
             block
-            disabled={picked.length === 0 || !consent}
+            disabled={!sendable(picked) || !consent}
             loading={send.isPending}
             onClick={() => void submit()}
           >
@@ -304,9 +327,68 @@ export function BottlePhotoOffer({
   );
 }
 
+/** The words of each place: its name, the button that fills it, and the one line under that button. */
+const SLOT = {
+  front: { label: "slotFront", choose: "chooseFront", hint: "hintFront" },
+  back: { label: "slotBack", choose: "chooseBack", hint: "hintBack" },
+  extra: { label: "slotExtra", choose: "chooseExtra", hint: "hintExtra" },
+} as const satisfies Record<PhotoRole, unknown>;
+
+/** Once the browser has nothing better to do (the preview is on screen by then), or shortly after where it cannot say. */
+function whenIdle(work: () => void) {
+  if (typeof requestIdleCallback === "function") requestIdleCallback(work, { timeout: 1500 });
+  else setTimeout(work, 200);
+}
+
 /**
- * What choosing bottle photos is made of, wherever it happens: what makes a good photo, the photos chosen (each with a
- * local preview and a way to remove it), up to three, and the explicit yes. Nothing is sent from here.
+ * The advice for each chosen photo, by its preview address: looked at once per photo, one photo at a time (a phone
+ * photo is large while it is open), after the preview is shown. No advice where the photo cannot be looked at.
+ */
+function usePhotoAdvice(picked: PickedPhoto[]) {
+  const [advice, setAdvice] = useState<Record<string, QualityIssue | null>>({});
+  const started = useRef(new Set<string>());
+  const line = useRef<Promise<void>>(Promise.resolve());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    for (const photo of picked) {
+      if (started.current.has(photo.url)) continue;
+      started.current.add(photo.url);
+      line.current = line.current.then(
+        () =>
+          new Promise<void>((next) =>
+            whenIdle(() => {
+              if (!mounted.current) return next();
+              void inspectPhoto(photo.file)
+                .then((quality) => {
+                  if (mounted.current)
+                    setAdvice((known) => ({ ...known, [photo.url]: mainIssue(quality) }));
+                })
+                .finally(next);
+            }),
+          ),
+      );
+    }
+  }, [picked]);
+  return advice;
+}
+
+/**
+ * What choosing bottle photos is made of, wherever it happens: how to frame the bottle (drawn, with three short
+ * tips), the three places of a contribution (front, back, extra view: front first, one is enough), each chosen photo
+ * with a local preview and a way to remove it, advice about a photo that looks dark, blurred or cut off, and the
+ * explicit yes. Nothing is sent from here.
+ *
+ * One button fills the place that is next (or the empty place the person tapped). It is a plain file input for
+ * pictures without `capture`, so a phone offers both its camera and its photo library.
+ *
+ * The same file chosen twice is refused, with the place that already holds it. Advice never refuses anything.
+ * `picked` always comes back in sending order (front, back, extra), each photo with its place.
  */
 export function PhotoPicker({
   picked,
@@ -323,54 +405,208 @@ export function PhotoPicker({
   onConsent: (yes: boolean) => void;
 }) {
   const t = useTranslations("bottlePhoto");
+  const slots = bySlot(picked);
+  // the empty place the person tapped, while it can still take a photo; otherwise the first one free
+  const [target, setTarget] = useState<PhotoRole | null>(null);
+  const active = target && canFill(picked, target) ? target : nextRole(picked);
+  /** The place that already holds the file just chosen again. */
+  const [twin, setTwin] = useState<PhotoRole | null>(null);
+  const advice = usePhotoAdvice(picked);
+  const tiles = useRef<Partial<Record<PhotoRole, HTMLButtonElement | null>>>({});
+
+  // A file is fingerprinted before it is placed, which takes a moment: by then the photos may have changed, and a
+  // second file may be waiting. So files are placed one after another, each against the photos as they are then.
+  const latest = useRef({ picked, active });
+  useEffect(() => {
+    latest.current = { picked, active };
+  }, [picked, active]);
+  const adding = useRef<Promise<void>>(Promise.resolve());
+  const add = useCallback(
+    (file: File) => {
+      adding.current = adding.current.then(async () => {
+        let hash: string | undefined;
+        try {
+          hash = await fingerprint(await file.arrayBuffer());
+        } catch {
+          // a file that cannot be read here is still offered to the server, which decides
+        }
+        const now = latest.current;
+        if (!now.active) return;
+        const same = hash ? duplicateOf(now.picked, hash) : null;
+        if (same) return setTwin(same);
+        const next = place<PickedPhoto>(
+          now.picked,
+          { file, url: URL.createObjectURL(file), ...(hash ? { hash } : {}) },
+          now.active,
+        );
+        if (!next) return;
+        latest.current = { picked: next, active: nextRole(next) };
+        setTwin(null);
+        setTarget(null);
+        onPicked(next);
+      });
+    },
+    [onPicked],
+  );
+
+  const remove = (photo: PickedPhoto & { role: PhotoRole }) => {
+    onDrop([photo]);
+    setTwin(null);
+    setTarget(null);
+    onPicked(picked.filter((x) => x.url !== photo.url));
+    // the button that was pressed is gone: focus goes to the place it left empty
+    requestAnimationFrame(() => tiles.current[photo.role]?.focus());
+  };
+
+  const advised = PHOTO_ROLES.flatMap((role) => {
+    const photo = slots[role];
+    const issue = photo ? advice[photo.url] : null;
+    return issue ? [{ role, issue }] : [];
+  });
+
   return (
     <>
-      <ul className="list-disc pl-5 text-small text-ink-2">
-        <li>{t("tipWhole")}</li>
-        <li>{t("tipLight")}</li>
-        <li>{t("tipBackground")}</li>
-        <li>{t("tipMore")}</li>
-      </ul>
-      {picked.length > 0 && (
-        <ul className="grid grid-cols-3 gap-2" data-testid="bottle-photo-previews">
-          {picked.map((p, i) => (
-            <li key={p.url} className="relative">
-              {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, not sent yet */}
-              <img
-                src={p.url}
-                alt={t("previewAlt", { n: i + 1 })}
-                className="aspect-[3/4] w-full rounded-[12px] bg-raised object-cover"
+      <BottleGuide>
+        <ul className="flex flex-col gap-1.5 text-small">
+          {[t("tipWhole"), t("tipLight"), t("tipBackground")].map((tip) => (
+            <li key={tip} className="flex gap-2">
+              <span
+                aria-hidden="true"
+                className="mt-[0.55em] size-1.5 shrink-0 rounded-full bg-hero-gold"
               />
-              <button
-                type="button"
-                aria-label={t("remove")}
-                onClick={() => {
-                  onDrop([p]);
-                  onPicked(picked.filter((x) => x !== p));
-                }}
-                className="absolute right-1 top-1 grid size-7 place-items-center rounded-full bg-canvas/90 text-small text-ink ring-1 ring-hairline"
-              >
-                ×
-              </button>
+              <span>{tip}</span>
             </li>
           ))}
         </ul>
+      </BottleGuide>
+
+      <ul
+        aria-label={t("slotsLabel")}
+        className="grid grid-cols-3 gap-2"
+        data-testid="bottle-photo-previews"
+      >
+        {PHOTO_ROLES.map((role) => {
+          const photo = slots[role];
+          const label = t(SLOT[role].label);
+          const open = canFill(picked, role);
+          const next = active === role;
+          return (
+            <li
+              key={role}
+              className="relative"
+              data-slot={role}
+              data-state={photo ? "filled" : next ? "next" : open ? "open" : "locked"}
+            >
+              {photo ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, not sent yet */}
+                  <img
+                    src={photo.url}
+                    alt={t("previewAlt", { slot: label })}
+                    className="aspect-[3/4] w-full rounded-[14px] bg-raised object-cover ring-1 ring-hairline motion-safe:animate-[pop-in_420ms_var(--ease-spring)_both]"
+                  />
+                  {advice[photo.url] && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-7 left-1 grid size-5 place-items-center rounded-full bg-canvas/90 text-caption font-semibold text-ink ring-1 ring-hairline"
+                    >
+                      !
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={t("remove", { slot: label })}
+                    onClick={() => remove(photo)}
+                    className="group absolute right-0 top-0 grid size-11 place-items-center rounded-full"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid size-7 place-items-center rounded-full bg-canvas/90 text-small text-ink ring-1 ring-hairline group-active:scale-95"
+                    >
+                      ×
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  ref={(el) => {
+                    tiles.current[role] = el;
+                  }}
+                  disabled={!open}
+                  aria-pressed={next}
+                  aria-label={t(open ? "slotEmpty" : "slotLocked", { slot: label })}
+                  onClick={() => setTarget(role)}
+                  className={cn(
+                    "grid aspect-[3/4] w-full place-items-center rounded-[14px] border border-dashed transition-colors duration-150",
+                    next
+                      ? "border-accent-fg bg-accent/5 text-accent-fg"
+                      : "border-ink-3/60 text-ink-3",
+                    !open && "opacity-50",
+                  )}
+                >
+                  <BottleOutline role={role} className="h-[62%]" />
+                </button>
+              )}
+              <p
+                aria-hidden="true"
+                className={cn(
+                  "mt-1 text-center text-caption font-medium",
+                  photo || next ? "text-ink" : "text-ink-3",
+                )}
+              >
+                {label}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+
+      {active && (
+        <div className="flex flex-col gap-1.5">
+          <FileButton
+            variant={picked.length ? "ghost" : "secondary"}
+            block
+            accept="image/*"
+            onFile={add}
+          >
+            {t(SLOT[active].choose)}
+          </FileButton>
+          <p className="text-center text-caption text-ink-3">{t(SLOT[active].hint)}</p>
+        </div>
       )}
-      {picked.length < BOTTLE_PHOTO_MAX && (
-        <FileButton
-          variant={picked.length ? "ghost" : "secondary"}
-          block
-          accept="image/*"
-          onFile={(file) => {
-            if (picked.length < BOTTLE_PHOTO_MAX)
-              onPicked([...picked, { file, url: URL.createObjectURL(file) }]);
-          }}
-        >
-          {picked.length
-            ? t("another", { count: picked.length + 1, max: BOTTLE_PHOTO_MAX })
-            : t("choose")}
-        </FileButton>
-      )}
+
+      {/* Always there, so what appears in it is read out: the refusal of a file chosen twice, and advice. */}
+      <div
+        role="status"
+        className="flex flex-col gap-1 empty:-mt-4"
+        data-testid="bottle-photo-notes"
+      >
+        {twin && (
+          <p className="text-small text-danger" data-testid="bottle-photo-duplicate">
+            {t("duplicate", { slot: twin })}
+          </p>
+        )}
+        {picked.length > 0 && !slots.front && (
+          <p className="text-small text-ink-2" data-testid="bottle-photo-front-first">
+            {t("frontFirst")}
+          </p>
+        )}
+        {advised.map(({ role, issue }) => (
+          <p
+            key={role}
+            className="text-small text-ink-2"
+            data-testid="bottle-photo-advice"
+            data-slot={role}
+            data-issue={issue}
+          >
+            <span className="font-medium text-ink">{t(SLOT[role].label)}:</span>{" "}
+            {t(`advice.${issue}`)}
+          </p>
+        ))}
+        {advised.length > 0 && <p className="text-caption text-ink-3">{t("adviceKeep")}</p>}
+      </div>
+
       <label className="flex items-start gap-3 rounded-[14px] bg-raised p-3 text-small text-ink">
         <input
           type="checkbox"

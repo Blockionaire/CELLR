@@ -1,4 +1,5 @@
 import { DomainError, IMAGE_SIDES, LABEL_TEXT_LIMITS, type ImageSide } from "@cellr/domain";
+import { z } from "zod";
 import { authed, readForm } from "@/server/http";
 import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
@@ -22,9 +23,24 @@ function labelTextOf(form: FormData) {
   };
 }
 
+/** An optional uuid field of the form: absent or empty is "not sent"; anything else that is not a uuid is refused. */
+function uuidField(form: FormData, name: string): string | null {
+  const value = form.get(name);
+  if (value === null || value === "") return null;
+  const parsed = z.uuid().safeParse(value);
+  if (!parsed.success) throw new DomainError("VALIDATION");
+  return parsed.data;
+}
+
 /**
- * POST multipart { photo, thumb?, side?, blurColor?, labelText?, labelTextMs? } → keeps the photo, reads the label, and says what wine it
+ * POST multipart { photo, thumb?, side?, blurColor?, labelText?, labelTextMs?, sessionId?, sessionItem? } → keeps the photo, reads the label, and says what wine it
  * is (or may be) among the ones you already have. The photo is always kept; the answer may be "I couldn't read it".
+ *
+ * `sessionId` (Scanner 2.0) puts the photo in a batch started with POST /scan-sessions; `sessionItem` is the
+ * client's own id for the photo, so reading it again is not counted as a new photo. The batch must take the photo
+ * before anything else happens: 404 when it is not this person's open batch (start a new one), 409 when it already
+ * holds 20 different photos, 429 when this photo was already read 3 times. A refusal keeps no photo and costs
+ * nothing. Without `sessionId` everything is as before.
  */
 export const POST = authed(async ({ request, ctx }) => {
   const form = await readForm(request);
@@ -32,13 +48,19 @@ export const POST = authed(async ({ request, ctx }) => {
   if (!photo) throw new DomainError("VALIDATION");
   const side = String(form.get("side") ?? "front");
   if (!IMAGE_SIDES.includes(side as ImageSide)) throw new DomainError("VALIDATION");
+  const sessionId = uuidField(form, "sessionId");
+  const item = uuidField(form, "sessionItem");
+  const thumb = await bytesOf(form.get("thumb"));
   const services = servicesFor(ctx);
-  await services.limiter.enforce(LIMITS.uploads);
-  return services.scans.scan({
-    side: side as ImageSide,
-    photo,
-    thumb: await bytesOf(form.get("thumb")),
-    blurColor: typeof form.get("blurColor") === "string" ? String(form.get("blurColor")) : null,
-    labelText: labelTextOf(form),
+  return services.scanSessions.reading(sessionId ? { sessionId, item } : null, async (mark) => {
+    await services.limiter.enforce(LIMITS.uploads);
+    return services.scans.scan({
+      side: side as ImageSide,
+      photo,
+      thumb,
+      blurColor: typeof form.get("blurColor") === "string" ? String(form.get("blurColor")) : null,
+      labelText: labelTextOf(form),
+      onPath: mark,
+    });
   });
 });

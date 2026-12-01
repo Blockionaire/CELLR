@@ -3226,6 +3226,16 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      add_bottles_once: {
+        Args: {
+          p_household: string;
+          p_key: string;
+          p_request_hash: string;
+          p_rows: Json;
+          p_summary: Json;
+        };
+        Returns: Json;
+      };
       admin_activity_series: { Args: { p_days: number; p_now?: string }; Returns: Json };
       admin_add_bottle_art: {
         Args: {
@@ -3510,6 +3520,7 @@ export type Database = {
         Args: { p_image_id: string; p_vintage_id: string };
         Returns: string;
       };
+      bottle_add_lookup: { Args: { p_household: string; p_key: string }; Returns: Json };
       bottle_photo_invite: {
         Args: { p_household_id: string };
         Returns: {
@@ -3888,6 +3899,31 @@ export type Database = {
         };
         Returns: string;
       };
+      scan_plan_of: { Args: { p_household: string }; Returns: Json };
+      scan_plan_set: { Args: { p_household: string; p_plan: string }; Returns: string };
+      scan_session_complete: {
+        Args: { p_household: string; p_session: string; p_summary: Json; p_user: string };
+        Returns: Json;
+      };
+      scan_session_note: {
+        Args: { p_household: string; p_item: string; p_session: string; p_user: string };
+        Returns: string;
+      };
+      scan_session_record: {
+        Args: {
+          p_household: string;
+          p_item: string;
+          p_kind: string;
+          p_session: string;
+          p_user: string;
+        };
+        Returns: boolean;
+      };
+      scan_session_start: {
+        Args: { p_household: string; p_intro_allowance: number; p_policy: string; p_user: string };
+        Returns: Json;
+      };
+      scan_sessions_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       send_friend_request: { Args: { p_user: string }; Returns: string };
       shared_wine_profile: {
         Args: { p_language: string; p_vintage_id: string };
