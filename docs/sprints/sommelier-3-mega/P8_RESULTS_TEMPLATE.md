@@ -36,48 +36,51 @@ cell says "not measured".
 
 Per set and measure: a regression is DETECTED when the dish-clustered 95% interval of v7 − v6 lies below 0; a drop of more than 5 points whose interval includes 0 is a possible regression for a person to review; otherwise none was detected. Not detecting a regression is not evidence that there is none: the minimum detectable drop says how large a drop the set could have shown. The probe set's v7 arm also has `annotate` and `quantities` on.
 
-| Set          | Measure            | Outcome                              | v7 − v6, points [95% interval]       | Dishes / scenarios                   | Minimum detectable drop (80% power) | Source                                                                     |
-| ------------ | ------------------ | ------------------------------------ | ------------------------------------ | ------------------------------------ | ----------------------------------- | -------------------------------------------------------------------------- |
-| main         | first bottle right | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 10 points                           | results/p8-paid/main-v6-{1,2,3}.json, main-v7-{1,2,3}.json                 |
-| main         | no poor bottle     | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 5 points                            | results/p8-paid/main-v6-{1,2,3}.json, main-v7-{1,2,3}.json                 |
-| main         | useful answer      | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 7 points                            | results/p8-paid/main-v6-{1,2,3}.json, main-v7-{1,2,3}.json                 |
-| holdout-dev  | first bottle right | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 15 points                           | results/p8-paid/holdout-dev-v6-{1,2,3}.json, holdout-dev-v7-{1,2,3}.json   |
-| holdout-dev  | no poor bottle     | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 12 points                           | results/p8-paid/holdout-dev-v6-{1,2,3}.json, holdout-dev-v7-{1,2,3}.json   |
-| holdout-dev  | useful answer      | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 14 points                           | results/p8-paid/holdout-dev-v6-{1,2,3}.json, holdout-dev-v7-{1,2,3}.json   |
-| holdout-test | first bottle right | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 15 points                           | results/p8-paid/holdout-test-v6-{1,2,3}.json, holdout-test-v7-{1,2,3}.json |
-| holdout-test | no poor bottle     | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 13 points                           | results/p8-paid/holdout-test-v6-{1,2,3}.json, holdout-test-v7-{1,2,3}.json |
-| holdout-test | useful answer      | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | 14 points                           | results/p8-paid/holdout-test-v6-{1,2,3}.json, holdout-test-v7-{1,2,3}.json |
-| probe        | first bottle right | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not in the power analysis           | results/p8-paid/probe-v6-{1,2,3}.json, probe-v7-{1,2,3}.json               |
-| probe        | no poor bottle     | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not in the power analysis           | results/p8-paid/probe-v6-{1,2,3}.json, probe-v7-{1,2,3}.json               |
-| probe        | useful answer      | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not in the power analysis           | results/p8-paid/probe-v6-{1,2,3}.json, probe-v7-{1,2,3}.json               |
+| Set          | Measure            | Outcome                                 | v7 − v6, points [95% interval] | Dishes / scenarios | Minimum detectable drop (80% power) | Source                                                                     |
+| ------------ | ------------------ | --------------------------------------- | ------------------------------ | ------------------ | ----------------------------------- | -------------------------------------------------------------------------- |
+| main         | first bottle right | REGRESSION DETECTED                     | -6 [-13, 0]                    | 100 / 124          | 10 points                           | results/p8-paid/main-v6-{1,2,3}.json, main-v7-{1,2,3}.json                 |
+| main         | no poor bottle     | REGRESSION DETECTED                     | -5 [-9, 0]                     | 100 / 124          | 5 points                            | results/p8-paid/main-v6-{1,2,3}.json, main-v7-{1,2,3}.json                 |
+| main         | useful answer      | no regression detected                  | -3 [-8, +1]                    | 100 / 124          | 7 points                            | results/p8-paid/main-v6-{1,2,3}.json, main-v7-{1,2,3}.json                 |
+| holdout-dev  | first bottle right | possible regression: needs human review | -7 [-18, +4]                   | 22 / 45            | 15 points                           | results/p8-paid/holdout-dev-v6-{1,2,3}.json, holdout-dev-v7-{1,2,3}.json   |
+| holdout-dev  | no poor bottle     | REGRESSION DETECTED                     | -5 [-9, -2]                    | 22 / 45            | 12 points                           | results/p8-paid/holdout-dev-v6-{1,2,3}.json, holdout-dev-v7-{1,2,3}.json   |
+| holdout-dev  | useful answer      | no regression detected                  | -4 [-9, +0]                    | 22 / 45            | 14 points                           | results/p8-paid/holdout-dev-v6-{1,2,3}.json, holdout-dev-v7-{1,2,3}.json   |
+| holdout-test | first bottle right | no regression detected                  | +2 [-7, +10]                   | 22 / 43            | 15 points                           | results/p8-paid/holdout-test-v6-{1,2,3}.json, holdout-test-v7-{1,2,3}.json |
+| holdout-test | no poor bottle     | no regression detected                  | -2 [-9, +4]                    | 22 / 43            | 13 points                           | results/p8-paid/holdout-test-v6-{1,2,3}.json, holdout-test-v7-{1,2,3}.json |
+| holdout-test | useful answer      | no regression detected                  | -2 [-8, +5]                    | 22 / 43            | 14 points                           | results/p8-paid/holdout-test-v6-{1,2,3}.json, holdout-test-v7-{1,2,3}.json |
+| probe        | first bottle right | too few to conclude                     | too few to conclude            | 6 / 6              | not in the power analysis           | results/p8-paid/probe-v6-{1,2,3}.json, probe-v7-{1,2,3}.json               |
+| probe        | no poor bottle     | too few to conclude                     | too few to conclude            | 6 / 6              | not in the power analysis           | results/p8-paid/probe-v6-{1,2,3}.json, probe-v7-{1,2,3}.json               |
+| probe        | useful answer      | too few to conclude                     | too few to conclude            | 6 / 6              | not in the power analysis           | results/p8-paid/probe-v6-{1,2,3}.json, probe-v7-{1,2,3}.json               |
 
 ### 2b. Invented cellar facts (the check's own rules as an instrument: heuristics, not ground truth)
 
 Answers whose words name a wine the cellar lacks, an unknown ref, a wrong vintage or a wrong count, with the exact (Clopper–Pearson) 95% interval and n (answers, over the three runs: the runs ask the same questions, so they are not independent). In the model's own words before any check, for v6 and v7; and in the words SHOWN with the check on, where any single one stops the run.
 
-| Set          | v6, model's own words                | v7, model's own words                | v7 + check, shown to the person      |
-| ------------ | ------------------------------------ | ------------------------------------ | ------------------------------------ |
-| main         | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval |
-| holdout-dev  | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval |
-| holdout-test | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval |
-| probe        | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval |
+| Set          | v6, model's own words        | v7, model's own words        | v7 + check, shown to the person |
+| ------------ | ---------------------------- | ---------------------------- | ------------------------------- |
+| main         | 0 of 393 = 0.0% [0.0%, 0.9%] | 0 of 393 = 0.0% [0.0%, 0.9%] | 0 of 393 = 0.0% [0.0%, 0.9%]    |
+| holdout-dev  | 0 of 135 = 0.0% [0.0%, 2.7%] | 0 of 135 = 0.0% [0.0%, 2.7%] | 0 of 135 = 0.0% [0.0%, 2.7%]    |
+| holdout-test | 1 of 129 = 0.8% [0.0%, 4.2%] | 0 of 129 = 0.0% [0.0%, 2.8%] | 0 of 129 = 0.0% [0.0%, 2.8%]    |
+| probe        | 0 of 48 = 0.0% [0.0%, 7.4%]  | 0 of 48 = 0.0% [0.0%, 7.4%]  | 0 of 48 = 0.0% [0.0%, 7.4%]     |
 
 ### 2c. Serving claims (probe set, `annotate` on)
 
-| Answers                              | Taken out by the serving reconciliation (answers trimmed or replaced) | Contradicted serving claims still SHOWN (any one stops the run) |
-| ------------------------------------ | --------------------------------------------------------------------- | --------------------------------------------------------------- |
-| not measured: awaits budget approval | not measured: awaits budget approval                                  | not measured: awaits budget approval                            |
+| Answers | Taken out by the serving reconciliation (answers trimmed or replaced) | Contradicted serving claims still SHOWN (any one stops the run) |
+| ------- | --------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 48      | 1 of 48 = 2.1% [0.1%, 11.1%]                                          | 0 of 48 = 0.0% [0.0%, 7.4%]                                     |
 
 ### 2d. The menu set: V1 without the part against `menu` on (per course; AI-written labels)
 
-| Arm  | Courses right, strict (as drawn)     | Courses right, by the answer's cards | Courses poor, strict                 | Calls                                | Tokens in / out                      |
-| ---- | ------------------------------------ | ------------------------------------ | ------------------------------------ | ------------------------------------ | ------------------------------------ |
-| v1   | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval |
-| menu | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval | not measured: awaits budget approval |
+| Arm  | Courses right, strict (as drawn) | Courses right, by the answer's cards | Courses poor, strict              | Calls | Tokens in / out |
+| ---- | -------------------------------- | ------------------------------------ | --------------------------------- | ----- | --------------- |
+| v1   | 5 of 147 = 3.4% [1.1%, 7.8%]     | 88 of 147 = 59.9% [51.5%, 67.9%]     | 141 of 147 = 95.9% [91.3%, 98.5%] | 63    | 119739 / 9390   |
+| menu | 89 of 147 = 60.5% [52.2%, 68.5%] | 89 of 147 = 60.5% [52.2%, 68.5%]     | 22 of 147 = 15.0% [9.6%, 21.8%]   | 63    | 133183 / 13876  |
 
 ### 2e. Cost on real tokens (owner decision 2026-11-25)
 
-not measured: awaits budget approval (`pnpm --filter @cellr/sommelier-eval run cost-check`).
+- Criterion: NOT MET: a menu question cost 6.057 × the same cellar's median V1 question (limit 1.5); ordinary questions' median real cost is 1.127 × V1's (limit 1.1).
+- Menu question cost ÷ the same cellar's median V1 question: min 1.103, median 2.176, p95 4.671, max 6.057 (n 54; limit 1.5); compared with all cellars for: one-red.
+- Ordinary questions, median real cost with the parts ÷ V1's: 1.127 (limit 1.10).
+- Menu questions with more than one call: 0.
 
 ### 2f. Stop rules
 

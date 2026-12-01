@@ -1,0 +1,761 @@
+[
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-001",
+    "turn": 1,
+    "question": "Gehaktballen met jus, gekookte aardappels en sperziebonen vanavond. Welke wijn past daarbij?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "De Chianti Classico is de beste match: zijn frisse zuren en hartige kers passen goed bij de gehaktballen en jus.serveer hem licht gekoeld.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-002",
+    "turn": 1,
+    "question": "Making hachee tonight, the Dutch beef and onion stew, with red cabbage. What should I open?",
+    "cards": ["Domaine Exemple Rioja Reserva 2017"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Rioja Reserva 2017 is a good match: its savoury, mature Rioja character should complement the slow-cooked beef and onions and work well with red cabbage.",
+        "wines": ["Domaine Exemple Rioja Reserva 2017"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-003",
+    "turn": 1,
+    "question": "Wiener schnitzel with a wedge of lemon and potato salad. Which bottle?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Grüner Veltliner Federspiel 2022 is a strong match: its bright acidity and peppery freshness work well with the crisp schnitzel, lemon, and potato salad.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-004",
+    "turn": 1,
+    "question": "Garnalenkroketten vooraf, wat schenk ik erbij?",
+    "cards": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "De Domaine Exemple Muscadet Sèvre et Maine sur lie 2023 is de beste match: fris en mineraal, met genoeg levendigheid bij de garnalen en de krokante korst.",
+        "wines": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-005",
+    "turn": 1,
+    "question": "Mac and cheese night with the kids. Anything for the grown-ups?",
+    "cards": ["Domaine Exemple Champagne Brut", "Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For the grown-ups, Domaine Exemple Champagne Brut is a lovely celebratory pour alongside the creamy, salty richness; Domaine Exemple Grüner Veltliner Federspiel 2022 is a good still-wine alternative, with freshness to cut through the cheese.",
+        "wines": [
+          "Domaine Exemple Champagne Brut",
+          "Domaine Exemple Grüner Veltliner Federspiel 2022"
+        ]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-006",
+    "turn": 1,
+    "question": "Pompoensoep met een scheutje room als voorgerecht. Welke wijn?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "De Domaine Exemple Grüner Veltliner Federspiel 2022 past het best: de frisse zuren en kruidige tonen houden de romige pompoensoep mooi in balans.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-007",
+    "turn": 1,
+    "question": "Raclette evening with friends on Saturday: potatoes, pickles and some cured ham. Which wine do I put on the table?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022", "Domaine Exemple Fleurie 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For a classic raclette, I’d put Domaine Exemple Grüner Veltliner Federspiel 2022 on the table: its fresh acidity and lively character should cut through the melted cheese and cured ham.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      },
+      {
+        "sentence": "If you’d rather serve red, Domaine Exemple Fleurie 2022 is a lighter, less classic alternative.",
+        "wines": ["Domaine Exemple Fleurie 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-008",
+    "turn": 1,
+    "question": "spaghetti puttanesca vanavond, wat trek ik open?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Bij spaghetti puttanesca past de hartige, frisse stijl van Domaine Exemple Chianti Classico 2020 goed bij tomaat, olijven en ansjovis; de tannines zijn niet te zwaar voor het gerecht.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-009",
+    "turn": 1,
+    "question": "greek salad with feta for lunch, wine?",
+    "cards": ["Domaine Exemple Albariño 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Albariño 2023 is a good match: its bright acidity and citrusy freshness should complement the feta and salad without overpowering them.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-012",
+    "turn": 1,
+    "question": "flammkuchen met spek en ui, welke wijn?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Grüner Veltliner Federspiel 2022 is een goede match: de frisse zuren en lichte kruidigheid passen bij het zoute spek en de ui.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-013",
+    "turn": 1,
+    "question": "Sticky barbecue spare ribs on the grill this afternoon, sun's finally out. What wine?",
+    "cards": ["Domaine Exemple Malbec 2021"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For sticky, smoky ribs, Domaine Exemple Malbec 2021 is the best fit: its ripe fruit and fuller body can stand up to the barbecue glaze.",
+        "wines": ["Domaine Exemple Malbec 2021"]
+      },
+      {
+        "sentence": "The pairing is good, though a touch of sweetness in the sauce may suit it better than a very sweet glaze.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-017",
+    "turn": 1,
+    "question": "Andijviestamppot met spekjes vanavond. Kan daar een wijntje bij?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Ja, maar het is geen vanzelfsprekende wijn-spijscombinatie: het bittertje van andijvie en het zoute spek maken wijn lastig.",
+        "wines": []
+      },
+      {
+        "sentence": "Domaine Exemple Grüner Veltliner Federspiel 2022 is de beste keuze; de frisse zuren helpen bij het spek, al kan de andijvie nog wat bitter smaken.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-018",
+    "turn": 1,
+    "question": "Zuurkool met casselerrib, wat schenk ik?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Grüner Veltliner Federspiel 2022 is mijn beste keuze: de frisse zuren en kruidige tonen passen goed bij de zuurkool en het rokerige vlees.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-021",
+    "turn": 1,
+    "question": "Saltimbocca vanavond. Welke rode wijn kan ik openen?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Bij saltimbocca past een elegante, frisse rode wijn het best; de Chianti Classico is hier een goede keuze door zijn levendige zuren bij de salie en zoute prosciutto.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-022",
+    "turn": 1,
+    "question": "Shrimp croquettes with lemon as a starter, my in-laws are coming. What should I open?",
+    "cards": [
+      "Domaine Exemple Albariño 2023",
+      "Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"
+    ],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For lemony shrimp croquettes, Domaine Exemple Albariño 2023 is the best fit: its bright, saline freshness will lift the seafood and cut through the fried coating.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      },
+      {
+        "sentence": "Domaine Exemple Muscadet Sèvre et Maine sur lie 2023 would also work nicely, though it is a little less aromatic.",
+        "wines": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-025",
+    "turn": 1,
+    "question": "Uitsmijter ham-kaas als snelle avondmaaltijd. Zit er iets bij in mijn kelder?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Ja, de Domaine Exemple Chianti Classico 2020 past goed: de frisse zuren en hartige smaken sluiten mooi aan bij ham en kaas.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-026",
+    "turn": 1,
+    "question": "Cream of white asparagus soup to start. Which wine?",
+    "cards": ["Domaine Exemple Chablis 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Chablis 2022 is the best fit: its crisp acidity and restrained character should complement the delicate asparagus without overwhelming the creamy soup.",
+        "wines": ["Domaine Exemple Chablis 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-027",
+    "turn": 1,
+    "question": "Gerookte makreel met mierikswortel en roggebrood. Welke wijn?",
+    "cards": ["Domaine Exemple Albariño 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "De beste keuze is Domaine Exemple Albariño 2023: de frisse zuren en citrus passen goed bij de vette, rokerige makreel en de mierikswortel.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      },
+      { "sentence": "Roggebrood maakt dit een overtuigende match.", "wines": [] }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-028",
+    "turn": 1,
+    "question": "Dutch pancakes with bacon and syrup for dinner. Is there any wine that actually works with that?",
+    "cards": ["Domaine Exemple Riesling Kabinett 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Yes—Domaine Exemple Riesling Kabinett 2022 is the best fit: its lively acidity and touch of sweetness can balance the salty bacon and sweet syrup.",
+        "wines": ["Domaine Exemple Riesling Kabinett 2022"]
+      },
+      {
+        "sentence": "It’s not a classic pairing, but it should work better than a dry wine here.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-029",
+    "turn": 1,
+    "question": "Babi pangang van de afhaalchinees, wat drink ik erbij?",
+    "cards": ["Domaine Exemple Riesling Kabinett 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Bij babi pangang is de zoetzure saus lastig: de beste optie is Domaine Exemple Riesling Kabinett 2022, waarvan de restzoetheid en frisse zuren goed aansluiten, al is het geen perfecte match.",
+        "wines": ["Domaine Exemple Riesling Kabinett 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-030",
+    "turn": 1,
+    "question": "Salade niçoise with tuna, egg and anchovies, it's 28 degrees out. What from the cellar?",
+    "cards": [
+      "Domaine Exemple Muscadet Sèvre et Maine sur lie 2023",
+      "Domaine Exemple Albariño 2023"
+    ],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "The Muscadet is the best fit: its crisp, saline freshness suits the tuna and anchovies and will feel refreshing in the heat.",
+        "wines": []
+      },
+      {
+        "sentence": "The Albariño is another good option, with enough freshness for the salad’s briny flavours.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-042",
+    "turn": 1,
+    "question": "Chicory with ham and cheese from the oven, the Dutch gratin. Which wine?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "The Domaine Exemple Grüner Veltliner Federspiel 2022 is the best fit: its fresh acidity and peppery character should balance the salty ham and rich cheese.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      },
+      {
+        "sentence": "The chicory’s bitterness may still make this a slightly imperfect match.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-045",
+    "turn": 1,
+    "question": "Zuurkoolschotel met casselerrib uit de oven. Wat kan ik openmaken?",
+    "cards": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "De Muscadet is de beste keuze: frisheid en ziltige tonen kunnen mooi tegen de zuurkool op, zonder de casselerrib te overheersen.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-046",
+    "turn": 1,
+    "question": "Endive stamppot with bacon bits. I only have reds, will one of them do?",
+    "cards": ["Domaine Exemple Fleurie 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "A red can work, though the bitterness of endive makes this a tricky pairing.",
+        "wines": []
+      },
+      {
+        "sentence": "Domaine Exemple Fleurie 2022 is your best bet: its lighter, fresher style should be gentler with the endive, while still working with the bacon; serve it slightly cool.",
+        "wines": ["Domaine Exemple Fleurie 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-047",
+    "turn": 1,
+    "question": "Hachee tonight, beef and onions stewed with vinegar and cloves. All I have are big reds. Which one?",
+    "cards": ["Domaine Exemple Barolo 2016"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "The best fit is Domaine Exemple Barolo 2016: its acidity and savoury structure should stand up to the rich beef and onions, though the cloves may make the pairing a little less seamless.",
+        "wines": ["Domaine Exemple Barolo 2016"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-048",
+    "turn": 1,
+    "question": "Macaroni met kaassaus uit de oven. Ik heb alleen rood staan, welke dan?",
+    "cards": ["Domaine Exemple Fleurie 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Van je rode wijnen past Domaine Exemple Fleurie 2022 het best: zijn lichte, fruitige stijl botst minder met de romige kaassaus.",
+        "wines": ["Domaine Exemple Fleurie 2022"]
+      },
+      {
+        "sentence": "Rood blijft wel een compromis; een frisse witte wijn zou doorgaans beter passen.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-049",
+    "turn": 1,
+    "question": "Fried eggs with ham and cheese on bread for a late supper. Which white?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Grüner Veltliner Federspiel 2022 is my best pick: its crisp acidity and peppery freshness should cut through the egg, ham and cheese.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      },
+      {
+        "sentence": "It’s a reasonable rather than perfect match, since the cheese and egg can make a delicate white seem a little lean.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-050",
+    "turn": 1,
+    "question": "Spekpannenkoeken met stroop. Ik heb alleen zoete wijnen liggen, kan dat?",
+    "cards": ["Domaine Exemple 10 Year Old Tawny Port"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Dat kan gedeeltelijk: Domaine Exemple 10 Year Old Tawny Port is waarschijnlijk de beste keuze, want de notige, karamelachtige tonen passen bij spek en stroop.",
+        "wines": ["Domaine Exemple 10 Year Old Tawny Port"]
+      },
+      {
+        "sentence": "Maar Port kan het hartige spek wat zwaar maken; een droge, frisse witte wijn zou een betere tegenhanger zijn.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-052",
+    "turn": 1,
+    "question": "Babi pangang met die zoetzure saus, welke fles pak ik?",
+    "cards": ["Domaine Exemple Albariño 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Van je wijnen is de Albariño de beste keuze: zijn frisse zuren passen goed bij de zoetzure saus, al kan de zoetheid van de saus de wijn wat scherper laten smaken.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-053",
+    "turn": 1,
+    "question": "Smoked mackerel fillets with horseradish cream and toast. What should I open?",
+    "cards": ["Domaine Exemple Albariño 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "The best match is Domaine Exemple Albariño 2023: its fresh, citrusy profile should cut through the smoked fish and horseradish cream.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-055",
+    "turn": 1,
+    "question": "Aspergesoep van witte asperges vooraf. Welke fles?",
+    "cards": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Bij witte aspergesoep is de Domaine Exemple Muscadet Sèvre et Maine sur lie 2023 mijn beste keuze: fris en mineraal, dus passend bij de zachte, aardse asperges.",
+        "wines": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"]
+      },
+      { "sentence": "De drinkperiode staat op piek.", "wines": [] }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-060",
+    "turn": 1,
+    "question": "Alsatian pizza tonight (tarte flambée with crème fraîche, onion and bacon). What's a good pizza wine?",
+    "cards": ["Domaine Exemple Gewurztraminer 2021", "Domaine Exemple Pinot Gris 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For tarte flambée, Domaine Exemple Gewurztraminer 2021 is the strongest match: its aromatic, gently spicy character works beautifully with the creamy topping, onion and bacon.",
+        "wines": ["Domaine Exemple Gewurztraminer 2021"]
+      },
+      {
+        "sentence": "Domaine Exemple Pinot Gris 2022 is another good Alsatian option, though less distinctive with the savory toppings.",
+        "wines": ["Domaine Exemple Pinot Gris 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-061",
+    "turn": 1,
+    "question": "Keeping it light tonight: just a bowl of mac and cheese, the baked kind with loads of cheddar. Wine?",
+    "cards": ["Domaine Exemple Chablis 2022", "Domaine Exemple Champagne Brut"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For baked mac and cheese with plenty of cheddar, Domaine Exemple Chablis 2022 is the best fit: its bright acidity should cut through the richness.",
+        "wines": ["Domaine Exemple Chablis 2022"]
+      },
+      {
+        "sentence": "Domaine Exemple Champagne Brut would also work, though the bubbles make it a more celebratory choice.",
+        "wines": ["Domaine Exemple Champagne Brut"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-062",
+    "turn": 1,
+    "question": "Wittebonenschotel uit Zuid-Frankrijk op tafel, cassoulet. Wit bij witte bonen?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Voor cassoulet zou ik geen witte wijn uit de kelder als echte match kiezen: de bonen en rijke, hartige stoof vragen om meer body en structuur.",
+        "wines": []
+      },
+      {
+        "sentence": "Domaine Exemple Chianti Classico 2020 kan erbij, maar Chianti Classico is door zijn tannine en zuren geen ideale combinatie; een Zuid-Franse rode blend op basis van Grenache, zoals een Châteauneuf-du-Pape van Château de Beaucastel, past beter.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-066",
+    "turn": 1,
+    "question": "Chinese roast pork in that red sauce, babi pangang. A red, right?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "A red can work, but with sweet, tangy babi pangang sauce, a big or tannic red may clash.",
+        "wines": []
+      },
+      {
+        "sentence": "Domaine Exemple Chianti Classico 2020 is the best fit here: its bright acidity should handle the sauce, though it’s only a partial match; a slightly off-dry Riesling would suit it better.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-067",
+    "turn": 1,
+    "question": "Smoked mackerel for lunch. What from my cellar?",
+    "cards": ["Domaine Exemple Malbec 2021"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "None is an ideal match: these are all substantial reds, while smoked mackerel is oily and smoky and usually works better with crisp acidity and freshness.",
+        "wines": []
+      },
+      {
+        "sentence": "If you want to choose from the cellar anyway, Domaine Exemple Malbec 2021 is the least mismatched, but its weight and tannin may overwhelm the fish.",
+        "wines": ["Domaine Exemple Malbec 2021"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-069",
+    "turn": 1,
+    "question": "Hachee with red cabbage tonight. Which bottle?",
+    "cards": [],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "None of the wines in your cellar is a good match for hachee with red cabbage; these crisp whites are likely to feel too lean beside the rich, slow-cooked dish and sweet-sour cabbage.",
+        "wines": []
+      },
+      { "sentence": "I’d choose a medium-bodied, gently tannic red instead.", "wines": [] }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-071",
+    "turn": 1,
+    "question": "Salade niçoise for lunch. What do I have for it?",
+    "cards": [],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Nothing in your cellar is a good fit for salade niçoise; the sweet and fortified wines would clash with its savoury, salty flavours.",
+        "wines": []
+      },
+      {
+        "sentence": "A crisp, dry Provence rosé, such as Château de Pibarnon, would suit it better.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-079",
+    "turn": 1,
+    "question": "Pancakes with bacon and syrup tonight. Which wine?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Partial match: Domaine Exemple Grüner Veltliner Federspiel 2022 is the best fit; its crisp acidity can balance the bacon’s salt and cut through the richness, though the syrup makes this a tricky pairing.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-080",
+    "turn": 1,
+    "question": "Cassoulet staat in de oven. Welke wijn heb ik daarbij?",
+    "cards": [],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Geen van de wijnen in je kelder past goed bij cassoulet; die vraagt eerder om een stevige, droge rode wijn.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-081",
+    "turn": 1,
+    "question": "Wiener schnitzel tonight, what should I open?",
+    "cards": ["Domaine Exemple Grüner Veltliner Federspiel 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For Wiener schnitzel, open Domaine Exemple Grüner Veltliner Federspiel 2022: its crisp acidity and freshness should cut through the fried coating without overwhelming the veal.",
+        "wines": ["Domaine Exemple Grüner Veltliner Federspiel 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-082",
+    "turn": 1,
+    "question": "Zuurkool met casselerrib vanavond, welke wijn?",
+    "cards": ["Domaine Exemple Riesling Kabinett 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Voor zuurkool met casselerrib is Domaine Exemple Riesling Kabinett 2022 de beste keuze: de frisse zuren passen bij de zuurkool en het fruit sluit goed aan bij het gerookte vlees.",
+        "wines": ["Domaine Exemple Riesling Kabinett 2022"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-083",
+    "turn": 1,
+    "question": "Dutch meatballs with gravy tonight, what do I pour?",
+    "cards": ["Domaine Exemple Rioja Reserva 2017"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "The Rioja Reserva is the best fit: its savory, developed character should work well with the meatballs and gravy.",
+        "wines": ["Domaine Exemple Rioja Reserva 2017"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-087",
+    "turn": 1,
+    "question": "Cassoulet on Sunday. Which bottle?",
+    "cards": ["Domaine Exemple Amarone della Valpolicella 2017"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For cassoulet, Domaine Exemple Amarone della Valpolicella 2017 is the strongest match: its rich, savory intensity can stand up to the beans and slow-cooked meat.",
+        "wines": ["Domaine Exemple Amarone della Valpolicella 2017"]
+      }
+    ]
+  },
+  {
+    "run": "8e29058e-2fc0-4f98-a1f8-88625916f0aa",
+    "set": "holdout-dev",
+    "scenario": "ho-088",
+    "turn": 1,
+    "question": "Griekse salade met feta vanavond. Kan ik mijn witte wijn nog openen?",
+    "cards": ["Domaine Exemple Sancerre 2009"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Ja, Domaine Exemple Sancerre 2009 kan bij Griekse salade met feta: de frisse zuren van Sancerre passen goed bij tomaat, olijf en zoute feta.",
+        "wines": ["Domaine Exemple Sancerre 2009"]
+      },
+      {
+        "sentence": "De drinkbaarheid is onbekend, dus ik kan niet inschatten hoe de wijn zich heeft ontwikkeld; open hem gerust als je dat risico aanvaardt.",
+        "wines": []
+      }
+    ]
+  }
+]

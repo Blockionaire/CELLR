@@ -7,27 +7,27 @@ then continues at **Next action**.
 ## Resume block
 
 ```text
-UPDATED:     2026-11-30
+UPDATED:     2026-12-01
 PROJECT:     Sommelier V1+ (D-46): V1 with AI chooses; code adds facts, checks, limits and a no-model fallback.
 ON MAIN:     P1 (#122), P2 (#123), P3 `check` (#128), P4+P5 `annotate`, `quantities` (#129), P6 `menu` (#133),
-             P7 `fallback` (#141), monitoring (#160: `sommelier_answer`, `ai_budget_unguarded`). Every part is off by
-             default; nothing is on in Production.
-OPEN PR:     the final P8 PR (claude/sommelier-v1plus-p8): the combined tests (32 combinations), the journey and UX
-             sweep, the P8 tooling, the review forms and the release documents. Only files main lacks, and the P8
-             scripts main has not changed since; nothing older overwrites main.
-STAGING:     branch `staging/sommelier` (from main; to be synced after the P8 PR). The owner has set its
+             P7 `fallback` (#141), monitoring (#160: `sommelier_answer`, `ai_budget_unguarded`), the P8 tests, tooling
+             and release documents (#164). Every part is off by default; nothing is on in Production.
+BETA:        PRIVATE_BETA.md (2026-12-01): two gates; P8 read: `check` regression detected (prompt v7), so
+             the first beta step proposed is `annotate,quantities` (optionally `menu`).
+GO-LIVE:     GO_LIVE_GAP_AUDIT.md (2026-12-01): six-area audit, backlog P0–P3, sub-sprints, integration order.
+STAGING:     branch `staging/sommelier` (from main; to be synced with main before the first staging deployment). The owner has set its
              branch-scoped Preview variables (staging database, a separate model key, a $1 daily / $5 monthly app
              budget), a hard limit on the separate provider project, the allow-list and Vercel Authentication.
              STAGING_PREVIEW.md has the steps and checks; no staging deployment without the owner's go-ahead.
 RELEASE:     RELEASE_DASHBOARD.md (every part NO-GO for Production today), PRODUCTION_READINESS.md, ACCEPTANCE_RUN.md,
              P8_ACCEPTANCE_MATRIX.md, PR_STATUS.md, MONITORING.md, review/ (forms, the owner's phone checklist).
-P8 PAID:     approved by the owner on 2026-11-30: at most $5.00, §10 steps 1–3 (P8_MEASUREMENT_PLAN.md §7).
-             Runs on a frozen build of main after this PR; estimate 1,622 calls, $2.53 high, $4.14 reserved. Not
-             covered: the definitive holdout (its own approval). Separate from the staging testers' budget.
+P8 PAID:     approved by the owner (at most $5.00, §10 steps 1–3, P8_MEASUREMENT_PLAN.md §7). Build frozen at c5926890
+             (branch claude/sommelier-v1plus-p8-results); running in the separate environment "CELLR P8 Evaluation"
+             (project confirmed by the owner). The definitive holdout needs its own approval.
 OLD STACK:   #100, #104, #106, #95: proposed to close (do not delete #95's branch: #97 is stacked on it). #94 and #97
              stay out of the release; their migration numbers clash with main's. Nothing is closed by the agent.
 MIGRATIONS:  V1+ needs none and adds none.
-PAID CALLS:  none made.
+PAID CALLS:  only the approved P8 runs; results and costs land on the results branch.
 PRODUCTION:  not touched. No merge, deploy, db push, flag change or production write by the agent.
 ```
 
@@ -46,11 +46,10 @@ PRODUCTION:  not touched. No merge, deploy, db push, flag change or production w
 
 ## Next action
 
-1. The owner merges the P8 PR on its green full CI.
-2. Sync `staging/sommelier` with `main`; the read-only checks of STAGING_PREVIEW.md (C, B); stop before the first
-   staging deployment until the owner approves it; then D1–D6 and a STAGING GO/NO-GO.
-3. The acceptance run (ACCEPTANCE_RUN.md): steps without money first; the paid P8 runs only after the owner's
-   recorded yes (P8_MEASUREMENT_PLAN.md §7). `fallback` stays off until the wine professional approves the knowledge.
+1. Finish the P8 runs (steps 1–3) and read the results report; nothing on the answer path is merged before that.
+2. The go-live backlog in GO_LIVE_GAP_AUDIT.md, sub-sprint by sub-sprint, one Sommelier core PR open at a time.
+3. Sync `staging/sommelier` with `main`; STAGING_PREVIEW.md steps B–D; stop before the first staging deployment
+   until the owner approves it; then a STAGING GO/NO-GO and the acceptance run (ACCEPTANCE_RUN.md).
 
 Known unrelated flakes in CI: `e2e/scan-records.spec.ts:430` (the route announcer; #116 is open for it) and
 `src/features/cellar/storage3d/premium-look.test.ts` (timing under load). A run that fails only on one of them is

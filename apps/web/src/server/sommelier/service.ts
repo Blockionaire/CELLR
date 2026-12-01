@@ -523,14 +523,15 @@ export function createSommelierService(deps: SommelierDeps) {
         maxOutputTokens: planning ? menuMaxOutputTokens(900, planning.courses.length) : 900,
         timeoutMs: 30_000,
       });
-      await deps
-        .recordUsage({
+      // The model call is paid for: the household is looked up inside the guarded promise, so neither reading it
+      // nor writing the record can lose the answer.
+      await (async () =>
+        deps.recordUsage({
           householdId: await deps.householdId(),
           task: "sommelier_chat",
           status: result.ok ? "ok" : STATUS[result.kind],
           usage: result.usage,
-        })
-        .catch(() => {});
+        }))().catch(() => {});
       // The platform budget being used up reads to the person like any other limit.
       const why =
         !result.ok && result.kind === "budget" ? ("limit" as const) : ("ai-down" as const);
