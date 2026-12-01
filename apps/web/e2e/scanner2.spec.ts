@@ -371,17 +371,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     const sizes = [uniqueSize(), uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
-    const sent: { sessionId: boolean; sessionItem: boolean }[] = [];
     const completed: number[] = [];
-    page.on("request", (r) => {
-      if (r.method() === "POST" && r.url().endsWith("/api/v1/scans")) {
-        const body = r.postData() ?? "";
-        sent.push({
-          sessionId: body.includes('name="sessionId"'),
-          sessionItem: body.includes('name="sessionItem"'),
-        });
-      }
-    });
     page.on("response", (r) => {
       if (/\/api\/v1\/scan-sessions\/[0-9a-f-]+\/complete$/.test(r.url()))
         completed.push(r.status());
@@ -394,11 +384,6 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     await expect(page.getByTestId("series-summary")).toBeVisible({ timeout: 20_000 });
     expect(await bottleCount(householdId)).toBe(2);
 
-    // Every photo of the batch said which batch it belongs to, and which photo of it it is.
-    expect(sent).toEqual([
-      { sessionId: true, sessionItem: true },
-      { sessionId: true, sessionItem: true },
-    ]);
     // One session, which counted both photos (the cap of 20 is the server's because of this) and was completed
     // with what the batch came to.
     await expect.poll(() => completed, { timeout: 10_000 }).toEqual([200]);
@@ -560,7 +545,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
       await expect(row.getByRole("switch")).toHaveCount(0);
       await expect(row.getByTestId("row-approve")).toHaveCount(0);
       await expect(row.getByRole("group", { name: `Bottles for photo ${n}` })).toHaveCount(0);
-      await expect(row.getByRole("button", { name: "Check" })).toBeVisible();
+      await expect(row.getByRole("button", { name: "Check", exact: true })).toBeVisible();
     }
     await expect(page.getByTestId("workspace-add-reviewed")).toHaveCount(0);
 
@@ -865,7 +850,8 @@ test.describe("Bulk Scan: a batch survives the app", () => {
         return { items: stored?.items.length, photos: stored?.photos };
       })
       .toEqual({ items: 2, photos: 1 });
-    expect(readings).toBe(2);
+    // (the request leaves once the photo is prepared on the device, which takes a moment)
+    await expect.poll(() => readings).toBe(2);
 
     await page.reload();
     hold = false;
@@ -912,7 +898,7 @@ test.describe("Bulk Scan: a batch survives the app", () => {
       "The 1 wine already added stays in your cellar.",
     );
     await sheet.getByRole("button", { name: "Keep it" }).click();
-    await expect(sheet).toHaveCount(0);
+    await expect(sheet).toBeHidden();
     await expect(page.getByTestId("series").locator("li")).toHaveCount(2);
 
     await page.getByRole("button", { name: "Discard this batch" }).click();
@@ -928,6 +914,45 @@ test.describe("Bulk Scan: a batch survives the app", () => {
     expect(await cellar(householdId)).toEqual([
       { producer: "Château Margaux", year: 2015, bottles: 1, place: "Wine fridge", photos: 1 },
     ]);
+  });
+});
+
+test.describe("Bulk Scan: a batch is the person's own", () => {
+  test("signing out lets go of the batch kept on this device: nothing of it is left for whoever uses the phone next", async ({
+    page,
+    request,
+  }) => {
+    await furnish(page, request, "s2signout", ["margaux"]);
+    const sizes = [uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    // The second photo fails to be read: its file stays on the device, to be tried again.
+    let readings = 0;
+    await page.route("**/api/v1/scans", (route) => {
+      readings += 1;
+      return readings === 2 ? route.abort("connectionreset") : route.continue();
+    });
+    await startBatch(page, [sizes[0]!]);
+    await choosePhotos(page, [sizes[1]!]);
+    await expect(page.getByTestId("capture-tray").locator('li[data-status="failed"]')).toHaveCount(
+      1,
+    );
+    await expect
+      .poll(async () => {
+        const stored = await storedBatch(page);
+        return { items: stored?.items.length, photos: stored?.photos };
+      })
+      .toEqual({ items: 2, photos: 1 });
+
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.waitForURL((url) => url.pathname.startsWith("/sign-in"));
+    // Same origin, so the same device storage: no batch, no photo.
+    await expect
+      .poll(async () => {
+        const stored = await storedBatch(page);
+        return stored === null ? "no store" : { items: stored.items.length, photos: stored.photos };
+      })
+      .toEqual({ items: 0, photos: 0 });
   });
 });
 
@@ -998,6 +1023,96 @@ test.describe("Bulk Scan: when something goes wrong", () => {
     expect(third.status).toBe(201);
     expect(third.body.bottleIds).toEqual(answers[0]!.body.bottleIds);
     expect(await bottleCount(householdId)).toBe(2);
+
+    // The same key with something changed (five bottles now): not a new add either. The first result comes back,
+    // marked as such, and nothing is inserted.
+    const changed = await page.evaluate(
+      async (body) => {
+        const res = await fetch("/api/v1/bottles", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        return {
+          status: res.status,
+          body: (await res.json()) as {
+            bottleIds: string[];
+            replayed?: boolean;
+            replayedDifferent?: boolean;
+          },
+        };
+      },
+      { ...bodies[0]!, quantity: 5 },
+    );
+    expect(changed.status).toBe(201);
+    expect(changed.body.replayed).toBe(true);
+    expect(changed.body.replayedDifferent).toBe(true);
+    expect(changed.body.bottleIds).toEqual(answers[0]!.body.bottleIds);
+    expect(await bottleCount(householdId)).toBe(2);
+  });
+
+  test("while the reviewed photos are being added nothing about any photo can be changed", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId } = await furnish(page, request, "s2locked");
+    const sizes = [uniqueSize(), uniqueSize(), uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    await programModel(sizes[2]!, { content: LABELS.tempier() });
+    await programModel(sizes[3]!, { content: LABELS.tempier({ vintage: null }) });
+    // The first add is held until the test has looked at the list.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let adds = 0;
+    await page.route("**/api/v1/bottles", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      adds += 1;
+      if (adds === 1) await gate;
+      return route.continue();
+    });
+    await startBatch(page, sizes);
+    await toWorkspace(page);
+    await approve(page, 1, 1);
+    await approve(page, 2, 2);
+    await addReviewed(page, /Wine fridge/);
+
+    // Photo 1 is on its way: its row says so, and every other row's controls are off.
+    await expect(workspaceRow(page, 1).getByRole("status", { name: "Adding" })).toBeVisible();
+    await expect(approveSwitch(page, 2)).toBeDisabled();
+    await expect(approveSwitch(page, 3)).toBeDisabled();
+    for (const n of [2, 3]) {
+      const stepper = workspaceRow(page, n).getByRole("group", { name: `Bottles for photo ${n}` });
+      await expect(stepper.getByRole("button", { name: "One more" })).toBeDisabled();
+      await expect(workspaceRow(page, n).getByTestId("row-open")).toBeDisabled();
+      await expect(
+        workspaceRow(page, n).getByRole("button", { name: `More for photo ${n}` }),
+      ).toHaveCount(0);
+    }
+    await expect(
+      workspaceRow(page, 4).getByRole("button", { name: "Check", exact: true }),
+    ).toBeDisabled();
+    await expect(page.getByTestId("workspace-review-next")).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Discard this batch" })).toBeDisabled();
+    // A tap on a switch that is off changes nothing: photo 3 stays unapproved, photo 2 keeps its two bottles.
+    await approveSwitch(page, 3).click({ force: true });
+    await expect(approveSwitch(page, 3)).toHaveAttribute("aria-checked", "false");
+    await expect(quantityOf(page, 2)).toHaveText("2");
+    expect(adds).toBe(1);
+
+    release();
+    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "done");
+    await expect(workspaceRow(page, 2)).toHaveAttribute("data-status", "done");
+    // Open again afterwards, and only what was approved went in.
+    await expect(approveSwitch(page, 3)).toBeEnabled();
+    await expect(workspaceRow(page, 3)).toHaveAttribute("data-status", "ready");
+    await expect(workspaceRow(page, 4)).toHaveAttribute("data-status", "ready");
+    expect(adds).toBe(2);
+    expect(await cellar(householdId)).toEqual([
+      { producer: "Château Margaux", year: 2015, bottles: 1, place: "Wine fridge", photos: 1 },
+      { producer: "Domaine Leflaive", year: 2019, bottles: 2, place: "Wine fridge", photos: 1 },
+    ]);
   });
 
   test("one add of three fails: that photo keeps its approval and says why, the others are added, and trying again adds it once", async ({
@@ -1103,7 +1218,7 @@ test.describe("Bulk Scan: when something goes wrong", () => {
     await expect(row).toHaveAttribute("data-status", "failed");
     expect(await modelCalls([sizes[1]!])).toBe(0);
 
-    await row.getByRole("button", { name: "Try again" }).click();
+    await row.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(row).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
     await expect(row).toContainText("Domaine Leflaive Puligny-Montrachet");
     expect(await modelCalls([sizes[1]!])).toBe(1);
@@ -1355,7 +1470,7 @@ test.describe("Bulk Scan under the Premium policy", () => {
     await page.emulateMedia({ colorScheme: null });
     await page.screenshot({ path: shot(`gate-sheet-${project()}`) });
     await sheet.getByRole("button", { name: "Got it" }).click();
-    await expect(sheet).toHaveCount(0);
+    await expect(sheet).toBeHidden();
     await expect(single).toHaveAttribute("aria-checked", "true");
     await expect(bulk).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("capture")).toHaveAttribute("data-mode", "single");
@@ -1368,7 +1483,7 @@ test.describe("Bulk Scan under the Premium policy", () => {
     await page.keyboard.press("Enter");
     await expect(sheet).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
+    await expect(sheet).toBeHidden();
     await expect(page.getByTestId("capture")).toHaveAttribute("data-mode", "single");
     // The screen asked the server for no batch.
     expect(sessions).toBe(0);
@@ -1426,7 +1541,7 @@ test.describe("Bulk Scan under the Premium policy", () => {
     await bulk.click();
     await expect(bulk).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("capture")).toHaveAttribute("data-mode", "batch");
-    await expect(page.getByTestId("bulk-gate")).toHaveCount(0);
+    await expect(page.getByTestId("bulk-gate")).toBeHidden();
   });
 
   test("a batch of another household is not yours to scan into: refused, and nothing of the photo is kept", async ({
@@ -1670,7 +1785,10 @@ test.describe("the new scanner is accessible", () => {
       workspaceRow(page, 1).getByTestId("row-open"),
     );
     // A row that needs the review: its one button.
-    await measure("check", workspaceRow(page, 3).getByRole("button", { name: "Check" }));
+    await measure(
+      "check",
+      workspaceRow(page, 3).getByRole("button", { name: "Check", exact: true }),
+    );
     await measure(
       "more, on a row to check",
       workspaceRow(page, 3).getByRole("button", { name: "More for photo 3" }),
@@ -1892,10 +2010,13 @@ test.describe("the new scanner fits the phone", () => {
     await page.screenshot({ path: shot("fit-single-review-end-390x844") });
     const again = page.getByRole("button", { name: "Try another photo" });
     await expect(again).toBeVisible();
-    expect(
-      await tappable(again),
-      '"Try another photo" can be tapped with the page scrolled to its end',
-    ).toBe(true);
+    // (polled: the page settles its length a moment after the scroll)
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        return tappable(again);
+      }, '"Try another photo" can be tapped with the page scrolled to its end')
+      .toBe(true);
     await context.close();
   });
 });

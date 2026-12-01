@@ -118,10 +118,21 @@ async function profileInBackground(
 }
 
 /** Adding bottles refreshes everything that shows counts or free space. */
-export function useAddBottles({ profile = true }: { profile?: boolean } = {}) {
+export function useAddBottles({
+  profile = true,
+  offline = "wait",
+}: {
+  profile?: boolean;
+  /**
+   * Without a connection: "wait" (the default, as always: the add goes when the connection is back) or "fail" at once
+   * (a batch adding several wines in a row must not stand still on the first; the person sends it again).
+   */
+  offline?: "wait" | "fail";
+} = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
   return useMutation({
+    ...(offline === "fail" ? { networkMode: "always" as const } : {}),
     mutationFn: (input: AddBottles) => api.post<AddBottlesResult>("/bottles", input),
     onSuccess: async (result) => {
       track("bottle_added", {

@@ -596,6 +596,8 @@ export function ScanReview({
           {t("tryAnother")}
         </Button>
       )}
+      {/* Room for the "Add" bar fixed above the tab bar on a phone: the last control is never under it. */}
+      <div aria-hidden="true" className="h-28 lg:hidden" />
     </div>
   );
 }

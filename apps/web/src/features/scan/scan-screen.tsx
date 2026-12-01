@@ -314,7 +314,7 @@ export function ScanScreen({
   const series = bulk;
   const storage = useStorage();
   // Wines of a batch are added without their AI profile being written at once (twenty paid calls nobody asked for).
-  const addBottles = useAddBottles({ profile: false });
+  const addBottles = useAddBottles({ profile: false, offline: "fail" });
   const completed = useRef(false);
   /** One "Add all reviewed" at a time, from the first tap on (state would let two taps in one frame both through). */
   const addingNow = useRef(false);

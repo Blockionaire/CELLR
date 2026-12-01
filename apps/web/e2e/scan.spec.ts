@@ -693,7 +693,7 @@ test.describe("a batch of different wines", () => {
     await page.getByTestId("capture-review").click();
     await expect(tray.locator("li")).toHaveCount(1);
     await expect(tray).toContainText(/No connection/);
-    await tray.getByRole("button", { name: "Try again" }).click();
+    await tray.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(tray.locator('li[data-status="ready"]')).toHaveCount(1);
     expect(calls).toBe(3);
     await page.waitForTimeout(500);

@@ -22,6 +22,10 @@ export interface ScanInput {
 
 export function useScan() {
   return useMutation({
+    // Offline, a mutation waits by default until the connection is back and then goes by itself. A reading is paid
+    // and asked for: without a connection it fails at once ("no connection, your photo is still here"), and is sent
+    // again only when the person says so.
+    networkMode: "always",
     mutationFn: async (input: Blob | ScanInput) => {
       const { file, sessionId, sessionItem } =
         input instanceof Blob ? { file: input, sessionId: null, sessionItem: null } : input;

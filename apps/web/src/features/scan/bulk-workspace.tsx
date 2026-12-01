@@ -171,7 +171,13 @@ export function BulkWorkspace({
             {t("series.photos", { count: o.total })}
           </p>
         </div>
-        <Button size="sm" variant="secondary" onClick={onAddMore} data-testid="workspace-add-more">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={onAddMore}
+          data-testid="workspace-add-more"
+          className="h-11"
+        >
           <PlusIcon size={16} />
           {t("bulk.addMore")}
         </Button>
@@ -215,7 +221,7 @@ export function BulkWorkspace({
           className="flex flex-col gap-2 rounded-card bg-raised p-3 ring-1 ring-hairline"
         >
           <p className="text-small text-ink">{t("series.paused", { count: unsent })}</p>
-          <Button size="sm" variant="secondary" onClick={onResume} className="self-start">
+          <Button size="sm" variant="secondary" onClick={onResume} className="h-11 self-start">
             {t("series.resume", { count: unsent })}
           </Button>
         </div>
@@ -587,7 +593,13 @@ function RowAction({
     );
   if (item.status === "failed" && canReadAgain(item))
     return (
-      <Button size="sm" variant="secondary" disabled={locked} onClick={() => actions.onRetry(item)}>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="h-11"
+        disabled={locked}
+        onClick={() => actions.onRetry(item)}
+      >
         {t("series.retry")}
       </Button>
     );
@@ -596,6 +608,7 @@ function RowAction({
       <Button
         size="sm"
         variant="secondary"
+        className="h-11"
         disabled={locked}
         onClick={() => actions.onReadAnyway(item)}
       >
@@ -605,7 +618,7 @@ function RowAction({
   if (item.status !== "ready") return null;
   if (!canApproveInline(item))
     return (
-      <Button size="sm" disabled={locked} onClick={() => actions.onOpen(item)}>
+      <Button size="sm" className="h-11" disabled={locked} onClick={() => actions.onOpen(item)}>
         {t("series.review")}
       </Button>
     );
@@ -730,23 +743,25 @@ export function AddReviewedSheet({
       title={t("bulk.confirmTitle", { count: bottles })}
       description={t("bulk.confirmBody", { wines, count: bottles })}
     >
-      <div className="flex flex-col gap-4" data-testid="workspace-confirm">
-        <PlaceChoice places={places} placeId={placeId} onPlace={onPlace} />
-        {chosen && chosen.free < bottles && (
-          <p role="status" className="text-small text-ink-2">
-            {tAdd("notEnough", { free: chosen.free, rest: bottles - chosen.free })}
-          </p>
-        )}
-        <Button
-          block
-          size="lg"
-          disabled={placeId === undefined}
-          onClick={onConfirm}
-          data-testid="workspace-confirm-add"
-        >
-          {tAdd("submit", { count: bottles })}
-        </Button>
-      </div>
+      {open && (
+        <div className="flex flex-col gap-4" data-testid="workspace-confirm">
+          <PlaceChoice places={places} placeId={placeId} onPlace={onPlace} />
+          {chosen && chosen.free < bottles && (
+            <p role="status" className="text-small text-ink-2">
+              {tAdd("notEnough", { free: chosen.free, rest: bottles - chosen.free })}
+            </p>
+          )}
+          <Button
+            block
+            size="lg"
+            disabled={placeId === undefined}
+            onClick={onConfirm}
+            data-testid="workspace-confirm-add"
+          >
+            {tAdd("submit", { count: bottles })}
+          </Button>
+        </div>
+      )}
     </Sheet>
   );
 }

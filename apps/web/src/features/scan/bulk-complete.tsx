@@ -80,6 +80,8 @@ export function BulkComplete({
         {added.length > 0 && (
           <ul
             aria-label={t("bulk.doneList")}
+            // a row that scrolls can be reached and moved with the keyboard
+            tabIndex={0}
             className="scrollbar-none flex max-w-full gap-2 overflow-x-auto"
           >
             {added.map((item, index) => (
