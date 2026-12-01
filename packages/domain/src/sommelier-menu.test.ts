@@ -524,6 +524,41 @@ describe("a choice between two wines of the cellar", () => {
   });
 });
 
+describe("a ref written in brackets or another case (AIQ-3)", () => {
+  const forms = (ref: string) => [`[[${ref}]]`, `[${ref}]`, ` [[ ${ref} ]] `, ref.toUpperCase()];
+
+  it("gives a course the same wine, reason and card as the bare ref; an unknown one is still no wine", () => {
+    const answer = (ref: string) =>
+      checkMenuAnswer(
+        [
+          { course: 1, ref, why: "Crisp and saline with the oysters." },
+          { course: 2, ref: refOf(barolo), why: "Firm enough for the lamb." },
+        ],
+        COURSES,
+        false,
+        digest,
+      );
+    const bare = answer(refOf(muscadet));
+    expect(bare.menu.courses[0]!.vintageId).toBe(muscadet.vintageId);
+    for (const form of forms(refOf(muscadet))) expect(answer(form)).toEqual(bare);
+    const unknown = answer("zzzzzz");
+    expect(unknown.menu.courses[0]).toMatchObject({ vintageId: null, why: null, unchosen: true });
+    for (const form of ["[[zzzzzz]]", "[deadbeef]", "[[]]"]) expect(answer(form)).toEqual(unknown);
+  });
+
+  it("puts the same wine first and gives the same pair of cards as the bare ref", () => {
+    const pair: [string, string] = [barolo.vintageId, muscadet.vintageId];
+    const bare = comparedCards([refOf(port), refOf(muscadet)], pair, CELLAR, digest);
+    expect(bare?.map((b) => b.vintageId)).toEqual([muscadet.vintageId, barolo.vintageId]);
+    for (const form of forms(refOf(muscadet))) {
+      expect(comparedCards([refOf(port), form], pair, CELLAR, digest)).toEqual(bare);
+      expect(comparedBottles([form], pair, CELLAR, digest)).toEqual(bare);
+    }
+    // An unknown ref in brackets points at neither: V1's own cards stand.
+    expect(comparedCards(["[[zzzzzz]]", "[deadbeef]"], pair, CELLAR, digest)).toBeNull();
+  });
+});
+
 describe("what the model chose for each course: round 2 of the end review", () => {
   it("tells 'nothing suits' (the model said so) from 'no wine could be chosen'", () => {
     const { menu } = checkMenuAnswer(

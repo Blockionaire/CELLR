@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { normalizeText, type CellarItem } from "./cellar";
 import { isCellarQuestion } from "./cellar-facts";
-import { toSommelierBottle, type CellarDigest, type SommelierBottle } from "./sommelier";
+import {
+  itemForRef,
+  toSommelierBottle,
+  type CellarDigest,
+  type SommelierBottle,
+} from "./sommelier";
 
 /**
  * A MENU, AND A CHOICE BETWEEN TWO (Sommelier V1+, part `menu`). V1's model chooses the wine for each course of a
@@ -103,8 +108,7 @@ const REF_LIKE =
  * list (the reason was about a wine that is not there), or when it names a price or a shop.
  */
 function reasonOf(why: string, digest: CellarDigest): string | null {
-  const lookup = (ref: string) =>
-    digest.refs.get(ref) ?? digest.refs.get(ref.toLowerCase()) ?? null;
+  const lookup = (ref: string) => itemForRef(digest, ref);
   let unknown = false;
   const named = why
     .slice(0, 2000)
@@ -153,7 +157,7 @@ export function checkMenuAnswer(
   const chosen = planned.map((course, i) => {
     const entry = byCourse.get(i + 1);
     const ref = typeof entry?.ref === "string" ? entry.ref.trim() : "";
-    const item = ref === "" ? null : (digest.refs.get(ref) ?? null);
+    const item = ref === "" ? null : itemForRef(digest, ref);
     // A wine that is not on the list: no wine, and no reason either (the reason was about that wine).
     const invented = ref !== "" && item === null;
     const why =
@@ -199,7 +203,7 @@ export function comparedBottles(
 ): SommelierBottle[] {
   const byId = new Map(items.map((i) => [i.vintageId, i]));
   const firstChosen = refs
-    .map((r) => digest.refs.get(r.trim())?.vintageId)
+    .map((r) => itemForRef(digest, r)?.vintageId)
     .find((id) => id === vintageIds[0] || id === vintageIds[1]);
   const order = firstChosen === vintageIds[1] ? [vintageIds[1], vintageIds[0]] : [...vintageIds];
   return order.flatMap((id) => {
@@ -220,7 +224,7 @@ export function comparedCards(
   digest: CellarDigest,
 ): SommelierBottle[] | null {
   const pointed = refs.some((r) => {
-    const id = digest.refs.get(r.trim())?.vintageId;
+    const id = itemForRef(digest, r)?.vintageId;
     return id === vintageIds[0] || id === vintageIds[1];
   });
   if (!pointed) return null;
