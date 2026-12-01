@@ -1646,7 +1646,7 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
     const { repo, state } = fakeRepo();
     const { once, state: kept } = fakeOnce();
     const service = createCellarService(repo, { userId: "me", addOnce: once });
-    const { idempotencyKey: _key, ...plain } = add;
+    const plain = { ...add, idempotencyKey: undefined };
     await service.addBottles(plain);
     await service.addBottles(plain);
     expect(state.inserts).toHaveLength(2);

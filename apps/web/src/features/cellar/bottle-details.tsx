@@ -552,10 +552,11 @@ export function BottleDetails({
         <div
           className={cn(
             "flex flex-col gap-3",
-            // Above the tab bar on a phone, at the foot of the window on a desktop; a soft fade keeps what scrolls
-            // under it readable. Sticky only while the form is on screen, so it never covers what follows.
+            // On a phone: fixed above the tab bar (and clear of its raised Scan button), so "Add" is one tap away from
+            // the moment the review opens, with a soft fade over what scrolls under it. On a desktop: sticky at the
+            // foot of the form.
             stickySubmit &&
-              "sticky bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom)+0.5rem)] z-10 -mx-4 bg-gradient-to-t from-canvas from-70% to-transparent px-4 pb-2 pt-5 lg:bottom-3",
+              "z-10 bg-gradient-to-t from-canvas from-70% to-transparent pb-2 pt-6 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom)+1.25rem)] max-lg:px-5 lg:sticky lg:bottom-3 lg:-mx-4 lg:px-4",
           )}
           data-testid="add-actions"
         >
@@ -595,6 +596,8 @@ export function BottleDetails({
           )}
         </div>
         {footer}
+        {/* room for the fixed "Add" bar, so the last of the form is never under it */}
+        {stickySubmit && <div aria-hidden="true" className="h-24 lg:hidden" />}
       </form>
 
       {/* Outside the <form>: forms cannot be nested, and the sheet has its own. */}

@@ -370,7 +370,7 @@ test.describe("adding bottles once per key (Scanner 2.0)", () => {
     expect(await bottleCount(householdId)).toBe(6);
 
     // Without a key every request adds, as it always did.
-    const { idempotencyKey: _key, ...plain } = add;
+    const plain = { wineId: add.wineId, year: add.year, quantity: add.quantity };
     const one = (await call<Added>("post", "/bottles", plain, 201)).body;
     const two = (await call<Added>("post", "/bottles", plain, 201)).body;
     expect(one.bottleIds).not.toEqual(two.bottleIds);

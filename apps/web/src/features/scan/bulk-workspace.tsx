@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { formatVintage, MAX_BOTTLES_PER_ADD, type StorageUnitView } from "@cellr/domain";
@@ -231,20 +231,18 @@ export function BulkWorkspace({
                 {t(`bulk.group.${group}`)} <span className="tnum text-ink-3">{rows.length}</span>
               </h2>
               <ul className="flex flex-col gap-2">
-                <AnimatePresence initial={false}>
-                  {rows.map((item) => (
-                    <Row
-                      key={item.id}
-                      item={item}
-                      group={group}
-                      same={sameWine(items, item)}
-                      busy={adding === item.id}
-                      actions={actions}
-                      onMenu={() => setMenu(item.id)}
-                      onMergeAsk={(intoId) => setMerging({ id: item.id, intoId })}
-                    />
-                  ))}
-                </AnimatePresence>
+                {rows.map((item) => (
+                  <Row
+                    key={item.id}
+                    item={item}
+                    group={group}
+                    same={sameWine(items, item)}
+                    busy={adding === item.id}
+                    actions={actions}
+                    onMenu={() => setMenu(item.id)}
+                    onMergeAsk={(intoId) => setMerging({ id: item.id, intoId })}
+                  />
+                ))}
               </ul>
             </div>
           );
@@ -254,7 +252,7 @@ export function BulkWorkspace({
       {/* The way on, always in reach: add what is approved, or open the next photo that needs you. */}
       {(o.reviewed > 0 || onReviewNext || onSummary) && (
         <div
-          className="sticky bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom)+0.5rem)] z-10 -mx-4 flex flex-col gap-2 bg-gradient-to-t from-canvas from-70% to-transparent px-4 pb-2 pt-5 lg:bottom-3"
+          className="sticky bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom)+1.25rem)] z-10 -mx-4 flex flex-col gap-2 bg-gradient-to-t from-canvas from-70% to-transparent px-4 pb-2 pt-5 lg:bottom-3"
           data-testid="workspace-actions"
         >
           {o.reviewed > 0 && (
@@ -454,10 +452,9 @@ function Row({
   const attention = group === "review" && !approvable;
   return (
     <motion.li
-      layout="position"
+      // A row arriving in a group (read, approved, added) settles in; nothing else moves or waits for it.
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
       transition={spring.snap}
       data-status={item.status}
       data-group={group}

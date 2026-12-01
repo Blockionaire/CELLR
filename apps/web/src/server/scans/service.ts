@@ -211,9 +211,9 @@ export function createScanService(deps: ScanDeps) {
       /** What the phone's own OCR read on the label (Sprint S); absent when it did not try. */
       labelText?: LabelText | null;
       /**
-       * Told which step answers this photo, at the moment that is decided: `text` or `cache` when no model is
-       * needed, `model` right before the paid call is made (so a call that then fails is still known to have been
-       * made). Never told anything when no step answers. For a batch's bookkeeping (server/scan-sessions).
+       * Told which step answers this photo, once: `text` or `cache` when no model is needed, `model` when the paid
+       * call was made (also when it then failed: it was made). Never told anything when no step answers, or when
+       * the platform budget stopped the call before it was sent. For a batch's bookkeeping (server/scan-sessions).
        */
       onPath?: (path: ScanAnswerPath) => void;
     }): Promise<ScanResult> {
@@ -316,8 +316,7 @@ export function createScanService(deps: ScanDeps) {
         throw error;
       }
 
-      input.onPath?.("model");
-      const result = await deps.llm.generateObject({
+      const sent = deps.llm.generateObject({
         task: "label_extraction",
         model: "vision",
         system: LABEL_EXTRACTION_SYSTEM,
@@ -329,6 +328,12 @@ export function createScanService(deps: ScanDeps) {
         maxOutputTokens: 800,
         timeoutMs: 40_000,
       });
+      const result = await sent.catch((error: unknown) => {
+        input.onPath?.("model"); // it was sent, whatever became of it
+        throw error;
+      });
+      // A call the platform budget stopped was never sent: nothing was paid, so nothing is said.
+      if (result.ok || result.kind !== "budget") input.onPath?.("model");
       await deps
         .recordUsage({
           householdId,

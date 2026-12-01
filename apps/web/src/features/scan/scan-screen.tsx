@@ -484,8 +484,8 @@ export function ScanScreen({
 
   function skip(itemId: string) {
     closeInvite();
+    // no toast: the next photo (or the batch, with this one under "left out") says it
     series.queue.skip(itemId);
-    toast.show(t("series.skipped"));
     onward(itemId);
   }
 
@@ -498,8 +498,13 @@ export function ScanScreen({
   const batchOverview = overview(bulk.items);
   const reviewed = bulk.items.filter((i) => i.status === "ready" && i.reviewed);
   const left = batchOverview.ready + batchOverview.attention;
+  // The capture screen, the workspace and the last screen bring their own heading; a photo of a batch is headed by
+  // where it is in the batch.
   const ownHeading =
-    stage.name === "capture" || stage.name === "batch" || stage.name === "complete";
+    stage.name === "capture" ||
+    stage.name === "batch" ||
+    stage.name === "complete" ||
+    (stage.name === "review" && !!stage.itemId);
   const notices: ReactNode = (
     <>
       {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}

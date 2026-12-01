@@ -1,0 +1,266 @@
+# Scanner 2.0: entitlements, costs and security
+
+What the server decides about scanning since Scanner 2.0, what it does not decide, what a scan costs, and how to
+switch any of it on. Nothing in this document is switched on by merging or by running the migration: with no setting
+changed, every person scans exactly as before.
+
+No price, plan or subscription is sold anywhere in the code. "Premium" here is a mark on a household that only
+someone with database access can set. Whether, when and for how much it is offered is an owner decision that has not
+been taken.
+
+## 1. The three ways to scan
+
+| Mode     | On the screen | Server side                                                                                                       |
+| -------- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `single` | Scan          | `POST /api/v1/scans`, one photo. Open to everyone, bounded by the scan allowance (§3).                            |
+| `batch`  | Bulk Scan     | A **scan session**: `POST /api/v1/scan-sessions`, then `POST /api/v1/scans` with `sessionId` for each photo (§2). |
+| `smart`  | (planned)     | Does not exist. `GET /api/v1/scan-sessions/access` always answers `smart: { allowed: false }`.                    |
+
+The rules are pure functions in `packages/domain/src/scan-plan.ts` (`scanAccessOf`, `scanAllowanceOf`). The database
+function `scan_session_start` applies the same rule again when a batch is really started.
+
+## 2. The entitlement boundary
+
+### What is enforced on the server
+
+| Rule                                                                                                | Where                                                                                                               | Verified by                                                          |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Under the `premium` policy only a Premium household, or one with intro batches left, starts a batch | `public.scan_session_start` (one transaction, the household's plan row locked)                                      | DB test, unit tests                                                  |
+| An intro batch is used up exactly once per started batch, also when two starts arrive at once       | the same lock; a start repeated before any photo returns the same session                                           | DB test                                                              |
+| A session belongs to the person who started it, in that household                                   | every session function matches session, household and person, and re-checks membership                              | DB test, e2e spec (written, see §9)                                  |
+| A session takes at most **20 different photos**                                                     | `public.scan_session_note` (session row locked) and a table constraint                                              | DB test; 40 simultaneous photos on a throwaway database: 20 accepted |
+| One photo is read at most **3 times** in a session (so at most 60 readings a batch)                 | the same function, `private.scan_session_items`, and a table constraint                                             | DB test; 12 simultaneous re-readings: 2 accepted after the first     |
+| A refused photo costs nothing                                                                       | the session is asked before the upload limit, the storage, the budget and the model                                 | unit test (`server/scan-sessions/service.test.ts`)                   |
+| Paid readings per person per hour (the scan allowance), by plan                                     | `consume_rate_limit`, bucket `scans`, as before                                                                     | existing tests; the plan-aware part by unit test                     |
+| The platform AI budget (daily/monthly), for everyone together                                       | `server/ai/budget.ts`, unchanged                                                                                    | existing tests                                                       |
+| Under the `premium` policy nothing fails open                                                       | `server/scan-sessions/service.ts`: no service key, no migration or a failing database means "unavailable" / refused | unit test                                                            |
+| Bottles are added once per idempotency key                                                          | `public.add_bottles_once` (§6)                                                                                      | DB test; 8 simultaneous adds with one key: 1 added, 7 replayed       |
+
+### What is NOT enforced, said plainly
+
+- **A person without Premium can still send many single scans.** `POST /api/v1/scans` without a `sessionId` is the
+  free single scan and must stay open. A client that sends 20 of them in a row has, in effect, scanned a batch; the
+  server cannot tell a careful person from a script, and does not try. What bounds it is the scan allowance (40 paid
+  readings an hour by default) and the upload limit (60 an hour).
+- So what Premium protects is: **the session endpoints** (the Bulk Scan experience the app offers: a server-side
+  batch with its counts and completion), **the allowance** (a deployment may give Premium more readings per hour, or
+  the free plan fewer), and **the intro allowance**. It is a product boundary with a cost ceiling, not a technical
+  wall around the model.
+- If the owner wants a hard wall, the lever is `CELLR_SCAN_ALLOWANCE_FREE`: a free allowance below 20 makes a batch
+  of 20 impossible to imitate within the hour. That changes single scanning for free users too, so it is a separate
+  decision.
+- The batch `summary` (wines added, skipped…) is what the client says. The paid work (`modelCalls`, `cacheHits`,
+  `textHits`, `photoCount`, `readings`) is counted by the server and never taken from the client.
+- A session admitted under one policy stays valid until it ends (at most 7 days) if the policy changes meanwhile.
+- With the `open` policy and no service key or no migration, a `sessionId` on a scan is ignored and the cap of 20 is
+  the client's own, as it was before Scanner 2.0.
+
+## 3. Configuration
+
+Server-side environment variables, read in `apps/web/src/lib/scan-bulk-gate.ts` through `getScanGate()`
+(`server/env.ts`). Names only; none of them is a secret.
+
+| Variable                        | Values                        | Unset or nonsense                                                                                                                    |
+| ------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `CELLR_BULK_SCAN`               | `open`, `premium`             | Unset or empty: `open` (today's behaviour). **Any other value: `premium`** (fails closed: someone meant to restrict it and mistyped) |
+| `CELLR_BULK_SCAN_INTRO_BATCHES` | whole number 0–100            | 0. Only read under `premium`: batches a household without Premium may start for free                                                 |
+| `CELLR_SCAN_ALLOWANCE_FREE`     | whole number 1–500 (per hour) | 40, as before. Larger numbers are capped at 500; there is no value for "unlimited"                                                   |
+| `CELLR_SCAN_ALLOWANCE_PREMIUM`  | whole number 1–500 (per hour) | 40, as before                                                                                                                        |
+
+While both allowances are equal (the default) no plan is read for a scan and no extra database call is made. When
+they differ and the plan cannot be read, the smaller of the two applies. Both plans spend from the same `scans`
+bucket, so changing a setting never resets anyone's hour.
+
+Sessions need the service role key the app already uses for its other privileged work
+(`apps/web/src/server/privileged/`).
+
+## 4. Granting Premium
+
+There is no screen and no API for it. Someone with database access runs, for one household:
+
+```sql
+select public.scan_plan_set('<household id>', 'premium');  -- and 'free' to take it away
+select public.scan_plan_of('<household id>');               -- {"plan": …, "batchesStarted": …}
+```
+
+Both functions are for the service role (and the SQL editor's owner role) only. Running them on production is a
+production change and needs the owner's approval like any other. `setScanPlan` in
+`server/privileged/scan-sessions.ts` wraps the first for a future admin action; no route calls it.
+
+`batchesStarted` counts only batches that the intro allowance let through (a free household under the `premium`
+policy). Batches under `open`, or by a Premium household, do not use it up, so switching the policy later does not
+find every beta household with its intro batches already spent.
+
+## 5. The API
+
+All routes need a signed-in person (`authed`); errors use the existing codes of `packages/domain/src/errors.ts` with
+their default messages. No new error code was added.
+
+| Route                                              | Answer                                                                                                                 | Errors                                                                                                                                                                                                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/scan-sessions/access`                 | 200 `ScanAccess`                                                                                                       | 404 no household yet                                                                                                                                                                                                                        |
+| `POST /api/v1/scan-sessions` (body `{}` or none)   | 201 `{ session: { id, limit, expiresAt } }`, or `{ session: null }` when the policy is open and no sessions exist here | 403 `FORBIDDEN`: Premium required, or (policy `premium`) the server cannot check. `access` says which                                                                                                                                       |
+| `POST /api/v1/scans` + `sessionId`, `sessionItem?` | 200 the scan result, unchanged                                                                                         | 404 `NOT_FOUND`: not your open session (someone else's, completed, replaced, expired). 409 `CONFLICT`: it holds 20 different photos. 429 `RATE_LIMITED` with `retryable: false`: this photo was read 3 times. 422: an id that is not a UUID |
+| `POST /api/v1/scan-sessions/{id}/complete`         | 200 `{ status: "completed", photoCount, readings, modelCalls, cacheHits, textHits }`                                   | 404 not yours / none; 409 replaced or expired before completion; 422 anything but the five counts                                                                                                                                           |
+| `POST /api/v1/bottles` + `idempotencyKey?`         | 201 `AddBottlesResult`; a repeat has the same `bottleIds` and `replayed: true`                                         | 422 the key was used for a different request; 409 a taken spot, as before                                                                                                                                                                   |
+
+`sessionItem` is the client's own UUID for a photo. A reading of an item the session already knows is not a new
+photo. Without `sessionItem` every call counts as a new photo.
+
+A person has one open session per household. Starting again before any photo was sent returns the same session;
+starting again after that closes the old one and opens a new one.
+
+User-facing sentences for these refusals are in the `scanAccess` namespace of `apps/web/messages/{en,nl}.json`.
+
+## 6. Adding bottles exactly once
+
+`POST /api/v1/bottles` takes an optional `idempotencyKey` (UUID). `public.add_bottles_once` claims the key, inserts
+the bottle rows and stores the answer in one transaction, **as the signed-in person**: the insert passes the same
+row-level security, column grants and triggers as the plain insert. A repeat returns the stored answer and inserts
+nothing; the steps after an insert (`recordScanOutcome`, `recordCatalogConfirmation`) run only with the request that
+added the bottles.
+
+- A taken rack spot still raises the unique violation (`23505` → `CONFLICT`), the service's retry loop still takes
+  the next free spots, and the failed attempt leaves no key behind.
+- The repeat is recognised before spots are worked out, so the spot the first try took does not turn the retry into
+  "that spot was just taken".
+- The key is stored with a SHA-256 of the request; the same key with another request is refused (422), not replayed.
+- Stored with a key: bottle ids and placement numbers. No wine, no price, no text.
+- Before the migration is applied the key is ignored and bottles are added the plain way.
+
+## 7. What is stored, and for how long
+
+| Table (all in `private`, no API access) | Holds                                                             | Kept                                                                |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `household_scan_plans`                  | plan, intro batches used                                          | With the household                                                  |
+| `scan_sessions`                         | who, household, status, counts, a five-number summary, timestamps | Open for at most 7 days; deleted 30 days after completion or expiry |
+| `scan_session_items`                    | the client's id per photo and its number of readings              | With its session                                                    |
+| `bottle_add_requests`                   | key, request hash, bottle ids and placement numbers               | 7 days                                                              |
+
+No label text, wine name, photo, file name or price is stored in any of them; the summary and the stored answers
+are checked in the database to hold whole numbers only (`private.scan_counts_ok`). Everything is deleted with the
+household; a session also with the account of the person who started it.
+
+The pg_cron job `scan-sessions-purge` runs `public.scan_sessions_purge()` daily at 03:17 UTC. Nothing depends on it
+for correctness: an expired session is refused whether or not the job ran. Where pg_cron is missing the migration
+warns and the function must be scheduled by hand.
+
+Per finished batch the server logs one line, `scan_session_completed`, with counts only (no id of a person,
+household, session or photo).
+
+## 8. Rollout and rollback
+
+Order matters only for the `premium` policy:
+
+1. **Merge and deploy the app.** Without the migration and with no variable set: no change. `POST /scan-sessions`
+   answers `{ session: null }`, an `idempotencyKey` is ignored.
+2. **Apply migration `20261210000060_scan_sessions.sql`** by the one workflow of `docs/MIGRATIONS.md` §2 (owner's
+   approval; never by hand). From then on, under the `open` policy, batches are counted on the server, capped at 20
+   photos, and adds with a key are idempotent. Still nobody is refused a batch.
+3. **Only then, and only by owner decision, set `CELLR_BULK_SCAN=premium`** (and an intro allowance if wanted) and
+   redeploy. Setting it before step 2 refuses Bulk Scan for everyone (`unavailable`): fail closed, by design.
+4. Grant Premium per household (§4).
+
+Rollback, in the reverse order: unset `CELLR_BULK_SCAN` (everything is open again at the next deploy); roll the app
+back if needed (the tables are then simply unused). The migration is not rolled back in a hurry; if it must go, its
+header lists the statements. Dropping it loses batch history, plans and keys, and no bottle.
+
+## 9. Cost model
+
+**These are estimates from the code's own price table (`apps/web/src/server/ai/pricing.ts`, version
+`openai-2026-10-25`), not measured production figures and not the provider's invoice.** Measured use per call is in
+`public.ai_usage`; per batch, `scan_sessions.model_calls` says how many paid calls a batch really made.
+
+### One paid reading
+
+The label request (`server/scans/service.ts`, task `label_extraction`): the vision model (default `gpt-6-luna`), one
+high-detail image, `maxOutputTokens: 800`, a system and user prompt of 2 327 characters, a strict JSON schema.
+
+Price table for `gpt-6-luna`, in micro-USD per token: input 0.125, output 0.5.
+
+```
+cost = tokensIn × 0.125 + tokensOut × 0.5            (micro-USD; pricing.ts `costOf`)
+tokensIn ≈ ceil(2327 / 3) + 2500 = 3 276              (pricing.ts `estimateCost`: ~3 chars a token, ~2 500 per image)
+```
+
+| Case                                                      | tokensIn        | tokensOut | micro-USD | USD     |
+| --------------------------------------------------------- | --------------- | --------- | --------- | ------- |
+| Typical (assumption: the filled-in answer is ~300 tokens) | 3 276           | 300       | 560       | 0.00056 |
+| Ceiling of one attempt (the whole output allowance)       | 3 276           | 800       | 810       | 0.00081 |
+| What the platform budget holds per call (two attempts)    | 2 × the ceiling |           | 1 619     | 0.0016  |
+
+Assumptions: the image costs about 2 500 input tokens (the code's own planning figure; newer models count image
+patches and can differ); the JSON schema's tokens are not in the planning figure; an invalid answer is repaired once,
+which doubles that call; no cached-input discount is counted.
+
+### What costs nothing
+
+- **A recognition-cache hit** (this household confirmed this exact photo before) and **a label-text hit** (the
+  phone's OCR names exactly one catalogue wine): no model call, no allowance spent, no AI usage row.
+- **Quantity.** One photo is one reading. "6 bottles" of the wine it shows are six rows inserted by
+  `POST /api/v1/bottles`, which calls no model. A case of 12 costs what one bottle costs.
+- **A refused photo** (session full, closed, not yours; too many readings): refused before anything is spent.
+- **A reading when the allowance or the platform budget is used up**: the photo is kept, no model is asked.
+- **Adding, completing, the access check, a replayed add**: database only.
+
+### A representative 20-photo batch
+
+`cost ≈ modelCalls × 560 micro-USD`, where `modelCalls = readings − cacheHits − textHits − unanswered`.
+
+| Batch                                                                      | Paid calls | Typical (USD) | Budget hold ceiling (USD) |
+| -------------------------------------------------------------------------- | ---------- | ------------- | ------------------------- |
+| 20 photos, every one read by the model                                     | 20         | 0.011         | 0.032                     |
+| 20 photos, 6 answered free (assumption: 30% cache or label-text hits)      | 14         | 0.008         | 0.023                     |
+| 20 photos, 3 of them read a second time                                    | 23         | 0.013         | 0.037                     |
+| The most a session can ever cost: 20 photos × 3 readings, all by the model | 60         | 0.034         | 0.097                     |
+
+The 30% is an assumption for illustration, not a measurement: the real share depends on how much of a cellar is in
+the catalogue and was scanned before. The last row cannot happen within one hour at the default allowance (40 paid
+readings an hour per person): the allowance, not the session, is the tighter bound there.
+
+Per person the ceiling is the allowance: 40 readings an hour ≈ 0.022 USD typical, 0.065 USD at the budget's hold
+figure. For everyone together it is the platform budget (`AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD`).
+
+## 10. Security review
+
+**Authentication.** Every route is `authed`: a cookie session or a bearer token, origin-checked for changes. The
+person and the household used in every session call come from the verified request (`server/services.ts`), never
+from the body. The only client-supplied identifiers are the session id, the item id and the idempotency key, each
+validated as a UUID and each checked in the database against the person and the household.
+
+**Authorization and household isolation.** The session and plan functions are executable by the service role only;
+each takes the person and the household and re-checks membership itself, so even a bug in the app that passed a
+wrong household would be refused. Another household's session, another member's session and a session that does not
+exist all answer the same (`not_found` → 404). Someone removed from a household can no longer add to a batch they
+started in it. The two add-request functions are callable by signed-in people and check membership with
+`auth.uid()`; the insert itself runs under the caller's row-level security.
+
+**RLS.** The four new tables are in `private`, have RLS enabled, no policies and no grants (not even to the service
+role): only the migration's functions touch them. The structural suite (`00_hygiene`) covers them: RLS on, no anon
+privilege, no authenticated access to private tables, anon executes nothing, definer functions pin `search_path`.
+
+**Rate limits and cost.** Unchanged and still fail closed: uploads 60 an hour, paid readings by the allowance, the
+platform budget on top. New bounds: 20 photos and 60 readings per session. A session check happens before any of
+them is spent. Allowance settings are clamped (1–500) and cannot express "unlimited"; an unknown policy value fails
+closed.
+
+**Idempotency.** One transaction for claim, insert and stored answer; concurrent requests with one key serialise on
+the key's primary key; a failed insert releases the key; a key is bound to its request by a hash.
+
+**Privacy and retention.** Counts and ids only (§7), enforced in the database for the free-form parts; 30 days for
+sessions, 7 days for keys; cascade with household and account. Logs carry counts and codes only.
+
+**Known limits.** §2 "What is NOT enforced". Also: the service-role session calls trust the app server to pass the
+verified person, as every other privileged call in `server/privileged/` does; a superseded session's in-flight
+reading is still counted on it (by design); the intro counter is per household, so a person can get a fresh intro
+allowance by creating a new household (as with every per-household limit in CELLR).
+
+### Verified by test or by reading
+
+| Verified by                                                | What                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DB tests (`supabase/tests/99_scan_sessions.test.sql`, run) | grants and direct table access for anon, authenticated and service role; membership on every function; the cap and the reading bound; one open session; expiry; both policies with and without intro allowance; granting and removing Premium; text refused in summaries; idempotent add, mismatch, slot conflict rollback, isolation; retention and cascades |
+| Unit tests (run)                                           | the access rule, parsing of every setting, fail-closed behaviour under `premium`, refusal before any spend, one settlement per reading, the allowance by plan, idempotent add in the service, the scan service's path reporting                                                                                                                               |
+| Ad-hoc run on a throwaway database (not in CI)             | 40 simultaneous photos → 20 accepted; 12 simultaneous re-readings → 3 in total; 8 simultaneous adds with one key → one set of bottles                                                                                                                                                                                                                         |
+| End-to-end spec (`apps/web/e2e/scan-sessions-api.spec.ts`) | **written, not run in this sprint step**: the cap through the real API, a foreign household's session, idempotent add, a scan without a session. The `premium` policy is not set on the default test server, so it is covered by the DB and unit tests above                                                                                                  |
+| Reading only                                               | the pg_cron schedule on a real Supabase stack (plain Postgres in tests has no pg_cron); that no log line or stored value carries text, beyond what the tests assert; the order of checks in `POST /api/v1/scans` against the route code                                                                                                                       |

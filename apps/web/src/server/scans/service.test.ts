@@ -857,7 +857,7 @@ describe("saying which step answered (for a batch's bookkeeping)", () => {
     return { seen, state, result };
   };
 
-  it("the model: said once, right before the paid call", async () => {
+  it("the model: said once, when the paid call was made", async () => {
     const { seen, state } = await paths({ wines: [margaux] });
     expect(seen).toEqual(["model"]);
     expect(state.requests).toHaveLength(1);
@@ -897,6 +897,8 @@ describe("saying which step answered (for a batch's bookkeeping)", () => {
     });
     expect(limited.seen).toEqual([]);
     expect(limited.state.requests).toHaveLength(0);
+    // the platform budget stopped the call before it was sent: nothing was paid
+    expect((await paths({ answer: "budget" })).seen).toEqual([]);
     const refused = await paths({ uploadFails: true });
     expect(refused.seen).toEqual([]);
     expect(refused.result).toMatchObject({ code: "UPLOAD_REJECTED" });
