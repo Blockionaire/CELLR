@@ -434,7 +434,7 @@ const components = [
         severity: "medium",
         title: "Search under 16 concurrent searches is not yet accepted",
         detail:
-          "The load test of people's search (perf16) did not meet its acceptance on the staging database's compute size; migration 0055 lowers the work per search with the same answers (PERF-OPTIMISATION.md). A staging re-run decides.",
+          "The load test of people's search (perf16, 16 concurrent under 250 ms) is not met. Milestone 1 was accepted on its own release gate (4 concurrent; production acceptance B6.5, run 46449726353, accepted 2026-11-30); perf16 was not part of it and stays open as a future scalability question (Blockionaire/CELLR#167): the search is CPU-bound, migration 0055 lowered the work per search (PERF-OPTIMISATION.md).",
       },
       {
         id: "R-SRCH-2",
@@ -1350,7 +1350,7 @@ const components = [
         severity: "medium",
         title: "A workflow can write the production catalogue",
         detail:
-          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md §9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200).",
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md §9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200), and run 46449726353 was valid and accepted (B6.5).",
       },
       {
         id: "R-CI-1",
@@ -3038,8 +3038,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.15.1",
-  reviewedOn: "2026-11-30",
+  version: "1.15.2",
+  reviewedOn: "2026-12-01",
   repository: "Blockionaire/CELLR",
   components,
   edges,
