@@ -40,12 +40,19 @@ test.describe("the scanner fits the phone", () => {
       await expect(modes).toHaveAccessibleDescription(
         "One label, one wine. Say how many bottles when you check it.",
       );
-      await expect(page.getByText("Good light, no glare, and the label filling the picture.")).toBeVisible();
+      await expect(
+        page.getByText("Good light, no glare, and the label filling the picture."),
+      ).toBeVisible();
       await expectReachable(page);
       await modes.getByRole("radio", { name: "Bulk" }).click();
-      await expect(modes.getByRole("radio", { name: "Bulk" })).toHaveAttribute("aria-checked", "true");
+      await expect(modes.getByRole("radio", { name: "Bulk" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
       await expect(modes).toHaveAccessibleDescription(/a photo per label, read while you go on/);
-      await expect(page.getByText("A photo per wine. Keep going: we read them meanwhile.")).toBeVisible();
+      await expect(
+        page.getByText("A photo per wine. Keep going: we read them meanwhile."),
+      ).toBeVisible();
       await expectReachable(page);
       await page.screenshot({
         path: `test-results/shots/scan-fit-${phone.width}x${phone.height}.png`,

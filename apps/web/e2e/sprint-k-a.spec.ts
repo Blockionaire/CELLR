@@ -436,7 +436,7 @@ test.describe("a back label in a series", () => {
 
     await page.goto("/scan");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("radio", { name: "Batch" }).click();
+    await page.getByRole("radio", { name: "Bulk" }).click();
     await chooseFile(page.locator('input[type="file"]:not([capture])'), [
       {
         name: "a.jpg",
@@ -449,8 +449,13 @@ test.describe("a back label in a series", () => {
         buffer: await makeJpeg(page, { ...sizes[1]!, words: "B" }),
       },
     ]);
+    await expect(
+      page.getByTestId("capture-tray").locator('li[data-status="ready"]'),
+    ).toHaveCount(2, { timeout: 15_000 });
+    // "Review" opens the batch; the photos are listed there, each opened by its row.
+    await page.getByTestId("capture-review").click();
     const tray = page.getByTestId("series");
-    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(2, { timeout: 15_000 });
+    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(2);
 
     // First bottle (2018) with a back label whose save fails once.
     let failed = false;
@@ -461,18 +466,21 @@ test.describe("a back label in a series", () => {
       }
       return route.continue();
     });
-    await tray.getByRole("button", { name: "Add", exact: true }).first().click();
-    // A photo as large as a phone's, and "Add" straight after it: the label is still being made ready, and must
-    // follow the bottles all the same (it used to be left out without a word).
+    await tray.locator('li[aria-label^="Photo 1:"]').getByTestId("row-open").click();
+    await expect(page.getByLabel("Vintage")).toHaveValue("2018");
+    // A photo as large as a phone's, and "Confirm" straight after it: the label is still being made ready, and
+    // must follow the bottles all the same (it used to be left out without a word).
     await backPhoto(page, { large: true });
-    await page.getByRole("button", { name: /^Add 1 bottle/ }).click();
+    await page.getByRole("button", { name: "Confirm & next" }).click();
     const retries = page.getByTestId("back-retries");
     await expect(retries.getByTestId("back-retry")).toHaveCount(1);
     await expect(retries).toContainText("Les Deux Faces 2018");
 
-    // The series goes on: the next bottle (2019) is added without a back label.
-    await page.getByRole("button", { name: /^Add 1 bottle/ }).click();
-    await expect(page.getByTestId("series-counts")).toHaveText(/2 added/);
+    // The series goes on by itself: the next bottle (2019) is added without a back label, and the batch is done.
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 2");
+    await expect(page.getByLabel("Vintage")).toHaveValue("2019");
+    await page.getByRole("button", { name: "Confirm & finish" }).click();
+    await expect(page.getByTestId("series-summary")).toContainText("1 wine, 2 bottles");
 
     // Retried now, it goes on the 2018 bottles, never the 2019 ones.
     await retries.getByRole("button", { name: "Try again" }).click();

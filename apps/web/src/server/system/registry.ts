@@ -39,9 +39,14 @@ const components = [
     status: "implemented",
     summary: "Installable Next.js app: cellar, scan, Tonight, sommelier, insights",
     responsibility:
-      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own.",
+      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. One store on the device: an unfinished Bulk Scan batch (its readings and the photos still to be read) is kept in the browser's IndexedDB (features/scan/session-store.ts), one batch per person and household, deleted when stale and at sign-out, and never sent anywhere from there; the scanner works without it, only not resumable.",
     inputs: ["Taps, photos, text", "JSON from /api/v1", "Server-rendered page data"],
-    outputs: ["HTTP requests to /api/v1", "Label photos", "First-party usage events"],
+    outputs: [
+      "HTTP requests to /api/v1",
+      "Label photos",
+      "First-party usage events",
+      "An unfinished batch on the device (IndexedDB)",
+    ],
     sources: [
       W + "app/(app)/",
       W + "app/(onboarding)/",
@@ -199,7 +204,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI).',
+      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060), and without those functions bottles are added as before.',
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -387,11 +392,64 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms.",
-    inputs: ["Label photo", "Optional on-device label text"],
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
+    inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
     sources: [W + "server/scans/", W + "server/ai/prompts/label-extraction.ts"],
     routes: ["/api/v1/scans"],
+  },
+  {
+    id: "svc-scan-sessions",
+    name: "Scan sessions & plans",
+    layer: "service",
+    status: "gated",
+    summary: "Bulk Scan batches on the server, plan, scan allowance",
+    responsibility:
+      "A Bulk Scan batch on the server (Scanner 2.0): who may start one, at most 20 different photos per batch and 3 readings per photo (enforced in the database functions, whatever the client does), which step answered each reading, and the hourly allowance of paid readings per plan. Keeps counts and ids only: no label text, wine or photo. Plans and sessions are in private tables (household_scan_plans, scan_sessions, scan_session_items; migration 0060) reached only through service-role functions, always for the request's verified person in their active household. A household has Premium only when someone with database access granted it (scan_plan_set; no route or screen calls it). Under the open policy (CELLR_BULK_SCAN unset) sessions are bookkeeping and batch scanning works without them; under the premium policy they are the boundary and an absent database step refuses, never opens.",
+    inputs: [
+      "Verified person and active household",
+      "Session id and the client's id of a photo",
+      "Bulk policy, intro allowance and allowances of the deployment",
+    ],
+    outputs: [
+      "Scanner access of the household",
+      "Session start, per-photo acceptance or refusal",
+      "Server-counted totals of a batch",
+      "Scan allowance for the rate limiter",
+      "One `scan_session_completed` log line per finished batch (numbers only)",
+    ],
+    sources: [
+      W + "server/scan-sessions/",
+      D + "scan-plan.ts",
+      M + "20261210000060_scan_sessions.sql",
+    ],
+    env: ["CELLR_SCAN_ALLOWANCE_FREE", "CELLR_SCAN_ALLOWANCE_PREMIUM"],
+    routes: [
+      "/api/v1/scan-sessions",
+      "/api/v1/scan-sessions/[id]/complete",
+      "/api/v1/scan-sessions/access",
+    ],
+    gates: [
+      {
+        name: "CELLR_BULK_SCAN",
+        kind: "env",
+        note: "Who may start a batch: unset or open = everyone, as before; premium = Premium households plus the intro allowance; any other value counts as premium (fail closed).",
+      },
+      {
+        name: "CELLR_BULK_SCAN_INTRO_BATCHES",
+        kind: "env",
+        note: "Under the premium policy: how many batches a household without Premium may start; unset or unreadable is none.",
+      },
+    ],
+    risks: [
+      {
+        id: "R-SCN-1",
+        severity: "low",
+        title: "Whether sessions exist on a deployment is not visible here",
+        detail:
+          "The code answers for three things the repository cannot show: the value of CELLR_BULK_SCAN, a service-role key, and whether migration 0060 (functions, private tables, the daily scan-sessions-purge job) has been applied to the database a deployment uses. Where the functions are absent and the policy is open, a batch runs as before Scanner 2.0, bounded by the per-person rate limit and not by a session. Nothing sells Premium: a plan changes only through scan_plan_set.",
+      },
+    ],
   },
   {
     id: "svc-catalog-resolver",
@@ -829,7 +887,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres.",
+      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
     inputs: ["Task and person"],
     outputs: ["Allow or RATE_LIMITED"],
     sources: [W + "server/ratelimit/"],
@@ -841,7 +899,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, shared profiles, push runs, PINs, account deletion, admin reads and decisions.",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, push runs, PINs, account deletion, admin reads and decisions.",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1250,7 +1308,7 @@ const components = [
     name: "Postgres pg_cron",
     layer: "platform",
     status: "implemented",
-    summary: "Purges: scan reads, conversations, health history",
+    summary: "Purges: scan reads, conversations, health history, scan sessions",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1258,8 +1316,14 @@ const components = [
       M + "20261101000024_catalog_learning.sql",
       M + "20261123000046_sommelier_conversations.sql",
       M + "20261124000047_system_health.sql",
+      M + "20261210000060_scan_sessions.sql",
     ],
-    cronJobs: ["catalog-scan-reads-purge", "health-samples-purge", "sommelier-conversations-purge"],
+    cronJobs: [
+      "catalog-scan-reads-purge",
+      "health-samples-purge",
+      "scan-sessions-purge",
+      "sommelier-conversations-purge",
+    ],
     risks: [
       {
         id: "R-JOB-1",
@@ -1675,6 +1739,7 @@ const edges: SystemEdge[] = [
   wired("composition-root", "svc-images", "builds", "createImageService("),
   wired("composition-root", "svc-bottle-library", "builds", "createBottleLibraryService({"),
   wired("composition-root", "svc-scans", "builds", "createScanService({"),
+  wired("composition-root", "svc-scan-sessions", "builds", "createScanSessionService({"),
   wired("composition-root", "svc-catalog-resolver", "builds", "createWineResolver({"),
   wired("composition-root", "svc-catalog-search", "builds", "createCatalogSearchService({"),
   wired(
@@ -1721,6 +1786,16 @@ const edges: SystemEdge[] = [
     "bottles, places, favourites",
     web("server/cellar/repository.ts", '.from("bottles")'),
     web("server/cellar/repository.ts", '.rpc("swap_bottles"'),
+    web("server/cellar/repository.ts", '.rpc("add_bottles_once"'),
+  ),
+  edge(
+    "svc-cellar",
+    "supabase-postgres",
+    "data-write",
+    "add-request keys in a private table: an add happens once per key",
+    web("server/cellar/repository.ts", '.rpc("bottle_add_lookup"'),
+    web("server/cellar/repository.ts", '.rpc("add_bottles_once"'),
+    ev(M + "20261210000060_scan_sessions.sql", "create table private.bottle_add_requests"),
   ),
   edge(
     "svc-cellar",
@@ -1940,8 +2015,46 @@ const edges: SystemEdge[] = [
   wired(
     "svc-scans",
     "rate-limiter",
-    "scan limit",
-    "spendScan: () => limiter.enforce(LIMITS.scans)",
+    "scan limit, sized by the household's plan",
+    "const spendScan = async () => limiter.enforce(scanLimitOf(",
+  ),
+  edge(
+    "svc-scans",
+    "svc-scan-sessions",
+    "request",
+    "a batch's photo is taken by its session before it is kept or read; the scan allowance follows the plan",
+    web("app/api/v1/scans/route.ts", "services.scanSessions.reading("),
+    web(SERVICES, "scanLimitOf(await scanSessions.allowance())"),
+  ),
+  wired(
+    "svc-purchase-check",
+    "svc-scan-sessions",
+    "shares the plan's scan allowance",
+    "scanLimitOf(await scanSessions.allowance())",
+  ),
+  edge(
+    "svc-scan-sessions",
+    "privileged-ops",
+    "request",
+    "plan and batch calls as service role, for the request's verified person",
+    web(SERVICES, '} from "@/server/privileged/scan-sessions";'),
+    web("server/scan-sessions/repository.ts", "export interface ScanSessionCalls"),
+  ),
+  edge(
+    "svc-scan-sessions",
+    "domain-rules",
+    "request",
+    "who may start a batch, allowance per plan",
+    web("server/scan-sessions/service.ts", "return scanAccessOf({"),
+    ev(D + "scan-plan.ts", "export function scanAccessOf"),
+  ),
+  edge(
+    "svc-scan-sessions",
+    "runtime-config",
+    "control",
+    "bulk policy, intro allowance and allowances",
+    web(SERVICES, "gate: getScanGate()"),
+    web("server/env.ts", "return scanGateIn(process.env);"),
   ),
   edge(
     "svc-catalog-resolver",
@@ -2322,6 +2435,23 @@ const edges: SystemEdge[] = [
     "bottle-submissions, bottle-art, catalog-labels",
     web("server/privileged/bottle-library.ts", 'PHOTOS = "bottle-submissions"'),
     web("server/privileged/wine-master.ts", 'LABELS = "catalog-labels"'),
+    // account purge: lists and removes what is left in the person's own folder of bottle-submissions
+    web("server/privileged/bottle-library.ts", "sweepPhotoFolder(db.storage.from(PHOTOS), userId)"),
+  ),
+  // The RPC name is a variable there (`db.rpc(name, …)`): the inventory cannot see these calls.
+  edge(
+    "privileged-ops",
+    "supabase-postgres",
+    "data-write",
+    "scan plans and batch sessions: private tables, written only through service-role functions",
+    web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
+    web("server/privileged/scan-sessions.ts", 'call("scan_plan_of"'),
+    web("server/privileged/scan-sessions.ts", 'call("scan_session_start"'),
+    web("server/privileged/scan-sessions.ts", 'call("scan_session_note"'),
+    web("server/privileged/scan-sessions.ts", 'call("scan_session_record"'),
+    web("server/privileged/scan-sessions.ts", 'call("scan_session_complete"'),
+    web("server/privileged/scan-sessions.ts", 'db.rpc("scan_plan_set"'),
+    ev(M + "20261210000060_scan_sessions.sql", "create table private.scan_sessions"),
   ),
   edge(
     "privileged-ops",
@@ -2485,6 +2615,25 @@ const edges: SystemEdge[] = [
     "ops",
     "purges old conversations hourly",
     ev(M + "20261123000046_sommelier_conversations.sql", "sommelier-conversations-purge"),
+  ),
+  // Scheduled by the migration where pg_cron exists; whether a hosted database has run it is not visible here.
+  edge(
+    "pg-cron",
+    "svc-scan-sessions",
+    "ops",
+    "expires open batches after 7 days, deletes closed ones after 30 (daily)",
+    ev(M + "20261210000060_scan_sessions.sql", "cron.schedule('scan-sessions-purge', '17 3 * * *'"),
+    ev(M + "20261210000060_scan_sessions.sql", "create function public.scan_sessions_purge()"),
+  ),
+  edge(
+    "pg-cron",
+    "svc-cellar",
+    "ops",
+    "the same daily job deletes add-request keys after 7 days",
+    ev(
+      M + "20261210000060_scan_sessions.sql",
+      "delete from private.bottle_add_requests where created_at < now() - interval '7 days'",
+    ),
   ),
   edge(
     "github-actions",
@@ -3039,7 +3188,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.15.4",
+  version: "1.16.0",
   reviewedOn: "2026-12-01",
   repository: "Blockionaire/CELLR",
   components,
