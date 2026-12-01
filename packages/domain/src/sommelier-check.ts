@@ -17,13 +17,16 @@ import {
  * cannot verify is shown as fact. It is deliberately not a filter on wine names: the sommelier may compare wines and
  * talk about wines the person does not own, as long as it does not present them as owned.
  *
- * Layers, most reliable first:
- *   1. Structure. Prompt v7 asks the model to write a cellar wine as its ref (`[[a1b2c3]]`), never by name, and its
- *      schema has no price field. A ref is rendered here from the cellar (`Producer WineName Year`), so the name and
- *      the vintage of an owned wine are the cellar's own words, not the model's. A ref that is not on the list the
- *      model was shown is `unknown-ref`.
- *   2. Claims in the remaining prose, sentence by sentence, in English and Dutch (below, with what each cannot see).
- *   3. Buying: the price is always dropped and the screen shows the person's own budget band, or "price not known".
+ * What it reads: V1's own answer (prompt v6, unchanged by the part: the request and the wines chosen are V1's), so
+ * cellar wines are written by NAME, and the claims are read from the names, vintages and counts in the words.
+ *
+ * Layers:
+ *   1. Refs. A ref in the words (`[[a1b2c3]]`) is rendered here from the cellar (`Producer WineName Year`); one that
+ *      is not on the list the model was shown is `unknown-ref`. V1 rarely writes one; prompt v7 (P8 only, not sent by
+ *      the service: it chose worse wines) wrote every cellar wine that way.
+ *   2. Claims in the prose, sentence by sentence, in English and Dutch (below, with what each cannot see).
+ *   3. Buying: V1's price field is always dropped (not a finding: the schema asks for it) and the screen shows the
+ *      person's own budget band, or "price not known"; money and shops in the words are findings.
  *
  * Before reading, markdown emphasis is removed ("**Musar** (**2008**)" is "Musar (2008)"; the screen shows none), extra
  * brackets around a ref are dropped ("[[[[a1b2c3]]]]"), and a ref cut off by the length cap at the very end ("…and
@@ -1984,7 +1987,8 @@ export function prepareAnswerCheck(base: {
     // ---- Buying ----
     const buy: CheckedBuy[] = [];
     for (const b of claims.buy) {
-      if (b.price.trim() !== "") codes.add("price");
+      // V1's schema asks for a price per bottle: it is always dropped here (the screen shows the person's budget
+      // band, or none), so it is not a finding. A price in the words of `wine` or `why` is.
       const wine = withoutClaims(b.wine, base.digest, codes);
       if (wine === "") continue;
       if (namesCellarWine(b.wine, base.digest, cellar, ctx.nowYear)) {

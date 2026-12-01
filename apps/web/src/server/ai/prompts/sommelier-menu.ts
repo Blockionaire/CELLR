@@ -63,7 +63,7 @@ const COURSES_SCHEMA = {
   },
 } as const;
 
-/** V1's schema (v6, or v7 with `check`) with a required `courses` list: only for a new menu. */
+/** V1's schema with a required `courses` list: only for a new menu. */
 export function withMenuSchema<S extends object>(base: S): object {
   const b = base as { properties?: Record<string, unknown>; required?: readonly string[] };
   return {

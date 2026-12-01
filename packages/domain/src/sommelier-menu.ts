@@ -21,7 +21,9 @@ import {
  * Known limits, on purpose (precision over reach):
  * - A course's reason (`why`) is the model's words, tidied and cut. A `[[ref]]` in it is shown as the wine's own
  *   name; a reference that is not on the list, an amount of money or a shop claim removes the reason (the wine
- *   stays, because it was checked). Other claims in it are not checked here.
+ *   stays, because it was checked). Other claims in it are not checked here: with the `check` part on, the service
+ *   checks each reason as it checks the answer's words (wines named as owned, vintages, counts about the course's
+ *   own wine, prices, shops, actions), by the names it says.
  * - `compareRequest` only sees names as the cellar has them (producer, wine, appellation, or a distinctive stretch
  *   of the producer's or the wine's name), whole words, accents and case ignored. A nickname, a misspelling, a
  *   plural ("Barolos") or a wine named only by its grape is not found; a name two wines share ("the Barolo" with two

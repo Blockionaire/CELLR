@@ -68,11 +68,6 @@ import {
   parseMenuCourses,
   withMenuSchema,
 } from "@/server/ai/prompts/sommelier-menu";
-import {
-  parseSommelierV7,
-  SOMMELIER_SCHEMA_V7,
-  SOMMELIER_SYSTEM_V7,
-} from "@/server/ai/prompts/sommelier-v7";
 
 /**
  * One sommelier request's time, from its start to its answer: the reads, the model (its repair included) and the
@@ -525,11 +520,11 @@ export function createSommelierService(deps: SommelierDeps) {
         guests ? guestsBlock(guests) : null,
       ].filter((block): block is string => typeof block === "string");
       const factsText = facts ? cellarFactsText(facts, (id) => refOf.get(id) ?? null) : null;
-      // V1+ `check`: prompt v7 has the model write a cellar wine as its ref (the app renders the name) and gives it
-      // no place for a price; what it says is then checked claim by claim. Without the part: v6, exactly as before.
-      const checking = deps.parts !== undefined && hasSommelierPart(deps.parts, "check");
-      const baseSchema = checking ? SOMMELIER_SCHEMA_V7 : SOMMELIER_SCHEMA;
-      const parseBase = checking ? parseSommelierV7 : parseSommelier;
+      // V1+ `check` changes nothing about what the model is asked: the request is V1's own (prompt v6, its schema
+      // and its room), so the wines chosen are V1's. Only V1's words are checked afterwards, by the names, vintages
+      // and counts they say. (Prompt v7, with refs in the words and no price field, chose worse wines in the P8
+      // evaluation; it stays in prompts/sommelier-v7.ts for that tooling and is not sent from here.)
+
       // The request's deadline: the model has what is left of it, less the time kept for the answer without it. Too
       // little left (slow reads) and it is not asked: the answer without it, as for a model that is down.
       const forModel = () => seen.timeLeft() - NO_MODEL_RESERVE_MS;
@@ -538,7 +533,7 @@ export function createSommelierService(deps: SommelierDeps) {
       const result = await deps.llm.generateObject({
         task: "sommelier_chat",
         model: "chat",
-        system: checking ? SOMMELIER_SYSTEM_V7 : SOMMELIER_SYSTEM,
+        system: SOMMELIER_SYSTEM,
         user: sommelierUserMessage(digest.text, shown, digest.total, request.messages, {
           mode: request.mode ?? "chat",
           budget: request.budget ?? null,
@@ -549,9 +544,11 @@ export function createSommelierService(deps: SommelierDeps) {
         }),
         schemaName: "sommelier_answer",
         // Only a new menu extends the answer's shape (and its room): every other call sends V1's own schema.
-        jsonSchema: planning ? (withMenuSchema(baseSchema) as Record<string, unknown>) : baseSchema,
+        jsonSchema: planning
+          ? (withMenuSchema(SOMMELIER_SCHEMA) as Record<string, unknown>)
+          : SOMMELIER_SCHEMA,
         parse: (value: unknown) => ({
-          raw: parseBase(value),
+          raw: parseSommelier(value),
           courses: planning ? parseMenuCourses(value) : null,
         }),
         maxOutputTokens: planning ? menuMaxOutputTokens(900, planning.courses.length) : 900,
@@ -616,10 +613,12 @@ export function createSommelierService(deps: SommelierDeps) {
       // (Also with buying advice switched off: a model-made product and price is never shown beside the
       // engines. Buying advice then comes with `sommelier_buying`, as styles.)
       const buy = facts || deps.intelligence ? [] : checked.buy;
-      // V1+ `check`: refs become the cellar's own names; a claim about the cellar that is not true, a price, a
-      // shop or an action is not shown. The wines V1 chose (the cards) are never changed by it. The cellar is
-      // indexed once for the question, however many texts are checked against it.
-      const claim = checking
+      // V1+ `check`: a claim about the cellar that is not true (a wine named as owned that is not there, a vintage or
+      // a number of bottles it does not hold), a price, a shop or an action is not shown; a ref the model wrote
+      // anyway becomes the cellar's own name. V1's price for something to buy is dropped (the budget band is
+      // shown). The wines V1 chose (the cards) are never changed by it. The cellar is indexed once for the
+      // question, however many texts are checked against it.
+      const claim = on("check")
         ? prepareAnswerCheck({
             digest,
             items,
@@ -629,8 +628,8 @@ export function createSommelierService(deps: SommelierDeps) {
           })
         : null;
       const words = claim ? claim({ text: checked.text, bottles, buy }) : null;
-      // A menu's reasons are the model's words too: each is checked the same way, as words about that course's
-      // wine ("you have twelve of it"), and one that cannot be shown is left out (the course keeps its wine, which
+      // A menu's reasons are the model's words too: each is checked the same way, by the names it says and as words
+      // about that course's wine ("you have twelve of it"), and one that cannot be shown is left out (the course keeps its wine, which
       // was checked against the list already). A reason never gets longer than a kept menu allows.
       const reasons =
         claim && coursed
