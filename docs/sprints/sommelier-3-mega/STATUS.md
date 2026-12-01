@@ -12,6 +12,8 @@ PROJECT:     Sommelier V1+ (D-46): V1 with AI chooses; code adds facts, checks, 
 ON MAIN:     P1 (#122), P2 (#123), P3 `check` (#128), P4+P5 `annotate`, `quantities` (#129), P6 `menu` (#133),
              P7 `fallback` (#141), monitoring (#160: `sommelier_answer`, `ai_budget_unguarded`), the P8 tests, tooling
              and release documents (#164). Every part is off by default; nothing is on in Production.
+BETA:        PRIVATE_BETA.md (2026-12-01): two gates; P8 read: `check` regression detected (prompt v7), so
+             the first beta step proposed is `annotate,quantities` (optionally `menu`).
 GO-LIVE:     GO_LIVE_GAP_AUDIT.md (2026-12-01): six-area audit, backlog P0–P3, sub-sprints, integration order.
 STAGING:     branch `staging/sommelier` (from main; to be synced with main before the first staging deployment). The owner has set its
              branch-scoped Preview variables (staging database, a separate model key, a $1 daily / $5 monthly app
