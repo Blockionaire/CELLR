@@ -34,7 +34,7 @@ export interface SessionReading {
 }
 
 /**
- * Batches on the server (Scanner 2.0): who may start one, the cap of 20 different photos, what each reading cost,
+ * Batches on the server (Scanner 2.0): who may start one, the cap of 30 different photos per session, what each reading cost,
  * and the plan-aware scan allowance. The rules are `scanAccessOf` / `scanAllowanceOf` (packages/domain) and the
  * database functions of migration 20261210000060; this decides only what an ABSENT database step means:
  *
@@ -107,7 +107,7 @@ export function createScanSessionService(deps: ScanSessionDeps) {
      *
      *   NOT_FOUND     no such open batch for this person (someone else's, completed, replaced, expired): start a
      *                 new one
-     *   CONFLICT      the batch already holds 20 different photos
+     *   CONFLICT      the session already took 30 different photos (20 on the screen and 10 retakes)
      *   RATE_LIMITED  this photo was already read 3 times (not retryable)
      *   FORBIDDEN     premium policy and the server cannot check
      *

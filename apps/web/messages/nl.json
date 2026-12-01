@@ -389,7 +389,8 @@
       "discardBody": "Foto’s die nog niet zijn toegevoegd verdwijnen. {added, plural, =0 {Er is nog niets toegevoegd.} one {De # wijn die al is toegevoegd blijft in je kelder.} other {De # wijnen die al zijn toegevoegd blijven in je kelder.}}",
       "discardConfirm": "Batch weggooien",
       "discardCancel": "Bewaren"
-    }
+    },
+    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
   },
   "sommelier": {
     "title": "Sommelier",

@@ -389,7 +389,8 @@
       "discardBody": "Photos not yet added are let go. {added, plural, =0 {Nothing was added yet.} one {The # wine already added stays in your cellar.} other {The # wines already added stay in your cellar.}}",
       "discardConfirm": "Discard the batch",
       "discardCancel": "Keep it"
-    }
+    },
+    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
   },
   "sommelier": {
     "title": "Sommelier",

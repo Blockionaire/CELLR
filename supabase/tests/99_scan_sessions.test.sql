@@ -1,5 +1,5 @@
 -- 0060: Scanner 2.0. Plans and batch sessions are for the service role only and hold counts, never text; a batch
--- takes 20 different photos and no more, each read at most 3 times; the 'premium' policy lets Premium and the intro allowance through and nobody else;
+-- takes 30 different photos and no more (20 on the screen and 10 retakes), each read at most 3 times; the 'premium' policy lets Premium and the intro allowance through and nobody else;
 -- bottles are added once per key, as the signed-in person, and a refused insert leaves no key behind.
 begin;
 -- a readable item id per photo number
@@ -160,26 +160,26 @@ begin
     and (select readings = 1 from private.scan_session_items where session_id = s1 and item = test.it(2)));
   perform test.as_service();
 
-  -- ---- the cap of 20 different photos --------------------------------------------------------------------------
+  -- ---- the cap of 30 different photos (20 on the screen, 10 retakes) --------------------------------------------------------------------------
   n := 0;
-  for i in 6..35 loop
+  for i in 6..45 loop
     if public.scan_session_note(s1, h1, test.uid(1), test.it(i)) = 'ok' then
       n := n + 1;
       perform public.scan_session_record(s1, h1, test.uid(1), test.it(i), 'none');
     end if;
   end loop;
-  perform test.rec('of 30 more photos exactly 15 get in: 20 in all', n = 15);
-  perform test.rec('the 21st different photo is refused as full', public.scan_session_note(s1, h1, test.uid(1), test.it(77)) = 'full');
+  perform test.rec('of 40 more photos exactly 25 get in: 30 in all', n = 25);
+  perform test.rec('the 31st different photo is refused as full', public.scan_session_note(s1, h1, test.uid(1), test.it(77)) = 'full');
   perform test.rec('a photo already in a full batch can still be read again',
     public.scan_session_note(s1, h1, test.uid(1), test.it(20)) = 'ok' and public.scan_session_record(s1, h1, test.uid(1), test.it(20), 'model'));
   perform test.su();
-  perform test.rec('the count stopped at 20', (select photo_count = 20 from private.scan_sessions where id = s1)
-    and (select count(*) from private.scan_session_items where session_id = s1) = 20);
-  perform test.rec('and the tables themselves refuse a 21st photo or a 4th reading, whoever writes',
-    test.denied(format('update private.scan_sessions set photo_count = 21 where id = %L', s1))
+  perform test.rec('the count stopped at 30', (select photo_count = 30 from private.scan_sessions where id = s1)
+    and (select count(*) from private.scan_session_items where session_id = s1) = 30);
+  perform test.rec('and the tables themselves refuse a 31st photo or a 4th reading, whoever writes',
+    test.denied(format('update private.scan_sessions set photo_count = 31 where id = %L', s1))
     and test.denied(format('update private.scan_session_items set readings = 4 where session_id = %L and item = %L', s1, test.it(1))));
   perform test.rec('nor can the counters pass the readings',
-    test.denied(format('update private.scan_sessions set model_calls = 61 where id = %L', s1)));
+    test.denied(format('update private.scan_sessions set model_calls = 91 where id = %L', s1)));
   perform test.as_service();
 
   -- ---- completing ----------------------------------------------------------------------------------------------
@@ -192,7 +192,7 @@ begin
     and test.denied(format('select public.scan_session_complete(%L, %L, %L, %L::jsonb)', s1, h1, test.uid(1), '[1,2]')));
   r := public.scan_session_complete(s1, h1, test.uid(1), sum5);
   perform test.rec('the starter completes the batch and gets the server''s own counts back',
-    r = '{"ok":true,"status":"completed","photoCount":20,"readings":23,"modelCalls":4,"cacheHits":1,"textHits":1}'::jsonb);
+    r = '{"ok":true,"status":"completed","photoCount":30,"readings":33,"modelCalls":4,"cacheHits":1,"textHits":1}'::jsonb);
   perform test.rec('completing again answers the same and keeps the first summary',
     public.scan_session_complete(s1, h1, test.uid(1), '{"winesAdded":99}') = r);
   perform test.su();
@@ -268,7 +268,7 @@ begin
   end loop;
   perform test.rec('a Premium household starts batches without any allowance, and they are not counted against it',
     (r->>'ok')::boolean and (public.scan_plan_of(h2)->>'batchesStarted')::int = 3);
-  perform test.rec('Premium does not raise the cap: a batch is still 20 photos',
+  perform test.rec('Premium does not raise the cap: a batch still holds 20 photos',
     (r->>'limit')::int = 20);
   t := public.scan_plan_set(h2, 'free');
   perform test.rec('taking Premium away closes the door again',
@@ -293,8 +293,9 @@ begin
     r->>'status' = 'replayed' and r->'result'->'bottleIds' = ids1
     and (select count(*) from public.bottles where household_id = h1) = before + 2);
   perform test.rec('the lookup gives the stored answer too', public.bottle_add_lookup(h1, k1)->'result'->'bottleIds' = ids1);
-  perform test.rec('the same key for another request is refused, and adds nothing',
-    public.add_bottles_once(h1, k1, hash_b, rows2, placed) = '{"status":"mismatch"}'::jsonb
+  r := public.add_bottles_once(h1, k1, hash_b, rows2 || rows2, '{"placed":0,"unplaced":4}');
+  perform test.rec('the same key for another request adds nothing, and answers what the first request added',
+    r->>'status' = 'mismatch' and r->'result'->'bottleIds' = ids1 and (r->'result'->>'unplaced')::int = 2
     and (select count(*) from public.bottles where household_id = h1) = before + 2);
   perform test.rec('nonsense is refused: no rows, too many rows, a hash that is not one, text in the numbers',
     test.denied(format('select public.add_bottles_once(%L, %L, %L, ''[]''::jsonb, %L::jsonb)', h1, k2, hash_a, placed))

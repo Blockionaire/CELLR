@@ -804,6 +804,9 @@ export function ScanScreen({
                   : undefined
               }
               onDone={(result, placeId, photos) => {
+                // A save sent again after its answer was lost, with something changed meanwhile: the bottles were in
+                // already, as first saved. Said, so nobody adds them a second time by scanning again.
+                if (result.replayedDifferent) toast.show(t("alreadyAdded"));
                 closeInvite();
                 if (photos.length > 0) {
                   // a single scan asks once; in a batch a person who sends photos is asked again for the next wine

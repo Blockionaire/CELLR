@@ -23,18 +23,18 @@ function `scan_session_start` applies the same rule again when a batch is really
 
 ### What is enforced on the server
 
-| Rule                                                                                                | Where                                                                                                               | Verified by                                                          |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Under the `premium` policy only a Premium household, or one with intro batches left, starts a batch | `public.scan_session_start` (one transaction, the household's plan row locked)                                      | DB test, unit tests                                                  |
-| An intro batch is used up exactly once per started batch, also when two starts arrive at once       | the same lock; a start repeated before any photo returns the same session                                           | DB test                                                              |
-| A session belongs to the person who started it, in that household                                   | every session function matches session, household and person, and re-checks membership                              | DB test, e2e spec (written, see §9)                                  |
-| A session takes at most **20 different photos**                                                     | `public.scan_session_note` (session row locked) and a table constraint                                              | DB test; 40 simultaneous photos on a throwaway database: 20 accepted |
-| One photo is read at most **3 times** in a session (so at most 60 readings a batch)                 | the same function, `private.scan_session_items`, and a table constraint                                             | DB test; 12 simultaneous re-readings: 2 accepted after the first     |
-| A refused photo costs nothing                                                                       | the session is asked before the upload limit, the storage, the budget and the model                                 | unit test (`server/scan-sessions/service.test.ts`)                   |
-| Paid readings per person per hour (the scan allowance), by plan                                     | `consume_rate_limit`, bucket `scans`, as before                                                                     | existing tests; the plan-aware part by unit test                     |
-| The platform AI budget (daily/monthly), for everyone together                                       | `server/ai/budget.ts`, unchanged                                                                                    | existing tests                                                       |
-| Under the `premium` policy nothing fails open                                                       | `server/scan-sessions/service.ts`: no service key, no migration or a failing database means "unavailable" / refused | unit test                                                            |
-| Bottles are added once per idempotency key                                                          | `public.add_bottles_once` (§6)                                                                                      | DB test; 8 simultaneous adds with one key: 1 added, 7 replayed       |
+| Rule                                                                                                                     | Where                                                                                                               | Verified by                                                          |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Under the `premium` policy only a Premium household, or one with intro batches left, starts a batch                      | `public.scan_session_start` (one transaction, the household's plan row locked)                                      | DB test, unit tests                                                  |
+| An intro batch is used up exactly once per started batch, also when two starts arrive at once                            | the same lock; a start repeated before any photo returns the same session                                           | DB test                                                              |
+| A session belongs to the person who started it, in that household                                                        | every session function matches session, household and person, and re-checks membership                              | DB test, e2e spec (written, see §9)                                  |
+| A session takes at most **30 different photos**: the 20 the screen holds at a time, and 10 for photos removed or retaken | `public.scan_session_note` (session row locked) and a table constraint                                              | DB test; 50 simultaneous photos on a throwaway database: 30 accepted |
+| One photo is read at most **3 times** in a session (so at most 90 readings a session)                                    | the same function, `private.scan_session_items`, and a table constraint                                             | DB test; 12 simultaneous re-readings: 2 accepted after the first     |
+| A refused photo costs nothing                                                                                            | the session is asked before the upload limit, the storage, the budget and the model                                 | unit test (`server/scan-sessions/service.test.ts`)                   |
+| Paid readings per person per hour (the scan allowance), by plan                                                          | `consume_rate_limit`, bucket `scans`, as before                                                                     | existing tests; the plan-aware part by unit test                     |
+| The platform AI budget (daily/monthly), for everyone together                                                            | `server/ai/budget.ts`, unchanged                                                                                    | existing tests                                                       |
+| Under the `premium` policy nothing fails open                                                                            | `server/scan-sessions/service.ts`: no service key, no migration or a failing database means "unavailable" / refused | unit test                                                            |
+| Bottles are added once per idempotency key                                                                               | `public.add_bottles_once` (§6)                                                                                      | DB test; 8 simultaneous adds with one key: 1 added, 7 replayed       |
 
 ### What is NOT enforced, said plainly
 
@@ -52,7 +52,7 @@ function `scan_session_start` applies the same rule again when a batch is really
 - The batch `summary` (wines added, skipped…) is what the client says. The paid work (`modelCalls`, `cacheHits`,
   `textHits`, `photoCount`, `readings`) is counted by the server and never taken from the client.
 - A session admitted under one policy stays valid until it ends (at most 7 days) if the policy changes meanwhile.
-- With the `open` policy and no service key or no migration, a `sessionId` on a scan is ignored and the cap of 20 is
+- With the `open` policy and no service key or no migration, a `sessionId` on a scan is ignored and the cap (20 photos at a time) is
   the client's own, as it was before Scanner 2.0.
 
 ## 3. Configuration
@@ -96,16 +96,22 @@ find every beta household with its intro batches already spent.
 All routes need a signed-in person (`authed`); errors use the existing codes of `packages/domain/src/errors.ts` with
 their default messages. No new error code was added.
 
-| Route                                              | Answer                                                                                                                 | Errors                                                                                                                                                                                                                                      |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/scan-sessions/access`                 | 200 `ScanAccess`                                                                                                       | 404 no household yet                                                                                                                                                                                                                        |
-| `POST /api/v1/scan-sessions` (body `{}` or none)   | 201 `{ session: { id, limit, expiresAt } }`, or `{ session: null }` when the policy is open and no sessions exist here | 403 `FORBIDDEN`: Premium required, or (policy `premium`) the server cannot check. `access` says which                                                                                                                                       |
-| `POST /api/v1/scans` + `sessionId`, `sessionItem?` | 200 the scan result, unchanged                                                                                         | 404 `NOT_FOUND`: not your open session (someone else's, completed, replaced, expired). 409 `CONFLICT`: it holds 20 different photos. 429 `RATE_LIMITED` with `retryable: false`: this photo was read 3 times. 422: an id that is not a UUID |
-| `POST /api/v1/scan-sessions/{id}/complete`         | 200 `{ status: "completed", photoCount, readings, modelCalls, cacheHits, textHits }`                                   | 404 not yours / none; 409 replaced or expired before completion; 422 anything but the five counts                                                                                                                                           |
-| `POST /api/v1/bottles` + `idempotencyKey?`         | 201 `AddBottlesResult`; a repeat has the same `bottleIds` and `replayed: true`                                         | 422 the key was used for a different request; 409 a taken spot, as before                                                                                                                                                                   |
+| Route                                              | Answer                                                                                                                                                                                            | Errors                                                                                                                                                                                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v1/scan-sessions/access`                 | 200 `ScanAccess`                                                                                                                                                                                  | 404 no household yet                                                                                                                                                                                                                       |
+| `POST /api/v1/scan-sessions` (body `{}` or none)   | 201 `{ session: { id, limit, expiresAt } }`, or `{ session: null }` when the policy is open and no sessions exist here                                                                            | 403 `FORBIDDEN`: Premium required, or (policy `premium`) the server cannot check. `access` says which                                                                                                                                      |
+| `POST /api/v1/scans` + `sessionId`, `sessionItem?` | 200 the scan result, unchanged                                                                                                                                                                    | 404 `NOT_FOUND`: not your open session (someone else's, completed, replaced, expired). 409 `CONFLICT`: it took 30 different photos. 429 `RATE_LIMITED` with `retryable: false`: this photo was read 3 times. 422: an id that is not a UUID |
+| `POST /api/v1/scan-sessions/{id}/complete`         | 200 `{ status: "completed", photoCount, readings, modelCalls, cacheHits, textHits }`                                                                                                              | 404 not yours / none; 409 replaced or expired before completion; 422 anything but the five counts                                                                                                                                          |
+| `POST /api/v1/bottles` + `idempotencyKey?`         | 201 `AddBottlesResult`; a repeat has the same `bottleIds` and `replayed: true`; a repeat that asks for something else also has `replayedDifferent: true` and describes the bottles as first added | 409 a taken spot, as before                                                                                                                                                                                                                |
 
 `sessionItem` is the client's own UUID for a photo. A reading of an item the session already knows is not a new
 photo. Without `sessionItem` every call counts as a new photo.
+
+**The screen holds 20 photos at a time; the server bounds a session at 30 different photos and 3 readings each.**
+A photo that was removed or retaken was still uploaded (and perhaps read), so it keeps counting on the server;
+`SCAN_BATCH_RETAKES = 10` is the room for that (`SCAN_BATCH_LIMIT + SCAN_BATCH_RETAKES = 30`, in
+`packages/domain/src/scan-plan.ts`). `session.limit` stays 20: it is what the tray holds. The hard ceiling of paid
+readings in one session is therefore 30 × 3 = 90.
 
 A person has one open session per household. Starting again before any photo was sent returns the same session;
 starting again after that closes the old one and opens a new one.
@@ -124,7 +130,12 @@ added the bottles.
   the next free spots, and the failed attempt leaves no key behind.
 - The repeat is recognised before spots are worked out, so the spot the first try took does not turn the retry into
   "that spot was just taken".
-- The key is stored with a SHA-256 of the request; the same key with another request is refused (422), not replayed.
+- The key is stored with a SHA-256 of the request. A key is only kept once its bottles are in, so a known key always
+  means "already added". The same key with **another** request (the first answer was lost and the person changed the
+  quantity, place or price before retrying) therefore adds nothing and answers 201 with the stored result of the
+  first add, `replayed: true` and **`replayedDifferent: true`**: the wine, year, place and bottle ids in that answer
+  are read back from the bottles as they were added, not taken from the new request, so the screen can say "these
+  bottles were already added, as shown". A reused key never inserts.
 - Stored with a key: bottle ids and placement numbers. No wine, no price, no text.
 - Before the migration is applied the key is ignored and bottles are added the plain way.
 
@@ -207,12 +218,13 @@ which doubles that call; no cached-input discount is counted.
 
 `cost ≈ modelCalls × 560 micro-USD`, where `modelCalls = readings − cacheHits − textHits − unanswered`.
 
-| Batch                                                                      | Paid calls | Typical (USD) | Budget hold ceiling (USD) |
-| -------------------------------------------------------------------------- | ---------- | ------------- | ------------------------- |
-| 20 photos, every one read by the model                                     | 20         | 0.011         | 0.032                     |
-| 20 photos, 6 answered free (assumption: 30% cache or label-text hits)      | 14         | 0.008         | 0.023                     |
-| 20 photos, 3 of them read a second time                                    | 23         | 0.013         | 0.037                     |
-| The most a session can ever cost: 20 photos × 3 readings, all by the model | 60         | 0.034         | 0.097                     |
+| Batch                                                                             | Paid calls | Typical (USD) | Budget hold ceiling (USD) |
+| --------------------------------------------------------------------------------- | ---------- | ------------- | ------------------------- |
+| 20 photos, every one read by the model                                            | 20         | 0.011         | 0.032                     |
+| 20 photos, 6 answered free (assumption: 30% cache or label-text hits)             | 14         | 0.008         | 0.023                     |
+| 20 photos, 3 of them read a second time                                           | 23         | 0.013         | 0.037                     |
+| 20 photos, 10 of them removed and retaken (30 different photos), all by the model | 30         | 0.017         | 0.049                     |
+| The most a session can ever cost: 30 photos × 3 readings, all by the model        | 90         | 0.050         | 0.146                     |
 
 The 30% is an assumption for illustration, not a measurement: the real share depends on how much of a cellar is in
 the catalogue and was scanned before. The last row cannot happen within one hour at the default allowance (40 paid
@@ -240,12 +252,12 @@ role): only the migration's functions touch them. The structural suite (`00_hygi
 privilege, no authenticated access to private tables, anon executes nothing, definer functions pin `search_path`.
 
 **Rate limits and cost.** Unchanged and still fail closed: uploads 60 an hour, paid readings by the allowance, the
-platform budget on top. New bounds: 20 photos and 60 readings per session. A session check happens before any of
+platform budget on top. New bounds: 30 different photos and 90 readings per session. A session check happens before any of
 them is spent. Allowance settings are clamped (1–500) and cannot express "unlimited"; an unknown policy value fails
 closed.
 
 **Idempotency.** One transaction for claim, insert and stored answer; concurrent requests with one key serialise on
-the key's primary key; a failed insert releases the key; a key is bound to its request by a hash.
+the key's primary key; a failed insert releases the key; a reused key never inserts: the same request gets its first answer, another request gets that same stored answer marked `replayedDifferent`.
 
 **Privacy and retention.** Counts and ids only (§7), enforced in the database for the free-form parts; 30 days for
 sessions, 7 days for keys; cascade with household and account. Logs carry counts and codes only.
@@ -257,10 +269,10 @@ allowance by creating a new household (as with every per-household limit in CELL
 
 ### Verified by test or by reading
 
-| Verified by                                                | What                                                                                                                                                                                                                                                                                                                                                          |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DB tests (`supabase/tests/99_scan_sessions.test.sql`, run) | grants and direct table access for anon, authenticated and service role; membership on every function; the cap and the reading bound; one open session; expiry; both policies with and without intro allowance; granting and removing Premium; text refused in summaries; idempotent add, mismatch, slot conflict rollback, isolation; retention and cascades |
-| Unit tests (run)                                           | the access rule, parsing of every setting, fail-closed behaviour under `premium`, refusal before any spend, one settlement per reading, the allowance by plan, idempotent add in the service, the scan service's path reporting                                                                                                                               |
-| Ad-hoc run on a throwaway database (not in CI)             | 40 simultaneous photos → 20 accepted; 12 simultaneous re-readings → 3 in total; 8 simultaneous adds with one key → one set of bottles                                                                                                                                                                                                                         |
-| End-to-end spec (`apps/web/e2e/scan-sessions-api.spec.ts`) | **written, not run in this sprint step**: the cap through the real API, a foreign household's session, idempotent add, a scan without a session. The `premium` policy is not set on the default test server, so it is covered by the DB and unit tests above                                                                                                  |
-| Reading only                                               | the pg_cron schedule on a real Supabase stack (plain Postgres in tests has no pg_cron); that no log line or stored value carries text, beyond what the tests assert; the order of checks in `POST /api/v1/scans` against the route code                                                                                                                       |
+| Verified by                                                | What                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DB tests (`supabase/tests/99_scan_sessions.test.sql`, run) | grants and direct table access for anon, authenticated and service role; membership on every function; the cap and the reading bound; one open session; expiry; both policies with and without intro allowance; granting and removing Premium; text refused in summaries; idempotent add, a changed retry (nothing added, the first answer returned), slot conflict rollback, isolation; retention and cascades |
+| Unit tests (run)                                           | the access rule, parsing of every setting, fail-closed behaviour under `premium`, refusal before any spend, one settlement per reading, the allowance by plan, idempotent add in the service, the scan service's path reporting                                                                                                                                                                                 |
+| Ad-hoc run on a throwaway database (not in CI)             | 50 simultaneous photos → 30 accepted; 12 simultaneous re-readings → 3 in total; 8 simultaneous adds with one key → one set of bottles                                                                                                                                                                                                                                                                           |
+| End-to-end spec (`apps/web/e2e/scan-sessions-api.spec.ts`) | **written, not run in this sprint step**: the cap through the real API, a foreign household's session, idempotent add, a scan without a session. The `premium` policy is not set on the default test server, so it is covered by the DB and unit tests above                                                                                                                                                    |
+| Reading only                                               | the pg_cron schedule on a real Supabase stack (plain Postgres in tests has no pg_cron); that no log line or stored value carries text, beyond what the tests assert; the order of checks in `POST /api/v1/scans` against the route code                                                                                                                                                                         |

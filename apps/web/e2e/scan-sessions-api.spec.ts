@@ -6,7 +6,7 @@ import { api, apiClient, arrive, bearer, makeJpeg, sql, STACK, wineBody } from "
  * Scanner 2.0 on the server: batches (scan sessions), their cap, and adding bottles exactly once.
  *
  * The default test server runs with the bulk policy unset, so batch scanning is open to everyone here. What is
- * covered in this file is what that server can show: the session endpoints, the cap of 20 different photos, the
+ * covered in this file is what that server can show: the session endpoints, the cap of 30 different photos (20 on the screen and 10 retakes), the
  * bound on readings per photo, household isolation, idempotent adds, and that a scan without a session is what it
  * always was. The `premium` policy itself (refusals, the intro allowance, failing closed when the plan cannot be
  * read) is covered where it is decided: supabase/tests/99_scan_sessions.test.sql and the unit tests of
@@ -148,11 +148,11 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     expect((await request.post("/api/v1/scan-sessions", { data: {} })).status()).toBe(403);
   });
 
-  test("a batch takes 20 different photos and three readings of each, enforced by the server", async ({
+  test("a session takes 30 different photos (20 and 10 retakes) and three readings of each, enforced by the server", async ({
     page,
     request,
   }) => {
-    test.slow(); // some 25 uploads
+    test.slow(); // some 35 uploads
     const { email, householdId } = await arrive(page, "sesscap");
     const { call, token } = await apiClient(request, email);
     const size = uniqueSize();
@@ -172,14 +172,15 @@ test.describe("scan sessions (Scanner 2.0)", () => {
 
     // The rest of the batch without paying for it: with the allowance used up a scan keeps the photo, asks no model.
     await spendAllowance(email);
-    for (let i = 0; i < 17; i++) expect((await inBatch(randomUUID())).status()).toBe(200);
+    // The screen holds 20 at a time; photos taken out and taken again keep counting here, so there is room for 10 more.
+    for (let i = 0; i < 27; i++) expect((await inBatch(randomUUID())).status()).toBe(200);
     // A photo sent without an id of its own counts as a new photo.
-    const twentieth = await inBatch();
-    expect(twentieth.status()).toBe(200);
-    expect(await twentieth.json()).toMatchObject({ outcome: "unread", reason: "limit" });
-    expect(await sessionRow(id)).toMatchObject({ photo_count: 20, readings: 21, model_calls: 3 });
+    const thirtieth = await inBatch();
+    expect(thirtieth.status()).toBe(200);
+    expect(await thirtieth.json()).toMatchObject({ outcome: "unread", reason: "limit" });
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 30, readings: 31, model_calls: 3 });
 
-    // The 21st different photo is refused, with or without an id, and nothing of it is kept.
+    // The 31st different photo is refused, with or without an id, and nothing of it is kept.
     const kept = await photosKept(householdId);
     for (const refused of [await inBatch(randomUUID()), await inBatch()]) {
       expect(refused.status()).toBe(409);
@@ -196,7 +197,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
       error: { code: "RATE_LIMITED", retryable: false },
     });
     expect(await photosKept(householdId)).toBe(kept + 1);
-    expect(await sessionRow(id)).toMatchObject({ photo_count: 20, readings: 22, model_calls: 3 });
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 30, readings: 32, model_calls: 3 });
 
     // An id that is not one is refused before anything else.
     expect((await scan(request, token, photo, { sessionId: "not-a-uuid" })).status()).toBe(422);
@@ -208,14 +209,14 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     const summary = {
       winesAdded: 2,
       bottlesAdded: 5,
-      skipped: 17,
+      skipped: 27,
       failed: 1,
       photosContributed: 0,
     };
     const totals = {
       status: "completed",
-      photoCount: 20,
-      readings: 22,
+      photoCount: 30,
+      readings: 32,
       modelCalls: 3,
       cacheHits: 0,
       textHits: 0,
@@ -323,10 +324,13 @@ test.describe("scan sessions (Scanner 2.0)", () => {
 
 test.describe("adding bottles once per key (Scanner 2.0)", () => {
   interface Added {
+    vintageId: string;
+    year: number | null;
     bottleIds: string[];
     placed: number;
     unplaced: number;
     replayed?: boolean;
+    replayedDifferent?: boolean;
     firstSlot?: { row: number; col: number } | null;
   }
   const bottleCount = async (householdId: string) =>
@@ -364,8 +368,22 @@ test.describe("adding bottles once per key (Scanner 2.0)", () => {
     expect(both.filter((r) => r.body.replayed === true)).toHaveLength(1);
     expect(await bottleCount(householdId)).toBe(6);
 
-    // The same key for something else is refused and adds nothing.
-    await call("post", "/bottles", { ...add, quantity: 5 }, 422);
+    // The same key for something else (the answer was lost, the person changed the quantity and tried again) adds
+    // nothing and answers the bottles that are already in, marked as such.
+    const changed = (
+      await call<Added>("post", "/bottles", { ...add, quantity: 5, year: 2019 }, 201)
+    ).body;
+    // what it describes is what was added then (three bottles of 2021), read back from the bottles themselves
+    expect(changed).toMatchObject({
+      wine: { id: wine.id },
+      vintageId: first.vintageId,
+      year: 2021,
+      bottleIds: first.bottleIds,
+      placed: 0,
+      unplaced: 3,
+      replayed: true,
+      replayedDifferent: true,
+    });
     await call("post", "/bottles", { ...add, idempotencyKey: "nope" }, 422);
     expect(await bottleCount(householdId)).toBe(6);
 
