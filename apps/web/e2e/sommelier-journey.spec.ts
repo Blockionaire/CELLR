@@ -39,11 +39,13 @@ test.describe("the sommelier, from advice to the table (every V1+ part on)", () 
     const log = page.getByRole("log", { name: "Conversation" });
     await page.goto("/sommelier");
 
-    // 1. Advice. The model writes refs (prompt v7); the names and vintages shown are the cellar's own.
+    // 1. Advice. The model is asked as V1 asks it (prompt v6) and writes the cellar's wines by name; names and
+    //    vintages that are the cellar's own are kept as written.
     const m1 = marker();
     await program(m1, {
       content: {
-        answer: `Open [[${tig}]] with the steak; [[${pav}]] would be the gentler choice.`,
+        answer:
+          "Open Antinori Tignanello 2018 with the steak; Château Margaux Pavillon Rouge 2015 would be the gentler choice.",
         bottle_refs: [tig, pav],
         verdict: "match",
         buy: [],
@@ -61,14 +63,17 @@ test.describe("the sommelier, from advice to the table (every V1+ part on)", () 
     await expect(log.getByTestId("annotation")).toHaveCount(2);
     await expect(log.getByTestId("annotation").first()).toContainText(/°C/);
     await expect(log.getByTestId("check-note")).toHaveCount(0);
-    expect((await modelCalls(m1))[0]!.system).toContain("[[a1b2c3]]");
+    const [asked1] = await modelCalls(m1);
+    expect(asked1!.system).toContain('a rough price per bottle in euros ("about €20")');
+    expect(asked1!.system).not.toContain("[[a1b2c3]]");
     await expectNoSidewaysScroll(page);
 
     // 2. How to serve it: the app's facts go to the model, the card shows the serving line first.
     const m2 = marker();
     await program(m2, {
       content: {
-        answer: `Serve [[${tig}]] just under room temperature; a carafe does it no harm.`,
+        answer:
+          "Serve Antinori Tignanello 2018 just under room temperature; a carafe does it no harm.",
         bottle_refs: [],
         verdict: "not_pairing",
         buy: [],
@@ -92,7 +97,7 @@ test.describe("the sommelier, from advice to the table (every V1+ part on)", () 
         buy: [],
         used_taste: false,
         courses: [
-          { course: 1, ref: bol, why: `[[${bol}]] and oysters are a classic.` },
+          { course: 1, ref: bol, why: "Bollinger Special Cuvée and oysters are a classic." },
           { course: 2, ref: tig, why: "Grip for the steak; a bottle like this costs about €90." },
           { course: 3, ref: null, why: "Nothing sweet enough in your cellar." },
         ],
@@ -129,7 +134,7 @@ test.describe("the sommelier, from advice to the table (every V1+ part on)", () 
     const m4 = marker();
     await program(m4, {
       content: {
-        answer: `With cheese in between, stay with [[${tig}]].`,
+        answer: "With cheese in between, stay with Antinori Tignanello 2018.",
         bottle_refs: [tig],
         verdict: "match",
         buy: [],
@@ -141,9 +146,8 @@ test.describe("the sommelier, from advice to the table (every V1+ part on)", () 
     const [follow] = await modelCalls(m4);
     expect(follow!.user).toContain("Menu (context only:");
     expect(follow!.user).toContain("- 6 people, a dinner.");
-    // What the model hears of the conversation so far is what was shown: names, never refs.
+    // What the model hears of the conversation so far is what was shown.
     expect(follow!.user).toContain("Open Antinori Tignanello 2018 with the steak");
-    expect(follow!.user).not.toContain(`[[${tig}]] with the steak`);
 
     // 5. The model goes down: the engines answer, and say why.
     const m5 = marker();
