@@ -654,6 +654,7 @@
     { "from": "features/account/", "to": "ui/skeleton.tsx" },
     { "from": "features/account/", "to": "ui/theme.tsx" },
     { "from": "features/account/", "to": "ui/toast.tsx" },
+    { "from": "features/admin/", "to": "features/account/" },
     { "from": "features/admin/", "to": "ui/cn.ts" },
     { "from": "features/admin/", "to": "ui/logo.tsx" },
     { "from": "features/admin/", "to": "ui/segmented.tsx" },

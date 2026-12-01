@@ -53,7 +53,9 @@ test("the new scanner, on five screens and in both themes", async ({ browser, re
   test.setTimeout(600_000);
   const timings: Record<string, number> = {};
   for (const d of DEVICES) {
-    for (const theme of d.id === "iphone-13" ? (["light", "dark"] as const) : (["light"] as const)) {
+    for (const theme of d.id === "iphone-13"
+      ? (["light", "dark"] as const)
+      : (["light"] as const)) {
       const context = await browser.newContext({
         viewport: { width: d.width, height: d.height },
         deviceScaleFactor: 2,
