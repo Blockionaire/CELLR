@@ -358,10 +358,14 @@ describe("adding bottles once per key: what the database answered", () => {
     expect(
       await replay.insert("h1", "k1", "hash", [row], { placed: 9, unplaced: 9, firstSlot: null }),
     ).toMatchObject({ status: "replayed", answer: { bottleIds: ["b1"], placed: 1 } });
-    const mismatch = await addOnce(async () => ({ data: { status: "mismatch" }, error: null }));
+    // a key used for another request: nothing added, and what the first request added comes with it
+    const mismatch = await addOnce(async () => ({
+      data: { status: "mismatch", result: stored },
+      error: null,
+    }));
     expect(
-      await mismatch.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
-    ).toEqual({ status: "mismatch" });
+      await mismatch.insert("h1", "k1", "hash", [row], { placed: 9, unplaced: 9, firstSlot: null }),
+    ).toMatchObject({ status: "mismatch", answer: { bottleIds: ["b1"], placed: 1 } });
     const known = await addOnce(async () => ({
       data: { hash: "abc", result: stored },
       error: null,

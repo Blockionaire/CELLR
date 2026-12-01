@@ -1529,9 +1529,7 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
         if (options.missing) return null;
         const prior = kept.get(`${householdId}/${key}`);
         if (prior)
-          return prior.hash === hash
-            ? { status: "replayed", answer: prior.answer }
-            : { status: "mismatch" };
+          return { status: prior.hash === hash ? "replayed" : "mismatch", answer: prior.answer };
         if (state.conflictsLeft > 0) {
           state.conflictsLeft -= 1;
           throw new DomainError("CONFLICT", "That already exists."); // and the key is not kept
@@ -1590,16 +1588,88 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
     expect(later.state.occupiedCalls).toBe(0);
   });
 
-  it("the same key for another request is refused, and adds nothing", async () => {
+  it("the same key with a changed request adds nothing and answers what the first one added", async () => {
     const { repo, state } = fakeRepo();
     const { once, state: kept } = fakeOnce();
     const service = createCellarService(repo, { userId: "me", addOnce: once });
-    await service.addBottles(add);
-    await expect(service.addBottles({ ...add, quantity: 3 })).rejects.toMatchObject({
-      code: "VALIDATION",
-    });
+    const first = await service.addBottles(add);
+    // the answer was lost; the person changed the quantity and the price and tried again
+    const again = await service.addBottles({ ...add, quantity: 5, priceCents: 1900 });
+    expect(again).toEqual({ ...first, replayed: true, replayedDifferent: true });
+    expect(again.bottleIds).toHaveLength(2); // the two that are in, not the five now asked for
     expect(kept.inserts).toHaveLength(1);
     expect(state.inserts).toHaveLength(0);
+    expect(state.confirmations).toHaveLength(1); // nothing learned twice
+  });
+
+  it("a changed retry describes the bottles as they were added: their wine, year and place, not the new request's", async () => {
+    const { repo } = fakeRepo({ unit: FRIDGE });
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const first = await service.addBottles({ ...add, quantity: 1, locationId: FRIDGE.id });
+    // the bottles themselves say what they are
+    repo.getBottleVintage = async () => first.vintageId;
+    repo.getVintage = async () => ({
+      vintageId: first.vintageId,
+      year: 2020,
+      wine: { ...WINE, appellation: null },
+      bottles: first.bottleIds.map((id) => ({
+        id,
+        status: "in_cellar" as const,
+        locationId: FRIDGE.id,
+        locationLabel: "Wine fridge",
+        row: 1,
+        col: 1,
+        priceCents: null,
+        currency: null,
+        purchasedAt: null,
+        addedAt: "2026-12-01T10:00:00Z",
+        openedAt: null,
+      })),
+      image: null,
+    });
+    // retried for another year, unplaced, and even for a wine and a place that do not exist (any more)
+    for (const changed of [
+      { year: 2015, locationId: null },
+      { wineId: "gone", locationId: "nowhere" },
+    ]) {
+      const again = await service.addBottles({ ...add, quantity: 1, ...changed });
+      expect(again).toMatchObject({
+        wine: { id: WINE.id, name: WINE.name },
+        vintageId: first.vintageId,
+        year: 2020,
+        bottleIds: first.bottleIds,
+        placed: 1,
+        unplaced: 0,
+        placeLabel: "Wine fridge",
+        replayed: true,
+        replayedDifferent: true,
+      });
+    }
+    expect(kept.inserts).toHaveLength(1);
+  });
+
+  it("a changed request that loses a race for the key adds nothing either", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, kept } = fakeOnce();
+    const lookup = once.lookup.bind(once);
+    once.lookup = async (h, k) => {
+      const found = await lookup(h, k);
+      kept.set(`${h}/${k}`, {
+        hash: "another request",
+        answer: { bottleIds: ["theirs-0"], placed: 0, unplaced: 1, firstSlot: null },
+      });
+      return found;
+    };
+    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles(add);
+    expect(result).toMatchObject({
+      bottleIds: ["theirs-0"],
+      unplaced: 1,
+      replayed: true,
+      replayedDifferent: true,
+    });
+    expect(state.inserts).toHaveLength(0);
+    expect(state.confirmations).toHaveLength(0);
   });
 
   it("two requests with one key at once: the one that lost the race answers the winner's bottles", async () => {
