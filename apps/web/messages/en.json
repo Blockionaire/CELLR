@@ -3117,5 +3117,12 @@
     "modified": "Names normalised by CELLR",
     "notFound": "This wine isn't in the catalogue.",
     "nv": "NV"
+  },
+  "scanAccess": {
+    "premiumRequired": "Bulk Scan is part of Premium. Scanning one wine at a time stays free.",
+    "unavailable": "We couldn't check your plan just now. Scan one wine at a time meanwhile, and try Bulk Scan again later.",
+    "sessionEnded": "This batch has ended. Start a new one to go on.",
+    "batchFull": "A batch takes {limit} photos. Finish this one, then start the next.",
+    "tooManyReadings": "This photo has been read {limit} times. Fill the wine in yourself, or take a new photo."
   }
 }

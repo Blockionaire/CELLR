@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DomainError,
   normalizeText,
+  type AddBottles,
   type CreateStorage,
   type Slot,
   type WineSummary,
 } from "@cellr/domain";
 import {
+  addRequestHash,
   aggregateInventory,
   buildHome,
   buildTonight,
@@ -14,6 +16,7 @@ import {
   toDrinkSummary,
   toStorageView,
 } from "./service";
+import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 import type {
   CellarRepository,
   ImportedTasting,
@@ -1492,5 +1495,178 @@ describe("catalogue learning", () => {
     const result = await createCellarService(repo, { userId: "me" }).addBottles(add(wineId));
     expect(result.bottleIds).toHaveLength(5);
     expect(state.inserts).toHaveLength(1);
+  });
+});
+
+describe("adding bottles once per key (Scanner 2.0)", () => {
+  const KEY = "5b0b5c0e-7c1f-4f7e-9d59-0c8c5c1d2a11";
+  const add = {
+    wineId,
+    year: 2020,
+    quantity: 2,
+    locationId: null,
+    priceCents: null,
+    purchasedAt: null,
+    formatMl: 750,
+    idempotencyKey: KEY,
+  };
+
+  /** The database's part, in memory: a key holds the hash and answer of the request that first used it. */
+  function fakeOnce(options: { missing?: boolean; conflicts?: number } = {}) {
+    const kept = new Map<string, { hash: string; answer: BottleAddAnswer }>();
+    const state = {
+      inserts: [] as NewBottle[][],
+      lookups: 0,
+      conflictsLeft: options.conflicts ?? 0,
+    };
+    const once: BottleAddOnce = {
+      async lookup(householdId, key) {
+        state.lookups += 1;
+        if (options.missing) return null;
+        return kept.get(`${householdId}/${key}`) ?? null;
+      },
+      async insert(householdId, key, hash, rows, placement) {
+        if (options.missing) return null;
+        const prior = kept.get(`${householdId}/${key}`);
+        if (prior)
+          return prior.hash === hash
+            ? { status: "replayed", answer: prior.answer }
+            : { status: "mismatch" };
+        if (state.conflictsLeft > 0) {
+          state.conflictsLeft -= 1;
+          throw new DomainError("CONFLICT", "That already exists."); // and the key is not kept
+        }
+        state.inserts.push(rows);
+        const answer = {
+          ...placement,
+          bottleIds: rows.map((_, i) => `once${state.inserts.length}-${i}`),
+        };
+        kept.set(`${householdId}/${key}`, { hash, answer });
+        return { status: "added", answer };
+      },
+    };
+    return { once, state, kept };
+  }
+
+  it("the first request adds the bottles through the keyed insert, and is not marked as a repeat", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, state: kept } = fakeOnce();
+    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles(add);
+    expect(result.bottleIds).toEqual(["once1-0", "once1-1"]);
+    expect(result).not.toHaveProperty("replayed");
+    expect(kept.inserts).toHaveLength(1);
+    expect(state.inserts).toHaveLength(0); // never also the plain insert
+  });
+
+  it("the same key again returns the same bottles, adds nothing, and does not teach the catalogue twice", async () => {
+    const { repo, state } = fakeRepo();
+    state.images.add("photo-1");
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const first = await service.addBottles({ ...add, imageId: "photo-1" });
+    const again = await service.addBottles({ ...add, imageId: "photo-1" });
+    expect(again).toEqual({ ...first, replayed: true });
+    expect(kept.inserts).toHaveLength(1);
+    expect(state.inserts).toHaveLength(0);
+    // the learning steps after the insert ran once, with the request that added the bottles
+    expect(state.outcomes).toHaveLength(1);
+    expect(state.confirmations).toHaveLength(1);
+  });
+
+  it("a repeat is recognised before spots are worked out: the spot the first try took is not a conflict", async () => {
+    const { once } = fakeOnce();
+    const at = { ...add, quantity: 1, locationId: FRIDGE.id, slot: { row: 2, col: 3 } };
+    const first = await createCellarService(fakeRepo({ unit: FRIDGE }).repo, {
+      userId: "me",
+      addOnce: once,
+    }).addBottles(at);
+    expect(first).toMatchObject({ placed: 1, firstSlot: { row: 2, col: 3 } });
+    // the retry meets a rack in which that spot is now taken (by the first try)
+    const later = fakeRepo({ unit: FRIDGE, occupied: [{ row: 2, col: 3 }] });
+    const again = await createCellarService(later.repo, { userId: "me", addOnce: once }).addBottles(
+      at,
+    );
+    expect(again).toEqual({ ...first, replayed: true });
+    expect(later.state.occupiedCalls).toBe(0);
+  });
+
+  it("the same key for another request is refused, and adds nothing", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    await service.addBottles(add);
+    await expect(service.addBottles({ ...add, quantity: 3 })).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    expect(kept.inserts).toHaveLength(1);
+    expect(state.inserts).toHaveLength(0);
+  });
+
+  it("two requests with one key at once: the one that lost the race answers the winner's bottles", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    // the other request commits between this one's lookup and its insert
+    const lookup = once.lookup.bind(once);
+    once.lookup = async (h, k) => {
+      const found = await lookup(h, k);
+      kept.set(`${h}/${k}`, {
+        hash: addRequestHash(add as AddBottles),
+        answer: { bottleIds: ["theirs-0", "theirs-1"], placed: 0, unplaced: 2, firstSlot: null },
+      });
+      return found;
+    };
+    const result = await service.addBottles(add);
+    expect(result).toMatchObject({ bottleIds: ["theirs-0", "theirs-1"], replayed: true });
+    expect(state.confirmations).toHaveLength(0);
+  });
+
+  it("a spot taken a moment ago is still retried on the next free one, under the same key", async () => {
+    const { repo } = fakeRepo({ unit: FRIDGE });
+    const { once, state: kept } = fakeOnce({ conflicts: 1 });
+    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles({
+      ...add,
+      locationId: FRIDGE.id,
+    });
+    expect(result.placed).toBe(2);
+    expect(kept.inserts).toHaveLength(1);
+  });
+
+  it("before the database step is taken a key is ignored: bottles are added the plain way", async () => {
+    const { repo, state } = fakeRepo();
+    const { once } = fakeOnce({ missing: true });
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const result = await service.addBottles(add);
+    expect(result.bottleIds).toHaveLength(2);
+    expect(result).not.toHaveProperty("replayed");
+    expect(state.inserts).toHaveLength(1);
+  });
+
+  it("without a key nothing changes: the keyed insert is never asked", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const { idempotencyKey: _key, ...plain } = add;
+    await service.addBottles(plain);
+    await service.addBottles(plain);
+    expect(state.inserts).toHaveLength(2);
+    expect(kept.lookups).toBe(0);
+    expect(kept.inserts).toHaveLength(0);
+  });
+
+  it("the request hash covers what is asked and not the key", () => {
+    const base = add as AddBottles;
+    expect(addRequestHash(base)).toMatch(/^[0-9a-f]{64}$/);
+    expect(addRequestHash({ ...base, idempotencyKey: undefined })).toBe(addRequestHash(base));
+    for (const other of [
+      { quantity: 3 },
+      { year: 2021 },
+      { priceCents: 100 },
+      { formatMl: 1500 },
+      { wineId: "0b0b5c0e-7c1f-4f7e-9d59-0c8c5c1d2a11" },
+    ])
+      expect(addRequestHash({ ...base, ...other }), JSON.stringify(other)).not.toBe(
+        addRequestHash(base),
+      );
   });
 });

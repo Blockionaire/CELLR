@@ -842,3 +842,69 @@ describe("scanning with the wine resolver (the scan_resolver feature)", () => {
     expect(state.spent).toBe(1); // read by the model, like any other photo
   });
 });
+
+describe("saying which step answered (for a batch's bookkeeping)", () => {
+  const margaux = wine("w1", "Château Margaux", "Pavillon Rouge");
+  const paths = async (
+    options: Parameters<typeof setup>[0],
+    input: Partial<Parameters<ReturnType<typeof setup>["service"]["scan"]>[0]> = {},
+  ) => {
+    const seen: string[] = [];
+    const { service, state } = setup(options);
+    const result = await service
+      .scan({ photo, ...input, onPath: (p) => seen.push(p) })
+      .catch((error: unknown) => error);
+    return { seen, state, result };
+  };
+
+  it("the model: said once, right before the paid call", async () => {
+    const { seen, state } = await paths({ wines: [margaux] });
+    expect(seen).toEqual(["model"]);
+    expect(state.requests).toHaveLength(1);
+  });
+
+  it("a model call that fails was still made: said once, never twice", async () => {
+    for (const answer of ["invalid", "unavailable", "timeout", "rate_limited", "refused"] as const)
+      expect((await paths({ answer })).seen, answer).toEqual(["model"]);
+  });
+
+  it("the recognition cache and the label text: said, and no model", async () => {
+    const cached = await paths({
+      wines: [margaux],
+      recall: { "010203": [{ wineId: "w1", year: 2015 }] },
+    });
+    expect(cached.seen).toEqual(["cache"]);
+    expect(cached.state.requests).toHaveLength(0);
+
+    const candidate: LabelTextCandidate = {
+      wine: wine("c1", "Domaine Alpha", "Cuvée Silex", { catalog: true, aliases: [] }),
+      linkedTo: null,
+    };
+    const text = await paths(
+      { text: [candidate] },
+      { labelText: { text: "DOMAINE ALPHA\nCuvée Silex\n2019", ms: 10 } },
+    );
+    expect(text.seen).toEqual(["text"]);
+    expect(text.state.requests).toHaveLength(0);
+  });
+
+  it("nothing answered: nothing is said (no AI, the allowance used up, a photo that cannot be kept)", async () => {
+    expect((await paths({ noAi: true })).seen).toEqual([]);
+    const limited = await paths({
+      spend: async () => {
+        throw new DomainError("RATE_LIMITED");
+      },
+    });
+    expect(limited.seen).toEqual([]);
+    expect(limited.state.requests).toHaveLength(0);
+    const refused = await paths({ uploadFails: true });
+    expect(refused.seen).toEqual([]);
+    expect(refused.result).toMatchObject({ code: "UPLOAD_REJECTED" });
+  });
+
+  it("without a listener the scan is exactly what it was", async () => {
+    const { service } = setup({ wines: [margaux] });
+    const { service: listened } = setup({ wines: [margaux] });
+    expect(await listened.scan({ photo, onPath: () => {} })).toEqual(await service.scan({ photo }));
+  });
+});
