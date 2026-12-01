@@ -88,10 +88,19 @@ const NEEDED = /\b(?:nodig|need|needed|require|required)\b/;
  * A need worded without "nodig"/"need": a count for a number of people ("hoeveel flessen heb ik voor 6 personen?"),
  * or a count to open ("how many bottles should I open", "hoeveel flessen moet ik openen").
  */
-const NEED_FOR_PEOPLE =
-  /\b(?:hoeveel|how many)\b(?: \w+){0,5} (?:voor|for) (?:\w+ ){1,2}?(?:personen|persoon|mensen|gasten|eters|people|persons|guests)\b/;
-const NEED_TO_OPEN =
-  /\b(?:hoeveel|how many)\b(?: \w+){0,4} (?:moet ik|moeten we|zal ik|should i|should we|do i open|shall i)\b|\b(?:hoeveel|how many)\b(?: \w+){0,5} (?:openen|opentrekken|ontkurken|open)\b/;
+/**
+ * The head of such a count: "hoeveel"/"how many" with bottles or wine as what is counted, or nothing ("hoeveel moet
+ * ik openen"), followed by the verb. Another noun ("hoeveel dagen", "how many glasses", "hoeveel gasten", "hoeveel
+ * gangen") is not wine: not a need.
+ */
+const COUNT_HEAD =
+  "\\b(?:hoeveel|how many)(?: (?:flessen|fles|wijnflessen|bottles|bottle|wijn|wine|magnums|magnum))? (?:heb|hebben|hebt|moet|moeten|zal|zullen|kan|should|shall|do|will|would|can|ik|i|we|wij|er)\\b";
+const NEED_FOR_PEOPLE = new RegExp(
+  `${COUNT_HEAD}(?: \\w+){0,5} (?:voor|for) (?:\\w+ ){1,2}?(?:personen|persoon|mensen|gasten|eters|people|persons|guests)\\b`,
+);
+const NEED_TO_OPEN = new RegExp(
+  `${COUNT_HEAD}(?: \\w+){0,4} (?:openen|opentrekken|ontkurken|open)\\b|\\b(?:hoeveel|how many) (?:flessen|bottles|magnums) (?:moet|moeten|zal|should|shall)\\b`,
+);
 /** A count with no object at all: "hoeveel heb ik nog?", "how many do I have left?". */
 const BARE_COUNT =
   /^(?:en |and |ok |oke )?(?:hoeveel (?:heb|hebben|hebt) (?:ik|we|wij|je) (?:er )?(?:nog|over|nog over)|hoeveel (?:zijn|liggen) er nog|how many (?:do|have) (?:i|we) (?:still )?(?:have |got )?(?:left|still|got left)|how many are (?:still )?left|how many do i still have)$/;
@@ -202,6 +211,13 @@ function namesAbsentWine(question: string, unknown: readonly string[]): boolean 
 export function meansWholeCellar(reply: string): boolean {
   return /\b(?:hele|gehele|volledige) (?:kelder|collectie|voorraad)\b|\b(?:whole|entire) (?:cellar|collection)\b|^(?:alles|allemaal|everything|all of them|all|in totaal|in total|totaal|total)$|\b(?:alles|everything) (?:bij elkaar|samen|together|in total|in totaal)\b/.test(
     normalizeText(reply.slice(0, 200)),
+  );
+}
+
+/** A reply to "that wine, or the whole cellar?" that does not choose ("ja", "beide", "both"): asked again. */
+export function doesNotChoose(reply: string): boolean {
+  return /^(?:ja|jawel|jep|yes|yep|yeah|ok|oke|okay|klopt|beide|allebei|both|both of them|allebei graag|beide graag)$/.test(
+    normalizeText(reply.slice(0, 100)),
   );
 }
 

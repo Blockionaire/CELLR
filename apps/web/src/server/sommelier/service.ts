@@ -21,6 +21,7 @@ import {
   cellarFacts,
   cellarFactsText,
   cellarQuestionKind,
+  doesNotChoose,
   isCellarQuestion,
   meansWholeCellar,
   peopleOutOfRange,
@@ -395,13 +396,21 @@ export function createSommelierService(deps: SommelierDeps) {
       if (!kept?.asked) return null;
       // "Mijn hele kelder" to "that wine, or the whole cellar?": the cellar's counted facts, for that question.
       if (meansWholeCellar(question)) return "whole";
-      read = { pointsBack: true, need: false, counts: true };
+      // "Ja", "beide": no choice made; the same question is asked again (never a guess).
+      read =
+        doesNotChoose(question) && readStockQuestion(previous!)?.bare
+          ? { pointsBack: false, need: false, counts: true, bare: true }
+          : { pointsBack: true, need: false, counts: true };
     }
     const target = resolveStockWine(question, read!, previous, items, {
       kept: kept?.cards ?? null,
       hint: replying ? null : (request.shown ?? null),
     });
-    if (target.kind === "v1" || (replying && target.kind !== "wine")) return null;
+    if (
+      target.kind === "v1" ||
+      (replying && target.kind !== "wine" && !(target.kind === "which" && target.orWholeCellar))
+    )
+      return null;
     // A meal to pour for with no wine discussed: V1's advice, never the cellar's totals.
     if (target.kind === "advice") return "advice";
     // A number of people out of range is said to be so; an older number never takes its place.

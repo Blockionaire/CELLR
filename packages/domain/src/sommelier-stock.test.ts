@@ -4,6 +4,7 @@ import { matchCellarItems } from "./cellar-facts";
 import type { ChatMessage, SommelierAnswer } from "./sommelier";
 import { isStoredAnswer, shownInConversation } from "./sommelier-conversation";
 import {
+  doesNotChoose,
   peopleOutOfRange,
   pourNeed,
   readStockQuestion,
@@ -863,5 +864,35 @@ describe("fourth review of #181: a need worded without 'nodig', and a bare count
       for (const w of ["personen", "mensen", "guests", "should", "open", "openen", "moet"])
         expect(asked?.unknown ?? [], q).not.toContain(w);
     }
+  });
+});
+
+describe("fifth review of #181: only bottles or wine are counted as a need", () => {
+  it.each([
+    "Hoeveel dagen van tevoren moet ik hem rechtop zetten?",
+    "Hoeveel cl moet ik per glas schenken?",
+    "How many glasses should I pour for each person?",
+    "How many people should I invite?",
+    "Hoeveel gasten moet ik uitnodigen?",
+    "Hoeveel gangen moet ik maken voor 6 personen?",
+    "Wat moet ik openen voor 6 personen?",
+  ])("V1's, not a need: %s", (question) => {
+    expect(readStockQuestion(question)).toBeNull();
+  });
+
+  it.each([
+    "Hoeveel flessen heb ik voor 6 personen?",
+    "How many bottles should I open for 6 people?",
+    "Hoeveel flessen moet ik openen voor 6 personen?",
+    "Hoeveel moet ik openen voor 6?",
+  ])("still a need: %s", (question) => {
+    expect(readStockQuestion(question)).toMatchObject({ need: true });
+  });
+
+  it("'ja' and 'beide' do not choose", () => {
+    for (const reply of ["ja", "Ja.", "beide", "Both", "allebei"])
+      expect(doesNotChoose(reply), reply).toBe(true);
+    for (const reply of ["De Tignanello", "mijn hele kelder", "de 2016"])
+      expect(doesNotChoose(reply), reply).toBe(false);
   });
 });

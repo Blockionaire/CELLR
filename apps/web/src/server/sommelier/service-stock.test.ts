@@ -828,3 +828,75 @@ describe("fourth review of #181: needs without 'nodig', bare counts, no 'Wines m
     expect(cellar.asked[0]!.user).toContain("In the cellar: 13 bottles");
   });
 });
+
+describe("fifth review of #181: no need for other nouns; 'ja' and 'beide' ask again", () => {
+  const discussed = (text: string): AskSommelier => ({
+    messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+  });
+
+  it("days, cl, glasses, people, guests, courses: V1 as before, also on the first turn", async () => {
+    for (const text of [
+      "Hoeveel dagen van tevoren moet ik hem rechtop zetten?",
+      "Hoeveel cl moet ik per glas schenken?",
+      "How many glasses should I pour for each person?",
+      "How many people should I invite?",
+      "Hoeveel gasten moet ik uitnodigen?",
+      "Hoeveel gangen moet ik maken voor 6 personen?",
+    ]) {
+      const later = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(later.answer.stock, text).toBeUndefined();
+      expect(later.asked, text).toHaveLength(1);
+      const first = await ask(
+        { messages: [{ role: "user", text }] },
+        { parts: PRODUCTION, kept: null },
+      );
+      expect(first.answer.stock, text).toBeUndefined();
+      expect(first.asked, text).toHaveLength(1);
+    }
+  });
+
+  it("'wat moet ik openen voor 6 personen?' is V1's advice with the 6 guests counted", async () => {
+    const run = await ask(
+      { messages: [{ role: "user", text: "Wat moet ik openen voor 6 personen?" }] },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(run.answer.stock).toBeUndefined();
+    expect(run.asked[0]!.user).toContain("- 6 people, a dinner.");
+    expect(run.answer.quantity).toMatchObject({ guests: 6 });
+  });
+
+  it("the three needs of the last round still count the discussed wine", async () => {
+    for (const text of [
+      "Hoeveel flessen heb ik voor 6 personen?",
+      "How many bottles should I open for 6 people?",
+      "Hoeveel flessen moet ik openen voor 6 personen?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock?.wine?.vintageId, text).toBe(TIGNANELLO.vintageId);
+      expect(run.answer.stock?.need?.bottles, text).toBe(3);
+    }
+  });
+
+  it("'ja' or 'beide' to 'that wine, or the whole cellar?' asks again", async () => {
+    const before = [
+      ...ABOUT_TIGNANELLO.slice(0, 2),
+      { role: "user" as const, text: "Hoeveel heb ik nog?" },
+      {
+        role: "assistant" as const,
+        text: "Bedoel je Antinori Tignanello 2018, of je hele kelder?",
+      },
+    ];
+    for (const reply of ["Ja", "Beide"]) {
+      const run = await ask(
+        { messages: [...before, { role: "user", text: reply }] },
+        { kept: { cards: [TIGNANELLO.vintageId], asked: true } },
+      );
+      expect(run.answer.stock, reply).toMatchObject({
+        wine: null,
+        candidates: [TIGNANELLO.vintageId],
+        orWholeCellar: true,
+      });
+      expect(run.asked, reply).toHaveLength(0);
+    }
+  });
+});
