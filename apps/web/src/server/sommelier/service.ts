@@ -386,10 +386,10 @@ export function createSommelierService(deps: SommelierDeps) {
     context: SommelierAskContext | undefined,
   ): Promise<StockAdvice | Stock | "advice" | "whole" | null> {
     const previous = request.messages.slice(0, -1).findLast((m) => m.role === "user")?.text ?? null;
-    let read = readStockQuestion(question);
+    let read = readStockQuestion(question, items);
     // The reply to the question asked back ("De 2018"): only after a stock question, and only when the kept
     // conversation says that answer asked which wine was meant.
-    const replying = !read && previous !== null && readStockQuestion(previous) !== null;
+    const replying = !read && previous !== null && readStockQuestion(previous, items) !== null;
     if (!read && !replying) return null;
     const kept = context?.shown ? await context.shown().catch(() => null) : null;
     if (replying) {
@@ -398,7 +398,7 @@ export function createSommelierService(deps: SommelierDeps) {
       if (meansWholeCellar(question)) return "whole";
       // "Ja", "beide": no choice made; the same question is asked again (never a guess).
       read =
-        doesNotChoose(question) && readStockQuestion(previous!)?.bare
+        doesNotChoose(question) && readStockQuestion(previous!, items)?.bare
           ? { pointsBack: false, need: false, counts: true, bare: true }
           : { pointsBack: true, need: false, counts: true };
     }

@@ -925,3 +925,33 @@ describe("sixth review of #181: snacks, carafes and glasses are not wine", () =>
     }
   });
 });
+
+describe("seventh review of #181: no totals for a need, whatever it names", () => {
+  it("cellar words and kinds with a need: routed to the stock path, no totals, no 'Wines matching'", async () => {
+    const discussed = (text: string): AskSommelier => ({
+      messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+    });
+    const lower = await ask(discussed("heb ik genoeg tignanello voor 6"), {
+      parts: PRODUCTION,
+      kept: keptTignanello,
+    });
+    expect(lower.answer.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
+    expect(lower.asked[0]!.user).not.toContain("In the cellar: 13 bottles");
+    for (const text of [
+      "Heb ik genoeg rode wijn voor 6 personen?",
+      "Heb ik genoeg rood voor 6 personen?",
+      "Hoeveel rode heb ik nodig voor 6?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock, text).toMatchObject({ wine: null, need: { guests: 6 } });
+      expect(run.answer.stock?.candidates.length, text).toBeGreaterThan(1);
+      expect(run.asked, text).toHaveLength(0);
+    }
+    const snacks = await ask(discussed("Hoeveel Hapjes heb ik nodig voor 6?"), {
+      parts: PRODUCTION,
+      kept: keptTignanello,
+    });
+    expect(snacks.answer.stock).toBeUndefined();
+    expect(snacks.asked[0]!.user).not.toContain("In the cellar: 13 bottles");
+  });
+});

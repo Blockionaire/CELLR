@@ -335,3 +335,22 @@ describe("people and opening words are question words, never a wine's name", () 
     expect(text).not.toContain("- In the cellar: ");
   });
 });
+
+describe("a question that asks what is needed never gets the totals, whatever matched", () => {
+  it.each([
+    "heb ik genoeg musar voor 6",
+    "Heb ik genoeg rode wijn voor 6 personen?",
+    "Heb ik genoeg rood voor 6 personen?",
+    "Hoeveel rode heb ik nodig voor 6?",
+    "How many bottles of Musar do I need for 8 people?",
+    "Is de Musar 2018 voldoende voor 4?",
+    "Do I have enough red for 10?",
+  ])("%s", (question) => {
+    const text = cellarFactsText(
+      cellarFacts(items, [], { units: [], unplaced: [] }, question),
+      () => null,
+    );
+    expect(text).not.toContain("- In the cellar: ");
+    expect(text).not.toContain("By kind");
+  });
+});

@@ -923,3 +923,33 @@ describe("sixth review of #181: every need counts bottles or wine, nothing else"
     expect(readStockQuestion(question)).toMatchObject({ need: true });
   });
 });
+
+describe("seventh review of #181: cellar words and kinds are wine; a kind asks which wine", () => {
+  const tig = ctx([tignanello.vintageId]);
+  const read = (q: string) => readStockQuestion(q, CELLAR);
+  const resolveIn = (q: string, c: StockContext) => resolveStockWine(q, read(q)!, null, CELLAR, c);
+
+  it("a lower-case cellar wine name is wine being counted", () => {
+    expect(read("heb ik genoeg tignanello voor 6")).toMatchObject({ need: true });
+    expect(resolveIn("heb ik genoeg tignanello voor 6", ctx(null))).toMatchObject({
+      kind: "wine",
+      item: tignanello,
+    });
+  });
+
+  it.each([
+    "Heb ik genoeg rode wijn voor 6 personen?",
+    "Heb ik genoeg rood voor 6 personen?",
+    "Hoeveel rode heb ik nodig voor 6?",
+  ])("a kind with a need asks which wine of that kind: %s", (q) => {
+    expect(read(q)).toMatchObject({ need: true });
+    const reds = CELLAR.filter((i) => i.type === "red");
+    expect(resolveIn(q, tig)).toEqual({ kind: "which", candidates: reds.slice(0, 4) });
+    expect(resolveIn(q, ctx(null))).toEqual({ kind: "which", candidates: reds.slice(0, 4) });
+  });
+
+  it("'Hoeveel Hapjes …' is not a wine, however it is written", () => {
+    expect(read("Hoeveel Hapjes heb ik nodig voor 6?")).toBeNull();
+    expect(read("How many Glasses do I need for 6?")).toBeNull();
+  });
+});

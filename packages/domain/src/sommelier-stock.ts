@@ -117,7 +117,7 @@ const WINE_OR_NOTHING = new Set(
  * hiervan nodig", "is de Tignanello genoeg voor 6"). "Hoeveel hapjes / karaffen / glazen heb ik nodig" counts
  * something else: V1's question, as before.
  */
-function countsWine(question: string, said: string): boolean {
+function countsWine(question: string, said: string, items: readonly CellarItem[] = []): boolean {
   const raw = question
     .slice(0, 800)
     .split(/[^\p{L}\p{N}']+/u)
@@ -128,7 +128,17 @@ function countsWine(question: string, said: string): boolean {
     /\b(?:hoeveel|how many|how much|genoeg|voldoende|enough|sufficient)(?: (\w+))?/g,
   )) {
     const next = m[1];
-    if (next === undefined || WINE_OR_NOTHING.has(next) || /^\d+$/.test(next) || named(next))
+    // Snacks, glasses, chairs: never wine, however they are written ("Hoeveel Hapjes …").
+    if (next !== undefined && NOT_WINE.has(next)) return false;
+    if (
+      next === undefined ||
+      WINE_OR_NOTHING.has(next) ||
+      /^\d+$/.test(next) ||
+      named(next) ||
+      // A kind of wine ("rode", "rood", "white"), or a word of a wine in the household's cellar ("tignanello").
+      yearAndTypeIn(next).type !== null ||
+      itemsWithWords(items, [next]).length > 0
+    )
       continue;
     // A number of people right after it ("genoeg voor zes" is read above; "enough six" is not English).
     if (numbersIn(next).length > 0) continue;
@@ -136,6 +146,15 @@ function countsWine(question: string, said: string): boolean {
   }
   return true;
 }
+
+/** Things people count for a dinner that are not wine. */
+const NOT_WINE = new Set(
+  (
+    "hapjes hapje glazen glas karaffen karaf stoelen stoel borden bord bestek servetten tafels gangen gerechten " +
+    "snacks snack glasses glass carafes carafe decanters chairs chair plates plate cutlery napkins tables courses " +
+    "dishes ijsblokjes ijs ice flessenopeners kurkentrekkers"
+  ).split(" "),
+);
 
 /** A count with no object at all: "hoeveel heb ik nog?", "how many do I have left?". */
 const BARE_COUNT =
@@ -166,7 +185,11 @@ export interface StockQuestion {
  * asks what is needed / whether there is enough ("is dat genoeg?" included). Not a question of where (V1's own), of a
  * price, or for other wines like it. Null otherwise (the question is answered as before).
  */
-export function readStockQuestion(question: string): StockQuestion | null {
+export function readStockQuestion(
+  question: string,
+  /** The household's cellar: a word of one of its wines ("genoeg tignanello") is wine being counted. */
+  items: readonly CellarItem[] = [],
+): StockQuestion | null {
   const said = normalizeText(question.slice(0, 800));
   // A head about serving or keeping is V1's, whatever else the question says.
   if (SERVING_HEAD.test(said)) return null;
@@ -174,7 +197,7 @@ export function readStockQuestion(question: string): StockQuestion | null {
   const thatEnough = THAT_ENOUGH.test(said) && !adjective;
   const pointsBack = POINTS_BACK.test(said) || thatEnough;
   const need =
-    countsWine(question, said) &&
+    countsWine(question, said, items) &&
     ((HOW_MANY.test(said) && NEEDED.test(said)) ||
       NEED_FOR_PEOPLE.test(said) ||
       NEED_TO_OPEN.test(said) ||
@@ -336,6 +359,10 @@ export function resolveStockWine(
           candidates: shown.slice(0, STOCK_CANDIDATES_MAX),
           orWholeCellar: true,
         };
+  // "Heb ik genoeg rode wijn voor 6?": a kind, not one wine (and not pointing back at the discussed one). One question
+  // back, naming the wines of that kind; never a count of another wine, never the cellar's totals.
+  if (words.length === 0 && type !== null && !read.pointsBack)
+    return which(items.filter((i) => i.type === type));
   let pool: CellarItem[];
   let from: "named" | "conversation";
   if (words.length > 0) {

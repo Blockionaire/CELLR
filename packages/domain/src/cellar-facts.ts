@@ -294,7 +294,11 @@ function wholeOrNot(
   // whole cellar (as V1 always answered it), unless it names a wine.
   const choosing = cellarQuestionKind(question) === "selection" && (asked?.words.length ?? 0) === 0;
   const whole = !need && (ASKS_WHOLE.test(said) || namesNoWine || choosing);
-  return { totals: whole || (asked !== null && matched > 0), room: ASKS_ROOM.test(said) };
+  // A question that asks what is needed never gets the totals, whatever it named or matched.
+  return {
+    totals: !need && (whole || (asked !== null && matched > 0)),
+    room: ASKS_ROOM.test(said),
+  };
 }
 
 /** At most this many wines are listed with their spots; the rest are counted. */
