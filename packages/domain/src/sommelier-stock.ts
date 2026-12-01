@@ -84,6 +84,17 @@ const SERVING_HEAD =
 const PRICE_OR_LIKE =
   /\b(?:kost|kosten|kostte|prijs|prijzen|waard|cost|costs|price|prices|priced|worth|lijkt|lijken|lijkend|vergelijkbaar|soortgelijk|similar|like this|like that|alike)\b/;
 const NEEDED = /\b(?:nodig|need|needed|require|required)\b/;
+/**
+ * A need worded without "nodig"/"need": a count for a number of people ("hoeveel flessen heb ik voor 6 personen?"),
+ * or a count to open ("how many bottles should I open", "hoeveel flessen moet ik openen").
+ */
+const NEED_FOR_PEOPLE =
+  /\b(?:hoeveel|how many)\b(?: \w+){0,5} (?:voor|for) (?:\w+ ){1,2}?(?:personen|persoon|mensen|gasten|eters|people|persons|guests)\b/;
+const NEED_TO_OPEN =
+  /\b(?:hoeveel|how many)\b(?: \w+){0,4} (?:moet ik|moeten we|zal ik|should i|should we|do i open|shall i)\b|\b(?:hoeveel|how many)\b(?: \w+){0,5} (?:openen|opentrekken|ontkurken|open)\b/;
+/** A count with no object at all: "hoeveel heb ik nog?", "how many do I have left?". */
+const BARE_COUNT =
+  /^(?:en |and |ok |oke )?(?:hoeveel (?:heb|hebben|hebt) (?:ik|we|wij|je) (?:er )?(?:nog|over|nog over)|hoeveel (?:zijn|liggen) er nog|how many (?:do|have) (?:i|we) (?:still )?(?:have |got )?(?:left|still|got left)|how many are (?:still )?left|how many do i still have)$/;
 /** "Enough" as an amount: "genoeg voor zes", "enough of it", "have enough", "genoeg flessen". */
 const ENOUGH_AMOUNT =
   /\b(?:genoeg|voldoende|enough|sufficient)\b(?: \w+){0,2}? ?\b(?:of|for|voor|van|bottles?|flessen|fles|wine|wijn|glasses|glazen|to serve|to pour|om te schenken)\b|\b(?:have|heb|hebben|hebt|got|liggen|ligt)\b(?: \w+){0,4} (?:genoeg|voldoende|enough)\b/;
@@ -98,6 +109,11 @@ export interface StockQuestion {
   need: boolean;
   /** It asks for a number ("hoeveel", "how many") or what is needed. */
   counts: boolean;
+  /**
+   * "Hoeveel heb ik nog?", "how many do I have left?": a count with no object at all. After a discussed wine it may
+   * mean that wine or the whole cellar, so the person is asked which; with nothing discussed it is V1's.
+   */
+  bare?: boolean;
 }
 
 /**
@@ -114,6 +130,8 @@ export function readStockQuestion(question: string): StockQuestion | null {
   const pointsBack = POINTS_BACK.test(said) || thatEnough;
   const need =
     (HOW_MANY.test(said) && NEEDED.test(said)) ||
+    NEED_FOR_PEOPLE.test(said) ||
+    NEED_TO_OPEN.test(said) ||
     thatEnough ||
     (ENOUGH_AMOUNT.test(said) && !adjective);
   const counts = need || HOW_MANY.test(said) || (EXPLICIT.test(said) && HAVE_QUESTION.test(said));
@@ -122,6 +140,7 @@ export function readStockQuestion(question: string): StockQuestion | null {
   // Without a need: a price or "something like it" is not about its bottles, and "waar ligt deze wijn?" stays V1's
   // question of where, unless it also asks how many ("hoeveel heb ik hiervan en waar liggen ze?": the count).
   if (PRICE_OR_LIKE.test(said)) return null;
+  if (BARE_COUNT.test(said)) return { pointsBack: false, need: false, counts: true, bare: true };
   if (cellarQuestionKind(question) === "location" && !(pointsBack && HOW_MANY.test(said)))
     return null;
   // Pointing back alone is not enough: it must ask for a number ("Heb ik er ook een witte bij?" does not).
@@ -179,6 +198,13 @@ function namesAbsentWine(question: string, unknown: readonly string[]): boolean 
   );
 }
 
+/** The reply "the whole cellar" ("mijn hele kelder", "alles", "everything", "all of them") to the question back. */
+export function meansWholeCellar(reply: string): boolean {
+  return /\b(?:hele|gehele|volledige) (?:kelder|collectie|voorraad)\b|\b(?:whole|entire) (?:cellar|collection)\b|^(?:alles|allemaal|everything|all of them|all|in totaal|in total|totaal|total)$|\b(?:alles|everything) (?:bij elkaar|samen|together|in total|in totaal)\b/.test(
+    normalizeText(reply.slice(0, 200)),
+  );
+}
+
 // ---- Which wine ------------------------------------------------------------------------------------------------
 
 /** Where the wines discussed come from: the server's kept conversation (trusted) and the screen's hint. */
@@ -195,12 +221,21 @@ export type StockTarget =
    * Not clear which wine: ask, naming these (none: nothing was discussed). `missing`: the question named a wine the
    * cellar does not have, so that is said first.
    */
-  | { kind: "which"; candidates: CellarItem[]; missing?: boolean; notOfKind?: WineType }
+  | {
+      kind: "which";
+      candidates: CellarItem[];
+      missing?: boolean;
+      notOfKind?: WineType;
+      /** "Hoeveel heb ik nog?": the discussed wine, or the whole cellar? */
+      orWholeCellar?: boolean;
+    }
   /**
    * Asks what is needed for a meal, with no wine discussed or named ("8 guests, roast lamb: do I have enough?"): V1's
    * advice (its wines, the guests counted by the `quantities` part), never the cellar's totals.
    */
-  | { kind: "advice" };
+  | { kind: "advice" }
+  /** Not this path's after all: V1 answers it as before ("hoeveel heb ik nog?" with nothing discussed). */
+  | { kind: "v1" };
 
 /** At most this many wines are named in the question asked back. */
 export const STOCK_CANDIDATES_MAX = 4;
@@ -237,6 +272,17 @@ export function resolveStockWine(
     ...(notOfKind ? { notOfKind } : {}),
   });
 
+  // "Hoeveel heb ik nog?" after a discussed wine: that wine, or the whole cellar? Asked, never guessed (a count of
+  // the wine where the cellar was meant would be as wrong as the cellar's totals where the wine was). Nothing
+  // discussed: the whole cellar, V1's question.
+  if (read.bare)
+    return shown.length === 0
+      ? { kind: "v1" }
+      : {
+          kind: "which",
+          candidates: shown.slice(0, STOCK_CANDIDATES_MAX),
+          orWholeCellar: true,
+        };
   let pool: CellarItem[];
   let from: "named" | "conversation";
   if (words.length > 0) {
@@ -343,6 +389,8 @@ export interface StockAdvice {
    * so before asking which wine.
    */
   notOfKind?: WineType | undefined;
+  /** A count with no object after a discussed wine: asked whether that wine or the whole cellar is meant. */
+  orWholeCellar?: boolean | undefined;
   /** The question named a wine the cellar does not have: said so before asking which wine. */
   missing?: boolean | undefined;
   /** A number of people the person said that the app does not count for (outside 1–500): said so, no need given. */
@@ -436,7 +484,7 @@ export function pourNeed(messages: readonly ChatMessage[]): PourNeed | null {
 
 /** The whole advice: the wine's stock, what is needed, and whether it is enough. */
 export function stockAdvice(
-  target: Exclude<StockTarget, { kind: "advice" }>,
+  target: Exclude<StockTarget, { kind: "advice" } | { kind: "v1" }>,
   need: PourNeed | null,
   outOfRange: number | null = null,
 ): StockAdvice {
@@ -450,6 +498,7 @@ export function stockAdvice(
       enough: null,
       ...(target.missing ? { missing: true } : {}),
       ...(target.notOfKind ? { notOfKind: target.notOfKind } : {}),
+      ...(target.orWholeCellar ? { orWholeCellar: true } : {}),
       ...extra,
     };
   const wine = wineStock(target.item);
@@ -506,6 +555,7 @@ export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
     .nullable(),
   missing: z.boolean().optional(),
   notOfKind: z.enum(WINE_TYPES).optional(),
+  orWholeCellar: z.boolean().optional(),
   peopleOutOfRange: z.number().int().min(0).max(100_000).optional(),
   words: z.enum(["kept", "trimmed", "replaced"]).optional(),
 });

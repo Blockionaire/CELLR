@@ -655,7 +655,8 @@
       "or": " or ",
       "outOfRange": "I count for 1 to 500 people; {people} is outside that, so I give no number needed.",
       "missing": "That wine is not in your cellar. Which wine do you mean? Name it and I will count its bottles.",
-      "notOfKind": "{names} is not that kind of wine. Which wine do you mean? Name it and I will count its bottles."
+      "notOfKind": "{names} is not that kind of wine. Which wine do you mean? Name it and I will count its bottles.",
+      "orWholeCellar": "Do you mean {names}, or your whole cellar?"
     }
   },
   "profile": {

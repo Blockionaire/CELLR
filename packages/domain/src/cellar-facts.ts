@@ -75,11 +75,13 @@ const QUESTION_WORDS = new Set(
       "over in de het een uit van voor bij op wat met kast rek kelder wijnkelder wijnklimaatkast klimaatkast " +
       "koelkast wijnkast jaargang jaar beschikbaar totaal stuks meer minder alle allemaal geen wel ook nog er " +
       "daar hier zijn is die dat deze dit graag even nou eigenlijk precies " +
+      // People and opening: never a wine's name ("voor 6 personen", "moet ik openen").
+      "personen persoon mensen gasten gast open openen opentrekken moet moeten nodig genoeg " +
       // English
       "how many much bottles bottle wines wine different do does have has got still my our where is are " +
       "which spot spots place places free empty space storage room left available total the a an of from " +
       "in on at what any some all there here that this these those cellar fridge rack vintage year please " +
-      "exactly kept stored",
+      "exactly kept stored people persons person guests guest open should need needed enough",
   ).split(" "),
 );
 

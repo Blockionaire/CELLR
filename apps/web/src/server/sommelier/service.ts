@@ -22,6 +22,7 @@ import {
   cellarFactsText,
   cellarQuestionKind,
   isCellarQuestion,
+  meansWholeCellar,
   peopleOutOfRange,
   pourNeed,
   readStockQuestion,
@@ -382,7 +383,7 @@ export function createSommelierService(deps: SommelierDeps) {
     question: string,
     items: readonly CellarItem[],
     context: SommelierAskContext | undefined,
-  ): Promise<StockAdvice | Stock | "advice" | null> {
+  ): Promise<StockAdvice | Stock | "advice" | "whole" | null> {
     const previous = request.messages.slice(0, -1).findLast((m) => m.role === "user")?.text ?? null;
     let read = readStockQuestion(question);
     // The reply to the question asked back ("De 2018"): only after a stock question, and only when the kept
@@ -392,13 +393,15 @@ export function createSommelierService(deps: SommelierDeps) {
     const kept = context?.shown ? await context.shown().catch(() => null) : null;
     if (replying) {
       if (!kept?.asked) return null;
+      // "Mijn hele kelder" to "that wine, or the whole cellar?": the cellar's counted facts, for that question.
+      if (meansWholeCellar(question)) return "whole";
       read = { pointsBack: true, need: false, counts: true };
     }
     const target = resolveStockWine(question, read!, previous, items, {
       kept: kept?.cards ?? null,
       hint: replying ? null : (request.shown ?? null),
     });
-    if (replying && target.kind !== "wine") return null;
+    if (target.kind === "v1" || (replying && target.kind !== "wine")) return null;
     // A meal to pour for with no wine discussed: V1's advice, never the cellar's totals.
     if (target.kind === "advice") return "advice";
     // A number of people out of range is said to be so; an older number never takes its place.
@@ -451,7 +454,7 @@ export function createSommelierService(deps: SommelierDeps) {
       // nothing is counted, spent or asked of a model. Not for Tonight, nor for an empty cellar.
       const resolved =
         !tonight && items.length > 0 ? await stockFor(request, question, items, context) : null;
-      if (resolved && resolved !== "advice" && !("target" in resolved)) {
+      if (resolved && resolved !== "advice" && resolved !== "whole" && !("target" in resolved)) {
         seen.facts = true;
         const candidates = new Map(items.map((i) => [i.vintageId, i]));
         return {
@@ -466,9 +469,14 @@ export function createSommelierService(deps: SommelierDeps) {
           stock: resolved,
         };
       }
-      const stock = resolved === "advice" ? null : resolved;
+      const stock = resolved === "advice" || resolved === "whole" ? null : resolved;
+      /** The reply "the whole cellar": the facts of the question it answers ("hoeveel heb ik nog?"). */
+      const wholeOf =
+        resolved === "whole"
+          ? (request.messages.slice(0, -1).findLast((m) => m.role === "user")?.text ?? question)
+          : null;
       /** A question this path accepted is never answered with the cellar's totals. */
-      const noCellarFacts = resolved !== null;
+      const noCellarFacts = resolved !== null && resolved !== "whole";
       // A question about the cellar itself is answered from counted facts: the places and spots are only read
       // for such a question, never for wine advice.
       // "Which wine do I have for the oysters?" asks what to open, not for an inventory: with the engines on, a
@@ -481,8 +489,13 @@ export function createSommelierService(deps: SommelierDeps) {
         /\b(for|with|voor|bij|met)\b/i.test(question) &&
         deps.intelligence.readsDish(question);
       const facts =
-        !noCellarFacts && !tonight && isCellarQuestion(question) && !pairingInDisguise
-          ? cellarFacts(items, ...(await Promise.all([deps.storage(), deps.racks()])), question)
+        wholeOf !== null ||
+        (!noCellarFacts && !tonight && isCellarQuestion(question) && !pairingInDisguise)
+          ? cellarFacts(
+              items,
+              ...(await Promise.all([deps.storage(), deps.racks()])),
+              wholeOf ?? question,
+            )
           : null;
       /** A question of fact: the cellar's (`facts`) or one wine's bottles (`stock`). */
       const factual = facts !== null || stock !== null;

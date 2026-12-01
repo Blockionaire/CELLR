@@ -756,3 +756,75 @@ describe("third review of #181: no cellar totals unless the whole cellar is aske
     expect(run.asked).toHaveLength(0);
   });
 });
+
+describe("fourth review of #181: needs without 'nodig', bare counts, no 'Wines matching' for people", () => {
+  const discussed = (text: string): AskSommelier => ({
+    messages: [...ABOUT_TIGNANELLO.slice(0, 2), { role: "user", text }],
+  });
+
+  it("a need worded as a count for people or to open: the discussed wine, the need, the verdict", async () => {
+    for (const text of [
+      "Hoeveel flessen heb ik voor 6 personen?",
+      "How many bottles should I open for 6 people?",
+      "Hoeveel flessen moet ik openen voor 6 personen?",
+    ]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock, text).toMatchObject({
+        wine: { vintageId: TIGNANELLO.vintageId },
+        need: { guests: 6, bottles: 3, basis: "rule" },
+        enough: { verdict: "short", short: 1 },
+      });
+      expect(run.asked[0]!.user, text).not.toContain("Wines matching");
+      expect(run.asked[0]!.user, text).not.toContain("In the cellar: 13 bottles");
+    }
+    // The first turn: the one question back, no model.
+    const first = await ask(
+      { messages: [{ role: "user", text: "Hoeveel flessen heb ik voor 6 personen?" }] },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(first.answer.stock).toMatchObject({ wine: null, candidates: [], need: { guests: 6 } });
+    expect(first.asked).toHaveLength(0);
+  });
+
+  it("'hoeveel heb ik nog?' after a discussed wine: that wine or the whole cellar, asked, no totals", async () => {
+    for (const text of ["Hoeveel heb ik nog?", "How many do I have left?"]) {
+      const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
+      expect(run.answer.stock, text).toMatchObject({
+        wine: null,
+        candidates: [TIGNANELLO.vintageId],
+        orWholeCellar: true,
+      });
+      expect(run.asked, text).toHaveLength(0);
+    }
+    // With nothing discussed it stays V1's whole-cellar question.
+    const alone = await ask(
+      { messages: [{ role: "user", text: "Hoeveel heb ik nog?" }] },
+      { kept: null, refs: [] },
+    );
+    expect(alone.answer.stock).toBeUndefined();
+    expect(alone.asked[0]!.user).toContain("In the cellar: 13 bottles");
+  });
+
+  it("the reply to 'that wine or the whole cellar?'", async () => {
+    const before = [
+      ...ABOUT_TIGNANELLO.slice(0, 2),
+      { role: "user" as const, text: "Hoeveel heb ik nog?" },
+      {
+        role: "assistant" as const,
+        text: "Bedoel je Antinori Tignanello 2018, of je hele kelder?",
+      },
+    ];
+    const asked = { cards: [TIGNANELLO.vintageId], asked: true };
+    const wine = await ask(
+      { messages: [...before, { role: "user", text: "De Tignanello" }] },
+      { kept: asked },
+    );
+    expect(wine.answer.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
+    const cellar = await ask(
+      { messages: [...before, { role: "user", text: "Mijn hele kelder" }] },
+      { kept: asked, refs: [] },
+    );
+    expect(cellar.answer.stock).toBeUndefined();
+    expect(cellar.asked[0]!.user).toContain("In the cellar: 13 bottles");
+  });
+});

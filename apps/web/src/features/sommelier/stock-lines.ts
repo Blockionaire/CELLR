@@ -58,6 +58,13 @@ export function stockLines(
     const names = stock.candidates.flatMap((id) => name(id) ?? []);
     const last = names.pop();
     if (stock.missing) lines.push(t("stock.missing"));
+    else if (stock.orWholeCellar)
+      lines.push(
+        t("stock.orWholeCellar", {
+          names:
+            names.length > 0 && last ? `${names.join(", ")}${t("stock.or")}${last}` : (last ?? ""),
+        }),
+      );
     else if (stock.notOfKind)
       lines.push(t("stock.notOfKind", { names: [...names, ...(last ? [last] : [])].join(", ") }));
     else

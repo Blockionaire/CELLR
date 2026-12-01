@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CellarItem } from "./cellar";
+import { matchCellarItems } from "./cellar-facts";
 import type { ChatMessage, SommelierAnswer } from "./sommelier";
 import { isStoredAnswer, shownInConversation } from "./sommelier-conversation";
 import {
@@ -821,5 +822,46 @@ describe("third review of #181: a count with a time, a year, a price or 'waar' i
     expect(resolve("We zijn met 8 en eten lamsvlees, heb ik genoeg wijn?", ctx(null))).toEqual({
       kind: "advice",
     });
+  });
+});
+
+describe("fourth review of #181: a need worded without 'nodig', and a bare count", () => {
+  const tig = ctx([tignanello.vintageId]);
+  it.each([
+    "Hoeveel flessen heb ik voor 6 personen?",
+    "How many bottles should I open for 6 people?",
+    "Hoeveel flessen moet ik openen voor 6 personen?",
+  ])("a need, counted for the discussed wine: %s", (question) => {
+    expect(readStockQuestion(question)).toMatchObject({ need: true });
+    expect(resolve(question, tig)).toMatchObject({ kind: "wine", item: tignanello });
+    expect(pourNeed([person(question)])).toMatchObject({ guests: 6, bottles: 3 });
+    // The first turn: the one question back.
+    expect(resolve(question, ctx(null))).toEqual({ kind: "which", candidates: [] });
+  });
+
+  it.each(["Hoeveel heb ik nog?", "How many do I have left?", "En hoeveel zijn er nog?"])(
+    "a bare count after a discussed wine asks: that wine, or the whole cellar? (%s)",
+    (question) => {
+      expect(readStockQuestion(question)).toMatchObject({ bare: true });
+      expect(resolve(question, tig)).toEqual({
+        kind: "which",
+        candidates: [tignanello],
+        orWholeCellar: true,
+      });
+      // Nothing discussed: V1's whole-cellar question.
+      expect(resolve(question, ctx(null))).toEqual({ kind: "v1" });
+    },
+  );
+
+  it("people and opening words are never read as a wine's name", () => {
+    for (const q of [
+      "Hoeveel flessen heb ik voor 6 personen?",
+      "How many bottles should I open for 6 guests?",
+      "Hoeveel moet ik openen voor 8 mensen?",
+    ]) {
+      const { asked } = matchCellarItems([tignanello], q);
+      for (const w of ["personen", "mensen", "guests", "should", "open", "openen", "moet"])
+        expect(asked?.unknown ?? [], q).not.toContain(w);
+    }
   });
 });

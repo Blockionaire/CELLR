@@ -307,3 +307,31 @@ describe("the cellar's totals only for a question about the whole cellar (owner'
     expect(text).not.toContain("- In the cellar: ");
   });
 });
+
+describe("people and opening words are question words, never a wine's name", () => {
+  it.each([
+    "Hoeveel flessen heb ik voor 6 personen?",
+    "Hoeveel flessen moet ik openen voor 8 mensen?",
+    "How many bottles should I open?",
+    "Hoeveel gasten?",
+  ])("%s", (question) => {
+    const text = cellarFactsText(
+      cellarFacts(items, [], { units: [], unplaced: [] }, question),
+      () => null,
+    );
+    expect(text).not.toContain("Wines matching");
+  });
+
+  it("a serving-plus-need question (left to V1 and its serving facts) gets no totals", () => {
+    const text = cellarFactsText(
+      cellarFacts(
+        items,
+        [],
+        { units: [], unplaced: [] },
+        "Hoe lang decanteren en heb ik er genoeg van voor 6?",
+      ),
+      () => null,
+    );
+    expect(text).not.toContain("- In the cellar: ");
+  });
+});

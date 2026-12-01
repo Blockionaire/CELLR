@@ -155,6 +155,18 @@ describe("a kind the discussed wine is not", () => {
   });
 });
 
+describe("a bare count after a discussed wine", () => {
+  it("asks: that wine, or the whole cellar?", () => {
+    const stock = stockAdvice(
+      { kind: "which", candidates: [tignanello], orWholeCellar: true },
+      null,
+    );
+    expect(stockLines(stock, [toSommelierBottle(tignanello)], t.nl as never)).toEqual([
+      "Bedoel je Antinori Tignanello 2018, of je hele kelder?",
+    ]);
+  });
+});
+
 describe("the hint the screen sends back", () => {
   const answer = (ids: string[]): Turn => ({
     role: "sommelier",
