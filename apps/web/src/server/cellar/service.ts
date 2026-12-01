@@ -460,6 +460,45 @@ export function createCellarService(
   const vintageOf = async (wine: WineSummary, year: number | null): Promise<string> =>
     (wine.catalog ? await repo.catalogVintage(wine.id, year) : null) ??
     (await repo.findOrCreateVintage(wine.id, year));
+  /**
+   * What an earlier "add" put in the cellar, read back from its bottles: the wine, the year and the place they
+   * really got, not what a later request with the same key asks for. Null when the bottles can no longer be read
+   * (removed since). Always marked as a repeat of another request.
+   */
+  const asAdded = async (
+    householdId: string,
+    answer: BottleAddAnswer,
+  ): Promise<AddBottlesResult | null> => {
+    const firstId = answer.bottleIds[0];
+    const vintageId = firstId ? await repo.getBottleVintage(householdId, firstId) : null;
+    const found = vintageId ? await repo.getVintage(householdId, vintageId) : null;
+    if (!found) return null;
+    const { id, producer, name, type, countryCode, region, catalog, aliases } = found.wine;
+    const ids = new Set(answer.bottleIds);
+    const placeLabel =
+      found.bottles.find((b) => ids.has(b.id) && b.locationLabel !== null)?.locationLabel ?? null;
+    return {
+      wine: {
+        id,
+        producer,
+        name,
+        type,
+        countryCode,
+        region,
+        ...(catalog ? { catalog } : {}),
+        ...(aliases ? { aliases } : {}),
+      },
+      vintageId: found.vintageId,
+      year: found.year,
+      bottleIds: answer.bottleIds,
+      placed: answer.placed,
+      unplaced: answer.unplaced,
+      placeLabel,
+      ...(answer.firstSlot ? { firstSlot: answer.firstSlot } : {}),
+      replayed: true,
+      replayedDifferent: true,
+    };
+  };
   /** The household's bottles, each with the AI's drinking window for its vintage when there is one. */
   const inventoryRows = async (householdId: string): Promise<InventoryRow[]> => {
     const [rows, known] = await Promise.all([repo.listInventory(householdId), windows()]);
@@ -1065,6 +1104,21 @@ export function createCellarService(
 
     async addBottles(input: AddBottles): Promise<AddBottlesResult> {
       const { id: householdId, currency } = await household();
+
+      // A request with a key is done once. A key is only kept once its bottles are in, so a key that is known means
+      // "already added", whatever this request asks. It is looked up BEFORE anything else: before spots are worked
+      // out (the spot the first try took is no longer free, and must not turn the retry into "that spot was just
+      // taken") and before this request's own wine, place and photo are checked (they may have changed since).
+      const once = addOnce && input.idempotencyKey ? { key: input.idempotencyKey } : null;
+      const requestHash = once ? addRequestHash(input) : "";
+      const prior = once && addOnce ? await addOnce.lookup(householdId, once.key) : null;
+      // The retry asks for something else (another quantity, place, price…) after the first add went through and
+      // its answer was lost: nothing is added, and the person is told what WAS added, from the bottles themselves.
+      if (prior && prior.hash !== requestHash) {
+        const stored = await asAdded(householdId, prior.answer);
+        if (stored) return stored;
+      }
+
       const wine = await repo.getWine(input.wineId);
       if (!wine) throw new DomainError("NOT_FOUND", "We couldn't find that wine.");
 
@@ -1077,12 +1131,7 @@ export function createCellarService(
         throw new DomainError("VALIDATION", "That spot doesn't exist in this place.");
 
       const vintageId = await vintageOf(wine, input.year);
-      // A photo given now is used; otherwise a new bottle shares the photo of its siblings.
-      if (input.imageId && !(await repo.getImageRef(householdId, input.imageId)))
-        throw new DomainError("NOT_FOUND", "We couldn't find that photo.");
-      const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
-
-      const answered = (answer: BottleAddAnswer, replayed: boolean): AddBottlesResult => ({
+      const answered = (answer: BottleAddAnswer, different = false): AddBottlesResult => ({
         wine,
         vintageId,
         year: input.year,
@@ -1091,19 +1140,17 @@ export function createCellarService(
         unplaced: answer.unplaced,
         placeLabel: unit?.label ?? null,
         ...(first ? { firstSlot: answer.firstSlot } : {}),
-        ...(replayed ? { replayed: true } : {}),
+        replayed: true,
+        ...(different ? { replayedDifferent: true } : {}),
       });
-      // A request with a key is done once. A repeat is recognised BEFORE spots are worked out: the spot the first
-      // try took is no longer free, and must not turn the retry into "that spot was just taken".
-      const once = addOnce && input.idempotencyKey ? { key: input.idempotencyKey } : null;
-      const requestHash = once ? addRequestHash(input) : "";
-      if (once && addOnce) {
-        const prior = await addOnce.lookup(householdId, once.key);
-        if (prior) {
-          if (prior.hash !== requestHash) throw new DomainError("VALIDATION");
-          return answered(prior.answer, true);
-        }
-      }
+      // The same request again: its first answer. (With another request whose bottles could not be read back, e.g.
+      // because they were removed since: still nothing is added, and the ids are those of the first add.)
+      if (prior) return answered(prior.answer, prior.hash !== requestHash);
+
+      // A photo given now is used; otherwise a new bottle shares the photo of its siblings.
+      if (input.imageId && !(await repo.getImageRef(householdId, input.imageId)))
+        throw new DomainError("NOT_FOUND", "We couldn't find that photo.");
+      const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
 
       for (let attempt = 1; ; attempt++) {
         const slots = unit
@@ -1142,8 +1189,9 @@ export function createCellarService(
             });
             // The same key arrived twice at once and the other request won: its answer, and none of what follows
             // (the learning steps below ran with the request that added the bottles).
-            if (outcome?.status === "replayed") return answered(outcome.answer, true);
-            if (outcome?.status === "mismatch") throw new DomainError("VALIDATION");
+            if (outcome?.status === "replayed") return answered(outcome.answer);
+            if (outcome?.status === "mismatch")
+              return (await asAdded(householdId, outcome.answer)) ?? answered(outcome.answer, true);
             // null: the database step is not taken yet, so the key cannot be kept; add the plain way.
             bottleIds = outcome?.answer.bottleIds ?? null;
           }

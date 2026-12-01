@@ -478,47 +478,76 @@ test.describe("the invitation on the scan's review", () => {
     expect(bottles!.n).toBe(2);
   });
 
-  test("a batch: asked once, never in the way; the photos of one bottle go to that bottle's wine", async ({
+  test("a batch: one quiet line on each wine, never in the way; the photos of one bottle go to that bottle's wine", async ({
     page,
   }) => {
     const { email, householdId } = await arrive(page, "invitebatch");
     const user = await userOf(email);
     const m = marker();
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
     await program(sizes[0]!, label({ producer: `Domaine Rij ${m}`, wine_name: "Eerste" }));
     await program(
       sizes[1]!,
       label({ producer: "Clos Anders", wine_name: "Tweede", country_code: "IT" }),
     );
+    await program(
+      sizes[2]!,
+      label({ producer: "Mas Laatste", wine_name: "Derde", country_code: "ES" }),
+    );
     await page.goto("/scan");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("radio", { name: "Batch" }).click();
+    await page.getByRole("radio", { name: "Bulk" }).click();
     await chooseFile(page.locator('input[type="file"]:not([capture])'), [
       { name: "a.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, sizes[0]!) },
       { name: "b.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, sizes[1]!) },
+      { name: "c.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, sizes[2]!) },
     ]);
-    const tray = page.getByTestId("series");
-    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(2, { timeout: 15_000 });
-    await tray.getByRole("button", { name: "Add", exact: true }).first().click();
-    await expect(invite(page)).toBeVisible();
-    // whichever photo was read first: its photos go to its own wine
-    const firstName = await page.getByLabel("Wine name").inputValue();
-    expect(["Eerste", "Tweede"]).toContain(firstName);
-    await keepPhotos(page, 1);
-    await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    // on to the next photo at once; the invitation is not made again
-    await expect(page.getByLabel("Wine name")).toHaveValue(
-      firstName === "Eerste" ? "Tweede" : "Eerste",
-      SLOW,
+    await expect(page.getByTestId("capture-tray").locator('li[data-status="ready"]')).toHaveCount(
+      3,
+      { timeout: 15_000 },
     );
+    await page.getByTestId("capture-review").click();
+    await page
+      .getByTestId("series")
+      .locator('li[aria-label^="Photo 1:"]')
+      .getByTestId("row-open")
+      .click();
+    // In a batch the invitation is one line (Scanner 2.0), not the card: it comes round for every wine.
+    await expect(invite(page)).toBeVisible();
+    await expect(invite(page)).toHaveAttribute("data-variant", "compact");
+    await expect(invite(page)).toContainText("Make this bottle visible in CELLR");
+    await expect(page.getByLabel("Wine name")).toHaveValue("Eerste");
+    // the same sheet as a single scan's, opened from the line
+    await invite(page).getByRole("button", { name: "Add photos" }).click();
+    const sheet = sheetOf(page);
+    await expect(sheet).toBeVisible();
+    await choosePhoto(page, 900);
+    await expect(previews(page)).toHaveCount(1);
+    await sheet.getByRole("checkbox").check();
+    await sheet.getByRole("button", { name: /^Keep/ }).click();
+    await expect(invite(page)).toHaveAttribute("data-state", "kept");
+    await expect(invite(page)).toContainText("1 bottle photo is sent after adding");
+    await page.getByRole("button", { name: "Confirm & next" }).click();
+    // on to the next photo at once. Someone who sends photos is asked again for the next wine, as quietly...
+    await expect(page.getByLabel("Wine name")).toHaveValue("Tweede", SLOW);
+    await expect(invite(page)).toHaveAttribute("data-variant", "compact");
+    await expect(invite(page)).toHaveAttribute("data-state", "ask");
+    // ...until they say "not now": one tap, and it stays away for the rest of the batch
+    await invite(page).getByRole("button", { name: "Skip bottle photos" }).click();
     await expect(invite(page)).toHaveCount(0);
-    await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    await expect(page.getByTestId("series-counts")).toHaveText(/2 added/, SLOW);
+    await page.getByRole("button", { name: "Confirm & next" }).click();
+    await expect(page.getByLabel("Wine name")).toHaveValue("Derde", SLOW);
+    await expect(invite(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Confirm & finish" }).click();
+    const summary = page.getByTestId("series-summary");
+    await expect(summary).toContainText("3 wines, 3 bottles", SLOW);
     await expect.poll(async () => (await contributions(user)).length, SLOW).toBe(1);
+    // the batch's last screen counts the wines photos were sent for
+    await expect(summary.getByTestId("done-photos")).toContainText("1", SLOW);
     const [first] = await sql<{ id: string }>(
       `select v.id from public.wine_vintages v join public.wines w on w.id = v.wine_id
         where w.owner_household_id = $1 and w.name = $2`,
-      [householdId, firstName],
+      [householdId, "Eerste"],
     );
     expect((await contributions(user))[0]!.vintage).toBe(first!.id);
   });

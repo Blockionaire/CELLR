@@ -449,9 +449,10 @@ test.describe("a back label in a series", () => {
         buffer: await makeJpeg(page, { ...sizes[1]!, words: "B" }),
       },
     ]);
-    await expect(
-      page.getByTestId("capture-tray").locator('li[data-status="ready"]'),
-    ).toHaveCount(2, { timeout: 15_000 });
+    await expect(page.getByTestId("capture-tray").locator('li[data-status="ready"]')).toHaveCount(
+      2,
+      { timeout: 15_000 },
+    );
     // "Review" opens the batch; the photos are listed there, each opened by its row.
     await page.getByTestId("capture-review").click();
     const tray = page.getByTestId("series");

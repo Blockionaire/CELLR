@@ -11,14 +11,15 @@
 --    grants Premium with  select public.scan_plan_set('<household id>', 'premium');  (service role or SQL editor).
 --    The row also counts the batches a free household started on the deployment's intro allowance.
 -- 2. A SCAN SESSION is one batch ("Bulk Scan") on the server (private.scan_sessions): who started it, how many
---    DIFFERENT photos it took (at most 20, enforced here whatever the client does), how often they were read and
+--    DIFFERENT photos it took (at most 30, enforced here whatever the client does: the screen holds 20 at a time,
+--    and a photo that was removed or retaken keeps counting, so there is room for 10 retakes), how often they were read and
 --    which step answered each reading (the paid model, the recognition cache, the label text). A photo is known by
 --    an id the client makes up for it (private.scan_session_items): reading the same photo again is not a new
---    photo, and one photo is read at most 3 times, so retries are bounded too (at most 60 readings a batch).
+--    photo, and one photo is read at most 3 times, so retries are bounded too (at most 90 readings a batch).
 --    It holds COUNTS AND IDS ONLY: no label text, no wine, no photo, no file name. Written only by the app's server
 --    with the service role, after it has established who is asking. One person has at most one open session per
 --    household.
---      open       takes photos until it has 20, is completed, is replaced by a new one, or 7 days pass
+--      open       takes photos until it has 30, is completed, is replaced by a new one, or 7 days pass
 --      completed  the person finished the batch; `summary` holds what it came to (five counts)
 --      expired    closed without being completed: its 7 days passed, or the person started another batch
 -- 3. ADDING BOTTLES EXACTLY ONCE (private.bottle_add_requests, public.add_bottles_once). The client sends a key
@@ -86,8 +87,8 @@ create table private.scan_sessions (
   created_by   uuid not null references auth.users on delete cascade,
   status       text not null default 'open' check (status in ('open', 'completed', 'expired')),
   -- different photos (items) taken, and how often they were read in all (a photo is read at most 3 times)
-  photo_count  int not null default 0 check (photo_count between 0 and 20),
-  readings     int not null default 0 check (readings between 0 and 60),
+  photo_count  int not null default 0 check (photo_count between 0 and 30),
+  readings     int not null default 0 check (readings between 0 and 90),
   -- readings whose answer is not recorded yet: taken by scan_session_note, settled by scan_session_record
   pending      int not null default 0 check (pending >= 0),
   model_calls  int not null default 0 check (model_calls >= 0),
@@ -180,6 +181,7 @@ end $$;
 --   * an open batch that already took photos is closed ('expired') and a new one starts. Starting is saying "a new
 --     batch": the old one takes no more photos.
 --
+-- "limit" is what the screen holds at a time (20); the session itself takes 30 different photos (scan_session_note).
 -- Answers {"ok":true,"id",..,"limit":20,"expiresAt",..,"reused":bool} or {"ok":false,"reason":..} with reason
 -- 'not_member' (p_user does not belong to p_household) or 'premium_required'.
 create function public.scan_session_start(p_household uuid, p_user uuid, p_policy text, p_intro_allowance int)
@@ -230,13 +232,13 @@ begin
 end $$;
 
 -- Takes a reading for photo p_item of the batch, BEFORE anything is spent on it. The batch's row is locked first, so
--- however many photos arrive at once they are counted one after another: the 21st different photo is refused, and
+-- however many photos arrive at once they are counted one after another: the 31st different photo is refused, and
 -- so is the 4th reading of one photo. A photo the batch already knows is not a new photo, whatever the batch holds.
 -- Answers 'ok', or why not:
 --   'not_found'  no such batch for this person in this household (someone else's batch looks exactly like none)
 --   'closed'     completed, or replaced by a newer batch
 --   'expired'    its 7 days passed
---   'full'       p_item would be its 21st different photo
+--   'full'       p_item would be its 31st different photo (20 on the screen, 10 retakes)
 --   'too_many'   p_item was already read 3 times
 create function public.scan_session_note(p_session uuid, p_household uuid, p_user uuid, p_item uuid)
   returns text language plpgsql volatile security definer set search_path = '' as $$
@@ -265,7 +267,7 @@ begin
     update private.scan_sessions set readings = readings + 1, pending = pending + 1 where id = p_session;
     return 'ok';
   end if;
-  if s.photo_count >= 20 then return 'full'; end if;
+  if s.photo_count >= 30 then return 'full'; end if;
   insert into private.scan_session_items (session_id, item) values (p_session, p_item);
   update private.scan_sessions
      set photo_count = photo_count + 1, readings = readings + 1, pending = pending + 1
@@ -416,8 +418,9 @@ end $$;
 --    "purchased_from","notes","front_image_id"}
 -- (at most 36, as the app allows per add); p_summary is the placement numbers to keep with the answer (counts only).
 -- Answers {"status":"added","result":{..p_summary,"bottleIds":[..]}}, {"status":"replayed","result":<the first
--- answer>} when the key was used before with the same request, or {"status":"mismatch"} when it was used for
--- another request (nothing is added). Any error (a taken spot: 23505) undoes the whole call, the key included.
+-- answer>} when the key was used before with the same request, or {"status":"mismatch","result":<the first answer>}
+-- when it was used for another request. Either way nothing is added: a key only exists once its bottles are in, so a
+-- reused key always means "already added", and the caller is told what was added then. Any error (a taken spot: 23505) undoes the whole call, the key included.
 create function public.add_bottles_once(
   p_household uuid, p_key uuid, p_request_hash text, p_rows jsonb, p_summary jsonb
 ) returns jsonb language plpgsql volatile security invoker set search_path = '' as $$
@@ -437,7 +440,7 @@ begin
   prior := private.bottle_add_claim(p_household, p_key, p_request_hash);
   if prior is not null then
     if prior->>'hash' is distinct from p_request_hash then
-      return jsonb_build_object('status', 'mismatch');
+      return jsonb_build_object('status', 'mismatch', 'result', prior->'result');
     end if;
     return jsonb_build_object('status', 'replayed', 'result', prior->'result');
   end if;

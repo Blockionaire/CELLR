@@ -4,6 +4,8 @@ import {
   MAX_INTRO_BATCHES,
   SCAN_ALLOWANCE_BOUNDS,
   SCAN_BATCH_LIMIT,
+  SCAN_BATCH_RETAKES,
+  SCAN_SESSION_PHOTOS,
   SCAN_MODES,
   parseIntroBatches,
   parseScanAllowance,
@@ -18,6 +20,9 @@ describe("who may start a batch", () => {
   it("knows three ways to scan, and a batch takes 20 photos", () => {
     expect(SCAN_MODES).toEqual(["single", "batch", "smart"]);
     expect(SCAN_BATCH_LIMIT).toBe(20);
+    // and ten more may be taken out and taken again: 30 different photos per session on the server
+    expect(SCAN_BATCH_RETAKES).toBe(10);
+    expect(SCAN_SESSION_PHOTOS).toBe(30);
   });
 
   it("policy open: everyone may, whatever the plan or the count", () => {

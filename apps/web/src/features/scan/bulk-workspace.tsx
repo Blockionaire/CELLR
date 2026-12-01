@@ -238,6 +238,7 @@ export function BulkWorkspace({
                     group={group}
                     same={sameWine(items, item)}
                     busy={adding === item.id}
+                    locked={adding !== null}
                     actions={actions}
                     onMenu={() => setMenu(item.id)}
                     onMergeAsk={(intoId) => setMerging({ id: item.id, intoId })}
@@ -431,6 +432,7 @@ function Row({
   group,
   same,
   busy,
+  locked,
   actions,
   onMenu,
   onMergeAsk,
@@ -439,6 +441,8 @@ function Row({
   group: Group;
   same: ReturnType<typeof sameWine>;
   busy: boolean;
+  /** "Add all reviewed" is running: nothing about any photo is changed until it is through. */
+  locked: boolean;
   actions: WorkspaceActions;
   onMenu: () => void;
   onMergeAsk: (intoId: string) => void;
@@ -471,7 +475,7 @@ function Row({
         {/* The wine itself opens the review: the whole middle of the row is the target. */}
         <button
           type="button"
-          disabled={!open || busy}
+          disabled={!open || locked}
           onClick={() => actions.onOpen(item)}
           className="min-w-0 flex-1 self-stretch text-left disabled:cursor-default"
           data-testid="row-open"
@@ -490,8 +494,8 @@ function Row({
             {detail(item, t)}
           </span>
         </button>
-        <RowAction item={item} group={group} busy={busy} actions={actions} />
-        {!busy && item.status !== "done" && item.status !== "reading" && (
+        <RowAction item={item} group={group} busy={busy} locked={locked} actions={actions} />
+        {!locked && item.status !== "done" && item.status !== "reading" && (
           <button
             type="button"
             onClick={onMenu}
@@ -520,6 +524,7 @@ function Row({
           {same && !same.added ? (
             <button
               type="button"
+              disabled={locked}
               onClick={() => onMergeAsk(same.id)}
               className="min-h-11 text-left text-small font-medium text-accent-fg underline-offset-2 hover:underline"
               data-testid="row-merge"
@@ -534,7 +539,7 @@ function Row({
           <MiniStepper
             label={t("bulk.quantityOf", { n: item.n })}
             value={item.quantity}
-            disabled={busy}
+            disabled={locked}
             onChange={(q) => actions.onQuantity(item, q)}
           />
         </div>
@@ -553,11 +558,13 @@ function RowAction({
   item,
   group,
   busy,
+  locked,
   actions,
 }: {
   item: QueueItem;
   group: Group;
   busy: boolean;
+  locked: boolean;
   actions: WorkspaceActions;
 }) {
   const t = useTranslations("scan");
@@ -580,20 +587,25 @@ function RowAction({
     );
   if (item.status === "failed" && canReadAgain(item))
     return (
-      <Button size="sm" variant="secondary" onClick={() => actions.onRetry(item)}>
+      <Button size="sm" variant="secondary" disabled={locked} onClick={() => actions.onRetry(item)}>
         {t("series.retry")}
       </Button>
     );
   if (item.status === "held")
     return (
-      <Button size="sm" variant="secondary" onClick={() => actions.onReadAnyway(item)}>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={locked}
+        onClick={() => actions.onReadAnyway(item)}
+      >
         {t("series.readAnyway")}
       </Button>
     );
   if (item.status !== "ready") return null;
   if (!canApproveInline(item))
     return (
-      <Button size="sm" onClick={() => actions.onOpen(item)}>
+      <Button size="sm" disabled={locked} onClick={() => actions.onOpen(item)}>
         {t("series.review")}
       </Button>
     );
@@ -603,6 +615,7 @@ function RowAction({
       role="switch"
       aria-checked={item.reviewed}
       aria-label={t("bulk.approve", { n: item.n })}
+      disabled={locked}
       onClick={() => actions.onApprove(item, !item.reviewed)}
       data-testid="row-approve"
       className={cn(
@@ -643,9 +656,8 @@ function MiniStepper({
       >
         <MinusIcon size={16} />
       </button>
-      <output aria-live="polite" className="min-w-7 text-center font-display text-title tnum">
-        {value}
-      </output>
+      {/* no live region: with a stepper on every row, twenty of them would talk at once */}
+      <output className="min-w-7 text-center font-display text-title tnum">{value}</output>
       <button
         type="button"
         className={step}

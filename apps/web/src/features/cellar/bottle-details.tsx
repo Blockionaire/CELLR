@@ -597,7 +597,7 @@ export function BottleDetails({
         </div>
         {footer}
         {/* room for the fixed "Add" bar, so the last of the form is never under it */}
-        {stickySubmit && <div aria-hidden="true" className="h-24 lg:hidden" />}
+        {stickySubmit && <div aria-hidden="true" className="h-32 lg:hidden" />}
       </form>
 
       {/* Outside the <form>: forms cannot be nested, and the sheet has its own. */}

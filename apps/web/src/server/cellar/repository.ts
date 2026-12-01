@@ -1314,9 +1314,11 @@ export interface BottleAddAnswer {
 }
 
 export type BottleAddOutcome =
-  | { status: "added" | "replayed"; answer: BottleAddAnswer }
-  /** The key was used before for another request: nothing was added. */
-  | { status: "mismatch" };
+  /**
+   * `replayed`: the key was used before for this same request. `mismatch`: it was used before for another request.
+   * Either way nothing was added now, and `answer` is what the first request added.
+   */
+  { status: "added" | "replayed" | "mismatch"; answer: BottleAddAnswer };
 
 /**
  * Adds bottles once per key. Both calls answer NULL when the database step has not been taken (the function does not
@@ -1415,9 +1417,11 @@ export function createBottleAddOnce(db: Db): BottleAddOnce {
         throw mapDbError(error);
       }
       const row = data as { status?: unknown; result?: unknown } | null;
-      if (row?.status === "mismatch") return { status: "mismatch" };
       const answer = answerOf(row?.result);
-      if ((row?.status !== "added" && row?.status !== "replayed") || !answer)
+      if (
+        (row?.status !== "added" && row?.status !== "replayed" && row?.status !== "mismatch") ||
+        !answer
+      )
         throw new DomainError("INTERNAL");
       return { status: row.status, answer };
     },

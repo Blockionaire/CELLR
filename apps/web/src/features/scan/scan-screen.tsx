@@ -209,13 +209,15 @@ export function ScanScreen({
       ]);
   }
   const heading = useRef<HTMLDivElement>(null);
+  const reviewKey = stage.name === "review" ? stage.result.image.id : null;
   useEffect(() => {
     // A step that puts the cursor in its first field (search, producer) keeps it: that is where the keyboard
     // belongs on a phone. Otherwise the heading takes focus.
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
     heading.current?.focus();
-  }, [stage.name]);
+    // also from one photo of a batch to the next: the button that was tapped is gone with its review
+  }, [stage.name, reviewKey]);
 
   // The local preview of the photo lives only while it is being read.
   const preview = stage.name === "reading" ? stage.preview : null;
@@ -256,17 +258,17 @@ export function ScanScreen({
         sessionNow.current.set(id);
         return id;
       } catch (e) {
-        if (e instanceof ApiError && e.code === PREMIUM_REQUIRED) {
-          setGate("premium_required");
-          throw e;
-        }
-        return null;
+        // Refused: said why. Not answered at all (no connection, a server error): the photo is not sent without its
+        // session, where the plan could not be checked; it stays in the batch and is read when the person tries again.
+        if (e instanceof ApiError && e.code === PREMIUM_REQUIRED)
+          setGate(access.bulk.reason ?? "premium_required");
+        throw e;
       } finally {
         sessionStart.current = null;
       }
     })();
     return sessionStart.current;
-  }, []);
+  }, [access.bulk.reason]);
   const readInBatch = useCallback(
     async (file: File, item?: { addKey: string }) => {
       const sessionId = await ensureSession();
@@ -299,12 +301,23 @@ export function ScanScreen({
   );
   const bulk = useBulkSession({ read: readInBatch, describe: describeInBatch, scope });
   useEffect(() => {
-    sessionNow.current = { id: bulk.serverSessionId, set: bulk.setServerSessionId };
+    const store = bulk.setServerSessionId;
+    sessionNow.current = {
+      id: bulk.serverSessionId,
+      // the ref knows at once, not a render later: a photo sent in the same tick must not use the session let go
+      set: (id) => {
+        sessionNow.current.id = id;
+        store(id);
+      },
+    };
   }, [bulk.serverSessionId, bulk.setServerSessionId]);
   const series = bulk;
   const storage = useStorage();
   // Wines of a batch are added without their AI profile being written at once (twenty paid calls nobody asked for).
   const addBottles = useAddBottles({ profile: false });
+  const completed = useRef(false);
+  /** One "Add all reviewed" at a time, from the first tap on (state would let two taps in one frame both through). */
+  const addingNow = useRef(false);
   /** The photo "Add all reviewed" is adding right now. */
   const [adding, setAdding] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -373,6 +386,10 @@ export function ScanScreen({
 
   /** The batch is done (nothing left to do in it): its last screen, and the server hears how it ended. */
   function complete() {
+    setStage({ name: "complete" });
+    // Said once per batch: coming back to this screen from the list reports nothing again.
+    if (completed.current) return;
+    completed.current = true;
     const o = overview(bulk.queue.items);
     const sum = totals(bulk.queue.items);
     track("bulk_scan_completed", {
@@ -392,7 +409,8 @@ export function ScanScreen({
           photosContributed: contributions,
         })
         .catch(() => undefined); // a session nobody closed expires by itself
-    setStage({ name: "complete" });
+    // That session is over: photos added to this batch afterwards start a new one.
+    sessionNow.current.set(null);
   }
 
   /** Where to after a photo of the batch is settled: the next one that needs the person, the list, or the end. */
@@ -408,50 +426,60 @@ export function ScanScreen({
    * that fails (a place that went, no connection) stays approved with what went wrong on its row; the others go on.
    */
   async function addReviewed(placeId: string | null) {
-    if (adding) return;
+    if (addingNow.current) return;
+    addingNow.current = true;
     setConfirming(false);
     let bottles = 0;
     let failed = 0;
-    for (const item of bulk.queue.reviewedItems()) {
-      // Matched again against the wines as they are now: a wine made from another photo of this batch meanwhile can
-      // turn "this one wine" into "one of these". Then it is not added on an approval given for another answer: the
-      // approval is taken back and the photo waits to be opened.
-      const r = item.result ? current(item.result) : null;
-      const wine = r?.matches[0]?.wine;
-      if (!r || !wine || !r.facts || !resultApprovable(r)) {
-        bulk.queue.unapprove(item.id);
-        failed += 1;
-        continue;
+    try {
+      for (const { id } of bulk.queue.reviewedItems()) {
+        // The photo as it is NOW, not as it was when the loop began (the workspace is locked meanwhile, and this
+        // holds whatever happens): still approved, and with the number of bottles it stands for at this moment.
+        const item = bulk.queue.items.find((i) => i.id === id);
+        if (!item || item.status !== "ready" || !item.reviewed || !item.result) continue;
+        const approved = item.result.matches[0]?.wine.id;
+        // Matched again against the wines as they are now: a wine made from another photo of this batch meanwhile
+        // can turn "this one wine" into "one of these", or into another wine. Then nothing is added on an approval
+        // given for another answer: the approval is taken back and the photo waits to be opened.
+        const r = current(item.result);
+        const wine = r.matches[0]?.wine;
+        if (!wine || !r.facts || !resultApprovable(r) || wine.id !== approved) {
+          bulk.queue.unapprove(item.id);
+          failed += 1;
+          continue;
+        }
+        if (!bulk.queue.beginAdd(item.id)) continue;
+        setAdding(item.id);
+        try {
+          const result = await addBottles.mutateAsync({
+            wineId: wine.id,
+            year: r.facts.nonVintage ? null : r.facts.year,
+            quantity: item.quantity,
+            locationId: placeId,
+            priceCents: null,
+            purchasedAt: null,
+            formatMl: 750,
+            imageId: r.image.id,
+            idempotencyKey: item.addKey,
+          });
+          bottles += result.bottleIds.length;
+          bulk.queue.finish(
+            item.id,
+            t("series.added", {
+              count: result.bottleIds.length,
+              wine: `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`,
+            }),
+            addedOf(result, photosOf(bulk.queue.items, item)),
+          );
+        } catch (e) {
+          failed += 1;
+          bulk.queue.failAdd(item.id, describe(e));
+        }
       }
-      if (!bulk.queue.beginAdd(item.id)) continue;
-      setAdding(item.id);
-      try {
-        const result = await addBottles.mutateAsync({
-          wineId: wine.id,
-          year: r.facts.nonVintage ? null : r.facts.year,
-          quantity: item.quantity,
-          locationId: placeId,
-          priceCents: null,
-          purchasedAt: null,
-          formatMl: 750,
-          imageId: r.image.id,
-          idempotencyKey: item.addKey,
-        });
-        bottles += result.bottleIds.length;
-        bulk.queue.finish(
-          item.id,
-          t("series.added", {
-            count: result.bottleIds.length,
-            wine: `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`,
-          }),
-          addedOf(result, photosOf(bulk.queue.items, item)),
-        );
-      } catch (e) {
-        failed += 1;
-        bulk.queue.failAdd(item.id, describe(e));
-      }
+    } finally {
+      addingNow.current = false;
+      setAdding(null);
     }
-    setAdding(null);
     track("bulk_scan_added", { bottles, failed });
     navigator.vibrate?.(failed > 0 ? [10, 60, 10] : 14);
     toast.show(
@@ -464,6 +492,8 @@ export function ScanScreen({
 
   function newBatch() {
     if (!bulk.reset()) return;
+    completed.current = false;
+    sessionNow.current.set(null);
     setContributions(0);
     setInviteOpen(true);
     setInviteShown(false);
@@ -682,7 +712,7 @@ export function ScanScreen({
         <KeptPhotoRetries items={photoRetries} onChange={setPhotoRetries} mode={mode} />
 
         {stage.name === "review" && (
-          <StageIn key={stage.result.image.id} from={stage.itemId ? "side" : "below"}>
+          <StageIn key={stage.result.image.id} from="none">
             <ScanReview
               // A fresh review per photo: going straight on to the next one never carries its vintage over. Choosing
               // another wine on it keeps everything typed (the key is the photo, not the wine).
@@ -968,14 +998,15 @@ function singleKey(imageId: string): string {
 }
 
 /**
- * A stage of the scanner arriving: a short fade with a small move (from below, or from the side for the next photo
- * of a batch). Under reduced motion the app-wide MotionConfig keeps only the fade. Nothing waits for it.
+ * A stage of the scanner arriving: a short fade with a small move (the review only fades). Under reduced motion the app-wide MotionConfig keeps only the fade. Nothing waits for it.
  */
-function StageIn({ children, from = "below" }: { children: ReactNode; from?: "below" | "side" }) {
+function StageIn({ children, from = "below" }: { children: ReactNode; from?: "below" | "none" }) {
   return (
     <motion.div
-      initial={from === "side" ? { opacity: 0, x: 28 } : { opacity: 0, y: 14 }}
-      animate={{ opacity: 1, x: 0, y: 0 }}
+      // "none": a fade only. The review holds a bar fixed to the screen, and a parent that is being moved would be
+      // what that bar is fixed to for as long as it moves.
+      initial={from === "none" ? { opacity: 0 } : { opacity: 0, y: 14 }}
+      animate={from === "none" ? { opacity: 1 } : { opacity: 1, y: 0 }}
       transition={fade}
     >
       {children}

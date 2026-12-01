@@ -194,7 +194,8 @@ export const AddBottlesSchema = z
       .optional(),
     /**
      * A key the client makes up once per "add" (a UUID) and sends again when it retries: the same key never adds
-     * the bottles twice, the answer of the first time comes back instead (`replayed`). Without it: as before.
+     * the bottles twice, the answer of the first time comes back instead (`replayed`), also when the retry asks for
+     * something else (`replayedDifferent`). Without it: as before.
      */
     idempotencyKey: z.uuid().optional(),
   })
@@ -436,6 +437,12 @@ export interface AddBottlesResult {
   firstSlot?: { row: number; col: number } | null;
   /** True when this answers a repeated request (same `idempotencyKey`): these bottles were added the first time. */
   replayed?: boolean;
+  /**
+   * True (always together with `replayed`) when the repeated request asked for something else than the first one:
+   * another quantity, place, price, year… Nothing was added or changed now. Everything in this answer describes the
+   * bottles as they WERE added the first time, so the screen can say "these bottles were already added, as shown".
+   */
+  replayedDifferent?: boolean;
 }
 
 // ---- Presentation helpers (pure) --------------------------------------------------------------------

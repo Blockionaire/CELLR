@@ -23,8 +23,19 @@ export type ScanPlan = (typeof SCAN_PLANS)[number];
 export const BULK_POLICIES = ["open", "premium"] as const;
 export type BulkPolicy = (typeof BULK_POLICIES)[number];
 
-/** The most photos one batch takes. The server refuses the 21st, whatever the screen does. */
+/** The most photos a batch holds at a time on the screen. */
 export const SCAN_BATCH_LIMIT = 20;
+
+/**
+ * Photos a person may take out of a batch and take again. A photo that was removed or retaken still counts on the
+ * server (it was uploaded, and perhaps read), so the server bounds a session at SCAN_BATCH_LIMIT + SCAN_BATCH_RETAKES
+ * different photos: 20 in the tray and up to 10 replaced along the way. The 31st different photo is refused,
+ * whatever the screen does.
+ */
+export const SCAN_BATCH_RETAKES = 10;
+
+/** The most different photos one session takes on the server (30). */
+export const SCAN_SESSION_PHOTOS = SCAN_BATCH_LIMIT + SCAN_BATCH_RETAKES;
 
 /** Why a batch cannot be started: the plan does not include it, or the server cannot check right now. */
 export type BulkRefusal = "premium_required" | "unavailable";
@@ -161,7 +172,7 @@ export type ScanAnswerPath = (typeof SCAN_ANSWER_PATHS)[number];
 /** A started batch (POST /api/v1/scan-sessions). Send `id` along with each photo as `sessionId`. */
 export interface ScanSessionStart {
   id: string;
-  /** The most photos this batch takes. */
+  /** The most photos this batch holds at a time (20). The server takes up to 30 different ones, for retakes. */
   limit: number;
   /** After this moment the batch takes no more photos (ISO 8601). */
   expiresAt: string;
@@ -191,7 +202,7 @@ export type ScanSessionSummary = z.infer<typeof ScanSessionSummarySchema>;
 /** What the server counted for a completed batch (the answer of POST /api/v1/scan-sessions/{id}/complete). */
 export interface ScanSessionTotals {
   status: "completed";
-  /** Different photos taken (at most 20). */
+  /** Different photos taken, removed and retaken ones included (at most 30). */
   photoCount: number;
   /** Readings in all: a photo read again counts again here, not in `photoCount`. */
   readings: number;
