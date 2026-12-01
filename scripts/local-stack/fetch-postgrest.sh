@@ -10,7 +10,7 @@ BIN="$DIR/postgrest"
 [ -x "$BIN" ] && exit 0
 mkdir -p "$DIR"
 ARCHIVE="$DIR/postgrest.tar.xz"
-curl -fsSL --retry 3 -o "$ARCHIVE" "https://github.com/PostgREST/postgrest/releases/download/$VERSION/postgrest-$VERSION-linux-static-x64.tar.xz"
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$ARCHIVE" "https://github.com/PostgREST/postgrest/releases/download/$VERSION/postgrest-$VERSION-linux-static-x64.tar.xz"
 echo "$SHA256  $ARCHIVE" | sha256sum -c - >/dev/null || { echo "PostgREST checksum mismatch — refusing to run it" >&2; rm -f "$ARCHIVE"; exit 1; }
 tar -xJf "$ARCHIVE" -C "$DIR" postgrest
 rm -f "$ARCHIVE"
