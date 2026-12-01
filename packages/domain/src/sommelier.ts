@@ -262,6 +262,20 @@ export interface CellarDigest {
   total: number;
 }
 
+/**
+ * The wine a ref the model wrote stands for, or null when it is not on the list. The one reading of a ref wherever
+ * the model writes one (its `bottle_refs`, a course's `ref`, a choice between two wines, the words of its answer):
+ * surrounding spaces and brackets are not part of it (`[[a1b2c3]]`, `[a1b2c3]`, ` a1b2c3 `), and neither is its
+ * case. A ref written as on the list is found exactly as before.
+ */
+export function itemForRef(digest: CellarDigest, ref: string): CellarItem | null {
+  const bare = ref
+    .trim()
+    .replace(/^\[+\s*/, "")
+    .replace(/\s*\]+$/, "");
+  return digest.refs.get(bare) ?? digest.refs.get(bare.toLowerCase()) ?? null;
+}
+
 const stars = (r: RatingSummary | null) =>
   r ? ` · rated ${(r.average / 2).toFixed(1)}★ (${r.count})` : "";
 
@@ -334,7 +348,7 @@ export function checkSommelierAnswer(
   const seen = new Set<string>();
   const bottles: SommelierBottle[] = [];
   for (const ref of raw.bottle_refs) {
-    const item = digest.refs.get(ref.trim());
+    const item = itemForRef(digest, ref);
     if (!item || seen.has(item.vintageId)) continue;
     seen.add(item.vintageId);
     bottles.push(toSommelierBottle(item));

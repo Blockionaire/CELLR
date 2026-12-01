@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildTasteProfile,
+  cellarDigest,
   DomainError,
   NO_PREFERENCES,
   isStoredAnswer,
@@ -74,6 +75,8 @@ function setup(
     noAi?: boolean;
     spend?: () => Promise<void>;
     usageFails?: boolean;
+    /** The household cannot be read when the usage of a model call is recorded. */
+    householdFails?: boolean;
     tonight?: (item: CellarItem[]) => TonightView["picks"];
     locale?: string | (() => Promise<string>);
     storage?: StorageUnitView[];
@@ -174,7 +177,10 @@ function setup(
       (async () => {
         state.spent += 1;
       }),
-    householdId: async () => "h1",
+    householdId: async () => {
+      if (options.householdFails) throw new Error("connection reset");
+      return "h1";
+    },
     locale:
       typeof options.locale === "function"
         ? options.locale
@@ -416,6 +422,21 @@ describe("asking the sommelier", () => {
   it("not being able to write the usage record never loses the answer", async () => {
     const { service } = setup({ usageFails: true });
     expect((await service.ask(ask("What now?"))).source).toBe("ai");
+  });
+
+  it("not being able to read the household after the paid call never loses the answer, and records nothing", async () => {
+    const items = [item({ producer: "Château Margaux", wineName: "Pavillon Rouge" })];
+    const ref = [...cellarDigest(items, "").refs.keys()][0]!;
+    const { service, state } = setup({
+      items,
+      householdFails: true,
+      answer: { answer: "Open the Margaux.", bottle_refs: [ref] },
+    });
+    const answer = await service.ask(ask("What now?"));
+    expect(answer).toMatchObject({ source: "ai", text: "Open the Margaux.", reason: null });
+    expect(answer.bottles.map((b) => b.vintageId)).toEqual([items[0]!.vintageId]);
+    expect(state.requests).toHaveLength(1);
+    expect(state.usage).toEqual([]);
   });
 });
 

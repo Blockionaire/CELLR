@@ -4,6 +4,7 @@ import { wineLabel } from "./wine-label";
 import {
   BUDGET_EUROS,
   detectIntent,
+  itemForRef,
   type Budget,
   type BuySuggestion,
   type CellarDigest,
@@ -876,8 +877,7 @@ const TOKEN =
   /\[\[([^[\]\n]{0,64})\]\]|\[\s*([0-9a-fA-F][0-9a-fA-F-]{5,35})\s*\]|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu;
 
 function tokenize(text: string, digest: CellarDigest): Token[] {
-  const lookup = (ref: string) =>
-    digest.refs.get(ref.trim()) ?? digest.refs.get(ref.trim().toLowerCase()) ?? null;
+  const lookup = (ref: string) => itemForRef(digest, ref);
   const tokens: Token[] = [];
   for (const m of text.matchAll(TOKEN)) {
     const raw = m[0];
