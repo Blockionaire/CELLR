@@ -32,6 +32,12 @@ export interface SommelierAnswerLog {
   menuCourses: number;
   /** `fallback`: the engines' plan was the answer because the model gave none. */
   fallback: boolean;
+  /**
+   * One wine's bottles (sommelier-stock.ts): "wine" when counted for the wine meant, "which" when the person was asked
+   * which wine; and what happened to the model's numbers. Null for every other answer.
+   */
+  stock: "wine" | "which" | null;
+  stockWords: "kept" | "trimmed" | "replaced" | null;
   cards: number;
   ms: number;
 }
@@ -57,6 +63,8 @@ export function sommelierAnswerLog(
     menuCourses: answer.menu?.courses.length ?? 0,
     // A plan from `sommelier_engine` (asked before the model) is not the fallback.
     fallback: parts.on.has("fallback") && !engines && answer.plan != null,
+    stock: answer.stock ? (answer.stock.wine ? "wine" : "which") : null,
+    stockWords: answer.stock?.words ?? null,
     cards: answer.bottles.length,
     ms: Math.max(0, Math.round(ms)),
   };

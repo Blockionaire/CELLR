@@ -1,0 +1,94 @@
+import type { useTranslations } from "next-intl";
+import { formatVintage, type SommelierAnswer, type SommelierBottle } from "@cellr/domain";
+
+/** The sommelier namespace's translator. */
+type SommelierT = ReturnType<typeof useTranslations<"sommelier">>;
+
+type Stock = NonNullable<SommelierAnswer["stock"]>;
+
+/** A card's wine as the stock lines name it: producer, wine and vintage. */
+export const stockWineName = (b: SommelierBottle) =>
+  `${b.producer} ${b.wineName}${b.year === null ? "" : ` ${formatVintage(b.year)}`}`;
+
+/**
+ * One wine's bottles in lines, as the app counted them (sommelier-stock.ts): what the cellar holds of it (reserved,
+ * free to open), its sizes when not all are 75 cl, what the people named need and on which assumption, and whether
+ * it is enough. Without a clear wine: the question asked back, naming the candidates, and the need alone.
+ */
+export function stockLines(
+  stock: Stock,
+  bottles: readonly SommelierBottle[],
+  t: SommelierT,
+): string[] {
+  const lines: string[] = [];
+  const name = (vintageId: string) => {
+    const b = bottles.find((x) => x.vintageId === vintageId);
+    return b ? stockWineName(b) : null;
+  };
+  const w = stock.wine;
+  if (w) {
+    lines.push(
+      t("stock.have", {
+        wine: name(w.vintageId) ?? "",
+        bottles: w.bottles,
+        reserved: w.reserved,
+        free: w.free,
+      }),
+    );
+    if (w.formats.some((f) => f.ml !== 750))
+      lines.push(
+        t("stock.sizes", {
+          sizes: w.formats
+            .map((f) =>
+              f.ml === 1500
+                ? t("stock.size.magnum", { count: f.count })
+                : f.ml === 375
+                  ? t("stock.size.half", { count: f.count })
+                  : f.ml === 750
+                    ? t("stock.size.standard", { count: f.count })
+                    : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
+            )
+            .join(", "),
+          standard: w.standard,
+          standardFree: w.standardFree,
+        }),
+      );
+  } else {
+    const names = stock.candidates.flatMap((id) => name(id) ?? []);
+    const last = names.pop();
+    lines.push(
+      t("stock.which", {
+        count: last === undefined ? 0 : names.length + 1,
+        names:
+          last === undefined
+            ? ""
+            : names.length > 0
+              ? `${names.join(", ")}${t("stock.or")}${last}`
+              : last,
+      }),
+    );
+  }
+  const n = stock.need;
+  if (n) {
+    const glasses = n.basis === "rule" ? Math.round(n.glassesEach * 2) / 2 : n.glassesEach;
+    lines.push(
+      t("stock.need", {
+        guests: n.guests,
+        gathering: t(`quantity.gathering.${n.gathering}`),
+        bottles: n.bottles,
+        assumption: t(`stock.assumption.${n.basis}`, { glasses, perBottle: n.glassesPerBottle }),
+      }),
+    );
+  }
+  const e = stock.enough;
+  if (w && n && e)
+    lines.push(
+      t(`stock.${e.verdict}`, {
+        short: e.short,
+        spare: e.spare,
+        free: w.standardFree,
+        needed: n.bottles,
+      }),
+    );
+  return lines;
+}

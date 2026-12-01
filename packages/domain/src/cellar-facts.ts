@@ -129,8 +129,34 @@ export function matchCellarItems(
 ): { asked: CellarFacts["asked"]; matches: CellarItem[] } {
   const year = /\b(1[89]\d\d|20\d\d)\b/.exec(question);
   const type = TYPE_WORDS.find(([pattern]) => pattern.test(question))?.[1] ?? null;
-  const text = (i: CellarItem) =>
-    ` ${normalizeText(`${i.producer} ${i.wineName} ${i.region ?? ""}`)} `;
+  const { candidates, words, unknown } = wineWordsIn(items, question, placeLabels);
+  if (candidates.length === 0 && !year && !type) return { asked: null, matches: [] };
+  const asked = { words, unknown, year: year ? Number(year[1]) : null, type };
+  if (unknown.length > 0) return { asked, matches: [] };
+  const matches = items.filter(
+    (i) =>
+      (!year || i.year === Number(year[1])) &&
+      (!type || i.type === type) &&
+      words.every((w) => itemText(i).includes(` ${w}`)),
+  );
+  return { asked, matches };
+}
+
+/** A wine's searchable words, padded with spaces. */
+const itemText = (i: CellarItem) =>
+  ` ${normalizeText(`${i.producer} ${i.wineName} ${i.region ?? ""}`)} `;
+
+/**
+ * The words of a question that could name a wine (`candidates`), split into those a cellar wine has (`words`) and
+ * the rest (`unknown`). Words of the question itself, kinds of wine, numbers, the household's places and `skip` are
+ * never candidates.
+ */
+export function wineWordsIn(
+  items: readonly CellarItem[],
+  question: string,
+  placeLabels: readonly string[] = [],
+  skip: ReadonlySet<string> = new Set(),
+): { candidates: string[]; words: string[]; unknown: string[] } {
   const places = ` ${placeLabels.map((l) => normalizeText(l)).join(" ")} `;
   const candidates = [
     ...new Set(
@@ -140,25 +166,32 @@ export function matchCellarItems(
           (w) =>
             w.length >= 3 &&
             !QUESTION_WORDS.has(w) &&
+            !skip.has(w) &&
             !/^\d+$/.test(w) &&
             typeOf(w) === null &&
             !places.includes(` ${w} `),
         ),
     ),
   ];
-  const known = (w: string) => items.some((i) => text(i).includes(` ${w}`));
-  const words = candidates.filter(known);
-  const unknown = candidates.filter((w) => !known(w));
-  if (candidates.length === 0 && !year && !type) return { asked: null, matches: [] };
-  const asked = { words, unknown, year: year ? Number(year[1]) : null, type };
-  if (unknown.length > 0) return { asked, matches: [] };
-  const matches = items.filter(
-    (i) =>
-      (!year || i.year === Number(year[1])) &&
-      (!type || i.type === type) &&
-      words.every((w) => text(i).includes(` ${w}`)),
-  );
-  return { asked, matches };
+  const known = (w: string) => items.some((i) => itemText(i).includes(` ${w}`));
+  return {
+    candidates,
+    words: candidates.filter(known),
+    unknown: candidates.filter((w) => !known(w)),
+  };
+}
+
+/** The cellar wines that have every one of these words (see `wineWordsIn`). */
+export const itemsWithWords = (items: readonly CellarItem[], words: readonly string[]) =>
+  items.filter((i) => words.every((w) => itemText(i).includes(` ${w}`)));
+
+/** The vintage year and the kind of wine a question names, if any. */
+export function yearAndTypeIn(question: string): { year: number | null; type: WineType | null } {
+  const year = /\b(1[89]\d\d|20\d\d)\b/.exec(question);
+  return {
+    year: year ? Number(year[1]) : null,
+    type: TYPE_WORDS.find(([pattern]) => pattern.test(question))?.[1] ?? null,
+  };
 }
 
 /** The cellar in numbers and places, counted from what the database says now. */

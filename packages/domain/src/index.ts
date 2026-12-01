@@ -48,6 +48,7 @@ export * from "./features";
 export * from "./sommelier-parts";
 export * from "./sommelier-annotate";
 export * from "./sommelier-quantities";
+export * from "./sommelier-stock";
 export * from "./sommelier-serving-claims";
 export * from "./catalog-identity";
 export * from "./wine-resolver";

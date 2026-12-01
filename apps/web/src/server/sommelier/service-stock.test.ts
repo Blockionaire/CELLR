@@ -1,0 +1,508 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  parseSommelierParts,
+  type AskSommelier,
+  type CellarItem,
+  type SavedSommelierConversation,
+  type SommelierAnswer,
+} from "@cellr/domain";
+import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
+import { createSommelierService, type SommelierAskContext } from "./service";
+import { createSommelierChatService } from "./conversation";
+import type { SommelierConversationRepository } from "./types";
+
+/**
+ * ONE WINE'S BOTTLES IN A CONVERSATION ABOUT IT (P1, private beta). A person talked with the sommelier about one wine,
+ * then asked "Hoeveel flessen heb ik nodig voor 6 personen en hoeveel daarvan liggen er al in mijn kelder?". The
+ * answer was "you need 6 bottles; your cellar holds 13 bottles of 11 different wines": the question did not name the
+ * wine, so the facts fell back to the whole cellar, and the need was the model's own (a bottle each). Now the wine
+ * is the conversation's (its cards, from the kept conversation or the screen's hint, checked against the household's
+ * cellar), and its numbers and the need are counted in code, with the assumption shown.
+ */
+
+const NOW = new Date("2026-12-01T12:00:00Z");
+
+const wine = (n: number, over: Partial<CellarItem>): CellarItem => ({
+  vintageId: `${(0x500000 + n).toString(16)}ee-0000-4000-8000-000000000000`,
+  wineId: `w${n}`,
+  producer: `Producer ${n}`,
+  wineName: `Wine ${n}`,
+  type: "red",
+  year: 2018,
+  region: "Tuscany",
+  countryCode: "IT",
+  count: 1,
+  places: ["Fridge"],
+  unplaced: 0,
+  image: null,
+  favorite: false,
+  rating: null,
+  drink: {
+    source: "ai",
+    reliable: true,
+    uncertain: false,
+    phase: "peak",
+    from: 2024,
+    until: 2032,
+    urgency: 5,
+    yearsUntilOpen: null,
+    yearsLeft: 6,
+    position: 0.4,
+  },
+  ...over,
+});
+
+// 13 bottles of 11 different wines, as in the report: the discussed wine is one of them.
+const TIGNANELLO = wine(1, {
+  producer: "Antinori",
+  wineName: "Tignanello",
+  count: 3,
+  reserved: { count: 1, title: "Anniversary", on: null },
+  formats: [
+    { ml: 1500, count: 1 },
+    { ml: 750, count: 2 },
+  ],
+});
+const MUSAR_2015 = wine(2, {
+  producer: "Château Musar",
+  wineName: "Rouge",
+  year: 2015,
+  region: "Bekaa Valley",
+  countryCode: "LB",
+});
+const MUSAR_2016 = wine(3, {
+  producer: "Château Musar",
+  wineName: "Rouge",
+  year: 2016,
+  region: "Bekaa Valley",
+  countryCode: "LB",
+});
+const CHABLIS = wine(4, { producer: "William Fèvre", wineName: "Chablis", type: "white" });
+const CELLAR: CellarItem[] = [
+  TIGNANELLO,
+  MUSAR_2015,
+  MUSAR_2016,
+  CHABLIS,
+  ...Array.from({ length: 7 }, (_, i) => wine(10 + i, {})),
+];
+const OTHER_HOUSEHOLD = "999999ee-0000-4000-8000-000000000000";
+
+const ref = (i: CellarItem) => i.vintageId.replace(/-/g, "").slice(0, 6);
+const REPORTED =
+  "Hoeveel flessen heb ik nodig voor 6 personen en hoeveel daarvan liggen er al in mijn kelder?";
+const ABOUT_TIGNANELLO: AskSommelier["messages"] = [
+  { role: "user", text: "Vertel me eens over de Tignanello." },
+  { role: "assistant", text: "De Tignanello 2018 is een krachtige Toscaan, nu op dronk." },
+  { role: "user", text: REPORTED },
+];
+
+interface Run {
+  answer: SommelierAnswer;
+  asked: GenerateObjectRequest<unknown>[];
+  spent: number;
+  reads: { storage: number; kept: number };
+}
+
+async function ask(
+  request: AskSommelier,
+  options: {
+    parts?: string;
+    model?: string | "down" | "none";
+    refs?: string[];
+    kept?: { cards: string[]; asked: boolean } | null;
+    locale?: string;
+  } = {},
+): Promise<Run> {
+  const asked: GenerateObjectRequest<unknown>[] = [];
+  const reads = { storage: 0, kept: 0 };
+  let spent = 0;
+  const llm: LlmProvider = {
+    async generateObject<T>(req: GenerateObjectRequest<T>) {
+      asked.push(req as GenerateObjectRequest<unknown>);
+      const usage = { model: "chat-model", tokensIn: 600, tokensOut: 80, latencyMs: 900 };
+      if (options.model === "down")
+        return { ok: false as const, kind: "unavailable" as const, message: "down", usage };
+      return {
+        ok: true as const,
+        value: req.parse({
+          answer: options.model ?? "De Tignanello.",
+          bottle_refs: options.refs ?? [ref(TIGNANELLO)],
+          verdict: "not_pairing",
+          buy: [],
+          used_taste: false,
+        }),
+        usage,
+      };
+    },
+  };
+  const service = createSommelierService({
+    cellar: async () => ({ items: CELLAR, bottleCount: CELLAR.reduce((s, i) => s + i.count, 0) }),
+    storage: async () => {
+      reads.storage++;
+      return [];
+    },
+    racks: async () => ({ units: [], unplaced: [] }),
+    tonight: async (r) => ({ dish: r.dish, occasion: r.occasion, picks: [], considered: 0 }),
+    llm: options.model === "none" ? null : llm,
+    ...(options.parts !== undefined ? { parts: parseSommelierParts(options.parts) } : {}),
+    profiles: async () => new Map(),
+    now: () => NOW,
+    spend: async () => {
+      spent++;
+    },
+    householdId: async () => "h1",
+    locale: async () => options.locale ?? "nl",
+    recordUsage: async () => {},
+  });
+  const context: SommelierAskContext | undefined =
+    options.kept === undefined
+      ? undefined
+      : {
+          shown: async () => {
+            reads.kept++;
+            return options.kept ?? null;
+          },
+        };
+  const answer = await service.ask(request, undefined, context);
+  return { answer, asked, spent, reads };
+}
+
+const keptTignanello = { cards: [TIGNANELLO.vintageId], asked: false };
+const PRODUCTION = "annotate,quantities";
+
+describe("the reported scenario: a conversation about one wine, then how many for 6 people", () => {
+  it("answers about that wine only: its bottles, the need for 6 with the assumption, the comparison", async () => {
+    const { answer, asked } = await ask(
+      { messages: ABOUT_TIGNANELLO },
+      {
+        parts: PRODUCTION,
+        kept: keptTignanello,
+        model:
+          "Voor 6 personen heb je ongeveer 3 flessen nodig. Je hebt er 3, waarvan 1 gereserveerd: ruim genoeg.",
+      },
+    );
+    expect(answer.stock).toEqual({
+      v: 1,
+      wine: {
+        vintageId: TIGNANELLO.vintageId,
+        bottles: 3,
+        reserved: 1,
+        free: 2,
+        formats: [
+          { ml: 1500, count: 1 },
+          { ml: 750, count: 2 },
+        ],
+        standard: 4,
+        standardFree: 2,
+      },
+      candidates: [],
+      need: {
+        guests: 6,
+        gathering: "dinner",
+        glassesEach: 3,
+        basis: "rule",
+        glassesPerBottle: 6,
+        bottles: 3,
+      },
+      enough: { verdict: "short", short: 1, spare: 0 },
+      words: "trimmed",
+    });
+    expect(answer.bottles.map((b) => b.vintageId)).toEqual([TIGNANELLO.vintageId]);
+    // The model was shown that wine's facts, never the cellar's totals.
+    const user = asked[0]!.user;
+    expect(user).toContain("Cellar facts");
+    expect(user).toContain(`${ref(TIGNANELLO)} | Antinori — Tignanello | 2018`);
+    expect(user).toContain(
+      "3 bottles of this wine and vintage; 1 reserved for an occasion; 2 free to open",
+    );
+    expect(user).toContain("1 × 150 cl (magnum), 2 × 75 cl");
+    expect(user).toContain(
+      "Needed for 6 people at a dinner: 3 standard 75 cl bottles, assuming about 3 glasses each",
+    );
+    expect(user).toContain("2 free to open against 3 needed: 1 short");
+    expect(user).not.toContain("In the cellar: 13 bottles");
+    expect(user).not.toMatch(/different wines/);
+    // "ruim genoeg" stays (no number); the sentence "Je hebt er 3, …" states the app's own numbers. Only the
+    // model's verdict is not checked, the numbers are: nothing is the whole cellar's.
+    expect(answer.text).not.toContain("13");
+    // No whole-cellar facts, no separate guest count, no verdict or buying advice.
+    expect(answer.facts).toBeUndefined();
+    expect(answer.quantity).toBeUndefined();
+    expect(answer.verdict).toBeNull();
+    expect(answer.buy).toEqual([]);
+  });
+
+  it("the model's own numbers of the report (a bottle each, the whole cellar) are left out", async () => {
+    const { answer } = await ask(
+      { messages: ABOUT_TIGNANELLO },
+      {
+        parts: PRODUCTION,
+        kept: keptTignanello,
+        model:
+          "Voor 6 personen heb je 6 flessen nodig. Je kelder telt 13 flessen van 11 verschillende wijnen.",
+      },
+    );
+    expect(answer.source).toBe("ai");
+    expect(answer.text).toBe("De app heeft deze wijn voor je geteld: zie hieronder.");
+    expect(answer.stock?.words).toBe("replaced");
+    expect(answer.stock?.need?.bottles).toBe(3);
+  });
+
+  it("is the same fix with no V1+ part on (it is V1's own fact path)", async () => {
+    const on = await ask(
+      { messages: ABOUT_TIGNANELLO },
+      { parts: PRODUCTION, kept: keptTignanello },
+    );
+    const off = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello });
+    expect(off.answer.stock).toEqual(on.answer.stock);
+    expect(off.asked[0]!.user).toEqual(on.asked[0]!.user);
+  });
+
+  it("with the screen's hint instead of a kept conversation (keeping failed, or none)", async () => {
+    const { answer } = await ask(
+      { messages: ABOUT_TIGNANELLO, shown: [TIGNANELLO.vintageId] },
+      { parts: PRODUCTION },
+    );
+    expect(answer.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
+  });
+
+  it("through the kept conversation, end to end: the server's own copy decides, not the hint", async () => {
+    const conversation: SavedSommelierConversation = {
+      id: "c1",
+      lastActivityAt: "2026-12-01T11:00:00Z",
+      messages: [
+        { id: "q1", role: "user", text: ABOUT_TIGNANELLO[0]!.text },
+        {
+          id: "a1",
+          role: "assistant",
+          rating: null,
+          answer: {
+            source: "ai",
+            text: ABOUT_TIGNANELLO[1]!.text,
+            basic: null,
+            bottles: [{ vintageId: TIGNANELLO.vintageId } as never],
+            reason: null,
+          },
+        },
+      ],
+    };
+    const repo: SommelierConversationRepository = {
+      current: async (householdId) => (householdId === "h1" ? conversation : null),
+      findExchange: async () => null,
+      clear: async () => {},
+      rate: async () => null,
+    };
+    let answer: SommelierAnswer | null = null;
+    const chat = createSommelierChatService({
+      ask: async (request, _observe, context) => {
+        const run = await ask(request, {
+          parts: PRODUCTION,
+          kept: (await context?.shown?.()) ?? null,
+        });
+        answer = run.answer;
+        return run.answer;
+      },
+      repo,
+      record: async () => null,
+      userId: "u1",
+      householdId: async () => "h1",
+    });
+    await chat.ask({
+      messages: ABOUT_TIGNANELLO,
+      questionId: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+      // The hint points elsewhere: the kept conversation leads.
+      shown: [CHABLIS.vintageId],
+    });
+    expect(answer!.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
+  });
+});
+
+describe("routing", () => {
+  it("several wines discussed: one question asked back, naming them; no number, no model, nothing spent", async () => {
+    const run = await ask(
+      {
+        messages: [
+          { role: "user", text: "Wat past bij lamsvlees?" },
+          { role: "assistant", text: "De Tignanello, of fris: de Chablis." },
+          { role: "user", text: "Hoeveel heb ik hiervan?" },
+        ],
+      },
+      {
+        parts: PRODUCTION,
+        kept: { cards: [TIGNANELLO.vintageId, CHABLIS.vintageId], asked: false },
+      },
+    );
+    expect(run.answer).toMatchObject({
+      source: "basic",
+      basic: "facts",
+      facts: null,
+      text: null,
+      stock: { wine: null, candidates: [TIGNANELLO.vintageId, CHABLIS.vintageId], enough: null },
+    });
+    expect(run.answer.bottles.map((b) => b.vintageId)).toEqual([
+      TIGNANELLO.vintageId,
+      CHABLIS.vintageId,
+    ]);
+    expect(run.asked).toHaveLength(0);
+    expect(run.spent).toBe(0);
+  });
+
+  it("the reply to that question makes it clear: the wine, with the need said before", async () => {
+    const run = await ask(
+      {
+        messages: [
+          { role: "user", text: "Heb ik genoeg Musar voor 6 personen?" },
+          {
+            role: "assistant",
+            text: "Welke wijn bedoel je: Château Musar Rouge 2015 of Château Musar Rouge 2016?",
+          },
+          { role: "user", text: "De 2016" },
+        ],
+      },
+      { kept: { cards: [MUSAR_2015.vintageId, MUSAR_2016.vintageId], asked: true } },
+    );
+    expect(run.answer.stock?.wine?.vintageId).toBe(MUSAR_2016.vintageId);
+    expect(run.answer.stock?.need?.guests).toBe(6);
+    expect(run.answer.stock?.enough).toEqual({ verdict: "short", short: 2, spare: 0 });
+  });
+
+  it("no wine in the conversation: asks which wine, and gives no stock number", async () => {
+    const run = await ask(
+      { messages: [{ role: "user", text: "Hoeveel heb ik hiervan?" }] },
+      { parts: PRODUCTION, kept: null },
+    );
+    expect(run.answer.stock).toEqual({
+      v: 1,
+      wine: null,
+      candidates: [],
+      need: null,
+      enough: null,
+    });
+    expect(run.answer.bottles).toEqual([]);
+    expect(run.asked).toHaveLength(0);
+  });
+
+  it("an id from another household (or no longer in the cellar) is ignored", async () => {
+    const run = await ask(
+      { messages: ABOUT_TIGNANELLO, shown: [OTHER_HOUSEHOLD] },
+      { parts: PRODUCTION, kept: { cards: [OTHER_HOUSEHOLD], asked: false } },
+    );
+    expect(run.answer.stock).toMatchObject({ wine: null, candidates: [] });
+    expect(run.asked).toHaveLength(0);
+  });
+
+  it("the whole cellar, when that is what is asked: as before (counted facts of the whole cellar)", async () => {
+    const run = await ask(
+      {
+        messages: [
+          ...ABOUT_TIGNANELLO.slice(0, 2),
+          { role: "user", text: "Hoeveel flessen heb ik in totaal?" },
+        ],
+      },
+      { parts: PRODUCTION, kept: keptTignanello, refs: [] },
+    );
+    expect(run.answer.stock).toBeUndefined();
+    expect(run.asked[0]!.user).toContain("In the cellar: 13 bottles of 11 different wines");
+    expect(run.reads.kept).toBe(0);
+  });
+
+  it("an explicitly named wine is that wine, also without a conversation", async () => {
+    const run = await ask(
+      { messages: [{ role: "user", text: "Do I have enough Tignanello for 4 people?" }] },
+      { parts: PRODUCTION, locale: "en" },
+    );
+    expect(run.answer.stock).toMatchObject({
+      wine: { vintageId: TIGNANELLO.vintageId, standardFree: 2 },
+      need: { guests: 4, bottles: 2 },
+      enough: { verdict: "exact", short: 0, spare: 0 },
+    });
+  });
+
+  it("glasses each, when the person says so", async () => {
+    const run = await ask(
+      {
+        messages: [
+          ...ABOUT_TIGNANELLO.slice(0, 2),
+          { role: "user", text: "Heb ik hier genoeg van voor 6 personen, 1 glas per persoon?" },
+        ],
+      },
+      { kept: keptTignanello },
+    );
+    expect(run.answer.stock).toMatchObject({
+      need: { guests: 6, glassesEach: 1, basis: "stated", bottles: 1 },
+      enough: { verdict: "more", spare: 1 },
+    });
+  });
+
+  it("the model down, or no model: the counted answer without words of a model", async () => {
+    for (const model of ["down", "none"] as const) {
+      const run = await ask(
+        { messages: ABOUT_TIGNANELLO },
+        { parts: PRODUCTION, kept: keptTignanello, model },
+      );
+      expect(run.answer).toMatchObject({
+        source: "basic",
+        basic: "facts",
+        text: null,
+        reason: model === "none" ? "ai-off" : "ai-down",
+      });
+      expect(run.answer.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
+    }
+  });
+
+  it("the owner's log line says which way it went (codes only, never the wine)", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    await ask({ messages: ABOUT_TIGNANELLO }, { parts: PRODUCTION, kept: keptTignanello });
+    await ask(
+      { messages: [{ role: "user", text: "Hoeveel heb ik hiervan?" }] },
+      { parts: PRODUCTION, kept: null },
+    );
+    const lines = spy.mock.calls
+      .map((c) => JSON.parse(String(c[0])) as Record<string, unknown>)
+      .filter((l) => l.event === "sommelier_answer");
+    spy.mockRestore();
+    expect(lines).toEqual([
+      expect.objectContaining({ stock: "wine", stockWords: "kept", quantity: false }),
+      expect.objectContaining({ stock: "which", stockWords: null }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("Tignanello");
+  });
+
+  it("with the check on, the model is checked against the wine's counted facts", async () => {
+    const run = await ask(
+      { messages: ABOUT_TIGNANELLO },
+      {
+        parts: `check,${PRODUCTION}`,
+        kept: keptTignanello,
+        model: "Van de Tignanello heb je 3 flessen; voor 6 personen heb je 3 flessen nodig.",
+      },
+    );
+    expect(run.answer.check?.text).toBe("kept");
+    expect(run.answer.stock?.words).toBe("kept");
+    expect(run.answer.text).toBe(
+      "Van de Tignanello heb je 3 flessen; voor 6 personen heb je 3 flessen nodig.",
+    );
+  });
+
+  it("Tonight is not this path's", async () => {
+    const run = await ask(
+      { messages: ABOUT_TIGNANELLO, mode: "tonight", shown: [TIGNANELLO.vintageId] },
+      { parts: PRODUCTION },
+    );
+    expect(run.answer.stock).toBeUndefined();
+  });
+
+  it("a question that does not point back nor ask for a need is not this path's, and reads nothing kept", async () => {
+    const run = await ask(
+      {
+        messages: [
+          ...ABOUT_TIGNANELLO.slice(0, 2),
+          { role: "user", text: "Wat past bij lamsvlees?" },
+        ],
+      },
+      { parts: PRODUCTION, kept: keptTignanello, model: "De Tignanello." },
+    );
+    expect(run.answer.stock).toBeUndefined();
+    expect(run.reads.kept).toBe(0);
+  });
+});

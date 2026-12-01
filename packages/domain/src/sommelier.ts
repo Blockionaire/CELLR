@@ -9,6 +9,7 @@ import type { SommelierPlan } from "./sommelier-plan";
 import type { AnswerCheck } from "./sommelier-check";
 import type { BottleAnnotation } from "./sommelier-annotate";
 import type { QuantityAdvice } from "./sommelier-quantities";
+import type { StockAdvice } from "./sommelier-stock";
 import type { ServingCheck } from "./sommelier-serving-claims";
 import type { MenuAdvice } from "./sommelier-menu";
 
@@ -65,6 +66,12 @@ export const AskSommelierSchema = z
     state: z.unknown().optional(),
     /** A price ceiling chosen on the screen, per bottle in whole euros (Sommelier 3.0; more exact than `budget`). */
     budgetEuros: z.number().min(1).max(100_000).nullable().optional(),
+    /**
+     * The wines (vintage ids) on the cards of the latest answer that showed any, as the screen has them: for a
+     * follow-up that points back at "this wine". A hint only: the server prefers its own kept conversation, and any
+     * id that is not one of the household's own cellar wines is ignored.
+     */
+    shown: z.array(z.string().min(1).max(64)).max(12).optional(),
   })
   .refine((v) => v.messages.at(-1)?.role === "user", "Ask a question.");
 /** What a caller sends; mode and budget may be left out (a plain chat, no budget). */
@@ -185,6 +192,13 @@ export interface SommelierAnswer {
    * none) and its short reason. Every wine in it was checked against the list the model was shown.
    */
   menu?: MenuAdvice | null;
+  /**
+   * A question about one wine's bottles that may not name it ("hoeveel heb ik hiervan?", "enough of it for six?"):
+   * that wine's bottles (reserved, free to open, sizes), what the people named need under a stated assumption, and
+   * whether it is enough, all counted in code (sommelier-stock.ts); or, when it is not clear which wine is meant,
+   * the candidates the person is asked to choose between (the cards). Any mode of V1, parts on or off.
+   */
+  stock?: StockAdvice | null;
 }
 
 export const toSommelierBottle = (item: CellarItem): SommelierBottle => ({

@@ -309,6 +309,54 @@ export function guestsIn(messages: readonly ChatMessage[]): GuestCount | null {
   return null;
 }
 
+// ---- For a question about one wine's bottles (sommelier-stock.ts) ----------------------------------------------
+
+/**
+ * "Heb ik genoeg voor zes?", "enough of it for six": a number of people said as "for N" / "voor N" alone, read only
+ * for a question about one wine's bottles (sommelier-stock.ts), where "for six" can only be the people drinking it.
+ * Not part of `guestsIn`: in other questions "for 6" may be anything ("for 6 euros", "for 2026"). Null when none.
+ */
+export function peopleForIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  let found: number | null = null;
+  for (const match of said.matchAll(
+    new RegExp(`\\b(?:for|voor) ${NUMBER}\\b(?! ${NOT_PEOPLE}\\b)`, "g"),
+  )) {
+    const value = numberValue(match[1]!);
+    if (value !== null && value >= 2 && value <= GUESTS_MAX) found = value;
+  }
+  return found;
+}
+
+/**
+ * Glasses per person, when the person says so ("2 glazen per persoon", "two glasses each", "een glas p.p.", "a glass
+ * each"): 1–12. Null when they did not; the advice then states its own assumption.
+ */
+export function glassesEachIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  const pattern = new RegExp(
+    `\\b(a|${NUMBER.slice(1, -1)}) (?:(?:wine )?glass(?:es)?|glazen|glas|glaasjes|glaasje)(?: (?:wijn|of wine))? (?:per (?:persoon|person|head|guest|gast|stuk)|each|elk|ieder|p p|pp|a head|a person|per man)\\b`,
+    "g",
+  );
+  let found: number | null = null;
+  for (const match of said.matchAll(pattern)) {
+    const value = match[1] === "a" ? 1 : numberValue(match[1]!);
+    if (value !== null && value >= 1 && value <= 12) found = value;
+  }
+  return found;
+}
+
+/** The numbers a text states with the word after them (digits and EN/NL number words), for checking claims. */
+export function numbersIn(text: string): Array<{ value: number; at: number; end: number }> {
+  const out: Array<{ value: number; at: number; end: number }> = [];
+  for (const match of text.matchAll(new RegExp(`\\b${NUMBER}\\b`, "g"))) {
+    const value = numberValue(match[1]!);
+    if (value !== null)
+      out.push({ value, at: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
+  }
+  return out;
+}
+
 // ---- The advice ----------------------------------------------------------------------------------------------
 
 /** At most this many wines are counted in one advice (a menu has at most eight courses). */

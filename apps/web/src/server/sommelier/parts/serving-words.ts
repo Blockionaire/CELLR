@@ -11,3 +11,11 @@ import nl from "../../../../messages/nl.json";
 export function seeCardWords(locale: string): string {
   return (locale === "nl" ? nl : en).sommelier.annotate.seeCard;
 }
+
+/**
+ * The one sentence an answer about one wine's bottles carries when every sentence of the model's words stated a
+ * number that differs from the app's count (sommelier-stock.ts): the count is shown under the answer.
+ */
+export function stockCountedWords(locale: string): string {
+  return (locale === "nl" ? nl : en).sommelier.stock.counted;
+}
