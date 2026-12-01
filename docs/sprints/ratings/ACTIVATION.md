@@ -270,6 +270,14 @@ release:
 
 ## Phase C: visible, one switch at a time
 
+**Authorisation of C2–C4 (owner, 2026-12-01): one bundled, conditional GO.** The owner gave C2, C3 and C4 one GO in
+advance, valid only in this order and only when every check and acceptance of the step before is met and recorded; no
+new GO is asked between them then. Nothing else changes: each step still needs its change, its phone acceptance and
+`verify-api-closed.sql` before the next, the HTTP check and its 300 ms stop rule still follow C3 and C4, and any stop
+criterion after C3 switches the source off at once (rollback rules below) and stops the sequence. The phone
+acceptance of C1 and C2 may be done in one session, but C2 starts only after C1's acceptance, and C3 only after both.
+C5–C7 are not part of this GO.
+
 Each step: GO, the change, the phone acceptance (below), `verify-api-closed.sql`, then the next step. `CELLR_FEATURES`
 is the Vercel production environment variable: after a change, **redeploy the current production deployment** (the
 same commit) so it takes effect; Vercel's instant rollback to the previous deployment is the fastest undo of a switch.
@@ -361,18 +369,18 @@ with the community still closed; a moderator available during the first 72 hours
 
 ## Release record (filled in at the close)
 
-| Field                                                                                                                       | Value                                                                        |
-| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Dataset version, both SHA-256 checksums                                                                                     |                                                                              |
-| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                          |                                                                              |
-| Production backup time (B1), dump checksum                                                                                  |                                                                              |
-| Migration list after B2                                                                                                     |                                                                              |
-| Rights log row (B4): date, actor, evidence line                                                                             |                                                                              |
-| Import runs (B6): ids, counts                                                                                               |                                                                              |
-| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a) | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log) |
-| HTTP check after C3 / C4: route p95, time window                                                                            |                                                                              |
-| Each C step: date, GO, phone acceptance (model, iOS, screenshots)                                                           |                                                                              |
-| 72-hour watch: incidents, decisions                                                                                         |                                                                              |
+| Field                                                                                                                                | Value                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Dataset version, both SHA-256 checksums                                                                                              |                                                                              |
+| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                                   |                                                                              |
+| Production backup time (B1), dump checksum                                                                                           |                                                                              |
+| Migration list after B2                                                                                                              |                                                                              |
+| Rights log row (B4): date, actor, evidence line                                                                                      |                                                                              |
+| Import runs (B6): ids, counts                                                                                                        |                                                                              |
+| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a)          | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log) |
+| HTTP check after C3 / C4: route p95, time window                                                                                     |                                                                              |
+| Each C step: date, GO, phone acceptance (model, iOS, screenshots); C2–C4: the owner's bundled conditional GO of 2026-12-01 (Phase C) |                                                                              |
+| 72-hour watch: incidents, decisions                                                                                                  |                                                                              |
 
 ## What is checked where
 
