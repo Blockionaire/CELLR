@@ -271,6 +271,12 @@ export interface DrinkSummary {
 }
 
 /** One card in the cellar: one vintage of one wine, however many bottles of it are in the house. */
+/** How many bottles of one size (in ml). */
+export interface BottleFormatCount {
+  ml: number;
+  count: number;
+}
+
 export interface CellarItem {
   vintageId: string;
   wineId: string;
@@ -284,6 +290,12 @@ export interface CellarItem {
   countryCode: string | null;
   /** Bottles of this vintage currently in the cellar. */
   count: number;
+  /**
+   * The bottle sizes, only when not every one of them is a standard 75 cl bottle: how many there are of each size
+   * (in ml), largest first. Absent: all `count` bottles are 75 cl. Counting wine for guests reads it (a magnum
+   * pours two bottles, a half bottle half of one).
+   */
+  formats?: BottleFormatCount[];
   /** Distinct storage places holding them (labels), in order of appearance. */
   places: string[];
   /** Bottles with no place yet. */

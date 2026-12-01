@@ -258,6 +258,7 @@ export function createSommelierService(deps: SommelierDeps) {
                 vintageId: c.vintageId,
                 count: c.count,
                 reserved: c.reserved?.count ?? 0,
+                formats: c.formats,
                 ...(courses.length > 0 ? { small: smallPour(c.type) } : {}),
               })),
               courses.length > 0 ? "sequence" : "alternatives",

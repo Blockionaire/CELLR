@@ -20,6 +20,7 @@ import {
   rankWithTaste,
   summarizeScores,
   formatVintage,
+  STANDARD_BOTTLE_ML,
   type AddBottles,
   type BottleArtRef,
   type AddBottlesResult,
@@ -148,6 +149,8 @@ export function aggregateInventory(
       prices: number[];
       appellation: string | null;
       aiWindow: { from: number; until: number } | null;
+      /** How many bottles of each size (ml). */
+      sizes: Map<number, number>;
     }
   >();
   for (const r of rows) {
@@ -176,9 +179,13 @@ export function aggregateInventory(
         prices: [],
         appellation: r.appellation,
         aiWindow: r.aiWindow ?? null,
+        sizes: new Map(),
       });
     }
     if (r.priceCents !== null) facts.get(r.vintageId)?.prices.push(r.priceCents);
+    const sizes = facts.get(r.vintageId)?.sizes;
+    const ml = r.formatMl ?? STANDARD_BOTTLE_ML;
+    sizes?.set(ml, (sizes.get(ml) ?? 0) + 1);
     item.count += 1;
     if (r.addedAt > item.latest) item.latest = r.addedAt;
     item.image ??= r.image;
@@ -197,8 +204,14 @@ export function aggregateInventory(
       void latest; // only used for ordering above
       const known = facts.get(item.vintageId);
       const prices = known?.prices ?? [];
+      // The sizes are said only when some bottle is not 75 cl (a half bottle, a magnum), largest first.
+      const sizes = [...(known?.sizes ?? new Map<number, number>())];
+      const formats = sizes.some(([ml]) => ml !== STANDARD_BOTTLE_ML)
+        ? sizes.sort(([a], [b]) => b - a).map(([ml, count]) => ({ ml, count }))
+        : null;
       return {
         ...item,
+        ...(formats ? { formats } : {}),
         appellation: known?.appellation ?? null,
         drink: toDrinkSummary(
           {

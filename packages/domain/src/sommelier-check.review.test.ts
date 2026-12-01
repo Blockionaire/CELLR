@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { CellarItem } from "./cellar";
 import { cellarDigest } from "./sommelier";
 import { checkAnswerClaims, prepareAnswerCheck, wineLabel as fromCheck } from "./sommelier-check";
 import { wineLabel } from "./wine-label";
@@ -331,7 +332,7 @@ describe("prepareAnswerCheck", () => {
     ).toEqual([]);
   });
 
-  it("indexes a large cellar once, in time that grows with its size, and checks each text quickly", () => {
+  it("indexes a large cellar once, with the same work per wine at any size, and checks each text without it", () => {
     const regions = [
       "Bordeaux",
       "Piedmont",
@@ -354,53 +355,57 @@ describe("prepareAnswerCheck", () => {
         }),
       ),
     ];
-    /**
-     * What one index build of a cellar of this size costs, from `times` builds timed together, each on a cellar
-     * not seen before (no cached words).
-     */
-    const indexTime = (size: number, salt: string, times = 1) => {
-      const cellars = Array.from({ length: times }, (_, n) => {
-        const items = cellar(size, `${size}${salt}${n}`);
-        return { items, digest: cellarDigest(items, "lamb") };
-      });
-      const started = performance.now();
-      for (const { items, digest } of cellars)
-        prepareAnswerCheck({ digest, items, budget: null, now: NOW });
-      return (performance.now() - started) / times;
+    // Work is counted, not timed (the same on any machine, however busy): every read of a field of a cellar wine.
+    // Indexing reads each wine's fields a few times; reading the cellar again per wine, or per check, multiplies it.
+    // (sommelier-check.timing.ts keeps the wall-clock version, outside the pull-request job.)
+    let reads = 0;
+    const counted = (items: CellarItem[]) =>
+      items.map(
+        (item) =>
+          new Proxy(item, {
+            get(target, key, receiver) {
+              reads += 1;
+              return Reflect.get(target, key, receiver);
+            },
+          }),
+      );
+    const prepared = (size: number) => {
+      const items = counted(cellar(size, `${size}`));
+      const digest = cellarDigest(items, "lamb");
+      reads = 0;
+      const run = prepareAnswerCheck({ digest, items, budget: null, now: NOW });
+      return { run, items, perWine: reads / items.length };
     };
-    indexTime(300, "w", 3); // warm up the code itself
-    // The small cellar is timed as ten builds in one go, so both measurements last about as long: on a busy
-    // machine a single short build could slip in between two interruptions where the long one cannot, and the
-    // ratio would measure the machine. The fastest of three of each, small and large in turns.
-    let small = Infinity;
-    let large = Infinity;
-    for (const salt of ["a", "b", "c"]) {
-      small = Math.min(small, indexTime(300, salt, 10));
-      large = Math.min(large, indexTime(3000, salt));
-    }
-    // Ten times the wines may take about ten times as long, not more than 17 times. Measured on two cores, quiet and
-    // beside two busy loops (25 runs each): the index as it is 7.6–13.3; the index before 7a89797, which looked a
-    // producer up over every group for every group (about 280 ms at 3,000 wines), 22–41. The bar sits between the
-    // two; at 25 that regression passed 9 times in 25. What it is meant to catch: an index that at 3,000 wines costs
-    // twice its linear time or more (a ratio near 20 and up). The absolute bound only catches the gross case on
-    // a busy machine.
-    expect(large / Math.max(small, 0.5)).toBeLessThan(17);
-    expect(large).toBeLessThan(1500);
+    const small = prepared(300);
+    const large = prepared(3000);
+    // The same handful of reads per wine at 300 and 3,000 wines (about 16 each): linear in the cellar's size. An
+    // index that looked through the cellar for every wine would read ten times as much per wine at ten times the size.
+    expect(small.perWine).toBeLessThan(25);
+    expect(large.perWine).toBeLessThanOrEqual(small.perWine * 1.1);
 
-    const items = cellar(3000, "q");
-    const big = prepareAnswerCheck({
-      digest: cellarDigest(items, "lamb"),
-      items,
-      budget: null,
-      now: NOW,
-    });
-    big({ text: "Lovely with lamb.", bottles: [], buy: [] });
-    const t = performance.now();
-    for (let k = 0; k < 20; k += 1) big({ text: "Lovely with lamb.", bottles: [], buy: [] });
-    expect((performance.now() - t) / 20).toBeLessThan(5);
-    expect(
-      big({ text: "You have 5 bottles of the Albe.", bottles: [], buy: [] }).check.codes,
-    ).toEqual(["wrong-count"]);
+    for (const { run, items } of [small, large]) {
+      // A text that names nothing of the cellar: no wine is read again, however many texts are checked.
+      reads = 0;
+      for (let k = 0; k < 20; k += 1) run({ text: "Lovely with lamb.", bottles: [], buy: [] });
+      expect(reads).toBe(0);
+      // A count of a wine it names: that wine's own fields only, the same at any size.
+      reads = 0;
+      expect(
+        run({ text: "You have 5 bottles of the Albe.", bottles: [], buy: [] }).check.codes,
+      ).toEqual(["wrong-count"]);
+      expect(reads).toBeLessThan(20);
+      // The words of every wine (for a name after "your") are indexed on first use, once: a few reads per wine the
+      // first time, none after.
+      reads = 0;
+      expect(
+        run({ text: "Your Pétrus is ready to drink.", bottles: [], buy: [] }).check.codes,
+      ).toEqual(["not-in-cellar"]);
+      expect(reads).toBeLessThanOrEqual(items.length * 4);
+      reads = 0;
+      for (let k = 0; k < 20; k += 1)
+        run({ text: "Your Pétrus is ready to drink.", bottles: [], buy: [] });
+      expect(reads).toBe(0);
+    }
   });
 });
 

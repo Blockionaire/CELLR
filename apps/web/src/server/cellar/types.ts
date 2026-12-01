@@ -53,6 +53,8 @@ export interface InventoryRow {
   priceCents: number | null;
   currency: string | null;
   addedAt: string;
+  /** The bottle's size in ml (a half bottle is 375, a magnum 1500). Absent: a standard 75 cl bottle. */
+  formatMl?: number;
   /** The label photo of this bottle, if it has one. */
   image: ImageRef | null;
   /** The AI's drinking window for this vintage (set by the service when it knows one). */

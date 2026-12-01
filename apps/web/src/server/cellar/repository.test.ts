@@ -232,3 +232,54 @@ describe("the old API's edit of a place, next to Smart Cellar templates (sprint 
     });
   });
 });
+
+describe("the inventory", () => {
+  it("reads each bottle's size, so a half bottle and a magnum are not counted as 75 cl", async () => {
+    const { createCellarRepository } = await import("./repository");
+    const selects: string[] = [];
+    const bottle = (id: string, format_ml: number) => ({
+      id,
+      created_at: "2026-10-01T10:00:00Z",
+      front_image_id: null,
+      format_ml,
+      location_id: null,
+      loc_row: null,
+      loc_col: null,
+      purchase_price_cents: null,
+      currency: null,
+      wine_vintages: {
+        id: "v1",
+        year: 2019,
+        wines: {
+          id: "w1",
+          name: "Grand Vin",
+          wine_type: "red",
+          region: null,
+          appellation: null,
+          country_code: null,
+          producers: { name: "Château Test" },
+        },
+      },
+      cellar_locations: null,
+    });
+    const query = {
+      select: (columns: string) => {
+        selects.push(columns);
+        return query;
+      },
+      eq: () => query,
+      order: () => query,
+      range: async () => ({ data: [bottle("a", 375), bottle("b", 1500)], error: null }),
+    };
+    const db = { from: () => query };
+    const repo = createCellarRepository(
+      db as unknown as Parameters<typeof createCellarRepository>[0],
+    );
+    const rows = await repo.listInventory("h1");
+    expect(selects[0]).toContain("format_ml");
+    expect(rows.map((r) => [r.bottleId, r.formatMl])).toEqual([
+      ["a", 375],
+      ["b", 1500],
+    ]);
+  });
+});

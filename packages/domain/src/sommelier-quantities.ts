@@ -5,6 +5,7 @@ import {
   bottlesFor,
   enoughFor,
   GATHERINGS,
+  standardBottlesFree,
   type Gathering,
 } from "./experiences/quantity";
 import type { ChatMessage } from "./sommelier";
@@ -319,8 +320,9 @@ export interface QuantityAdvice {
   /** Bottles needed in all. */
   needed: number;
   /**
-   * Per wine: needed, free to open (count minus reserved), short. `sequence`: poured one after another (a menu);
-   * `alternatives`: any ONE of the cards is poured, so each line is the whole need against that wine.
+   * Per wine: needed, free to open (count minus reserved, in 75 cl bottles), short. `sequence`: poured one after
+   * another (a menu); `alternatives`: any ONE of the cards is poured, so each line is the whole need against that
+   * wine.
    */
   mode: "alternatives" | "sequence";
   wines: Array<{ vintageId: string; needed: number; available: number; short: number }>;
@@ -352,9 +354,6 @@ export const QuantityAdviceSchema: z.ZodType<QuantityAdvice> = z.object({
   minimum: z.boolean().optional(),
 });
 
-/** A whole, non-negative number of bottles; anything else is none. */
-const whole = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
-
 /** Dessert and fortified wines are poured small: about half a share of a menu's wine. */
 export const smallPour = (type: WineType): boolean => type === "dessert" || type === "fortified";
 
@@ -362,8 +361,10 @@ export const smallPour = (type: WineType): boolean => type === "dessert" || type
 const up = (n: number) => Math.ceil(n - 1e-9);
 
 /**
- * Bottles needed for the guests, against what is free to open of each wine. Reserved bottles are never counted as
- * available. Guests outside 1–500 are brought within (the advice says the number it used). At most eight pours.
+ * Bottles needed for the guests, against what is free to open of each wine, both in standard 75 cl bottles (a
+ * magnum is two, a half bottle half of one). Reserved bottles are never counted as available; which ones they are is
+ * not known here, so they are taken from the largest. Guests outside 1–500 are brought within (the advice says the
+ * number it used). At most eight pours.
  *
  * `sequence` (a menu): the evening's wine (guests × the gathering's share) is split over the pours, a small pour
  * (dessert, fortified) counting half. A wine poured with two courses is ONE line: its shares are added before it is
@@ -373,7 +374,14 @@ const up = (n: number) => Math.ceil(n - 1e-9);
  */
 export function quantityFor(
   g: GuestCount,
-  pours: ReadonlyArray<{ vintageId: string; count: number; reserved: number; small?: boolean }>,
+  pours: ReadonlyArray<{
+    vintageId: string;
+    count: number;
+    reserved: number;
+    small?: boolean;
+    /** How many bottles of each size, when not all are 75 cl (CellarItem.formats). */
+    formats?: ReadonlyArray<{ ml: number; count: number }> | undefined;
+  }>,
   mode: "alternatives" | "sequence",
 ): QuantityAdvice {
   const guests = Number.isFinite(g.guests)
@@ -381,10 +389,8 @@ export function quantityFor(
     : GUESTS_MIN;
   const gathering: Gathering = GATHERINGS.includes(g.gathering) ? g.gathering : "dinner";
   const poured = pours.slice(0, QUANTITY_WINES_MAX);
-  const free = (p: (typeof poured)[number]) => {
-    const count = whole(p.count);
-    return count - Math.min(count, whole(p.reserved));
-  };
+  // In standard 75 cl bottles, as the need is: six half bottles are three, three magnums are six.
+  const free = (p: (typeof poured)[number]) => standardBottlesFree(p.count, p.reserved, p.formats);
   // The estimate per person, as one number: what the evening needs if it were all one wine.
   const evening = guests * BOTTLES_PER_PERSON[gathering];
   const estimate = bottlesFor(guests, { gathering }).bottles;
