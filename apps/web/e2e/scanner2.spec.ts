@@ -948,7 +948,8 @@ test.describe("Bulk Scan: a batch is the person's own", () => {
 
     await page.goto("/profile");
     await page.getByRole("button", { name: "Sign out" }).click();
-    await page.waitForURL((url) => url.pathname.startsWith("/sign-in"));
+    // (not waitForURL: signing out replaces a navigation under way, which that call reports as aborted)
+    await expect(page).toHaveURL(/\/sign-in/, { timeout: 15_000 });
     // Same origin, so the same device storage: no batch, no photo.
     await expect
       .poll(async () => {
