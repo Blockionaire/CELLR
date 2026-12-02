@@ -34,8 +34,10 @@ contradicts the wine found is shown beside it, and that wine is then not chosen 
 
 On the review, an optional invitation asks for 1 to 3 whole-bottle photos (front, back, one more) for the 2D bottle
 library. Photos are kept on the device and sent only after the bottles are added, with your yes. It is not shown for
-a wine with a picture or one you sent photos of. In a single scan it is a card, made once per scan flow; in Bulk Scan
-it is one quiet line on each wine that can use a picture, and "not now" stops it for the rest of the batch. See
+a wine with a picture or one you sent photos of. It sits directly under the wine it is about. In a single scan it is
+a card, made once per scan flow; in Bulk Scan it is one quiet line on each wine that can use a picture, and "not now"
+stops it for the rest of the batch. Each photo keeps its place (front, back, extra), the same file is not taken twice,
+and a contribution that is still waiting can be withdrawn from the wine's page (with migration 0061). See
 `docs/sprints/scanner-2/PHOTOGRAPHY-LIFECYCLE.md` and `docs/sprints/unified-scan/ART-LIFECYCLE.md`.
 
 ## Recognition cache (identical photos)
@@ -68,6 +70,11 @@ where it stands, in five groups: to review, reviewed, being read, added, left ou
   leaves that photo approved, with the reason on its row; the others go on.
 - Two photos that read as the same wine are flagged. Merging them (the later one becomes more bottles of the earlier)
   is offered and happens only after an explicit yes; it can be undone until the wine is added.
+- **Bottles are conserved.** A photo's number is always its own; what a row shows and adds is its own plus those of
+  the photos merged into it (`bottlesOf`). Merging and un-merging change no number, so nothing can appear or vanish,
+  whatever was edited in between. A row cannot be stepped below the bottles that belong to its merged photos, a merge
+  that would exceed what one add takes is refused, and when a row with merged photos is skipped, removed or read
+  again, those photos come back as rows of their own.
 
 **Review.** The same one-screen review as a single scan, with "Confirm & next": the bottles are added and the next
 photo that still needs the person opens by itself. The batch's destination (the first place chosen in it) is offered
@@ -103,14 +110,33 @@ the scanner says an unfinished batch is waiting and the workspace picks it up as
   person resumes them.
 - A photo whose file is no longer on the device (storage cleared) is said so and can only be left out or taken again.
 - The record is deleted when a new batch is started or the batch is discarded, and by itself after 7 days.
+- Whatever was touched last, a batch is forgotten 14 days after it was started (the server keeps add keys 30 days, so
+  a batch can never outlive the keys that make its adds safe to repeat).
 - Where IndexedDB is not available (some private windows), scanning works as before and the batch is simply not kept.
+- **One tab at a time.** The tab that opened the batch first holds it (Web Locks; a short lease in IndexedDB where
+  those are missing). Another tab shows the batch, says it is open elsewhere and changes nothing until "Use it here"
+  takes it over; the first tab then finishes what is on its way, saves and steps back. Every save carries a revision,
+  and a save on top of a newer record is refused, never a silent overwrite.
+- **A reading is not paid twice where that can be helped.** A reading on its way when the scanner is left (another
+  screen of the app) still arrives and is kept. After a real interruption (the app closed, a reload) the batch asks its
+  server session once, for free, which photos were answered meanwhile and which adds went through, and takes those
+  over; "Try again" and "Read them now" ask the same first. What the server never answered stays paused. Still paid a
+  second time: a reading resumed before the server had answered it (looked for again at 4, 12, 30 and 60 seconds), an
+  answer over 16 kB, and a batch without a server session.
 - Offline: taking photos goes on, readings fail with "no connection" and are tried again when asked.
 
-On the server a batch is a session (counts and ids only), which bounds it to 20 distinct photos and carries the usage
-of the batch. See `docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`.
+On the server a batch is a session, which bounds it (30 distinct photos: the 20 the screen holds and 10 retakes; 3
+readings each), carries the usage of the batch, and keeps each reading's answer while the batch is open so it can be
+recovered. See `docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`.
 
-A wine added from a batch does not get its AI profile written at once (a single scan's does): twenty profiles nobody
-asked for at that moment are twenty paid calls. The wine's page offers it as for any wine without one.
+**AI profiles of a batch's wines** (`features/scan/enrichment.ts`, `docs/sprints/scanner-2/ENRICHMENT.md`). A single
+scan's wine gets its profile written at once. A batch's wines get theirs through a small queue on the last screen:
+first, for every wine, a free check that takes over a profile that exists or a shared one that applies (no model
+call, nothing counted); then the missing ones, one at a time. Up to five are written unasked; more wait for one tap
+that says they are AI calls. It stops by itself on the hourly limit, without a connection, and where AI is off, and
+never pays for a profile it could have reused. Its state is kept on the device (ids and states only) and it is driven
+by the app: a wine whose profile was not written before the app was closed is offered it on its own page, as any
+wine without one.
 
 ## Camera permission: what CELLR controls, and what the browser does
 
