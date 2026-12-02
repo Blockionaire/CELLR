@@ -1157,3 +1157,155 @@ describe("owner's NO-GO: the conclusion is the app's, in what the person sees", 
     }
   });
 });
+
+describe("tenth review of #181: a conclusion survives only when proven to agree (matrix on the shown text)", () => {
+  const t = createTranslator({ locale: "nl", messages: nl, namespace: "sommelier" });
+  const shownText = (answer: SommelierAnswer) =>
+    [
+      answer.text ?? "",
+      ...(answer.stock ? stockLines(answer.stock, answer.bottles, t as never) : []),
+    ].join("\n");
+  type Said = "short" | "exact" | "plenty" | "enough" | "tight" | "unclear";
+  /** About 40 conclusions, NL and EN, with the direction they say (negations and hedges included). */
+  const CONCLUSIONS: Array<[string, Said]> = [
+    ["Je hebt genoeg.", "enough"],
+    ["Dat is ruim genoeg.", "plenty"],
+    ["Ruim voldoende.", "plenty"],
+    ["Meer dan genoeg.", "plenty"],
+    ["Precies genoeg.", "exact"],
+    ["Net genoeg.", "exact"],
+    ["Je komt tekort.", "short"],
+    ["Je komt niet tekort.", "enough"],
+    ["Te weinig.", "short"],
+    ["Niet genoeg.", "short"],
+    ["Je raakt niet op.", "enough"],
+    ["Je raakt op.", "short"],
+    ["Je komt precies uit.", "exact"],
+    ["Je hebt er meer dan nodig.", "plenty"],
+    ["Je hebt er zat.", "plenty"],
+    ["Je zit goed.", "enough"],
+    ["Je houdt er over.", "plenty"],
+    ["Het is krap.", "tight"],
+    ["Dat lukt.", "enough"],
+    ["Daar red je het mee.", "enough"],
+    ["Waarschijnlijk genoeg.", "enough"],
+    ["Misschien genoeg.", "unclear"],
+    ["Niet ruim genoeg.", "unclear"],
+    ["Je komt kort.", "short"],
+    ["Bijna genoeg.", "short"],
+    ["You have enough.", "enough"],
+    ["You have plenty.", "plenty"],
+    ["More than enough.", "plenty"],
+    ["Just enough.", "exact"],
+    ["Exactly enough.", "exact"],
+    ["Not enough.", "short"],
+    ["You'll run out.", "short"],
+    ["You won't run out.", "enough"],
+    ["You're covered.", "enough"],
+    ["You're one bottle short.", "short"],
+    ["You'll have some to spare.", "plenty"],
+    ["There will be some left over.", "plenty"],
+    ["That's more than you need.", "plenty"],
+    ["You're fine.", "enough"],
+    ["You should be fine.", "enough"],
+    ["Maybe enough.", "unclear"],
+    ["Too few bottles.", "short"],
+    ["It's tight.", "tight"],
+  ];
+  const agrees = (said: Said, verdict: "short" | "exact" | "more") =>
+    said !== "unclear" &&
+    (verdict === "short"
+      ? said === "short"
+      : verdict === "exact"
+        ? said === "exact" || said === "enough" || said === "tight"
+        : said === "plenty" || said === "enough");
+  const one = (count: number) =>
+    wine(91, { producer: "Antinori", wineName: "Tignanello", count, reserved: null });
+  const VERDICTS = [
+    { verdict: "short", item: TIGNANELLO, cellar: CELLAR, bottles: 3 },
+    { verdict: "exact", item: one(3), cellar: [one(3), ...CELLAR.slice(1)], bottles: 3 },
+    { verdict: "more", item: one(5), cellar: [one(5), ...CELLAR.slice(1)], bottles: 5 },
+  ] as const;
+  const lower = (s: string) => s[0]!.toLowerCase() + s.slice(1);
+
+  it("every conclusion × verdict × frame: contradicting or unclear never survives, a proven one does", async () => {
+    expect(CONCLUSIONS.length).toBeGreaterThanOrEqual(40);
+    const wrong: string[] = [];
+    for (const v of VERDICTS)
+      for (const [said, direction] of CONCLUSIONS)
+        for (const framed of [false, true]) {
+          const sentence = framed ? `Je hebt er ${v.bottles}, ${lower(said)}` : said;
+          const run = await ask(
+            {
+              messages: [
+                { role: "user", text: "Vertel me over de Tignanello." },
+                { role: "assistant", text: "De Tignanello 2018." },
+                { role: "user", text: REPORTED },
+              ],
+            },
+            {
+              kept: { cards: [v.item.vintageId], asked: false },
+              cellar: [...v.cellar],
+              model: sentence,
+            },
+          );
+          expect(run.answer.stock?.enough?.verdict).toBe(v.verdict);
+          const survived = shownText(run.answer).includes(sentence);
+          if (survived !== agrees(direction, v.verdict))
+            wrong.push(
+              `${v.verdict} | ${direction} | ${survived ? "kept" : "removed"} | ${sentence}`,
+            );
+        }
+    expect(wrong).toEqual([]);
+  });
+
+  it("the six wordings of the tenth review, in the reported scenario (short): none is shown", async () => {
+    for (const said of [
+      "Je raakt niet op.",
+      "Je hebt er 3, dus je komt precies uit.",
+      "Je hebt er meer dan nodig.",
+      "Je hebt er zat.",
+      "Je zit goed.",
+      "You're covered.",
+    ]) {
+      const run = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello, model: said });
+      const seen = shownText(run.answer);
+      expect(seen, said).not.toContain(said);
+      expect(seen, said).toContain("1 fles te weinig");
+    }
+  });
+
+  it("serving and pairing sentences with these words are never removed, whatever the verdict", async () => {
+    const SERVING = [
+      "Hij is koud genoeg.",
+      "Twee uur decanteren is genoeg.",
+      "Er zit genoeg zuur in voor de vis.",
+      "It has enough tannin for the steak.",
+      "Laat hem lang genoeg ademen.",
+      "Je hebt genoeg tijd om te decanteren.",
+      "Een uur in de karaf is ruim genoeg.",
+      "Een kwartier in de koelkast is genoeg.",
+      "Ten minutes in the fridge is plenty.",
+      "Give it enough air before you pour.",
+      "De tannines zijn zacht genoeg.",
+      "It pairs well enough with lamb.",
+      "Hij komt uit Toscane.",
+      "Ik heb het over de Tignanello.",
+      "Serveer op 16 graden, dat is koel genoeg.",
+    ];
+    const removed: string[] = [];
+    for (const v of VERDICTS)
+      for (const sentence of SERVING) {
+        const run = await ask(
+          { messages: ABOUT_TIGNANELLO },
+          {
+            kept: { cards: [v.item.vintageId], asked: false },
+            cellar: [...v.cellar],
+            model: sentence,
+          },
+        );
+        if (run.answer.text !== sentence) removed.push(`${v.verdict}: ${sentence}`);
+      }
+    expect(removed).toEqual([]);
+  });
+});

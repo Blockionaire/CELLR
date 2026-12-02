@@ -829,44 +829,141 @@ const NEED_WORD = /^(?:need|needs|needed|require|required)$/;
 /** A sentence that speaks of 75 cl bottles' worth, or weighs what is free against the need. */
 const EQUIVALENT_WORDS =
   /\b(?:75 cl|75cl|standaardflessen|standaardfles|standard|equivalent|equivalents|omgerekend|worth|nodig|need|needed|tegenover|against|vs)\b/;
-/** "Genoeg" / "enough" about something else: time, air, acidity, glasses …, or an adjective ("koud genoeg"). */
+/** "Genoeg" / "enough" about something else: time, air, acidity, tannin …, or an adjective ("koud genoeg"). */
 const OTHER_ENOUGH =
-  /\b(?:genoeg|voldoende|enough|sufficient|plenty of) (?:tijd|time|lucht|air|zuur|zuren|zuurgraad|acidity|acid|tannine|tannines|tannins|body|structuur|structure|fruit|kracht|power|frisheid|freshness|ruimte|room|koeling|kou|ijs|ice|glazen|glasses|smaak|flavou?r|diepte|depth|concentratie|concentration|alcohol|zoet|sweetness|rijping|ageing|aging|potentieel|potential)\b|\b(?:oud|koud|warm|rijp|lang|klaar|goed|krachtig|fris|zacht|droog|zoet|old|cold|warm|ripe|long|ready|good|mature|chilled|aged|fresh|soft|dry|sweet|bold|strong) (?:genoeg|enough)\b/g;
-/** Words that make a sentence about serving or pairing, not about how many bottles there are. */
+  /\b(?:genoeg|voldoende|enough|sufficient|plenty of|ruim) (?:tijd|time|lucht|air|zuur|zuren|zuurgraad|acidity|acid|tannine\w*|tannin\w*|body|structuur|structure|fruit|kracht|power|frisheid|freshness|ruimte|room|koeling|kou|ijs|ice|glazen|glasses|smaak|flavou?r|diepte|depth|concentratie|concentration|alcohol|zoet|sweetness|rijping|ageing|aging|potentieel|potential|een uur|an hour|uur|minuten)\b|\b(?:oud|koud|warm|rijp|lang|klaar|goed|krachtig|fris|zacht|droog|zoet|old|cold|warm|ripe|long|ready|good|well|mature|chilled|aged|fresh|soft|dry|sweet|bold|strong|koel|cool) (?:genoeg|enough|voldoende)\b/g;
+/** Words that make a sentence about serving, keeping or taste, not about how many bottles there are. */
 const SERVING_TOPIC =
-  /\b(?:decant\w*|decanteer\w*|karaf|carafe|lucht|air|temperatuur|temperature|graden|degrees|koel\w*|chill\w*|fridge|koelkast|uur|uren|hours?|minuten|minutes?|tijd|time|past|pairs?|pairing|smaak|taste|zuur|acid\w*|tannin\w*|tannine\w*|rijp|ripe|klaar|ready|bewaren|dronk)\b/;
+  /\b(?:decant\w*|decanteer\w*|karaf|carafe|lucht|air|ademen|breathe|temperatuur|temperature|graden|degrees|koel\w*|chill\w*|fridge|koelkast|uur|uren|hours?|minuten|minutes?|kwartier|tijd|time|past|pairs?|pairing|smaak|taste|zuur|acid\w*|tannin\w*|tannine\w*|rijp|ripe|klaar|ready|bewaren|dronk|toscane|tuscany)\b/;
 /** Words that make it about the bottles: then a conclusion in it is checked. */
 const QUANTITY_TOPIC =
-  /\b(?:fles|flessen|bottle|bottles|magnum|magnums|personen|people|gasten|guests|nodig|need|needed|tekort|short|vrij|free|over|left|spare|opraken|run out)\b/;
-/** Not short, not running out: enough. */
-const NOT_SHORT =
-  /\b(?:niet|not|geen|no|never|nooit|nothing|won t|wont|will not|zal niet|zult niet|zul je niet) (?:\w+ ){0,3}?(?:tekort|te kort|short|run out|opraken|op raken)\b/g;
-const SAYS_SHORT =
-  /\b(?:niet genoeg|niet voldoende|onvoldoende|te weinig|tekort|te kort|not enough|isn t enough|isnt enough|too few|too little|insufficient|run out|runs out|running out|opraken|raakt op|raken op)\b|\b(?:be|are|is|re|come up|comes up|fall|falls|you re|you are|we are|we re|bottles?) (?:\w+ ){0,2}?short\b|\bshort (?:by|of)\b|\b\d+ (?:\w+ )?short\b/g;
-const SAYS_EXACT =
-  /\b(?:precies genoeg|net genoeg|precies voldoende|net voldoende|exact genoeg|exactly enough|just enough|precisely enough|net aan|precies goed)\b/;
-const SAYS_PLENTY =
-  /\b(?:ruim genoeg|ruim voldoende|meer dan genoeg|meer dan voldoende|more than enough|plenty|ample|to spare|left over|overhoud\w*|(?:houdt|hou|houd|blijft|blijven) (?:\w+ ){0,3}over)\b/;
-const SAYS_ENOUGH = /\b(?:genoeg|voldoende|enough|sufficient)\b/;
+  /\b(?:fles|flessen|bottle|bottles|magnum|magnums|personen|people|gasten|guests|nodig|need|needed|tekort|short|vrij|free|spare|opraken|run out)\b/;
+
+type Direction = "short" | "exact" | "plenty" | "enough" | "tight";
+const SUBJECT = "(?:je|jullie|we|wij|u|het|dat|dit)";
+/**
+ * Every wording of a conclusion about the bottles the app reads, with its direction. The most specific first: a
+ * span read by one is not read again. Anything else that sounds like a conclusion ("zat", "krap", "covered") is in
+ * the list too, so that it is never kept unchecked.
+ */
+const CONCLUSIONS: ReadonlyArray<readonly [RegExp, Direction]> = [
+  // Exactly enough.
+  [/\b(?:precies|net|exact|exactly|just|precisely) (?:genoeg|voldoende|enough|right)\b/g, "exact"],
+  [/\b(?:kom|komt|komen|kwam)\b(?: \w+){0,3}? (?:precies|net|mooi) uit\b/g, "exact"],
+  [
+    /\b(?:net aan|precies goed|zonder iets over te houden|nothing to spare|no more no less)\b/g,
+    "exact",
+  ],
+  // Plenty.
+  [/\b(?:ruim|ruimschoots|meer dan|more than|ample) (?:genoeg|voldoende|enough)\b/g, "plenty"],
+  [
+    /\bmeer dan (?:je |jullie |we )?nodig\b|\bmore than (?:you |we )?(?:need|needed|will need)\b/g,
+    "plenty",
+  ],
+  [
+    /\b(?:plenty|ample|to spare|left over|leftover|spare|overhoud\w*|ruimschoots|ruim voorradig)\b/g,
+    "plenty",
+  ],
+  [
+    /\b(?:houd|houdt|hou|houden|blijft|blijven|heb|hebt|hebben|heeft)\b(?: \w+){0,4}? over\b(?! (?:de|het|een|deze|die|dit|dat|wat|hoe|wijn|the)\b)/g,
+    "plenty",
+  ],
+  [
+    /\b(?:heb|hebt|hebben|heeft|is|zijn|er)\b(?: \w+){0,2}? zat\b|\bzat (?:flessen|wijn|genoeg)\b/g,
+    "plenty",
+  ],
+  [new RegExp(`\\b${SUBJECT} (?:zit|zitten) ruim\\b`, "g"), "plenty"],
+  // Short.
+  [/\b(?:bijna|nearly|almost|not quite|net niet) (?:genoeg|voldoende|enough)\b/g, "short"],
+  [
+    /\b(?:tekort|te kort|te weinig|onvoldoende|insufficient|too few|too little|shortfall)\b/g,
+    "short",
+  ],
+  [/\b(?:kom|komt|komen|kwam)\b(?: \w+){0,3}? kort\b/g, "short"],
+  [
+    /\b(?:raak|raakt|raken|raakte)\b(?: \w+){0,3}? op\b|\bop ?raken\b|\b(?:is|zijn|zijn ze|is het) (?:dan )?op\b/g,
+    "short",
+  ],
+  [/\brun(?:s|ning)? out\b|\bwill run dry\b/g, "short"],
+  [
+    /\b(?:be|are|is|re|come up|comes up|fall|falls|you re|you are|we are|we re|bottles?)\b(?: \w+){0,2}? short\b|\bshort (?:by|of)\b|\b\d+ (?:\w+ )?short\b/g,
+    "short",
+  ],
+  // Tight: exact or short; only right when the app counts it exactly enough.
+  [/\b(?:krap|krappe|tight|cutting it close|just about)\b/g, "tight"],
+  // Enough.
+  [
+    new RegExp(
+      `\\b${SUBJECT} (?:zit|zitten) (?:\\w+ )?goed\\b|\\b(?:zit|zitten) ${SUBJECT} (?:\\w+ )?goed\\b`,
+      "g",
+    ),
+    "enough",
+  ],
+  [
+    new RegExp(`\\b(?:red|redt|redden) ${SUBJECT}\\b|\\b${SUBJECT} (?:red|redt|redden)\\b`, "g"),
+    "enough",
+  ],
+  [/\b(?:dat|het) lukt\b|\blukt (?:dat|het)\b/g, "enough"],
+  [/\b(?:kom|komt|komen)\b(?: \w+){0,3}? uit ?$/g, "enough"],
+  [
+    /\b(?:you re|you are|you ll be|you will be|you should be|we re|we are|we ll be) (?:\w+ )?(?:fine|good|set|ok|okay|covered|sorted)\b|\bcovered\b/g,
+    "enough",
+  ],
+  [/\b(?:genoeg|voldoende|enough|sufficient|zat)\b/g, "enough"],
+];
+/** A conclusion said as a possibility only: its direction is not proven. ("Waarschijnlijk", "probably" are kept.) */
+const UNSURE =
+  /\b(?:misschien|wellicht|mogelijk|eventueel|maybe|perhaps|possibly|might|may|could|kan zijn)\b/;
+/** Negation just before a conclusion, or inside it ("raakt niet op"). */
+const NEGATION = /\b(?:niet|not|geen|nooit|never|no|t|nothing|nauwelijks|hardly|barely)\b/;
 
 /**
- * The conclusion a sentence draws about the bottles, if any: short, exactly enough, plenty, or (just) enough. Negation
- * is read ("niet tekort", "you won't run out" are enough; "niet genoeg" is short); a hedge ("waarschijnlijk genoeg",
- * "probably plenty") is still the claim. Null for a sentence about something else ("lang genoeg decanteren", "genoeg
- * zuur", "twee uur is genoeg") or that draws none.
+ * The conclusion a sentence draws about the bottles: short, exactly enough, plenty, enough, tight ("krap"), or
+ * "unclear" when it draws one whose direction is not proven (a possibility, a negated "plenty", two that disagree).
+ * Null for a sentence that draws none, or that is about serving, keeping or taste ("lang genoeg ademen", "genoeg
+ * zuur", "twee uur decanteren is genoeg"). Fail-safe: a sentence the app reads as a conclusion is kept only when its
+ * direction agrees with the app's verdict (see `reconcileStockClaims`).
  */
-export function verdictSaid(normalized: string): "short" | "exact" | "plenty" | "enough" | null {
-  let said = ` ${normalized.replace(OTHER_ENOUGH, " ")} `;
+export function verdictSaid(normalized: string): Direction | "unclear" | null {
+  let said = ` ${normalized.replace(OTHER_ENOUGH, " ").replace(/\s+/g, " ").trim()} `;
   if (SERVING_TOPIC.test(said) && !QUANTITY_TOPIC.test(said)) return null;
-  const notShort = new RegExp(NOT_SHORT.source).test(said);
-  said = said.replace(NOT_SHORT, " ");
-  const short = new RegExp(SAYS_SHORT.source).test(said);
-  said = said.replace(SAYS_SHORT, " ");
-  if (short) return "short";
-  if (SAYS_EXACT.test(said)) return "exact";
-  if (SAYS_PLENTY.test(said)) return "plenty";
-  if (notShort || SAYS_ENOUGH.test(said)) return "enough";
-  return null;
+  const found: Array<Direction | "unclear"> = [];
+  for (const [pattern, direction] of CONCLUSIONS) {
+    said = said.replace(new RegExp(pattern.source, "g"), (match, ...rest) => {
+      const at = rest.find((x) => typeof x === "number") as number;
+      const before = said.slice(0, at).trim().split(" ").slice(-2).join(" ");
+      const negated = NEGATION.test(before) || NEGATION.test(match);
+      found.push(
+        !negated
+          ? direction
+          : direction === "enough"
+            ? "short"
+            : direction === "short"
+              ? "enough"
+              : "unclear",
+      );
+      return " · ";
+    });
+    said = ` ${said.trim()} `;
+  }
+  if (found.length === 0) return null;
+  if (UNSURE.test(normalized) || found.includes("unclear")) return "unclear";
+  const kinds = new Set(found);
+  if (kinds.size === 1) return found[0]!;
+  // "Genoeg, ruim genoeg zelfs": enough with plenty is plenty; with exact, exact. Anything else disagrees.
+  kinds.delete("enough");
+  return kinds.size === 1 ? ([...kinds][0] as Direction) : "unclear";
+}
+
+/** Whether a conclusion agrees with the app's verdict. "Unclear" never does. */
+export function conclusionAgrees(
+  said: Direction | "unclear",
+  enough: NonNullable<StockAdvice["enough"]>,
+): boolean {
+  if (said === "unclear") return false;
+  if (enough.verdict === "short") return said === "short";
+  if (enough.verdict === "exact") return said === "exact" || said === "enough" || said === "tight";
+  return said === "plenty" || said === "enough";
 }
 
 /** A token that is a number on its own ("6", "zes", "six"), or null. */
@@ -1051,19 +1148,12 @@ export function reconcileStockClaims(
         break;
       }
     });
-    // The conclusion is the app's: "ruim genoeg" when it counts short, "te weinig" when it is enough, "precies
-    // genoeg" when there is plenty, "ruim genoeg" when it is exactly enough. A sentence about serving or pairing that
-    // only happens to say "genoeg" ("twee uur decanteren is genoeg") is not a conclusion about the bottles.
-    if (e && !sentence.trim().endsWith("?")) {
-      const said1 = verdictSaid(said);
-      const contradicts =
-        said1 !== null &&
-        (e.verdict === "short"
-          ? said1 !== "short"
-          : e.verdict === "exact"
-            ? said1 === "short" || said1 === "plenty"
-            : said1 === "short" || (said1 === "exact" && e.spare >= 1));
-      if (contradicts) wrong = true;
+    // The conclusion is the app's, and fail-safe: a sentence that draws one about the bottles is kept only when its
+    // direction is proven to agree with the app's verdict (without a verdict, nothing agrees). A sentence about
+    // serving or pairing that only happens to say "genoeg" ("twee uur decanteren is genoeg") draws none.
+    if (!sentence.trim().endsWith("?")) {
+      const concluded = verdictSaid(said);
+      if (concluded !== null && (e === null || !conclusionAgrees(concluded, e))) wrong = true;
     }
     if (!wrong) kept.push(sentence.trim());
   }
