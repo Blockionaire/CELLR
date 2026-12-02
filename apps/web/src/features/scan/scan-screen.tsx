@@ -616,20 +616,22 @@ export function ScanScreen({
     stage.name === "batch" ||
     stage.name === "complete" ||
     (stage.name === "review" && !!stage.itemId);
+  // A tab that may only look says so wherever the batch is in front of it: in the workspace and at the camera.
+  const readerNotice: ReactNode = reader ? (
+    <Notice
+      testid="batch-reader"
+      action={{
+        label: t("bulk.takeOver"),
+        onClick: () => void bulk.takeOver(),
+      }}
+    >
+      {t("bulk.otherTab")}
+    </Notice>
+  ) : null;
   const notices: ReactNode = (
     <>
       {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
-      {reader && (
-        <Notice
-          testid="batch-reader"
-          action={{
-            label: t("bulk.takeOver"),
-            onClick: () => void bulk.takeOver(),
-          }}
-        >
-          {t("bulk.otherTab")}
-        </Notice>
-      )}
+      {readerNotice}
       {bulk.recovered && bulk.recovered.readings + bulk.recovered.adds > 0 && (
         <Notice testid="batch-recovered">
           {t("bulk.recovered", {
@@ -695,6 +697,7 @@ export function ScanScreen({
             notice={
               <>
                 {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
+                {mode === "batch" && readerNotice}
                 {/* A batch left unfinished is one tap away, and never in the way of a single scan. */}
                 {mode === "single" &&
                   bulkAllowed &&

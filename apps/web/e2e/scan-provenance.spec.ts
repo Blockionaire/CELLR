@@ -9,6 +9,7 @@ import {
   sql,
   stamp,
   STACK,
+  settled,
 } from "./helpers";
 
 /**
@@ -213,6 +214,8 @@ test.describe("the household's own wines", () => {
     // another cuvée of the same name ("… Blanc"): offered, never taken for the person
     await scanLabel(page, label({ producer, wine_name: "Grand Vin Blanc" }));
     await expect(page.getByTestId("scan-candidate")).toHaveAttribute("data-selected", "false");
+    // the review arrives with a short fade: colours are measured once it stands still (see `settled`)
+    await settled(page.getByTestId("scan-review"));
     expect(await audit(page)).toEqual([]);
     await page.screenshot({
       path: `test-results/shots/provenance-conflict-${test.info().project.name}.png`,

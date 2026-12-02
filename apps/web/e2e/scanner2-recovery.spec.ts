@@ -113,10 +113,11 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
     await other.getByRole("radio", { name: "Bulk" }).click();
     await expect(other.getByTestId("capture")).toHaveAttribute("data-mode", "batch");
     const reader = other.getByTestId("batch-reader");
+    // The capture screen shows the batch's photos, and says at once that this tab only looks.
     await expect(reader).toContainText(
       "This batch is open in another tab. Here you can look, not change.",
     );
-    // exactly one of the two writes
+    await expect(other.getByTestId("capture-tray").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("batch-reader")).toHaveCount(0);
 
     // A photo chosen in the tab that only looks: refused, said, not read, and not in the batch.
@@ -135,7 +136,11 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
     await expect(other.getByTestId("workspace")).toBeVisible();
     await expect(other.getByTestId("series").locator("li")).toHaveCount(2);
     await expect(workspaceRow(other, 1)).toContainText("Château Margaux Pavillon Rouge");
-    await expect(reader).toBeVisible();
+    await expect(reader).toContainText(
+      "This batch is open in another tab. Here you can look, not change.",
+    );
+    // exactly one of the two writes
+    await expect(page.getByTestId("batch-reader")).toHaveCount(0);
     for (const n of [1, 2]) {
       await expect(approveSwitch(other, n)).toBeDisabled();
       await expect(stepper(other, n).getByRole("button", { name: "One more" })).toBeDisabled();
@@ -145,12 +150,13 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
       ).toHaveCount(0);
     }
     await expect(other.getByTestId("workspace-review-next")).toBeDisabled();
-    await expect(other.getByTestId("workspace-add-more")).toBeDisabled();
     await expect(other.getByRole("button", { name: "Discard this batch" })).toBeDisabled();
     await other.screenshot({
       path: `test-results/shots/scanner2-reader-${test.info().project.name}.png`,
       fullPage: true,
     });
+    // A tab that only looks offers no "Add photos" either: the camera would refuse the photo only after it was taken.
+    await expect(other.getByTestId("workspace-add-more")).toBeDisabled();
     // Looking wrote nothing: the record is the first tab's, at the revision it had.
     expect(await revision(other)).toEqual(first);
 
@@ -399,7 +405,7 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
 
     await page.goto("/profile");
     await page.getByRole("button", { name: "Sign out" }).click();
-    await page.waitForURL((url) => url.pathname.startsWith("/sign-in"));
+    await expect(page).toHaveURL(/\/sign-in/, { timeout: 15_000 });
     await expect.poll(queueKeys).toEqual([]);
     await expect.poll(() => leftOnDevice(page)).toBe("nothing");
     // and nothing is written back a moment later

@@ -206,6 +206,7 @@ export function BulkWorkspace({
           size="sm"
           variant="secondary"
           onClick={onAddMore}
+          disabled={readOnly}
           data-testid="workspace-add-more"
           className="h-11"
         >

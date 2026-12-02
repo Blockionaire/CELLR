@@ -22,11 +22,13 @@ import {
  * from, the place chosen for a batch, and what happens when a spot or a place has no room. Every statement about
  * where a bottle lies is read from the database.
  *
- * What the scanner offers, as built (and stated by the tests below):
- * - an EXACT spot only ever comes from "add a bottle here" in a rack (`/scan?place=…&row=…&col=…`). It is used by the
- *   first bottle added in that visit, and it can be changed there ("Another spot": the rack with its free spots);
- * - a batch that was not started from a spot offers a PLACE per wine on its review, never an exact spot, and
- *   "Add reviewed" asks for one place for all approved photos. Bottles then take the place's first free spots.
+ * What the scanner offers (and the tests below state):
+ * - an exact spot from "add a bottle here" in a rack (`/scan?place=…&row=…&col=…`): used by the first bottle added in
+ *   that visit, and it can be changed there ("Another spot": the rack with its free spots);
+ * - on every review, single or a photo of a batch, "Choose an exact spot" under the chosen place: the same rack
+ *   picker. The first bottle goes exactly there; a spot taken meanwhile is refused, never swapped;
+ * - "Add reviewed" asks for one place for all approved photos. Bottles take the place's first free spots; in a batch
+ *   started from a rack spot, the first reviewed photo's first bottle goes on that spot when its rack is chosen.
  *
  * No 3D scene is drawn here: the address the 3D cellar gives the scanner is used directly.
  */
@@ -356,7 +358,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     ]);
   });
 
-  test("two wines of one batch into two different places, each chosen on its own review", async ({
+  test("two wines of one batch into two different places, each on an exact spot chosen on its own review", async ({
     page,
     request,
   }) => {
@@ -366,26 +368,44 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     const sizes = [uniqueSize(), uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    const adds: { quantity: number; slot?: { row: number; col: number } }[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/bottles")) adds.push(r.postDataJSON());
+    });
     await startBatch(page, sizes);
     await toWorkspace(page);
     await page.getByTestId("workspace-review-next").click();
     const position = page.getByTestId("batch-position");
     await expect(position).toContainText("Photo 1 · 2 left to review");
-    // A batch that was not started from a rack spot offers places, and no exact spot.
-    await expect(page.getByTestId("add-spot")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Another spot" })).toHaveCount(0);
+    // No spot is chosen for anyone: the place, and the offer to choose a spot in it.
+    const spot = page.getByTestId("add-spot");
+    const choose = page.getByTestId("add-spot-choose");
+    await expect(spot).toHaveCount(0);
     await place(page, "Rack").click();
     await expect(place(page, "Rack")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("add-spot")).toHaveCount(0);
+    await expect(choose).toHaveText(/Choose an exact spot/);
+    await choose.click();
+    const picker = page.getByRole("dialog");
+    await expect(picker.getByRole("heading", { name: "Choose a spot" })).toBeVisible();
+    await picker.getByRole("button", { name: "Shelf 2, position 3, empty" }).click();
+    await expect(spot).toContainText("Rack · Shelf 2 · Position 3");
+    await expect(choose).toHaveCount(0);
+    // two bottles: the first on the spot, the other on the next free one
     await page.getByRole("button", { name: "One more" }).click();
+    await expect(spot).toContainText(
+      "The first bottle goes here; the other takes the next free spots.",
+    );
     await page.getByRole("button", { name: "Confirm & next" }).click();
 
     await expect(position).toContainText("Photo 2 · 1 left to review");
-    // the place used last is offered for the next photo, and another can be chosen for this wine alone
+    // the place used last is offered for the next photo; the spot was the first photo's own
     await expect(place(page, "Rack")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("add-spot")).toHaveCount(0);
+    await expect(spot).toHaveCount(0);
     await place(page, "Wine fridge").click();
     await expect(place(page, "Wine fridge")).toHaveAttribute("aria-checked", "true");
+    await choose.click();
+    await picker.getByRole("button", { name: "Shelf 3, position 2, empty" }).click();
+    await expect(spot).toContainText("Wine fridge · Shelf 3 · Position 2");
     await page.getByRole("button", { name: "Confirm & finish" }).click();
 
     const summary = page.getByTestId("series-summary");
@@ -393,14 +413,111 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     const where = summary.locator("dl").nth(1);
     await expect(where).toContainText(/Rack\s*2 bottles/);
     await expect(where).toContainText(/Wine fridge\s*1 bottle/);
+    expect(adds.map((a) => [a.quantity, a.slot])).toEqual([
+      [2, { row: 2, col: 3 }],
+      [1, { row: 3, col: 2 }],
+    ]);
     expect(await spots(householdId)).toEqual([
       `${MARGAUX} @ Rack 1:1`,
-      `${MARGAUX} @ Rack 1:2`,
-      `${LEFLAIVE} @ Wine fridge 1:1`,
+      `${MARGAUX} @ Rack 2:3`,
+      `${LEFLAIVE} @ Wine fridge 3:2`,
     ]);
+    expect(await doubledSpots(householdId)).toEqual([]);
   });
 
-  test("a batch started from a rack spot: the first photo reviewed goes on that spot or on another one picked in the rack, and the next photo gets a place, not a spot", async ({
+  test("a place without a spot chosen: the bottle takes the first free spot, and no exact spot is sent", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId } = await furnish(page, request, "plnospot", ["margaux"]);
+    const sizes = [uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    const adds: { slot?: unknown }[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/bottles")) adds.push(r.postDataJSON());
+    });
+    await startBatch(page, sizes);
+    await toWorkspace(page);
+    await page.getByTestId("workspace-review-next").click();
+    await expect(place(page, "Wine fridge")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("add-spot-choose")).toBeVisible();
+    // "Not placed yet" has no spots to choose from
+    await page.getByRole("radio", { name: /Not placed yet/ }).click();
+    await expect(page.getByTestId("add-spot-choose")).toHaveCount(0);
+    await place(page, "Wine fridge").click();
+    // a spot picked and given back ("Let CELLR choose") is no spot
+    await page.getByTestId("add-spot-choose").click();
+    const picker = page.getByRole("dialog");
+    await picker.getByRole("button", { name: "Shelf 2, position 2, empty" }).click();
+    await expect(page.getByTestId("add-spot")).toContainText("Shelf 2 · Position 2");
+    await page.getByTestId("add-spot").getByRole("button", { name: "Another spot" }).click();
+    await picker.getByRole("button", { name: "Let CELLR choose" }).click();
+    await expect(page.getByTestId("add-spot")).toHaveCount(0);
+    await expect(page.getByTestId("add-spot-choose")).toBeVisible();
+    await page.getByRole("button", { name: "Confirm & finish" }).click();
+    await expect(page.getByTestId("series-summary")).toBeVisible({ timeout: 20_000 });
+    expect(adds).toHaveLength(1);
+    expect(adds[0]!.slot).toBeUndefined();
+    expect(await spots(householdId)).toEqual([`${MARGAUX} @ Wine fridge 1:1`]);
+  });
+
+  test("a spot chosen on a batch photo's review and taken before confirming: refused and said, the bottles are not added, nothing is placed elsewhere", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId, fridgeId, call, wineIds } = await furnish(page, request, "plchosen", [
+      "margaux",
+      "leflaive",
+    ]);
+    const sizes = [uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await startBatch(page, sizes);
+    await toWorkspace(page);
+    await page.getByTestId("workspace-review-next").click();
+    await page.getByTestId("add-spot-choose").click();
+    const picker = page.getByRole("dialog");
+    await picker.getByRole("button", { name: "Shelf 1, position 4, empty" }).click();
+    const spot = page.getByTestId("add-spot");
+    await expect(spot).toContainText("Wine fridge · Shelf 1 · Position 4");
+    await page.getByRole("button", { name: "One more" }).click();
+    await call(
+      "post",
+      "/bottles",
+      {
+        wineId: wineIds.leflaive,
+        year: 2019,
+        quantity: 1,
+        locationId: fridgeId,
+        slot: { row: 1, col: 4 },
+      },
+      201,
+    );
+    const before = await spots(householdId);
+    await page.getByRole("button", { name: "Confirm & finish" }).click();
+    await expect(page.getByText("That spot was just taken. Pick another.")).toHaveAttribute(
+      "role",
+      "alert",
+    );
+    await page.screenshot({
+      path: `test-results/shots/scanner2-spot-taken-${test.info().project.name}.png`,
+      fullPage: true,
+    });
+    expect(await spots(householdId)).toEqual(before);
+    expect(await bottleCount(householdId)).toBe(1);
+    await expect(spot).toContainText("Wine fridge · Shelf 1 · Position 4");
+    await expect(page.getByTestId("series-summary")).toHaveCount(0);
+    // back in the batch the photo is still to review, not added
+    await page
+      .getByTestId("batch-position")
+      .getByRole("button", { name: "Back to the batch" })
+      .click();
+    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
+    expect(await bottleCount(householdId)).toBe(1);
+  });
+
+  test("a batch started from a rack spot: the first photo reviewed goes on that spot or on another one picked in the rack, and the next photo starts with a place, not a spot", async ({
     page,
     request,
   }) => {
@@ -427,7 +544,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     await page.getByRole("button", { name: "Confirm & next" }).click();
 
     await expect(page.getByTestId("batch-position")).toContainText("Photo 2 · 1 left to review");
-    // the spot was the first bottle's: the second photo has the place, and no spot of its own to pick
+    // the spot was the first bottle's: the second photo has the place, and no spot unless one is chosen for it
     await expect(place(page, "Wine fridge")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("add-spot")).toHaveCount(0);
     await page.getByRole("button", { name: "Confirm & finish" }).click();
@@ -507,6 +624,131 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     expect(adds[0]!.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(adds[1]!.idempotencyKey).toBe(adds[0]!.idempotencyKey);
     await expect(workspaceRow(page, 1)).toHaveCount(0);
+  });
+});
+
+test.describe("Bulk Scan started from a rack spot: 'Add reviewed'", () => {
+  const LINE =
+    "The first bottle goes on Shelf 3 · Position 4; the others take the next free spots.";
+
+  test("the spot's rack as destination: said before the yes, and the first reviewed photo's first bottle lies exactly there", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId, fridgeId, call } = await furnish(page, request, "plrspot");
+    await addRack(call, 2, 3);
+    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    await programModel(sizes[2]!, { content: LABELS.tempier() });
+    await startBatchAt(page, `/scan?place=${fridgeId}&row=3&col=4`, sizes);
+    await toWorkspace(page);
+    await approve(page, 1, 2);
+    await approve(page, 2, 1);
+    await approve(page, 3, 2);
+    await page.getByTestId("workspace-add-reviewed").click();
+    const confirm = page.getByTestId("workspace-confirm");
+    const line = page.getByTestId("workspace-confirm-spot");
+    // another destination: no spot, and no such line
+    await confirm.getByRole("radio", { name: /^Rack/ }).click();
+    await expect(line).toHaveCount(0);
+    await confirm.getByRole("radio", { name: /Not placed yet/ }).click();
+    await expect(line).toHaveCount(0);
+    await confirm.getByRole("radio", { name: /Wine fridge/ }).click();
+    await expect(line).toHaveText(LINE);
+    await page.screenshot({
+      path: `test-results/shots/scanner2-confirm-spot-${test.info().project.name}.png`,
+    });
+    await page.getByTestId("workspace-confirm-add").click();
+    await expect(page.getByTestId("series-summary")).toBeVisible({ timeout: 20_000 });
+    expect(await spots(householdId)).toEqual([
+      `${MARGAUX} @ Wine fridge 1:1`,
+      `${MARGAUX} @ Wine fridge 3:4`,
+      `${LEFLAIVE} @ Wine fridge 1:2`,
+      `${TEMPIER} @ Wine fridge 1:3`,
+      `${TEMPIER} @ Wine fridge 1:4`,
+    ]);
+    expect(await doubledSpots(householdId)).toEqual([]);
+  });
+
+  test("another destination than the spot's rack: no spot is used, and nothing lands on it", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId, fridgeId, call } = await furnish(page, request, "plrother", [
+      "margaux",
+      "leflaive",
+    ]);
+    await addRack(call, 2, 3);
+    const sizes = [uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    const adds: { slot?: unknown }[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/bottles")) adds.push(r.postDataJSON());
+    });
+    await startBatchAt(page, `/scan?place=${fridgeId}&row=3&col=4`, sizes);
+    await toWorkspace(page);
+    await approve(page, 1);
+    await approve(page, 2);
+    await page.getByTestId("workspace-add-reviewed").click();
+    const confirm = page.getByTestId("workspace-confirm");
+    await confirm.getByRole("radio", { name: /^Rack/ }).click();
+    await expect(page.getByTestId("workspace-confirm-spot")).toHaveCount(0);
+    await page.getByTestId("workspace-confirm-add").click();
+    await expect(page.getByTestId("series-summary")).toBeVisible({ timeout: 20_000 });
+    expect(adds).toHaveLength(2);
+    for (const add of adds) expect(add.slot).toBeUndefined();
+    expect(await spots(householdId)).toEqual([`${MARGAUX} @ Rack 1:1`, `${LEFLAIVE} @ Rack 1:2`]);
+  });
+
+  test("the spot taken meanwhile: the first reviewed photo is not added and says why, the others go to free spots, and nothing takes its place silently", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId, fridgeId, call, wineIds } = await furnish(page, request, "plrtaken");
+    const sizes = [uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    await startBatchAt(page, `/scan?place=${fridgeId}&row=3&col=4`, sizes);
+    await toWorkspace(page);
+    await approve(page, 1, 2);
+    await approve(page, 2, 1);
+    await page.getByTestId("workspace-add-reviewed").click();
+    const confirm = page.getByTestId("workspace-confirm");
+    await confirm.getByRole("radio", { name: /Wine fridge/ }).click();
+    await expect(page.getByTestId("workspace-confirm-spot")).toHaveText(LINE);
+    // someone else's bottle goes on the spot before the yes
+    await call(
+      "post",
+      "/bottles",
+      {
+        wineId: wineIds.tempier,
+        year: 2020,
+        quantity: 1,
+        locationId: fridgeId,
+        slot: { row: 3, col: 4 },
+      },
+      201,
+    );
+    await page.getByTestId("workspace-confirm-add").click();
+    await expect(workspaceRow(page, 2)).toHaveAttribute("data-status", "done", { timeout: 20_000 });
+    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
+    await expect(workspaceRow(page, 1).getByTestId("row-add-error")).toHaveText(
+      "Not added: That spot was just taken. Pick another.",
+    );
+    await page.screenshot({
+      path: `test-results/shots/scanner2-confirm-spot-taken-${test.info().project.name}.png`,
+      fullPage: true,
+    });
+    expect(await spots(householdId)).toEqual([
+      `${LEFLAIVE} @ Wine fridge 1:1`,
+      `${TEMPIER} @ Wine fridge 3:4`,
+    ]);
+    expect(await bottleCount(householdId)).toBe(2);
   });
 });
 
