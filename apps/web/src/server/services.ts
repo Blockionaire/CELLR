@@ -10,6 +10,7 @@ import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
 import { DomainError, hasSommelierPart, type ProfileLanguage } from "@cellr/domain";
+import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
@@ -71,6 +72,7 @@ import {
 } from "@/server/env";
 import {
   completeScanSession,
+  itemsOfScanSession,
   noteScanSession,
   recordScanSession,
   scanPlanOf,
@@ -173,6 +175,7 @@ export function servicesFor(ctx: RequestContext) {
       startScanSession,
       noteScanSession,
       recordScanSession,
+      itemsOfScanSession,
       completeScanSession,
     }),
     gate: getScanGate(),
@@ -276,6 +279,12 @@ export function servicesFor(ctx: RequestContext) {
     cellar,
     images,
     scanSessions,
+    // Which adds of a batch already went through (asked when a batch is picked up again): reads only, as this person.
+    addLookup: createAddLookup({
+      keys: createKnownAddKeys(ctx.db),
+      repo: cellars,
+      householdId: async () => (await household()).id,
+    }),
     scans: createScanService({
       images,
       recall: scanRepo.recall,

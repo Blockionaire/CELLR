@@ -7,7 +7,7 @@ import type { ContributionState } from "@cellr/domain";
 import { contributionKey, PhotoPicker, type PickedPhoto } from "@/features/cellar/bottle-photo";
 import en from "../../../messages/en.json";
 import nl from "../../../messages/nl.json";
-import { ScanPhotoInvite } from "./photo-invite";
+import { arrivedOutcome, ScanPhotoInvite } from "./photo-invite";
 
 /**
  * The invitation and the picker as they are first drawn (no browser: nothing is clicked here; the flow itself is in
@@ -65,6 +65,25 @@ describe("when the invitation is there", () => {
     expect(html).toContain("Maybe later");
     // a new wine has no status yet: no points are promised
     expect(html).not.toContain("points");
+  });
+
+  it("says before anything is tapped that it is optional, and that the front is enough", () => {
+    const html = draw(<ScanPhotoInvite {...invite()} />);
+    expect(html).toContain("Optional");
+    expect(html).toContain('data-testid="scan-photo-places"');
+    expect(html).toContain("The front is enough.");
+    // the way out is a real button beside the way in: one tap, no sheet
+    const card = html.slice(0, html.indexOf("<dialog"));
+    expect(card.match(/<button/g)).toHaveLength(2);
+    const dutch = draw(<ScanPhotoInvite {...invite()} />, { locale: "nl" });
+    expect(dutch).toContain("Mag, hoeft niet");
+    expect(dutch).toContain("De voorkant is genoeg.");
+  });
+
+  it("once photos are kept, the card shows them instead of the explanation", () => {
+    const html = draw(<ScanPhotoInvite {...invite({ kept: [photo("a", "front")] })} />);
+    expect(html).not.toContain("Optional");
+    expect(html).not.toContain('data-testid="scan-photo-places"');
   });
 
   it("is there for a wine of theirs that still needs photos, with the reward still to be earned", () => {
@@ -130,6 +149,14 @@ describe("the compact invitation", () => {
     expect(row.match(/<button/g)).toHaveLength(2);
   });
 
+  it("shows the reward still to be earned, and none for a new wine", () => {
+    const known = draw(<ScanPhotoInvite {...invite({ wine: { id: WINE } })} variant="compact" />, {
+      status: "eligible",
+    });
+    expect(known).toContain("+10 points");
+    expect(draw(<ScanPhotoInvite {...invite()} variant="compact" />)).not.toContain("points");
+  });
+
   it("says what is kept, and lets it be changed or not sent", () => {
     const html = draw(
       <ScanPhotoInvite {...invite({ kept: [photo("a", "front")] })} variant="compact" />,
@@ -170,10 +197,17 @@ describe("the three places of the picker", () => {
     expect(html).toContain('aria-label="Extra view: add the front first"');
     expect(html).toContain("Take or choose the front photo");
     expect(html).toContain("One photo of the front is enough.");
-    // one input for pictures, without `capture`: the phone offers the camera and the library
+    // ONE input for pictures, without `capture` as it stands (existing flows and tests find it as before); it is
+    // opened by two plain actions, and "Take a photo" sets `capture` only for that one opening
     expect(html.match(/type="file"/g)).toHaveLength(1);
     expect(html).toContain('accept="image/*"');
     expect(html).not.toContain("capture=");
+    expect(html).toContain('data-testid="bottle-photo-camera"');
+    expect(html).toContain("Take a photo");
+    expect(html).toContain('data-testid="bottle-photo-library"');
+    expect(html).toContain("Choose from library");
+    // the input is not a tab stop of its own: the two buttons are
+    expect(html).toMatch(/<input[^>]*tabindex="-1"[^>]*aria-hidden="true"/i);
     // the live region is there before anything is said in it
     expect(html).toContain('role="status"');
   });
@@ -210,5 +244,47 @@ describe("the three places of the picker", () => {
     expect(html).toContain('alt="Je flesfoto: Voorkant"');
     expect(html).toContain('aria-label="Achterkant: nog geen foto"');
     expect(html).toContain("Maak of kies de foto van de achterkant");
+    expect(html).toContain("Maak een foto");
+    expect(html).toContain("Kies uit je foto&#x27;s");
+  });
+});
+
+describe("what a send ended in, from what the server says now", () => {
+  const state = (status: ContributionState["status"], mine?: ContributionState["mine"]) =>
+    ({ wineId: WINE, status, points: 10, ...(mine ? { mine } : {}) }) satisfies ContributionState;
+  const mine = { id: "0d2f6a1e-1b2c-4d3e-8f4a-5b6c7d8e9f0a", sentAt: "2026-12-02T10:00:00Z" };
+
+  it("a try again after an upload that did arrive says SENT, with what that contribution earned", () => {
+    expect(
+      arrivedOutcome(state("submitted", { ...mine, points: 10, withdrawable: true }), true),
+    ).toEqual({ state: "sent", result: { id: mine.id, points: 10, total: null } });
+  });
+
+  it("...and claims no points when that contribution earned none, whatever the ledger holds for the wine", () => {
+    expect(
+      arrivedOutcome(state("submitted", { ...mine, points: 0, withdrawable: true }), true),
+    ).toEqual({ state: "sent", result: { id: mine.id, points: 0, total: null } });
+  });
+
+  it("...and none when the server cannot say which contribution it was (before its database step)", () => {
+    expect(arrivedOutcome(state("submitted"), true)).toEqual({
+      state: "sent",
+      result: { id: "", points: 0, total: null },
+    });
+  });
+
+  it("photos that were there before this page ever tried are simply not needed", () => {
+    expect(arrivedOutcome(state("submitted"), false)).toEqual({ state: "not_needed" });
+  });
+
+  it("a published picture needs nothing, tried or not", () => {
+    expect(arrivedOutcome(state("published"), true)).toEqual({ state: "not_needed" });
+    expect(arrivedOutcome(state("published"), false)).toEqual({ state: "not_needed" });
+  });
+
+  it("anything else is not decided here: the photos are to be sent", () => {
+    expect(arrivedOutcome(state("eligible"), true)).toBeNull();
+    expect(arrivedOutcome(state("rejected"), true)).toBeNull();
+    expect(arrivedOutcome(null, true)).toBeNull();
   });
 });

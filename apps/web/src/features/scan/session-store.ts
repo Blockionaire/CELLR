@@ -9,6 +9,11 @@ import type { QueueSnapshot } from "./queue";
  *   a photo that still has to be read, by scope and item). A photo is deleted as soon as its item has an answer
  *   or left the batch; a read photo is shown from the server by its id.
  * - A batch nobody touched for `RETENTION_MS` is deleted when it is found, not resumed.
+ * - ONE TAB WRITES. The same batch can be open in two tabs; if both wrote, the last one would silently win. So a
+ *   scope has one writer at a time (`openWriterLock`, at the foot of this file), and as a second line every stored
+ *   record carries a revision (`rev`) and the tab that wrote it: `save` and `clear` are refused, in the same
+ *   transaction that would write, when the stored revision is newer than the one the caller last saw. A refusal is
+ *   answered, never thrown and never a quiet overwrite.
  * - NOTHING HERE THROWS OR REJECTS. Private browsing, a full disk, a blocked upgrade, a browser without IndexedDB:
  *   the store is then `available: false`, every call resolves to "nothing", and the scanner works as before, only
  *   not resumable.
@@ -30,6 +35,13 @@ export interface SessionRecord {
   v: 1;
   /** `<userId>:<householdId>` */
   scope: string;
+  /**
+   * How often this batch was written: one more with every save. A save that was made from an older revision than
+   * the stored one is refused (another tab wrote in between).
+   */
+  rev: number;
+  /** The tab that wrote this revision (a random id per open scanner), for telling "mine" from "another tab's". */
+  tabId: string | null;
   /** The server's bulk session this batch belongs to, once there is one. */
   serverSessionId: string | null;
   startedAt: number;
@@ -48,20 +60,47 @@ interface PhotoRecord {
   savedAt: number;
 }
 
+/** A batch about to be written: the store gives it its revision. */
+export type SessionDraft = Omit<SessionRecord, "rev" | "tabId">;
+
+/** Who writes, and from which revision: the one this tab last loaded or saved (0: none was stored). */
+export interface WriteBase {
+  base: number;
+  tabId: string;
+}
+
+export type SaveResult =
+  /** Written, as revision `rev`. */
+  | { ok: true; rev: number }
+  /**
+   * `stale`: NOT written. The stored batch is at `rev`, newer than the caller's base: another tab wrote it.
+   * `failed`: not written because the device could not (quota, private mode); this batch cannot be resumed.
+   */
+  | { ok: false; reason: "stale"; rev: number }
+  | { ok: false; reason: "failed" };
+
 export interface SessionStore {
   /** False: nothing is kept on this device, and every call below does nothing. */
   readonly available: boolean;
   /** The batch of this scope, unless there is none or it is too old (then it is deleted, photos and all). */
   load(): Promise<SessionRecord | null>;
+  /** The same, for a tab that only looks: nothing is deleted, whatever is found. */
+  peek(): Promise<SessionRecord | null>;
   /** The photos kept for this scope, by item id. */
   loadBlobs(): Promise<Map<string, File>>;
-  /** True when it was written. */
-  save(record: SessionRecord): Promise<boolean>;
+  /**
+   * Writes the batch as the next revision, unless the stored one is newer than `by.base` (then nothing is written
+   * and the answer says `stale`). Check and write are one transaction, so two tabs cannot both pass.
+   */
+  save(record: SessionDraft, by: WriteBase): Promise<SaveResult>;
   /** True when it was written; false means only that this photo cannot be resumed. */
   putBlob(itemId: string, file: File): Promise<boolean>;
   deleteBlob(itemId: string): Promise<void>;
-  /** Removes the batch of this scope and all its photos. */
-  clear(): Promise<void>;
+  /**
+   * Removes the batch of this scope and all its photos. With `base`: only when the stored batch is not newer than
+   * that revision (false, and nothing removed, when it is).
+   */
+  clear(base?: number): Promise<boolean>;
 }
 
 export interface StoreOptions {
@@ -69,6 +108,12 @@ export interface StoreOptions {
   idb?: IDBFactory | null | undefined;
   now?: () => number;
 }
+
+/** A stored revision; a batch written before revisions existed counts as 0. */
+const revOf = (value: unknown): number => {
+  const rev = (value as { rev?: unknown } | null | undefined)?.rev;
+  return typeof rev === "number" && Number.isInteger(rev) && rev > 0 ? rev : 0;
+};
 
 const request = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -130,6 +175,8 @@ function openDb(idb: IDBFactory | null | undefined): Promise<IDBDatabase | null>
   });
 }
 
+/** Where a writer lease is kept in `sessions`: a scope never contains a slash, so it is never a batch's key. */
+const LEASE_PREFIX = "lock/";
 const photoKey = (scope: string, itemId: string) => `${scope}/${itemId}`;
 const photoPrefix = (scope: string) => `${scope}/`;
 
@@ -162,6 +209,13 @@ async function deletePhotos(photos: IDBObjectStore, keep: (key: string) => boole
   );
 }
 
+/** The record as this version reads it: one written before revisions existed is revision 0, by nobody. */
+const withRev = (r: SessionRecord): SessionRecord => ({
+  ...r,
+  rev: revOf(r),
+  tabId: typeof r.tabId === "string" ? r.tabId : null,
+});
+
 const isRecord = (v: unknown, scope: string): v is SessionRecord => {
   if (typeof v !== "object" || v === null) return false;
   const r = v as Partial<SessionRecord>;
@@ -192,11 +246,12 @@ const asFile = (p: PhotoRecord): File | null => {
 const unavailable: SessionStore = {
   available: false,
   load: async () => null,
+  peek: async () => null,
   loadBlobs: async () => new Map(),
-  save: async () => false,
+  save: async () => ({ ok: false, reason: "failed" }),
   putBlob: async () => false,
   deleteBlob: async () => undefined,
-  clear: async () => undefined,
+  clear: async () => false,
 };
 
 /** The store of one scope. Always resolves; `available` says whether anything is really kept. */
@@ -218,11 +273,17 @@ export async function openSessionStore(
       transact(db, "readwrite", null, async (sessions, photos) => {
         const found: unknown = await request(sessions.get(scope));
         if (found === undefined) return null;
-        if (isRecord(found, scope) && !expired(found.updatedAt, now())) return found;
+        if (isRecord(found, scope) && !expired(found.updatedAt, now())) return withRev(found);
         // too old, or not a record this version wrote: gone, with its photos
         await request(sessions.delete(scope));
         await deletePhotos(photos, (k) => !k.startsWith(prefix));
         return null;
+      }),
+
+    peek: () =>
+      transact(db, "readonly", null, async (sessions) => {
+        const found: unknown = await request(sessions.get(scope));
+        return isRecord(found, scope) && !expired(found.updatedAt, now()) ? withRev(found) : null;
       }),
 
     loadBlobs: () =>
@@ -241,13 +302,24 @@ export async function openSessionStore(
         return blobs;
       }),
 
-    save: (record) =>
+    save: (record, by) =>
       record.scope !== scope
-        ? Promise.resolve(false)
-        : transact(db, "readwrite", false, async (sessions) => {
-            await request(sessions.put(record, scope));
-            return true;
-          }),
+        ? Promise.resolve<SaveResult>({ ok: false, reason: "failed" })
+        : transact<SaveResult>(
+            db,
+            "readwrite",
+            { ok: false, reason: "failed" },
+            async (sessions) => {
+              // Compare and write in one transaction: IndexedDB runs the write transactions of every tab one after
+              // the other, so of two tabs saving from the same revision only the first is written.
+              const stored = revOf(await request(sessions.get(scope)));
+              if (stored > by.base) return { ok: false, reason: "stale", rev: stored };
+              const rev = Math.max(stored, by.base) + 1;
+              const next: SessionRecord = { ...record, rev, tabId: by.tabId };
+              await request(sessions.put(next, scope));
+              return { ok: true, rev };
+            },
+          ),
 
     putBlob: (itemId, file) =>
       transact(db, "readwrite", false, async (_sessions, photos) => {
@@ -268,10 +340,12 @@ export async function openSessionStore(
         await request(photos.delete(photoKey(scope, itemId)));
       }),
 
-    clear: () =>
-      transact(db, "readwrite", undefined, async (sessions, photos) => {
+    clear: (base) =>
+      transact(db, "readwrite", false, async (sessions, photos) => {
+        if (base !== undefined && revOf(await request(sessions.get(scope))) > base) return false;
         await request(sessions.delete(scope));
         await deletePhotos(photos, (k) => !k.startsWith(prefix));
+        return true;
       }),
   };
 }
@@ -306,7 +380,8 @@ export async function purgeExpired(options: StoreOptions = {}): Promise<number> 
       if (owned || !expired(photo?.savedAt, now)) continue;
       await request(photos.delete(key));
     }
-    return gone.length;
+    // an abandoned writer lease (`lock/<scope>`, see `openWriterLock`) goes the same way, and is not a batch
+    return gone.filter((key) => !key.startsWith(LEASE_PREFIX)).length;
   });
   try {
     db.close();
@@ -325,4 +400,255 @@ export async function deleteAllSessions(options: StoreOptions = {}): Promise<voi
   try {
     db.close();
   } catch {}
+}
+
+// ---- One writer per batch ------------------------------------------------------------------------------------
+
+/**
+ * WHO MAY WRITE THE BATCH OF A SCOPE. One tab at a time; the others only look (use-series.ts shows them the stored
+ * batch and offers to take over).
+ *
+ * - With the Web Locks API (`navigator.locks`) the browser itself keeps the lock: one tab holds it, and it is
+ *   released the moment that tab is closed, crashes or is discarded. There is no stale lock to clean up, and
+ *   nothing to keep alive.
+ * - WITHOUT Web Locks (older browsers), a LEASE in IndexedDB stands in: a small record `lock/<scope>` naming the
+ *   tab and when its claim ends, renewed by a heartbeat. Taking it is one IndexedDB transaction, so two tabs can
+ *   never both take a free lease. What remains is the lease's nature: a writer whose timers were stopped for longer
+ *   than the lease (a frozen background tab, a sleeping device) loses it to another tab without knowing, until its
+ *   next heartbeat or save. In that gap its photos may be written beside the new writer's; its RECORD cannot be:
+ *   `save` refuses the older revision. A writer that is closed leaves its lease behind for at most `LEASE_MS`.
+ * - Without IndexedDB nothing is kept, so there is nothing to guard: the lock is simply held.
+ *
+ * `acquire("try")` answers at once; `acquire("wait")` resolves true when the lock comes free (false when `release`
+ * was called first); `acquire("steal")` takes it from whoever holds it (the holder is told through `onLost`). A
+ * stolen lock is only safe together with the revision check: the tab it was taken from may still be mid-write.
+ */
+export interface WriterLock {
+  readonly kind: "web-locks" | "lease" | "none";
+  acquire(how: "try" | "wait" | "steal"): Promise<boolean>;
+  /** Lets go of the lock and of any wait for it. */
+  release(): Promise<void>;
+  held(): boolean;
+  /** Called when the lock was held and was taken away (stolen, or the lease was lost). Not after `release`. */
+  onLost(fn: () => void): void;
+}
+
+/** How long a lease is good for without a heartbeat, and how often it is renewed (and a waiting tab looks). */
+export const LEASE_MS = 12_000;
+export const LEASE_BEAT_MS = 3_000;
+
+/** The part of the Web Locks API that is used; `navigator.locks` in a browser, a stand-in in tests. */
+export interface LockManagerLike {
+  request(
+    name: string,
+    options: { mode?: "exclusive"; ifAvailable?: boolean; steal?: boolean; signal?: AbortSignal },
+    callback: (lock: unknown) => Promise<void> | void,
+  ): Promise<unknown>;
+}
+
+export interface LockOptions extends StoreOptions {
+  /** A random id of this tab's scanner. */
+  tabId: string;
+  /** The Web Locks to use: the browser's by default; null to use the lease (also what tests of the lease pass). */
+  locks?: LockManagerLike | null | undefined;
+  leaseMs?: number;
+  beatMs?: number;
+}
+
+export const lockName = (scope: string) => `cellr-scan:${scope}`;
+const leaseKey = (scope: string) => `${LEASE_PREFIX}${scope}`;
+
+interface Lease {
+  lock: true;
+  tabId: string;
+  expires: number;
+  /** So `purgeExpired` treats an abandoned lease like any other old record. */
+  updatedAt: number;
+}
+const isLease = (v: unknown): v is Lease =>
+  typeof v === "object" &&
+  v !== null &&
+  (v as Lease).lock === true &&
+  typeof (v as Lease).tabId === "string" &&
+  typeof (v as Lease).expires === "number";
+
+function browserLocks(): LockManagerLike | null {
+  try {
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    return locks && typeof locks.request === "function"
+      ? (locks as unknown as LockManagerLike)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const alwaysHeld: WriterLock = {
+  kind: "none",
+  acquire: async () => true,
+  release: async () => undefined,
+  held: () => true,
+  onLost: () => undefined,
+};
+
+function webLock(locks: LockManagerLike, name: string): WriterLock {
+  type Grant = { letGo: () => void };
+  /** The grant this tab holds now: letting go of it is resolving the promise the browser waits for. */
+  let holding: Grant | null = null;
+  let waiting: AbortController | null = null;
+  let lost: () => void = () => undefined;
+
+  const ask = (options: Parameters<LockManagerLike["request"]>[1]) =>
+    new Promise<boolean>((resolve) => {
+      const mine: { grant: Grant | null } = { grant: null };
+      const asked = locks.request(name, options, (lock) => {
+        if (!lock) return resolve(false); // `ifAvailable`, and it was not
+        return new Promise<void>((letGo) => {
+          mine.grant = { letGo };
+          holding = mine.grant;
+          resolve(true);
+        });
+      });
+      asked.then(
+        () => undefined,
+        () => {
+          // Rejected: the wait was called off, or (once granted) another tab stole the lock.
+          if (!mine.grant) return resolve(false);
+          if (holding !== mine.grant) return; // let go by this tab itself, or replaced by a newer grant
+          holding = null;
+          lost();
+        },
+      );
+    });
+
+  return {
+    kind: "web-locks",
+    held: () => holding !== null,
+    onLost: (fn) => {
+      lost = fn;
+    },
+    async acquire(how) {
+      if (holding) return true;
+      try {
+        if (how === "try") return await ask({ mode: "exclusive", ifAvailable: true });
+        // A wait left standing would be granted after a stolen lock is let go again: called off first.
+        waiting?.abort();
+        waiting = null;
+        if (how === "steal") return await ask({ mode: "exclusive", steal: true });
+        const mine = new AbortController();
+        waiting = mine;
+        const got = await ask({ mode: "exclusive", signal: mine.signal });
+        if (waiting === mine) waiting = null;
+        return got;
+      } catch {
+        return false;
+      }
+    },
+    async release() {
+      waiting?.abort();
+      waiting = null;
+      const mine = holding;
+      holding = null;
+      mine?.letGo();
+    },
+  };
+}
+
+function leaseLock(db: IDBDatabase, scope: string, options: LockOptions): WriterLock {
+  const now = options.now ?? Date.now;
+  const leaseMs = options.leaseMs ?? LEASE_MS;
+  const beatMs = options.beatMs ?? LEASE_BEAT_MS;
+  const key = leaseKey(scope);
+  const { tabId } = options;
+  let held = false;
+  let beat: ReturnType<typeof setInterval> | null = null;
+  let poll: ReturnType<typeof setInterval> | null = null;
+  let stopWaiting: ((got: boolean) => void) | null = null;
+  let lost: () => void = () => undefined;
+
+  const mine = (): Lease => ({ lock: true, tabId, expires: now() + leaseMs, updatedAt: now() });
+  /** Takes the lease when it is free, expired or this tab's own (or, forced, whoever has it): one transaction. */
+  const take = (force: boolean) =>
+    transact(db, "readwrite", false, async (sessions) => {
+      const found: unknown = await request(sessions.get(key));
+      if (!force && isLease(found) && found.tabId !== tabId && found.expires > now()) return false;
+      await request(sessions.put(mine(), key));
+      return true;
+    });
+  /** Renews the lease if it is still this tab's; false when another tab has it now. */
+  const renew = () =>
+    transact<boolean | null>(db, "readwrite", null, async (sessions) => {
+      const found: unknown = await request(sessions.get(key));
+      if (isLease(found) && found.tabId !== tabId) return false;
+      await request(sessions.put(mine(), key));
+      return true;
+    });
+  const stopBeat = () => {
+    if (beat !== null) clearInterval(beat);
+    beat = null;
+  };
+  const stopPoll = (got: boolean) => {
+    if (poll !== null) clearInterval(poll);
+    poll = null;
+    const done = stopWaiting;
+    stopWaiting = null;
+    done?.(got);
+  };
+  const hold = () => {
+    held = true;
+    stopBeat();
+    beat = setInterval(() => {
+      void renew().then((still) => {
+        // null: the device could not answer; the lease is tried again at the next beat
+        if (still !== false || !held) return;
+        held = false;
+        stopBeat();
+        lost();
+      });
+    }, beatMs);
+    return true;
+  };
+
+  return {
+    kind: "lease",
+    held: () => held,
+    onLost: (fn) => {
+      lost = fn;
+    },
+    async acquire(how) {
+      if (held) return true;
+      stopPoll(false);
+      if (how !== "wait") return (await take(how === "steal")) ? hold() : false;
+      if (await take(false)) return hold();
+      return new Promise<boolean>((resolve) => {
+        stopWaiting = resolve;
+        poll = setInterval(() => {
+          void take(false).then((got) => {
+            if (!got || stopWaiting !== resolve) return;
+            hold();
+            stopPoll(true);
+          });
+        }, beatMs);
+      });
+    },
+    async release() {
+      stopPoll(false);
+      stopBeat();
+      if (!held) return;
+      held = false;
+      await transact(db, "readwrite", undefined, async (sessions) => {
+        const found: unknown = await request(sessions.get(key));
+        if (isLease(found) && found.tabId === tabId) await request(sessions.delete(key));
+      });
+    },
+  };
+}
+
+/** The writer lock of one scope. Always resolves; see `WriterLock` for what each kind promises. */
+export async function openWriterLock(scope: string, options: LockOptions): Promise<WriterLock> {
+  if (!scope || scope.includes("/")) return alwaysHeld;
+  const locks = options.locks === undefined ? browserLocks() : options.locks;
+  if (locks) return webLock(locks, lockName(scope));
+  const db = await openDb(options.idb === undefined ? browserIdb() : options.idb);
+  return db ? leaseLock(db, scope, options) : alwaysHeld;
 }

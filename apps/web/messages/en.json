@@ -2256,6 +2256,24 @@
     "againBody": "Your earlier photos couldn't be used for this wine's picture. New ones are welcome.",
     "againNoPoints": "You already earned your points for this wine, so new photos don't add more.",
     "alreadySent": "You already sent photos of this wine. Thank you!",
+    "takePhoto": "Take a photo",
+    "chooseLibrary": "Choose from library",
+    "refusal": {
+      "duplicate": "That is the same photo twice. Choose a different one for each place.",
+      "rejectedBefore": "You sent exactly this photo of this wine before, and we couldn't use it then. A new photo is very welcome.",
+      "notWithdrawable": "These photos can't be withdrawn any more: they were already used for this wine's picture, or nothing is waiting.",
+      "pointsUnclear": "These photos can't be withdrawn here, because the points they earned can't be taken back automatically. Write to us and we'll remove them for you.",
+      "withdrawUnavailable": "Withdrawing photos isn't available yet. Write to us and we'll remove them for you."
+    },
+    "withdraw": "Withdraw my photos",
+    "withdrawTitle": "Withdraw your photos?",
+    "withdrawBody": "Your bottle photos of this wine are deleted, and CELLR no longer uses them.",
+    "withdrawPoints": "The {points} points you earned for them go back too. New photos can earn them again.",
+    "withdrawKeeps": "A bottle picture CELLR has already published is a separate thing and stays. You can send new photos whenever you like.",
+    "withdrawConfirm": "Withdraw and delete",
+    "withdrawCancel": "Keep my photos",
+    "withdrawn": "Your photos are withdrawn and deleted.",
+    "withdrawnPoints": "{points} points were taken off your total.",
     "inviteEyebrow": "Help picture your cellar",
     "inviteBody": "1 to 3 photos of the whole bottle help CELLR make a 2D picture of {wine}, for your cellar and everyone who has it.",
     "inviteCta": "Add bottle photos",
@@ -2964,7 +2982,9 @@
     "failed": "Your bottle photos weren’t sent. The bottle is added.",
     "retry": "Try again",
     "retryFor": "Bottle photos for {wine} weren’t sent.",
-    "dismiss": "Never mind"
+    "dismiss": "Never mind",
+    "eyebrow": "Optional",
+    "places": "The front is enough. A photo of the back and an extra view are welcome."
   },
   "quickAdd": {
     "add": "Add bottle",
@@ -3101,5 +3121,40 @@
     "sessionEnded": "This batch has ended. Start a new one to go on.",
     "batchFull": "A batch takes {limit} photos. Finish this one, then start the next.",
     "tooManyReadings": "This photo has been read {limit} times. Fill the wine in yourself, or take a new photo."
+  },
+  "bulkProfiles": {
+    "title": "Wine profiles",
+    "list": "Profile per wine",
+    "wine": "{wine} {year}",
+    "checking": "Looking up what is already known…",
+    "writing": "Writing profiles: {available} of {total} ready.",
+    "allReady": "{count, plural, one {This wine has its profile.} other {All # wines have their profile.}}",
+    "summary": "{available} of {total} wines have a profile.",
+    "ask": "{count, plural, one {# wine has no profile yet.} other {# wines have no profile yet.}} Having one written is an AI request that counts toward your hourly limit.",
+    "write": "{count, plural, one {Write # profile} other {Write # profiles}}",
+    "notNow": "Not now",
+    "stop": "Stop",
+    "retry": "Try again",
+    "later": "You can always have a profile written later, on the wine's page.",
+    "elsewhere": "These profiles are being written in another tab.",
+    "halt": {
+      "limit": "Your hourly limit for profiles is reached. The rest can be written later.",
+      "unavailable": "The AI isn't answering right now. Nothing is lost: try again in a while.",
+      "offline": "No connection. This goes on when you're back online.",
+      "aiOff": "Wine profiles aren't switched on here yet.",
+      "error": "Something went wrong. Nothing is lost: try again in a while."
+    },
+    "state": {
+      "available": "Profile ready",
+      "pending": "Waiting",
+      "working": "Writing…",
+      "skipped": "Later",
+      "failed": {
+        "limit": "Limit reached",
+        "unavailable": "No answer",
+        "offline": "No connection",
+        "error": "Didn't work"
+      }
+    }
   }
 }

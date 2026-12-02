@@ -23,6 +23,7 @@ async function call(
     | "scan_session_start"
     | "scan_session_note"
     | "scan_session_record"
+    | "scan_session_items"
     | "scan_session_complete",
   args: Record<string, unknown>,
 ): Raw {
@@ -67,13 +68,32 @@ export const noteScanSession = (ref: SessionRef, item: string): Raw =>
     p_item: item,
   });
 
-export const recordScanSession = (ref: SessionRef, item: string, kind: string): Raw =>
+/**
+ * Settles a reading and, in the same database transaction, keeps its answer with the photo (`answer`: the stored
+ * photo's id and what the scan answered), so the device can ask for it again instead of paying for a second reading.
+ */
+export const recordScanSession = (
+  ref: SessionRef,
+  item: string,
+  kind: string,
+  answer: { imageId: string; result: unknown } | null = null,
+): Raw =>
   call("scan_session_record", {
     p_session: ref.sessionId,
     p_household: ref.householdId,
     p_user: ref.userId,
     p_item: item,
     p_kind: kind,
+    p_image: answer?.imageId ?? null,
+    p_result: answer?.result ?? null,
+  });
+
+/** The photos of a batch and the answer kept for each, for the person who started it. Reads only. */
+export const itemsOfScanSession = (ref: SessionRef): Raw =>
+  call("scan_session_items", {
+    p_session: ref.sessionId,
+    p_household: ref.householdId,
+    p_user: ref.userId,
   });
 
 export const completeScanSession = (ref: SessionRef, summary: Record<string, number>): Raw =>

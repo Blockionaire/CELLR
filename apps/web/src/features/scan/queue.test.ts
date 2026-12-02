@@ -8,10 +8,12 @@ import {
 import {
   AT_ONCE,
   BATCH_LIMIT,
+  bottlesOf,
   bucketOf,
   canApproveInline,
   canReadAgain,
   keepsPhoto,
+  mergedBottlesOf,
   needsAttention,
   overview,
   parseSnapshot,
@@ -498,40 +500,87 @@ describe("quantities and merging", () => {
     expect(q.items[0]!.quantity).toBe(MAX_BOTTLES_PER_ADD);
   });
 
-  it("merging moves the bottles to the other photo; taking it apart gives them back", async () => {
+  it("merging changes no quantity: the row counts its own bottles and the merged photo's", async () => {
     const { q, revoke } = await read([found(), found(), found()]);
     const [a, b, c] = q.items;
     q.setQuantity(a!.id, 2);
     q.setQuantity(b!.id, 3);
     q.approve(a!.id);
     expect(q.merge(b!.id, a!.id)).toBe(true);
-    expect(q.items[0]).toMatchObject({ status: "ready", quantity: 5, reviewed: true });
+    expect(q.items[0]).toMatchObject({ status: "ready", quantity: 2, reviewed: true });
     expect(q.items[1]).toMatchObject({ status: "merged", mergedInto: 1, quantity: 3, file: null });
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(5);
+    expect(mergedBottlesOf(q.items, q.items[0]!)).toBe(3);
+    expect(bottlesOf(q.items, q.items[1]!)).toBe(3);
     expect(bucketOf(q.items[1]!)).toBe("skipped");
     expect(photosOf(q.items, q.items[0]!)).toBe(2);
     // A merged photo is passed over when looking for "the same wine earlier".
-    q.skip(a!.id);
-    expect(sameWine(q.items, c!)).toBeNull();
-    expect(sameWineAs(q.items, c!)).toBeNull();
+    expect(sameWine(q.items, c!)).toMatchObject({ n: 1 });
+    q.setQuantity(c!.id, 4);
+    q.merge(c!.id, a!.id);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(9);
     expect(revoke).toHaveBeenCalledTimes(3);
   });
 
-  it("taking a merge apart subtracts again, and never below one bottle", async () => {
+  it("taking a merge apart gives back exactly its bottles, whatever was changed in between", async () => {
+    // The defect this model replaces: the merge added the photo's bottles to the other one's quantity, and taking
+    // it apart subtracted them again "but never below one". Lowering the total in between made a bottle appear.
     const { q } = await read([found(), found(), found()]);
     const [a, b, c] = q.items;
     q.setQuantity(b!.id, 4);
     q.merge(b!.id, a!.id);
     q.merge(c!.id, a!.id);
-    expect(q.items[0]!.quantity).toBe(6);
+    const all = () => q.items.filter((i) => i.status === "ready");
+    const sum = () => all().reduce((n, i) => n + bottlesOf(q.items, i), 0);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(6);
     expect(photosOf(q.items, q.items[0]!)).toBe(3);
+    // Raised by hand to 9 in all: 4 own, and the 5 of the two merged photos.
+    expect(q.setBottles(a!.id, 9)).toBe(true);
+    expect(q.items[0]!.quantity).toBe(4);
+    expect(sum()).toBe(9);
     expect(q.unmerge(b!.id)).toBe(true);
-    expect(q.items[0]!.quantity).toBe(2);
     expect(q.items[1]).toMatchObject({ status: "ready", mergedInto: null, quantity: 4 });
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(5);
+    expect(sum()).toBe(9);
     expect(q.unmerge(b!.id)).toBe(false);
-    // The person lowered the total meanwhile: the other photo keeps at least one bottle.
-    q.setQuantity(a!.id, 1);
+    // Lowered by hand as far as it goes: one of its own, and photo 3's one.
+    expect(q.setBottles(a!.id, 2)).toBe(true);
+    expect(q.setBottles(a!.id, 1)).toBe(false); // that bottle is photo 3's: take it apart instead
+    expect(sum()).toBe(6);
     expect(q.unmerge(c!.id)).toBe(true);
-    expect(q.items[0]!.quantity).toBe(1);
+    expect(q.items.map((i) => [i.status, i.quantity])).toEqual([
+      ["ready", 1],
+      ["ready", 4],
+      ["ready", 1],
+    ]);
+    expect(sum()).toBe(6);
+  });
+
+  it("the row's stepper sets the total; only the photo's own bottles change, within one add", async () => {
+    const { q } = await read([found(), found(), found()]);
+    const [a, b, c] = q.items;
+    q.setQuantity(b!.id, 10);
+    q.merge(b!.id, a!.id);
+    expect(q.setBottles(a!.id, 10)).toBe(false); // would leave photo 1 without a bottle of its own
+    expect(q.setBottles(a!.id, 11)).toBe(true);
+    expect(q.setBottles(a!.id, MAX_BOTTLES_PER_ADD + 1)).toBe(false);
+    expect(q.setBottles(a!.id, MAX_BOTTLES_PER_ADD)).toBe(true);
+    expect(q.items[0]!.quantity).toBe(MAX_BOTTLES_PER_ADD - 10);
+    expect(q.items[1]!.quantity).toBe(10);
+    // The photo's own quantity is bounded by what the row holds too, not by the maximum alone.
+    expect(q.setQuantity(a!.id, MAX_BOTTLES_PER_ADD - 9)).toBe(false);
+    expect(q.setQuantity(a!.id, 1)).toBe(true);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(11);
+    for (const bad of [0, -1, 1.5, Number.NaN]) expect(q.setBottles(a!.id, bad)).toBe(false);
+    expect(q.setBottles("nobody", 2)).toBe(false);
+    // Without merged photos the two are the same thing.
+    expect(q.setBottles(c!.id, 7)).toBe(true);
+    expect(q.items[2]!.quantity).toBe(7);
+    q.skip(c!.id);
+    expect(q.setBottles(c!.id, 2)).toBe(false);
+    q.finish(a!.id, "Added");
+    expect(q.setBottles(a!.id, 12)).toBe(false);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(11);
   });
 
   it("refuses to merge different wines, itself, added or unread photos, or more than one add holds", async () => {
@@ -553,47 +602,131 @@ describe("quantities and merging", () => {
     q.setQuantity(a!.id, MAX_BOTTLES_PER_ADD - 1);
     q.setQuantity(b!.id, 2);
     expect(q.merge(b!.id, a!.id)).toBe(false); // would be more than one add holds
-    expect(q.items[0]!.quantity).toBe(MAX_BOTTLES_PER_ADD - 1);
-    expect(q.items[1]).toMatchObject({ status: "ready", quantity: 2 });
+    expect(q.items[0]).toMatchObject({ status: "ready", quantity: MAX_BOTTLES_PER_ADD - 1 });
+    expect(q.items[1]).toMatchObject({ status: "ready", quantity: 2, mergedInto: null });
     q.setQuantity(b!.id, 1);
     expect(q.merge(b!.id, a!.id)).toBe(true); // exactly the most
-    expect(q.items[0]!.quantity).toBe(MAX_BOTTLES_PER_ADD);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(MAX_BOTTLES_PER_ADD);
+    expect(q.merge(d!.id, a!.id)).toBe(false); // the row is full
+    expect(q.setBottles(a!.id, MAX_BOTTLES_PER_ADD - 1)).toBe(true);
+    // A merged photo is frozen: not left out, removed, resized or approved on its own.
+    expect(q.skip(b!.id)).toBe(false);
+    q.remove(b!.id);
+    expect(q.setQuantity(b!.id, 1)).toBe(false);
+    expect(q.setQuantity(b!.id, 2)).toBe(false);
+    expect(q.setBottles(b!.id, 2)).toBe(false);
+    expect(q.approve(b!.id)).toBe(false);
+    expect(q.finish(b!.id, "Added", added())).toBe(false);
+    expect(q.items[1]).toMatchObject({ status: "merged", quantity: 1, added: null });
+    expect(q.items).toHaveLength(5);
     q.finish(a!.id, "Added");
     expect(q.merge(d!.id, a!.id)).toBe(false); // already added
     expect(q.unmerge(b!.id)).toBe(false); // its bottles are added with it
     expect(q.items[1]!.status).toBe("merged");
-    // A merged photo is not left out, removed or resized on its own.
-    expect(q.skip(b!.id)).toBe(false);
-    q.remove(b!.id);
-    expect(q.setQuantity(b!.id, 1)).toBe(false);
-    expect(q.items).toHaveLength(5);
   });
 
-  it("a photo merged into one that was left out or removed simply comes back", async () => {
+  it("the merged photos of a row that is left out come back as rows of their own, with their bottles", async () => {
     const { q } = await read([found(), found(), found()]);
     const [a, b, c] = q.items;
+    q.setQuantity(b!.id, 3);
+    q.setQuantity(c!.id, 2);
+    q.approve(b!.id);
     q.merge(b!.id, a!.id);
     q.merge(c!.id, a!.id);
-    q.skip(a!.id);
-    expect(q.unmerge(b!.id)).toBe(true);
-    expect(q.items[1]).toMatchObject({ status: "ready", quantity: 1 });
-    q.remove(a!.id);
-    expect(q.unmerge(c!.id)).toBe(true);
-    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready"]);
+    expect(q.skip(a!.id)).toBe(true);
+    // Before, they stayed "merged" into a photo that adds nothing: five bottles gone without a word.
+    expect(q.items.map((i) => [i.status, i.mergedInto, i.quantity, i.reviewed])).toEqual([
+      ["skipped", null, 1, false],
+      ["ready", null, 3, false],
+      ["ready", null, 2, false],
+    ]);
+    expect(q.unmerge(b!.id)).toBe(false);
   });
 
-  it("a merge of a merge is taken apart from the outside in", async () => {
+  it("the same when the row is removed, or read again", async () => {
+    const { q } = await read([found(), found()]);
+    const [a, b] = q.items;
+    q.setQuantity(b!.id, 5);
+    q.merge(b!.id, a!.id);
+    q.remove(a!.id);
+    expect(q.items.map((i) => [i.n, i.status, i.mergedInto, i.quantity])).toEqual([
+      [2, "ready", null, 5],
+    ]);
+    // A reading that can be asked again and was merged into (the label was read, the AI then failed): the new
+    // answer may be another wine, so what was merged into the old one stands alone again.
+    const again = () => ({ ...unread("ai-down"), facts: facts() });
+    const { q: q2, pending } = await read([again(), again()]);
+    const [x, y] = q2.items;
+    q2.setQuantity(y!.id, 2);
+    expect(q2.merge(y!.id, x!.id)).toBe(true);
+    expect(bottlesOf(q2.items, q2.items[0]!)).toBe(3);
+    expect(q2.retry(x!.id)).toBe(true);
+    expect(q2.items.map((i) => [i.status, i.mergedInto, i.quantity])).toEqual([
+      ["reading", null, 1],
+      ["ready", null, 2],
+    ]);
+    pending[2]!.reject(new Error("x"));
+    await flush();
+    expect(q2.items.map((i) => i.status)).toEqual(["failed", "ready"]);
+  });
+
+  it("a chain of merges: every link can be taken apart, and takes its own merged photos with it", async () => {
+    const { q } = await read([found(), found(), found()]);
+    const [a, b, c] = q.items;
+    q.setQuantity(a!.id, 2);
+    q.setQuantity(b!.id, 3);
+    q.setQuantity(c!.id, 4);
+    q.merge(c!.id, b!.id);
+    expect(bottlesOf(q.items, q.items[1]!)).toBe(7);
+    q.merge(b!.id, a!.id);
+    expect(q.items.map((i) => i.quantity)).toEqual([2, 3, 4]);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(9);
+    expect(photosOf(q.items, q.items[0]!)).toBe(3);
+    // The middle one: it comes back with the photo merged into it.
+    expect(q.unmerge(b!.id)).toBe(true);
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready", "merged"]);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(2);
+    expect(bottlesOf(q.items, q.items[1]!)).toBe(7);
+    q.merge(b!.id, a!.id);
+    // The innermost one, while the one it is merged into is itself merged.
+    expect(q.unmerge(c!.id)).toBe(true);
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "merged", "ready"]);
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(5);
+    expect(bottlesOf(q.items, q.items[2]!)).toBe(4);
+    expect(q.items.map((i) => i.quantity)).toEqual([2, 3, 4]);
+  });
+
+  it("a chain whose row is left out: its direct photos come back, each with what was merged into it", async () => {
+    const { q } = await read([found(), found(), found()]);
+    const [a, b, c] = q.items;
+    q.setQuantity(c!.id, 4);
+    q.merge(c!.id, b!.id);
+    q.merge(b!.id, a!.id);
+    q.skip(a!.id);
+    expect(q.items.map((i) => [i.status, i.mergedInto])).toEqual([
+      ["skipped", null],
+      ["ready", null],
+      ["merged", 2],
+    ]);
+    expect(bottlesOf(q.items, q.items[1]!)).toBe(5);
+  });
+
+  it("a chain whose row is added: nothing of it can be taken apart or added again", async () => {
     const { q } = await read([found(), found(), found()]);
     const [a, b, c] = q.items;
     q.merge(c!.id, b!.id);
     q.merge(b!.id, a!.id);
-    expect(q.items[0]!.quantity).toBe(3);
-    expect(photosOf(q.items, q.items[0]!)).toBe(3);
-    expect(q.unmerge(c!.id)).toBe(false); // photo 2 is itself merged
-    expect(q.unmerge(b!.id)).toBe(true);
-    expect(q.items.map((i) => i.quantity)).toEqual([1, 2, 1]);
-    expect(q.unmerge(c!.id)).toBe(true);
-    expect(q.items.map((i) => i.quantity)).toEqual([1, 1, 1]);
+    expect(q.finish(a!.id, "Added 3 bottles", added({ bottles: 3, photos: 3 }))).toBe(true);
+    expect(q.unmerge(b!.id)).toBe(false);
+    expect(q.unmerge(c!.id)).toBe(false); // also through photo 2: its bottles went in with photo 1
+    expect(q.finish(b!.id, "Added", added())).toBe(false);
+    expect(q.finish(c!.id, "Added", added())).toBe(false);
+    expect(q.items.map((i) => [i.status, i.added?.bottles ?? null])).toEqual([
+      ["done", 3],
+      ["merged", null],
+      ["merged", null],
+    ]);
+    expect(totals(q.items)).toMatchObject({ bottles: 3, photos: 3, wines: 1 });
   });
 
   it("says whether the earlier photo of the same wine is already added", async () => {
@@ -842,7 +975,7 @@ describe("snapshot and restore", () => {
       "paused",
       "held",
     ]);
-    expect(snap).toMatchObject({ v: 1, counter: 9, stopped: true });
+    expect(snap).toMatchObject({ v: 2, counter: 9, stopped: true });
     for (const item of snap.items) {
       expect(item).not.toHaveProperty("file");
       expect(item).not.toHaveProperty("preview");
@@ -871,9 +1004,10 @@ describe("snapshot and restore", () => {
     // What the person decided is all there.
     expect(restored.items[0]).toMatchObject({
       reviewed: true,
-      quantity: 3,
+      quantity: 2,
       addError: "No connection",
     });
+    expect(bottlesOf(restored.items, restored.items[0]!)).toBe(3);
     expect(restored.items[3]).toMatchObject({ status: "merged", mergedInto: 1 });
     expect(restored.items[2]!.added).toEqual(added());
     // Photos still to be read have their file and a fresh preview; read ones show the stored photo.
@@ -1028,8 +1162,10 @@ describe("snapshot and restore", () => {
       42,
       [],
       {},
-      { ...snap, v: 2 },
+      { ...snap, v: 3 },
+      { ...snap, v: 0 },
       { ...snap, v: "1" },
+      { ...snap, v: "2" },
       { ...snap, items: "none" },
       { ...snap, counter: -1 },
       { ...snap, counter: 2 }, // lower than a photo number in it
@@ -1058,6 +1194,176 @@ describe("snapshot and restore", () => {
       },
     );
     expect(ScanQueue.restore(hostile, new Map(), deps)).toBeNull();
+  });
+
+  /** A stored batch of read photos of one wine: `[n, status, quantity, mergedInto]` each. */
+  type Row = [number, "ready" | "merged" | "done" | "skipped", number, number | null];
+  const stored = (v: number, rows: Row[], over: Record<number, object> = {}) => ({
+    v,
+    counter: Math.max(...rows.map((r) => r[0])),
+    stopped: false,
+    items: rows.map(([n, status, quantity, mergedInto]) => ({
+      id: `item-${n}`,
+      n,
+      fingerprint: null,
+      status,
+      result: found(),
+      error: null,
+      outcome: status === "done" ? "Added" : null,
+      duplicateOf: null,
+      run: 1,
+      quantity,
+      reviewed: false,
+      mergedInto,
+      added: status === "done" ? added({ bottles: quantity }) : null,
+      addError: null,
+      addKey: `key-${n}`,
+      photoLost: false,
+      ...over[n],
+    })),
+  });
+  const rowsOf = (snap: QueueSnapshot | null) =>
+    snap!.items.map((i) => [i.n, i.status, i.quantity, i.mergedInto]);
+  const shown = (snap: QueueSnapshot | null) =>
+    snap!.items
+      .filter((i) => i.status === "ready")
+      .map((i) => [i.n, bottlesOf(snap!.items, i), i.reviewed]);
+
+  it("a batch stored by version 1 keeps its totals: the merged bottles are not counted twice", () => {
+    // Version 1 added a merged photo's bottles to the quantity of the photo it was merged into. Photo 1 said 2,
+    // photo 2 said 3 and was merged into it (1 stored as 5); photo 4 (1) was merged into 3 (1), which was then
+    // merged into 5 (4): 3 stored as 2, 5 as 6. Read as own bottles, that batch would add 8 + 9 instead of 5 + 6.
+    const snap = parseSnapshot(
+      stored(
+        1,
+        [
+          [1, "ready", 5, null],
+          [2, "merged", 3, 1],
+          [3, "merged", 2, 5],
+          [4, "merged", 1, 3],
+          [5, "ready", 6, null],
+        ],
+        { 1: { reviewed: true } },
+      ),
+    );
+    expect(snap!.v).toBe(2);
+    expect(rowsOf(snap)).toEqual([
+      [1, "ready", 2, null],
+      [2, "merged", 3, 1],
+      [3, "merged", 1, 5],
+      [4, "merged", 1, 3],
+      [5, "ready", 4, null],
+    ]);
+    expect(shown(snap)).toEqual([
+      [1, 5, true],
+      [5, 6, false],
+    ]);
+    // Read a second time (it is version 2 now) nothing moves.
+    expect(parseSnapshot(JSON.parse(JSON.stringify(snap)))).toEqual(snap);
+    const two: Row[] = [
+      [1, "ready", 5, null],
+      [2, "merged", 3, 1],
+    ];
+    const q = ScanQueue.restore(stored(1, two), new Map(), { read: vi.fn(), describe: () => "" })!;
+    expect(bottlesOf(q.items, q.items[0]!)).toBe(5);
+    expect(q.snapshot().v).toBe(2);
+    expect(q.unmerge("item-2")).toBe(true);
+    expect(q.items.map((i) => i.quantity)).toEqual([2, 3]);
+  });
+
+  it("a version 1 total lowered by hand after merging: the merge is taken apart, nothing is added unseen", () => {
+    // Photo 1 (1) had photo 2 (3) merged into it and showed 4; the person then lowered it to 2, and approved it.
+    // Whose bottles those 2 are, version 1 did not keep. The row keeps the 2 it showed (and its approval: that
+    // is what was approved), and photo 2 comes back as a row to decide about, instead of 1 + 3 = 4 being added
+    // behind a row that said 2.
+    const snap = parseSnapshot(
+      stored(
+        1,
+        [
+          [1, "ready", 2, null],
+          [2, "merged", 3, 1],
+          [3, "ready", 1, null],
+        ],
+        { 1: { reviewed: true } },
+      ),
+    );
+    expect(rowsOf(snap)).toEqual([
+      [1, "ready", 2, null],
+      [2, "ready", 3, null],
+      [3, "ready", 1, null],
+    ]);
+    expect(shown(snap)).toEqual([
+      [1, 2, true],
+      [2, 3, false],
+      [3, 1, false],
+    ]);
+    // Exactly as many as the merged photo stood for is the same case: the photo itself would have none.
+    const none: Row[] = [
+      [1, "ready", 3, null],
+      [2, "merged", 3, 1],
+    ];
+    expect(rowsOf(parseSnapshot(stored(1, none)))).toEqual([
+      [1, "ready", 3, null],
+      [2, "ready", 3, null],
+    ]);
+  });
+
+  it("a version 1 row that was already added stays as it was added, with its merged photos", () => {
+    const rows: Row[] = [
+      [1, "done", 5, null],
+      [2, "merged", 3, 1],
+    ];
+    const snap = parseSnapshot(stored(1, rows));
+    expect(rowsOf(snap)).toEqual([
+      [1, "done", 2, null],
+      [2, "merged", 3, 1],
+    ]);
+    expect(snap!.items[0]!.added).toMatchObject({ bottles: 5 });
+  });
+
+  it("a stored merge that nothing counts any more comes back as a row of its own", () => {
+    // Version 1 left a photo "merged" into one that was then left out: its bottles were in nobody's count.
+    for (const v of [1, 2])
+      expect(
+        rowsOf(
+          parseSnapshot(
+            stored(v, [
+              [1, "skipped", 1, null],
+              [2, "merged", 3, 1], // into a photo that was left out
+              [3, "merged", 2, 9], // into a photo that is gone
+              [4, "merged", 1, 5], // a circle
+              [5, "merged", 1, 4],
+              [6, "merged", 2, 6], // into itself
+              [7, "merged", 1, 2], // into a photo that only now is a row again: stays merged
+            ]),
+          ),
+        ),
+      ).toEqual([
+        [1, "skipped", 1, null],
+        [2, "ready", v === 1 ? 2 : 3, null],
+        [3, "ready", 2, null],
+        [4, "ready", 1, null],
+        [5, "ready", 1, null],
+        [6, "ready", 2, null],
+        [7, "merged", 1, 2],
+      ]);
+  });
+
+  it("a stored row that would stand for more than one add holds has its merges taken apart", () => {
+    const snap = parseSnapshot(
+      stored(2, [
+        [1, "ready", MAX_BOTTLES_PER_ADD, null],
+        [2, "merged", 1, 1],
+        [3, "ready", 2, null],
+        [4, "merged", 3, 3],
+      ]),
+    );
+    expect(rowsOf(snap)).toEqual([
+      [1, "ready", MAX_BOTTLES_PER_ADD, null],
+      [2, "ready", 1, null],
+      [3, "ready", 2, null],
+      [4, "merged", 3, 3],
+    ]);
   });
 
   it("a reading says which photo it is for, with the same key on a retry and after a restore", async () => {

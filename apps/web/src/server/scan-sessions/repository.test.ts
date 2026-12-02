@@ -18,6 +18,7 @@ function over(answers: Partial<Record<keyof ScanSessionCalls, unknown>>) {
     startScanSession: answer("startScanSession"),
     noteScanSession: answer("noteScanSession"),
     recordScanSession: answer("recordScanSession"),
+    itemsOfScanSession: answer("itemsOfScanSession"),
     completeScanSession: answer("completeScanSession"),
   });
   return { repo, sent };
@@ -32,6 +33,7 @@ describe("reading the database's answers about plans and batches", () => {
     ).toBeNull();
     expect(await repo.note(KEY, "i1")).toBeNull();
     expect(await repo.record(KEY, "i1", "model")).toBeNull();
+    expect(await repo.items(KEY)).toBeNull();
     expect(await repo.complete(KEY, SUMMARY)).toBeNull();
   });
 
@@ -105,7 +107,7 @@ describe("reading the database's answers about plans and batches", () => {
   it("a reading is recorded for its batch, its photo and the step that answered", async () => {
     const { repo, sent } = over({ recordScanSession: true });
     expect(await repo.record(KEY, "i1", "void")).toBe(true);
-    expect(sent).toEqual([["recordScanSession", KEY, "i1", "void"]]);
+    expect(sent).toEqual([["recordScanSession", KEY, "i1", "void", null]]);
     expect(await over({ recordScanSession: false }).repo.record(KEY, "i1", "model")).toBe(false);
   });
 
@@ -145,5 +147,66 @@ describe("reading the database's answers about plans and batches", () => {
         SUMMARY,
       ),
     ).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  const RESULT = {
+    image: { id: "img-1", blurColor: null, width: 600, height: 800 },
+    outcome: "new",
+    facts: { producer: "Domaine Lot", name: "Vingt", confidence: {} },
+    matches: [],
+    reason: null,
+    labelCorners: null,
+  };
+
+  it("a reading is settled with its answer in one call; without one, with none", async () => {
+    const { repo, sent } = over({ recordScanSession: true });
+    const answer = { imageId: "img-1", result: RESULT as never };
+    expect(await repo.record(KEY, "i1", "model", answer)).toBe(true);
+    expect(await repo.record(KEY, "i1", "void")).toBe(true);
+    expect(sent).toEqual([
+      ["recordScanSession", KEY, "i1", "model", answer],
+      ["recordScanSession", KEY, "i1", "void", null],
+    ]);
+  });
+
+  it("the photos of a batch come back with the answers kept for them", async () => {
+    const found = await over({
+      itemsOfScanSession: {
+        ok: true,
+        status: "open",
+        pending: 1,
+        items: [
+          { item: "i1", readings: 2, result: RESULT },
+          { item: "i2", readings: 1, result: null },
+          // not an answer of a scan: treated as "no answer kept", never handed on as one
+          { item: "i3", readings: 1, result: { outcome: "found" } },
+          { item: "i4", readings: 1, result: { ...RESULT, outcome: "guessed" } },
+          { readings: 1, result: RESULT },
+        ],
+      },
+    }).repo.items(KEY);
+    expect(found).toEqual({
+      ok: true,
+      session: {
+        status: "open",
+        pending: 1,
+        items: [
+          { item: "i1", readings: 2, result: RESULT },
+          { item: "i2", readings: 1, result: null },
+          { item: "i3", readings: 1, result: null },
+          { item: "i4", readings: 1, result: null },
+        ],
+      },
+    });
+  });
+
+  it("someone else's batch is not found; an answer that is not understood is a failure", async () => {
+    expect(
+      await over({ itemsOfScanSession: { ok: false, reason: "not_found" } }).repo.items(KEY),
+    ).toEqual({ ok: false, reason: "not_found" });
+    await expect(over({ itemsOfScanSession: "yes" }).repo.items(KEY)).rejects.toThrow(/unreadable/);
+    await expect(
+      over({ itemsOfScanSession: { ok: true, status: "paused", items: [] } }).repo.items(KEY),
+    ).rejects.toThrow(/unreadable/);
   });
 });

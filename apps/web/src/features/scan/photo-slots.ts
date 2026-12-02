@@ -2,11 +2,15 @@
  * The three places of a bottle-photo contribution, and what keeps a contribution tidy before it is sent: every photo
  * has a role, the front comes first, and the same file is never in it twice. Pure: no DOM, no network.
  *
- * The server stores a contribution's photos by position only (`bottle_photo_images.position`, 1 to 3, in the order
- * they arrive); it has no column for a role. So the order IS the role: the app always sends front, then back, then
- * the extra view, and never sends a contribution without a front. Position 1 is therefore always the front. Position
- * 2 is the back when there is one, and the extra view when the person skipped the back: that one case cannot be told
- * apart on the server today (docs/sprints/scanner-2/PHOTOGRAPHY-LIFECYCLE.md, "Known gaps").
+ * The app always sends front, then back, then the extra view, and never sends a contribution without a front, and it
+ * sends each photo's role with it (`rolesOf` in features/cellar/bottle-photo.tsx). The server stores that role
+ * (`bottle_photo_images.role`, migration 20261211000061) next to the position it always kept (1 to 3, in the order
+ * the photos arrive), and refuses roles that do not add up. So a front and an extra view without a back are told
+ * apart on the server too. Against a database without that migration only the order is kept, as before: position 1
+ * is the front, and position 2 is the back or, when the back was skipped, the extra view.
+ *
+ * The fingerprint here is taken of the file as it was chosen and never leaves the device. The server takes its own,
+ * of the cleaned bytes it stores (docs/sprints/scanner-2/PHOTOGRAPHY-LIFECYCLE.md, "The same photo twice").
  */
 
 export const PHOTO_ROLES = ["front", "back", "extra"] as const;

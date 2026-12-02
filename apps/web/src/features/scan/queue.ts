@@ -23,15 +23,31 @@ import {
  * Since "Scanner 2.0" the batch is a collection-import workspace, and the queue also holds what the person decided
  * about each photo:
  *
- * - `quantity`: how many bottles the photo stands for (1 unless the person says more).
+ * - `quantity`: how many bottles THIS photo stands for by itself (1 unless the person says more).
  * - `reviewed`: the person approved the item from the overview without opening it. Only the person sets it
  *   (`approve`), and only for an item that needs no decision (`canApproveInline`); a new reading clears it.
- * - `merged`: the person said this photo is more bottles of an earlier one. Its quantity moved to that item, and
- *   it can be taken apart again (`unmerge`) until that item is added. The queue never merges by itself.
+ * - `merged`: the person said this photo is more bottles of an earlier one. It can be taken apart again
+ *   (`unmerge`) until that item is added. The queue never merges by itself.
  * - `added` / `addError`: what became of the add. A failed add leaves the item exactly where it was, so a batch
  *   that was added only in part is safe to send again (each item carries one `addKey` for the server, for life).
  * - `snapshot` / `restore`: the whole batch as plain data, so a closed tab is picked up where it was left. A
  *   restored queue never sends a photo by itself (see `restore`).
+ *
+ * COUNTING BOTTLES. Every bottle in the batch belongs to exactly one photo, and no operation moves a bottle from
+ * one photo to another:
+ *
+ * - `item.quantity` is only ever the photo's OWN bottles. Merging and taking apart never change any `quantity`.
+ * - What a row shows, and what is ADDED for it, is `bottlesOf(items, item)`: its own bottles plus those of every
+ *   photo merged into it, however deep. Never add `item.quantity` for an item: that loses the merged bottles.
+ * - So merging and taking apart cannot make a bottle appear or disappear, whatever was edited in between: the sum
+ *   of the own quantities of the photos that count is, at every moment, the sum of `bottlesOf` over the rows.
+ * - A row never stands for more than one add holds (`MAX_BOTTLES_PER_ADD`): a merge or a change of quantity that
+ *   would go over it is refused, not clipped.
+ * - A merged photo is frozen: its own quantity cannot be changed, and it cannot be left out or removed; take it
+ *   apart first. It is counted in the row it was merged into, and only there.
+ * - A merged photo's row is always still there to count it: when that row is left out, removed or read again, the
+ *   photos merged into it come back as rows of their own (unapproved) instead of silently losing their bottles.
+ *   Once that row is ADDED, its merged photos were added with it and stay merged for good.
  */
 
 /** At most this many photos are read at the same time. */
@@ -71,7 +87,10 @@ export interface QueueItem {
   duplicateOf: number | null;
   /** How many readings were started for it; an answer from an older one is ignored. */
   run: number;
-  /** How many bottles this photo stands for: 1 to `MAX_BOTTLES_PER_ADD` (including what was merged into it). */
+  /**
+   * How many bottles THIS photo stands for by itself: 1 to `MAX_BOTTLES_PER_ADD`. Never includes what was merged
+   * into it, and is not what is added for it: that is `bottlesOf(items, item)`.
+   */
   quantity: number;
   /** The person approved it from the overview, unopened: "reviewed, not yet added". Never set by the queue. */
   reviewed: boolean;
@@ -109,14 +128,19 @@ export interface AddedSummary {
 /** The queue as plain data (no `File`, no object URL): what is kept on the device to resume a batch. */
 export type SnapshotItem = Omit<QueueItem, "file" | "preview">;
 export interface QueueSnapshot {
-  v: 1;
+  /**
+   * 2 since a photo's `quantity` is its own bottles only. A stored version 1 (where the quantity of a photo
+   * included the photos merged into it) is still read, and brought to this meaning by `parseSnapshot`; what the
+   * queue writes (`snapshot`) and what `parseSnapshot` answers is always version 2.
+   */
+  v: 1 | 2;
   /** The last photo number given out. */
   counter: number;
   /** The scan limit or budget had stopped the batch. */
   stopped: boolean;
   items: SnapshotItem[];
 }
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 /** Handed to `deps.describe` for a restored item whose photo is gone, so the screen can word it. */
 export class PhotoLostError extends Error {
@@ -362,6 +386,27 @@ export function photosOf(
     .reduce((sum, i) => sum + photosOf(items, i, here), 1);
 }
 
+/**
+ * How many bottles an item stands for: its own and those of every photo merged into it (also through another).
+ * This is the number a row shows and the number that is added for it. The same walk as `photosOf`.
+ */
+export function bottlesOf(
+  items: readonly Pick<QueueItem, "n" | "status" | "mergedInto" | "quantity">[],
+  item: Pick<QueueItem, "n" | "quantity">,
+  seen: ReadonlySet<number> = new Set(),
+): number {
+  const here = new Set(seen).add(item.n);
+  return items
+    .filter((i) => i.status === "merged" && i.mergedInto === item.n && !here.has(i.n))
+    .reduce((sum, i) => sum + bottlesOf(items, i, here), item.quantity);
+}
+
+/** The bottles of an item that belong to the photos merged into it: what its own stepper cannot take away. */
+export const mergedBottlesOf = (
+  items: readonly Pick<QueueItem, "n" | "status" | "mergedInto" | "quantity">[],
+  item: Pick<QueueItem, "n" | "quantity">,
+): number => bottlesOf(items, item) - item.quantity;
+
 /** Who the wine is, as far as the photo says: the wine it matched, else what was read (accents and case aside). */
 export function wineKey(r: ScanResult | null): string | null {
   if (!r) return null;
@@ -483,13 +528,94 @@ function parseItem(v: unknown): SnapshotItem | null {
   };
 }
 
+/** A merged photo as a row of its own again: read, not approved, with the bottles that were always its own. */
+const apart = (item: SnapshotItem): SnapshotItem => ({
+  ...item,
+  status: "ready",
+  mergedInto: null,
+  reviewed: false,
+});
+
 /**
- * Reads a stored snapshot. Anything that is not a snapshot of this version, or that breaks one of the queue's own
- * rules, is null: the scanner then starts clean instead of resuming something it does not understand.
+ * Brings a stored batch's merges and quantities to what the queue itself guarantees, without ever counting a
+ * bottle twice or hiding one:
+ *
+ * 1. A merged photo whose row is not there to count it (gone, left out, not read, or a circle of merges) comes
+ *    back as a row of its own.
+ * 2. VERSION 1 stored for every photo its bottles INCLUDING the photos merged into it. Its own bottles are that
+ *    number minus what its merged photos stood for. When that is not at least one (the person had lowered the
+ *    total by hand after merging, so the stored numbers no longer say whose bottles are whose), the merge is
+ *    taken apart instead: the row keeps the number it showed, and its merged photos come back as unapproved rows
+ *    with their own number, for the person to decide. Nothing is added for them unseen. (For a row already ADDED
+ *    nothing is taken apart: its merged photos were added with it, and its numbers are those of `added`.)
+ * 3. A row that would stand for more than one add holds has its merges taken apart.
+ */
+function settleMerges(stored: SnapshotItem[], version: 1 | 2): SnapshotItem[] {
+  let list = stored;
+  const free = (loose: (i: SnapshotItem, at: Map<number, SnapshotItem>) => boolean) => {
+    for (;;) {
+      const at = new Map(list.map((i) => [i.n, i]));
+      const ns = new Set(list.filter((i) => i.status === "merged" && loose(i, at)).map((i) => i.n));
+      if (ns.size === 0) return;
+      list = list.map((i) => (ns.has(i.n) ? apart(i) : i));
+    }
+  };
+  const counts = (i: SnapshotItem | undefined) =>
+    i !== undefined && (i.status === "ready" || i.status === "done" || i.status === "merged");
+  const circular = (i: SnapshotItem, at: Map<number, SnapshotItem>) => {
+    const seen = new Set<number>();
+    for (let now: SnapshotItem | undefined = i; now?.status === "merged";) {
+      if (seen.has(now.n)) return true;
+      seen.add(now.n);
+      now = at.get(now.mergedInto ?? -1);
+    }
+    return false;
+  };
+  // 1
+  free((i, at) => i.mergedInto === i.n || !counts(at.get(i.mergedInto ?? -1)));
+  free(circular);
+  // 2
+  if (version === 1) {
+    const inclusive = new Map(list.map((i) => [i.n, i.quantity]));
+    const merged = (n: number) =>
+      list
+        .filter((i) => i.status === "merged" && i.mergedInto === n)
+        .reduce((sum, i) => sum + (inclusive.get(i.n) ?? 0), 0);
+    const own = new Map(list.map((i) => [i.n, i.quantity - merged(i.n)]));
+    const unclear = new Set(
+      list.filter((i) => (own.get(i.n) ?? 1) < 1 && i.status !== "done").map((i) => i.n),
+    );
+    list = list.map((i) => {
+      const mine = own.get(i.n) ?? i.quantity;
+      const item = { ...i, quantity: unclear.has(i.n) ? i.quantity : Math.max(1, mine) };
+      return i.status === "merged" && unclear.has(i.mergedInto ?? -1) ? apart(item) : item;
+    });
+  }
+  // 3
+  for (;;) {
+    const over = new Set(
+      list
+        .filter(
+          (i) =>
+            i.status !== "merged" &&
+            i.status !== "done" &&
+            bottlesOf(list, i) > MAX_BOTTLES_PER_ADD,
+        )
+        .map((i) => i.n),
+    );
+    if (over.size === 0) return list;
+    list = list.map((i) => (i.status === "merged" && over.has(i.mergedInto ?? -1) ? apart(i) : i));
+  }
+}
+
+/**
+ * Reads a stored snapshot. Anything that is not a snapshot of a version this queue knows, or that breaks one of
+ * the queue's own rules, is null: the scanner then starts clean instead of resuming something it does not
+ * understand. A version 1 snapshot is answered as version 2 (see `settleMerges` for what that does to quantities).
  */
 export function parseSnapshot(value: unknown): QueueSnapshot | null {
   try {
-    if (!isObject(value) || value.v !== SNAPSHOT_VERSION) return null;
+    if (!isObject(value) || (value.v !== 1 && value.v !== SNAPSHOT_VERSION)) return null;
     if (!isCount(value.counter, 0) || typeof value.stopped !== "boolean") return null;
     if (!Array.isArray(value.items) || value.items.length > BATCH_LIMIT) return null;
     const items: SnapshotItem[] = [];
@@ -500,7 +626,12 @@ export function parseSnapshot(value: unknown): QueueSnapshot | null {
         return null;
       items.push(item);
     }
-    return { v: SNAPSHOT_VERSION, counter: value.counter, stopped: value.stopped, items };
+    return {
+      v: SNAPSHOT_VERSION,
+      counter: value.counter,
+      stopped: value.stopped,
+      items: settleMerges(items, value.v),
+    };
   } catch {
     return null;
   }
@@ -559,6 +690,29 @@ export class ScanQueue {
   }
   private release(item: QueueItem) {
     if (item.preview) this.deps.revoke(item.preview);
+  }
+  /**
+   * The photos merged into photo `n` become rows of their own again (read, not approved, with their own
+   * bottles): its row is about to stop counting them. Changes `list` only; the caller emits.
+   */
+  private setFree(n: number) {
+    this.list = this.list.map((i) =>
+      i.status === "merged" && i.mergedInto === n
+        ? { ...i, status: "ready" as const, mergedInto: null, reviewed: false }
+        : i,
+    );
+  }
+  /** The row that counts a merged photo: where its chain of merges ends. Undefined when it leads nowhere. */
+  private rowOf(item: QueueItem): QueueItem | undefined {
+    const seen = new Set<number>();
+    let now: QueueItem | undefined = item;
+    while (now?.status === "merged") {
+      if (seen.has(now.n)) return undefined;
+      seen.add(now.n);
+      const into: number | null = now.mergedInto;
+      now = this.list.find((i) => i.n === into);
+    }
+    return now;
   }
 
   /**
@@ -683,6 +837,8 @@ export class ScanQueue {
     const item = this.find(id);
     if (!item || !canReadAgain(item)) return false;
     this.stopped = false;
+    // Photos were merged into it for the answer it had: with a new answer on its way they stand alone again.
+    this.setFree(item.n);
     // The earlier answer stays until the new one replaces it (its stored photo is the thumbnail meanwhile).
     // What the person approved was that earlier answer: a new reading is looked at again.
     this.patch(id, { status: "waiting", error: null, reviewed: false, addError: null });
@@ -699,22 +855,30 @@ export class ScanQueue {
     return true;
   }
 
-  /** Takes it out of the batch. An answer still on its way is ignored when it comes. */
+  /**
+   * Takes it out of the batch. An answer still on its way is ignored when it comes. Only this photo's own bottles
+   * go with it: photos merged into it come back as rows of their own.
+   */
   remove(id: string) {
     const item = this.find(id);
     // A merged photo's bottles are counted in another item: take it apart first (`unmerge`).
     if (!item || item.status === "done" || item.status === "merged") return;
     this.release(item);
+    this.setFree(item.n);
     this.list = this.list.filter((i) => i.id !== id);
     this.emit();
   }
 
-  /** Leaves this photo out: no bottles, nothing more sent. */
+  /**
+   * Leaves this photo out: no bottles, nothing more sent. Only this photo's own bottles are left out: photos
+   * merged into it come back as rows of their own.
+   */
   skip(id: string): boolean {
     const item = this.find(id);
     if (!item || item.status === "done" || item.status === "reading") return false;
     if (item.status === "merged" || item.status === "skipped") return false;
     this.release(item);
+    this.setFree(item.n);
     this.patch(id, { status: "skipped", file: null, preview: null, reviewed: false });
     return true;
   }
@@ -739,14 +903,30 @@ export class ScanQueue {
     return true;
   }
 
-  /** How many bottles this photo stands for. Refused outside 1..MAX, and once the item is added or left out. */
+  /**
+   * How many bottles this photo stands for BY ITSELF. Refused below 1, when the row (this photo and the photos
+   * merged into it) would stand for more than one add holds, and once the item is added, left out or merged (a
+   * merged photo's bottles are fixed: take it apart first). For the number a row shows, use `setBottles`.
+   */
   setQuantity(id: string, quantity: number): boolean {
     const item = this.find(id);
     if (!item || !validQuantity(quantity)) return false;
     if (item.status === "done" || item.status === "skipped" || item.status === "merged")
       return false;
+    if (quantity + mergedBottlesOf(this.list, item) > MAX_BOTTLES_PER_ADD) return false;
     if (item.quantity !== quantity) this.patch(id, { quantity });
     return true;
+  }
+
+  /**
+   * The row's stepper: how many bottles this item stands for IN ALL (`bottlesOf`). Only its own bottles change;
+   * the bottles of the photos merged into it are theirs. So the total cannot go below those plus one of its own
+   * (to take away a merged photo's bottles, take it apart), nor above what one add holds.
+   */
+  setBottles(id: string, total: number): boolean {
+    const item = this.find(id);
+    if (!item || !validQuantity(total)) return false;
+    return this.setQuantity(id, total - mergedBottlesOf(this.list, item));
   }
 
   /**
@@ -768,10 +948,11 @@ export class ScanQueue {
   }
 
   /**
-   * This photo is more bottles of the wine of `intoId`: its quantity goes there and it leaves the list as
-   * `merged`. ASK THE PERSON FIRST: two photos that read as the same wine may still be different bottles to them
-   * (another vintage the label hides, another place); the queue only notices (`sameWine`), the caller asks.
-   * Refused unless both are read and not yet added, read as the same wine, and the sum fits one add.
+   * This photo is more bottles of the wine of `intoId`: it leaves the list as `merged` and its bottles (its own,
+   * and those of photos merged into it earlier) are counted in that row from now on. No `quantity` changes.
+   * ASK THE PERSON FIRST: two photos that read as the same wine may still be different bottles to them (another
+   * vintage the label hides, another place); the queue only notices (`sameWine`), the caller asks.
+   * Refused unless both are read and not yet added, read as the same wine, and the two rows together fit one add.
    */
   merge(id: string, intoId: string): boolean {
     const item = this.find(id);
@@ -780,46 +961,30 @@ export class ScanQueue {
     if (item.status !== "ready" || into.status !== "ready") return false;
     const key = wineKey(item.result);
     if (!key || key !== wineKey(into.result)) return false;
-    const quantity = into.quantity + item.quantity;
-    if (quantity > MAX_BOTTLES_PER_ADD) return false;
+    if (bottlesOf(this.list, into) + bottlesOf(this.list, item) > MAX_BOTTLES_PER_ADD) return false;
     this.release(item);
-    this.list = this.list.map((i) =>
-      i.id === intoId
-        ? { ...i, quantity }
-        : i.id === id
-          ? {
-              ...i,
-              status: "merged" as const,
-              mergedInto: into.n,
-              reviewed: false,
-              addError: null,
-              file: null,
-              preview: null,
-            }
-          : i,
-    );
-    this.emit();
+    this.patch(id, {
+      status: "merged",
+      mergedInto: into.n,
+      reviewed: false,
+      addError: null,
+      file: null,
+      preview: null,
+    });
     return true;
   }
 
   /**
-   * Takes a merge apart: the photo is an item of its own again and its bottles are taken off the other one (which
-   * keeps at least one). Not once that one is added, and not while that one is itself merged (take that apart
-   * first). If it was left out or removed meanwhile, the photo simply comes back.
+   * Takes a merge apart: the photo is a row of its own again, with exactly the bottles that were its own (and the
+   * photos merged into IT stay with it). The row it was counted in stands for that many fewer; no `quantity`
+   * changes, so nothing is gained or lost whatever was edited since the merge. Also from the middle or the end of
+   * a chain of merges. Refused once the row that counts it is added: its bottles were added there.
    */
   unmerge(id: string): boolean {
     const item = this.find(id);
     if (!item || item.status !== "merged") return false;
-    const into = this.list.find((i) => i.n === item.mergedInto);
-    if (into && (into.status === "done" || into.status === "merged")) return false;
-    this.list = this.list.map((i) =>
-      i.id === id
-        ? { ...i, status: "ready" as const, mergedInto: null }
-        : into && i.id === into.id && into.status === "ready"
-          ? { ...i, quantity: Math.max(1, i.quantity - item.quantity) }
-          : i,
-    );
-    this.emit();
+    if (this.rowOf(item)?.status === "done") return false;
+    this.patch(id, { status: "ready", mergedInto: null });
     return true;
   }
 
@@ -900,6 +1065,8 @@ export class ScanQueue {
    *
    * Every item comes back as it was (numbers, runs, quantities, approvals, merges, add keys, the stop), except:
    *
+   * - A batch stored by an earlier version, or one whose merges no longer hold together, is first brought to
+   *   this queue's rules (`settleMerges`): a bottle is never counted twice, and a photo never loses its row.   *
    * - NOTHING IS SENT BY RESTORING. A photo that was waiting, or was being read when the tab went away, comes
    *   back `paused` and the queue comes back stopped: the person resumes (`resume`), as after a limit. Photos
    *   added afterwards wait with them.

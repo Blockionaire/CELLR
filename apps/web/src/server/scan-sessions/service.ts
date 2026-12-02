@@ -5,16 +5,40 @@ import {
   scanAccessOf,
   scanAccessUnknown,
   scanAllowanceOf,
+  SCAN_ANSWER_MAX_BYTES,
   type ScanAccess,
   type ScanAllowance,
   type ScanAnswerPath,
+  type ScanSessionItems,
   type ScanSessionStart,
   type ScanSessionSummary,
   type ScanSessionTotals,
 } from "@cellr/domain";
 import type { ScanGate } from "@/lib/scan-bulk-gate";
 import { logError, logInfo } from "@/server/log";
-import type { ScanSessionRepository, SettleKind } from "./repository";
+import {
+  keptResultOf,
+  type KeptAnswer,
+  type ScanSessionRepository,
+  type SettleKind,
+} from "./repository";
+
+/**
+ * What to keep of a reading's answer, so the device can get it back without a second paid reading: the scan's own
+ * answer, as it is sent to the device, with the stored photo it is about. It holds ids, the label facts read, the
+ * wines it may be (the household's own or the shared catalogue's) and public source suggestions; no URL, no file
+ * path, nothing signed. Null (keep nothing) when `result` is not a scan's answer or is larger than the bound.
+ */
+export function answerToKeep(result: unknown): KeptAnswer | null {
+  const kept = keptResultOf(result);
+  if (!kept) return null;
+  try {
+    if (Buffer.byteLength(JSON.stringify(kept), "utf8") > SCAN_ANSWER_MAX_BYTES) return null;
+  } catch {
+    return null;
+  }
+  return { imageId: kept.image.id, result: kept };
+}
 
 export interface ScanSessionDeps {
   repo: ScanSessionRepository;
@@ -131,9 +155,9 @@ export function createScanSessionService(deps: ScanSessionDeps) {
       if (status !== "ok") throw new DomainError("NOT_FOUND");
 
       let path: ScanAnswerPath | null = null;
-      const settle = async (kind: SettleKind) => {
+      const settle = async (kind: SettleKind, answer: KeptAnswer | null = null) => {
         try {
-          await repo.record(ref, item, kind);
+          await repo.record(ref, item, kind, answer);
         } catch (error) {
           // The scan itself is done (or failed on its own): bookkeeping never changes its answer.
           logError("scan_session_not_recorded", error, { kind });
@@ -143,12 +167,28 @@ export function createScanSessionService(deps: ScanSessionDeps) {
         const result = await run((p) => {
           path = p;
         });
-        await settle(path ?? "none");
+        const kind: SettleKind = path ?? "none";
+        // The answer is kept with the reading it settles, before it is sent: if it never arrives (the tab was
+        // closed, the connection dropped), the device asks for it again (`items`) instead of reading again. Only
+        // for a reading a step answered; "nothing answered" is free to ask again and is not kept.
+        await settle(kind, kind === "none" ? null : answerToKeep(result));
         return result;
       } catch (error) {
         await settle(path === "model" ? "model" : "void");
         throw error;
       }
+    },
+
+    /**
+     * The photos of this person's batch and the answer kept for each: what a device asks when it picks a batch up
+     * again, before it would pay for a reading a second time. It costs nothing and changes nothing. NOT_FOUND: no
+     * such batch for this person in this household (or no batches are kept here): the device drops the id and goes
+     * on by itself. A batch that is no longer open still answers (`status` says so) with what was not cleared yet.
+     */
+    async items(sessionId: string): Promise<ScanSessionItems> {
+      const found = await repo.items(await key(sessionId));
+      if (found === null || !found.ok) throw new DomainError("NOT_FOUND");
+      return found.session;
     },
 
     /**

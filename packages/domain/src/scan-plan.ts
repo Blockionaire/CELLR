@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { AddBottlesResult } from "./cellar";
+import type { ScanResult } from "./scan";
 
 /**
  * Scanner 2.0: who may scan how, and how much. Pure rules; the server (apps/web/src/server/scan-sessions) and the
@@ -216,3 +218,56 @@ export interface ScanSessionTotals {
 
 /** The most readings of one photo in a batch (the first, and two retries). */
 export const SCAN_ITEM_READINGS = 3;
+
+// ---- Getting an answer back: what a device asks when it picks a batch up again -------------------------------
+
+/** A stored answer is kept only up to this size (bytes of JSON); a larger one is simply not kept. */
+export const SCAN_ANSWER_MAX_BYTES = 16_384;
+
+/** One photo of a batch, as the server knows it: the client's own id for it, and the answer kept for it, if any. */
+export interface ScanSessionItem {
+  /** The id the client sent as `sessionItem` (the photo's `addKey`). */
+  item: string;
+  /** How often it was read in this batch (1 to `SCAN_ITEM_READINGS`). */
+  readings: number;
+  /**
+   * What `POST /api/v1/scans` answered for its latest settled reading, exactly as it was answered then, or null:
+   * never answered, not kept (too large), cleared (the batch was completed), or its photo is gone. The wines in
+   * `matches` are those of that moment: match again against the wines as they are now before relying on them.
+   */
+  result: ScanResult | null;
+}
+
+/** The answer of `GET /api/v1/scan-sessions/{id}/items`. */
+export interface ScanSessionItems {
+  /** `open`: the batch still takes photos. Otherwise send no more photos with this id: start a new batch. */
+  status: "open" | "completed" | "expired";
+  /** Readings the server took but has not settled yet: an answer may still be on its way (ask again later). */
+  pending: number;
+  items: ScanSessionItem[];
+}
+
+/** At most this many keys per `POST /api/v1/bottles/lookup`. A batch holds `SCAN_BATCH_LIMIT` photos. */
+export const ADD_LOOKUP_LIMIT = 30;
+
+/** POST /api/v1/bottles/lookup: which of these idempotency keys already have their bottles in. */
+export const AddLookupSchema = z.strictObject({
+  keys: z.array(z.uuid()).min(1).max(ADD_LOOKUP_LIMIT),
+});
+export type AddLookup = z.infer<typeof AddLookupSchema>;
+
+/** A key whose bottles are in. */
+export interface KnownAdd {
+  key: string;
+  /**
+   * What was added under the key, read back from the bottles as they are now (`replayed: true`, as a repeated
+   * `POST /api/v1/bottles` would answer). Null when those bottles can no longer be read (removed since): the key
+   * is still used up, so the add cannot be done again.
+   */
+  result: AddBottlesResult | null;
+}
+
+/** The answer of `POST /api/v1/bottles/lookup`: only the keys that are known. */
+export interface KnownAdds {
+  adds: KnownAdd[];
+}

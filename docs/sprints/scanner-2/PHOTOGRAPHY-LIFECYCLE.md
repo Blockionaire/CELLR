@@ -1,20 +1,43 @@
 # Bottle photography: from the camera to the 2D picture
 
 What happens to a photo of a whole bottle that someone offers to CELLR, from the moment it is taken until it is
-deleted. Written for Scanner 2.0. This sprint changed only what happens **on the device** (the invitation, the three
-places, the checks, the refusal of a file chosen twice); the server, the database and the admin pages are as they
-were, and are described here after reading them. **No migration was written.**
+deleted. First written for Scanner 2.0; rewritten for the hardening sprint (A.1), which added migration
+`20261211000061_bottle_photo_roles.sql`: stored roles, content hashes, withdrawal, a sweep for files without a row,
+and a retention **proposal** that is switched off.
 
 The life of the finished picture (the illustration: who sees it, how it is reused, replaced and removed) is in
 `docs/sprints/unified-scan/ART-LIFECYCLE.md` and is not repeated here.
 
-How to read the "verified" notes: _read_ means the code or migration was read for this document; _tested_ names the
-test that covers it. Nothing here was checked against a running production system.
+## Owner decisions
+
+Nothing below happens by merging or by applying the migration. Each is a separate decision.
+
+1. **Apply migration `20261211000061`** (by `docs/MIGRATIONS.md` §2). It is additive: three columns, one small
+   settings table, six new or replaced functions, one backfill of a new nullable column (`account_points.submission_id`).
+   Until it is applied the app works as before: no roles or hashes are stored, nothing can be withdrawn (the link is
+   not shown), and the duplicate check is the one inside a single upload only. Section 15.
+2. **Retention of raw photos: yes or no, and how long.** Proposed: **90 days** after a rejection, **180 days** after
+   the picture made from the photos was published. Shipped value: none (keep, as today). Activating takes three
+   deliberate steps, listed in section 13. Deleting cannot be undone.
+3. **Run the file sweep** (`scripts/bottle-photo-maintenance.mjs`), first as a dry run, and decide whether and how
+   often it is run by hand. It is not scheduled, and it has **not been run against real Supabase Storage** (section 14).
+4. **Should a person be able to remove raw photos that were already used for a published picture, or that were
+   rejected?** Today withdrawal covers contributions that are still waiting (pending or approved). Used and rejected
+   ones go with the account, or with the retention periods of decision 2. Widening withdrawal is a product and
+   privacy decision (it touches points that a rejection deliberately leaves in place).
+5. **The privacy line under the consent** still says "They are deleted with your account." Once migration 0061 is in
+   production it can also say that photos can be withdrawn while they wait; it was not changed now, because the
+   sentence would be untrue on a database without the migration.
+6. **Where the invitation sits on the scan's review** (section 1): a move for the lead, proposed there.
+
+How to read the "verified" notes: _tested_ names the test that covers a statement; _read_ means the code or migration
+was read for this document; _not verified_ means neither. Nothing here was checked against a running production
+system, a real phone, real Supabase Storage, or hosted pg_cron (no job is added). Section 16 lists it all in one place.
 
 ## 1. The invitation
 
-`ScanPhotoInvite` (`apps/web/src/features/scan/photo-invite.tsx`) is drawn on the scan's review once a wine is
-chosen. It is an offer, never a step: the bottles are added whatever is done with it.
+`ScanPhotoInvite` (`apps/web/src/features/scan/photo-invite.tsx`) is drawn on the scan's review once a wine is chosen.
+It is an offer, never a step: the bottles are added whatever is done with it.
 
 It is shown when
 
@@ -22,254 +45,423 @@ It is shown when
 - an existing wine has no published picture and the person's status for it is `eligible`, with no points in the
   ledger for it.
 
-It is not shown when
-
-- no wine is chosen yet;
-- the scan found a published picture (`hasArt`), or the status is `published`;
-- the person has an active contribution for the wine (`submitted`);
-- the person was already rewarded for it (points above zero);
-- their earlier photos were rejected (the wine's page asks again; a scan does not);
-- the status is still being read, or could not be read;
-- this scan flow already answered it (`open` is false: the scan screen decides that).
-
-The status comes from `GET /api/v1/bottle-photos/status` (`public.bottle_photo_status`, migration 20261110000033) and
-the rule from `contributionView(...).invite` in `packages/domain`. Photos already kept keep the invitation on screen
-whatever `open` says, so they can be changed or let go.
+It is not shown when no wine is chosen yet; the scan found a published picture, or the status is `published`; the
+person has an active contribution (`submitted`); they were already rewarded for it; their earlier photos were rejected
+(the wine's page asks again; a scan does not); the status is still being read or could not be read; or this scan flow
+already answered it (`open` is false: the scan screen decides that). Photos already kept keep the invitation on
+screen whatever `open` says, so they can be changed or let go.
 
 Two shapes, one behaviour (`variant`):
 
-- `card` (default): the drawing of a framed bottle arriving on the cellar's shelf, the title, two sentences, "Take
-  bottle photos" and "Maybe later".
-- `compact`: one row (a small bottle outline, one line, "Add photos", a small ✕) for a review that comes round many
-  times, such as the items of a bulk scan. It opens the same sheet; it never opens anything by itself.
+- `card`: the drawing of a framed bottle arriving on the cellar's shelf; a small line "Optional"; the title, with
+  "+10 points" when the status says they are still to be earned (never for a wine that does not exist yet); two
+  sentences; the three places as small outlines with "The front is enough. A photo of the back and an extra view are
+  welcome."; "Take bottle photos" and "Maybe later".
+- `compact`: one row for a review that comes round many times (the items of a bulk scan): a small bottle outline,
+  one line (with the reward when it is still to be earned), "Add photos", a small ✕.
 
-Skipping is one tap in both and does nothing but report the step `later` to whoever renders the invitation; that
-component decides whether to ask again (`open`). No request is made for it.
+Skipping is one tap in both and makes no request.
 
-_Verified:_ read; the rules above are tested without a browser in `features/scan/photo-invite.test.tsx` (every row of
-the "not shown" column, both variants) and in the flow in `e2e/scan-photo-invite.spec.ts`.
+**Where it sits.** Today the scan's review (`scan-review.tsx`) renders it through the form's `beforeSubmit`: after
+every field of a long form, directly above the "Add" bar that is fixed over the tab bar. On a phone that is one and
+a half to two screens below where the review opens, so most people never see it. Proposed to the lead: render it
+directly under the wine card (`data-testid="scan-review-wine"`), before the form; `card` for a single scan, `compact`
+inside a batch, as now. Nothing in the component depends on its position.
+
+_Verified:_ the rules, both variants, the "Optional" line, the three places and the reward: tested in
+`features/scan/photo-invite.test.tsx` (drawn without a browser). The flow: `e2e/scan-photo-invite.spec.ts`, not run
+in this sprint.
 
 ## 2. Capture
 
 The sheet (`PhotoPicker` in `apps/web/src/features/cellar/bottle-photo.tsx`, shared by the scan, the wine's page,
 Home's invitation and the "added" screen) has:
 
-- **A framing guide**: a bottle outline standing whole inside viewfinder corners, with three short tips (the whole
-  bottle with room above and below; good light; a plain background).
-- **Three named places**: Front, Back, Extra view. The front comes first and is the only one needed; the back and the
-  extra view open once there is a front. A photo goes to the place that is next, or to the empty place the person
-  tapped. Three is the most.
-- **One button** per turn ("Take or choose the front photo"). It is a file input for `image/*` without `capture`, so a
-  phone offers both its camera and its photo library, and a computer its files. There is no live viewfinder here, so
-  the guide is a drawing beside the button, not an overlay on the camera.
+- **A framing guide**: a bottle outline standing whole inside viewfinder corners, with three short tips.
+- **Three named places**: Front, Back, Extra view. The front comes first and is the only one needed; the others open
+  once there is a front. Three is the most.
+- **Two actions** under the line that says which place is next: **"Take a photo"**, which opens the phone's camera
+  directly, and **"Choose from library"**. Both open the same single file input for `image/*`; "Take a photo" sets
+  `capture="environment"` on it for that one opening and it is taken off again when a file arrives. So the sheet still
+  holds exactly one `input[type="file"]`, without `capture` whenever it is looked at. "Take a photo" is shown where
+  the pointer is a finger (`pointer: coarse`); a computer shows only "Choose from library".
 
-### Order is role
+There is no live viewfinder for bottle photos: the guide is a drawing, and the checks run after the photo is taken.
 
-The server stores a contribution's photos by position only: `bottle_photo_images.position` (1 to 3, unique per
-contribution), in the order the files arrive in the upload. There is no column for a role, and the admin's page shows
-"photo 1, 2, 3". So the app makes the order mean the role (`features/scan/photo-slots.ts`):
-
-- photos are always kept and sent in the order front, back, extra, however they were chosen;
-- a contribution without a front cannot be kept or sent;
-- so **position 1 is always the front**. Position 2 is the back when there is one. When the person gave a front and an
-  extra view but no back, the extra view is position 2: that one case cannot be told from a back on the server (see
-  "Known gaps").
-
-Contributions sent before this sprint have no such guarantee: their order is the order the person happened to pick.
-
-_Verified:_ read (`submit_bottle_photos` in 20261110000033 numbers the photos in array order; `route.ts` passes the
-`photo` form fields in order). Tested: `photo-slots.test.ts`; the e2e case "three named places" reads the positions
-back from the database (unrun at the time of writing).
+_Verified:_ one input, both actions and their labels in both languages: tested (`photo-invite.test.tsx`). That a
+phone really opens its camera for "Take a photo", and that changing `capture` just before opening is honoured by iOS
+Safari and Android Chrome: **not verified** (no device in this environment). If a browser ignores it, the action
+opens the ordinary chooser, which still offers the camera.
 
 ## 3. Checks on the device
 
-`features/scan/photo-quality.ts` looks at each chosen photo once, when it is chosen, one photo at a time. The photo is drawn onto two canvases of at most 256 px (the whole frame, and its middle half
-for sharpness) and a few passes are made over the grey values. Nothing leaves the device for it. Where a canvas or a
-decoder is missing, or the browser scrambles canvas read-back (a strict anti-fingerprinting setting, detected with a
-known black square), there is simply no advice.
-
-What it finds is **advice** under the photo ("This one looks a bit blurry. Retake?"), announced to screen readers, with
-the line "you can keep the photo as it is". Advice never disables a button and never removes a photo.
+Unchanged in this sprint. `features/scan/photo-quality.ts` looks at each chosen photo once, on the device; nothing
+leaves the device for it. What it finds is **advice** under the photo and never disables a button.
 
 **One hard rule: too small.** A photo that would be under the server's smallest size once made ready for sending is
-not taken into the contribution, with a sentence that says why. The server would refuse it and the whole contribution
-with it, and in the scan flow that happens after the bottles are added, when "Try again" cannot help. What counts is
-the size **after** `preparePhoto` (longest side reduced to 1600 px, never enlarged): the shorter side must be at least
-400 px. So a picture is refused when it is simply small, or more elongated than 4 to 1. A phone camera's photo never
-is: at 4:3, 16:9 or 21:9 its shorter side is 1200, 900 or 686 px when sent (`photo-quality.test.ts` checks the usual
-shapes from VGA to 108 MP). The same rule is applied once more to the exact prepared size just before upload
-(`TooSmallPhotoError` in `useSendBottlePhoto`), for where the picker could not look at the photo.
+not taken (shorter side under 400 px after `preparePhoto` reduces the longest side to 1600 px). The same rule is
+applied to the exact prepared size just before upload (`TooSmallPhotoError`).
 
-| Advice                          | How it is found                                                                                                                | What it cannot see, or gets wrong                                                                                                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Too small (refused, not advice) | the shorter side of the photo as it is sent is under 400 px (`tooSmallToSend`)                                                 | Exact: arithmetic on the size, the same as the server's rule.                                                                                                                       |
-| Held sideways                   | wider than tall by more than 10%                                                                                               | Exact about the shape; it does not know whether the bottle is lying down or the phone was.                                                                                          |
-| Dark                            | the average grey value is low **and** 90% of the frame is below a mid grey                                                     | Misses a dark bottle before a bright window. Wrong for a photo that is meant to be dark.                                                                                            |
-| Washed out                      | half of the middle of the frame is pure white, or the whole frame is pale                                                      | Misses a blown-out label on a bottle held off-centre. Can be wrong for a large, correctly white label.                                                                              |
-| Top / bottom cut off            | along that edge, the two ends are plain and alike and the middle is clearly different: something centred runs out of the frame | Says nothing with a busy or uneven background, a bottle as light as the wall, a bottle off to one side or filling the frame. Can be wrong for a lamp, reflection or shadow there.   |
-| Blurry                          | the variance of a Laplacian over the middle half is low in itself **and** low for the contrast the picture has                 | Only clear blur (a shake, a missed focus): the picture looked at is about an eighth of a phone photo's size, so mild softness is invisible. Says nothing about dark or flat photos. |
+| Advice                          | How it is found                                                                             | What it cannot see, or gets wrong                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Too small (refused, not advice) | the shorter side of the photo as it is sent is under 400 px                                 | Exact: the same arithmetic as the server's rule.                                     |
+| Held sideways                   | wider than tall by more than 10%                                                            | Does not know whether the bottle is lying down or the phone was.                     |
+| Dark                            | the average grey value is low **and** 90% of the frame is below a mid grey                  | Misses a dark bottle before a bright window.                                         |
+| Washed out                      | half of the middle of the frame is pure white, or the whole frame is pale                   | Can be wrong for a large, correctly white label.                                     |
+| Top / bottom cut off            | along that edge, the two ends are plain and alike and the middle is clearly different       | Silent with a busy background or a bottle off to one side.                           |
+| Blurry                          | the variance of a Laplacian over the middle half is low in itself **and** for its contrast  | Only clear blur; the picture looked at is about an eighth of a phone photo's size.   |
 
-The thresholds were set on synthetic pictures (`photo-quality.test.ts`: a dark rectangle with a label on a plain
-wall), **not tuned on real bottle photos**. Every check is built to stay silent when unsure. None of them knows what
-a bottle is: a sharp, well-lit, complete photo of a cat gets no advice. A person at CELLR still looks at every
-contribution.
+The thresholds were set on synthetic pictures (`photo-quality.test.ts`), **not tuned on real bottle photos**. None of
+the checks knows what a bottle is. A person at CELLR still looks at every contribution.
 
-## 4. The same file twice
+## 4. Roles: stored, not inferred
 
-Before a file is placed, a fingerprint of its exact bytes is taken (SHA-256; a weaker hash where the browser has no
-`crypto.subtle`) and compared with the photos already in the contribution. The same file again is refused, with the
-place that holds it ("That is the same photo as your front photo. Choose a different one."). The fingerprint is not
-sent or stored.
+`bottle_photo_images.role` is `front`, `back` or `extra`, as the sender placed the photo. `position` (1 to 3, the order
+of arrival) is kept as it always was.
 
-This recognises the same **file**. It does not recognise two photos of the same bottle, or one photo saved again by
-another app (different bytes).
+- The app sends one `role` form field per photo, in the same order as the photos (`rolesOf`), front first.
+- The route (`POST /api/v1/bottle-photos`), the service and the database function each check them: one role per
+  photo, each at most once, exactly one front. Anything else is refused (`VALIDATION`; `bad_roles` in the database).
+  A unique index (`bottle_photo_images_role_once`) makes "at most one of each" hold for any writer.
+- **A role is never guessed.** A client that sends no roles (the app deployed before this sprint) is served exactly as
+  before, and its photos get `role = null`. Roles for some photos only are refused.
+- Photos sent before the migration keep `role = null`. The admin's page names such a photo "Photo 1, 2, 3" with the
+  note "no role stored (by position)"; a photo with a role is named Front, Back or Extra view.
 
-_Verified:_ tested in `photo-slots.test.ts`; e2e case "the same file chosen twice" (unrun).
+So a front and an extra view without a back are told apart on the server: position 2 says `extra`.
 
-## 5. Consent, and when photos are sent
+_Verified:_ tested in `supabase/tests/99_bottle_photo_roles.test.sql` (roles for some, no front, a role twice, an
+unknown role, front + extra stored as such, a caller without roles), `packages/domain` (`parsePhotoRoles`),
+`server/bottle-library/service.test.ts` and `features/cellar/bottle-photo.test.tsx` (`rolesOf`). The e2e case that
+reads the roles back from the database is written and not run.
 
-- **Consent** is one explicit tick per contribution ("Yes, CELLR may use these photos…"). Without it the button stays
-  disabled, the route refuses (`BottlePhotoFieldsSchema`, then the service), and the database function refuses
-  (`consent_required`). The time is stored as `consent_granted_at`.
-- **On the scan's review nothing is sent.** The chosen photos stay on the device as `File` objects with local preview
-  addresses. They are sent by `useSendKeptPhotos` only after the bottles are saved, to the vintage that was just
-  added (`AddBottlesResult.vintageId`). A scan that is abandoned, or a wine that is never confirmed, sends nothing and
-  attaches nothing.
-- Just before sending, the status is read again: a wine that turned out to have a picture, or photos already sent,
-  gets nothing ("not needed").
-- **Before upload** each photo is re-encoded on the device (`lib/photo.ts` `preparePhoto`): at most 1600 px on its
-  longest side, JPEG, which drops the location and camera details of the original.
-- `POST /api/v1/bottle-photos` (multipart: `photo` one to three times, `vintageId`, `consent=true`). The route applies
-  the upload rate limit (60 per hour; the database function also stops at 20 contributions per person per day); the service checks every photo before storing any (`sanitizeJpeg`: a real JPEG,
-  metadata stripped again, at most 3 MB, shorter side at least 400 px); then stores the files and calls
+## 5. The same photo twice
+
+**On the device** (unchanged): before a file is placed, a fingerprint of its exact bytes is compared with the photos
+already in the contribution; the same file again is refused, with the place that holds it. That fingerprint is never
+sent.
+
+**On the server** (new): the service takes the SHA-256 of each photo's **cleaned** bytes, the bytes that are stored
+after the metadata is stripped, and the database keeps it in `bottle_photo_images.content_sha256`.
+
+| Case                                                                              | What happens                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The same bytes twice in one contribution                                          | Refused by the service before anything is stored, and again by the database (`duplicate_photo`). Two uploads that differ only in their stripped metadata count as the same.                  |
+| The same person, the same wine, the very bytes of their own **rejected** photo    | Refused (`photo_rejected_before`), with: "You sent exactly this photo of this wine before, and we couldn't use it then. A new photo is very welcome." The stored files of the try are removed. |
+| The same bytes from **another person**, or from the same person for another wine  | Accepted like any photo. The sender is told nothing. The admin's page says "The same file is in N other contribution(s)" beside that photo, with a link to the earliest.                      |
+
+The count for the admin is worked out when the page is read (`admin_bottle_photo`), by the partial index
+`bottle_photo_images_sha_idx`; nothing is stored about it, so it is always current.
+
+**Privacy.** A hash of a private photo is private data. It lives in `bottle_photo_images`, which no signed-in person
+can read at all (row-level security on, no policy, every right revoked), next to the path of the file it describes.
+No function returns it: not to the sender, not to the admin page. It goes when its row goes: with a withdrawal, the
+retention purge, or the account.
+
+What it does not do: it recognises the same **bytes**. Two photos of the same bottle, or one photo saved again by
+another app, are different. A hash is passed to the database by the server; someone calling the database function
+directly could pass any 64 hex characters for a file of their own, which only weakens the check for their own
+photos.
+
+_Verified:_ tested in `99_bottle_photo_roles.test.sql` (every row of the table, that the hash is in nothing the admin
+function returns, that no signed-in person can select it) and `service.test.ts` (hash of the cleaned bytes; refusal
+before storing).
+
+## 6. Consent, and when photos are sent
+
+- **Consent** is one explicit tick per contribution. Without it the button stays disabled, the route refuses, the
+  service refuses, and the database function refuses (`consent_required`). The time is stored as
+  `consent_granted_at`.
+- **On the scan's review nothing is sent.** The chosen photos stay on the device and are sent by `useSendKeptPhotos`
+  only after the bottles are saved, to the vintage that was just added. A scan that is abandoned sends nothing.
+- **Before upload** each photo is re-encoded on the device (at most 1600 px, JPEG), which drops the location and
+  camera details of the original.
+- `POST /api/v1/bottle-photos` (multipart: `photo` one to three times, `role` once per photo, `vintageId`,
+  `consent=true`). The upload rate limit applies (60 per hour; the database also stops at 20 contributions per person
+  per day). The service checks every photo before storing any (`sanitizeJpeg`: a real JPEG, metadata stripped again,
+  at most 3 MB, shorter side at least 400 px), refuses a photo twice, stores the files and calls
   `submit_bottle_photos` **as the person**.
-- **A failure never touches the bottles.** They are saved before the upload starts. A failed send shows "Your bottle
-  photos weren't sent. The bottle is added." with "Try again"; the photos stay on the device for that.
+- **A failure never touches the bottles.** They are saved before the upload starts.
 
-### Repeats and retries
+### Repeats, and an answer that was lost
 
-`submit_bottle_photos` (20261110000033) takes a transaction-scoped advisory lock on person + wine identity and raises
-`already_contributed` while that person has a pending, approved or used contribution for the identity. The server maps
-it to `CONFLICT` (`server/db/errors.ts`), and the service removes the files it had just stored for the refused request.
+`submit_bottle_photos` takes a transaction-scoped advisory lock on person + wine identity and raises
+`already_contributed` while that person has a pending, approved or used contribution for the identity. So a second
+request can never create a second contribution.
 
-So a retry after a lost response cannot create a second contribution: either the status read before sending already
-says `submitted` (nothing is sent), or the second request is refused with `CONFLICT`, which the app treats as "already
-there" and not as a failure. Two requests at once wait for each other on the lock; one is refused. After a
-**rejection** a new contribution is accepted (by design).
+When an upload arrives but its answer does not (the connection drops), the app shows "weren't sent" with "Try
+again". Trying again now reads the status first: the photos are there, and this page had started an upload for that
+vintage, so the result is **"sent"**, with the points that contribution earned (`mine.points` from the status
+endpoint). Before this sprint it said "not needed". Photos that were there before this page ever tried still read
+"not needed", and no points are claimed when the server cannot say which contribution it was (a database without
+migration 0061).
 
-_Verified:_ read. Existing e2e (`sprint-t.spec.ts`, `scan-photo-invite.spec.ts` "an upload that fails…") covers the
-refusal and the retry; not re-run for this document.
+_Verified:_ the decision is tested (`arrivedOutcome` in `photo-invite.test.tsx`); the locking and the refusal in
+`99_bottle_photo_status.test.sql` (existing) and `99_bottle_photo_roles.test.sql`. The e2e case that drops the answer
+of a recorded upload is written and not run.
 
-## 6. What a contribution is tied to
+## 7. What a contribution is tied to, and whose it is
 
-`public.bottle_photo_submissions` (20261105000028), one row per contribution:
+`public.bottle_photo_submissions`, one row per contribution:
 
-- `user_id`: the sender. The contribution belongs to the **person**, not the household.
-- `source_vintage_id`, `source_wine_id`: the vintage the bottles were added to and its wine; `household_id`: the
+- `user_id`: the sender. **A contribution belongs to the person, not the household.** Other members of the household
+  cannot see it, are still asked for their own, and cannot withdraw it.
+- `source_vintage_id`, `source_wine_id`, `household_id`: the vintage the bottles were added to, its wine and the
   household that holds the bottle. The function requires a bottle of that vintage (`in_cellar` or `opened`) in one of
-  the person's households, so photos can only be attached to a wine the person really confirmed and holds.
+  the person's households, so photos can only be attached to a wine the person really holds.
 - `canonical_wine_id`: the catalogue wine, when the wine is one; otherwise set by an admin through a verified link.
-- `producer_text`, `wine_text`, `wine_type`, `year`: the wine as it was named when sent, so the admin can still read it
-  if the household's own wine is later merged or deleted (`on delete set null` on the wine and vintage).
+- `producer_text`, `wine_text`, `wine_type`, `year`: the wine as it was named when sent.
+- `photos_purged_at` (new): set when the retention purge removed the raw photos (section 13).
 
-`public.bottle_photo_images`: one row per photo (`position`, `photo_path`, `width`, `height`), deleted with its
-contribution.
+`public.bottle_photo_images`: one row per photo (`position`, `role`, `photo_path`, `width`, `height`,
+`content_sha256`), deleted with its contribution.
 
 For contributions, a wine's **identity** is the catalogue wine it is verifiably mapped to, else itself
 (`private.bottle_photo_key`). Vintages do not matter: one active contribution per person and identity.
 
-## 7. Storage and who can read
+## 8. Storage, who can read, and private to shared
 
-| Thing                 | Where                                                                      | Who can read it                                                                                                                                                                                                                       |
-| --------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The photo files       | bucket `bottle-submissions`, private, JPEG only, at `<user id>/<uuid>.jpg` | Only the service role. There is **no** storage policy on this bucket for signed-in users: not even the sender can read the file back. The admin's photo route reads it with the service role after `verifyAdmin`.                     |
-| The contribution row  | `bottle_photo_submissions`                                                 | The sender, a few columns only (`id`, `user_id`, `source_wine_id`, `source_vintage_id`, `status`, `reward_points`, `created_at`), by row-level security. Everything else: service role. Other members of the household cannot see it. |
-| The photo rows        | `bottle_photo_images`                                                      | Service role only (row-level security on, no policy, all rights revoked from signed-in users).                                                                                                                                        |
-| Where a person stands | `bottle_photo_status(wines)`                                               | The person, about their own contributions only; nobody else's are revealed.                                                                                                                                                           |
+| Thing                      | Where                                                                      | Who can read it                                                                                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The photo files            | bucket `bottle-submissions`, private, JPEG only, at `<user id>/<uuid>.jpg` | Only the service role. There is **no** storage policy on this bucket for signed-in users: not even the sender can read the file back. The admin's photo route reads it after `verifyAdmin`.       |
+| The contribution row       | `bottle_photo_submissions`                                                 | The sender, seven columns only (`id`, `user_id`, `source_wine_id`, `source_vintage_id`, `status`, `reward_points`, `created_at`), by row-level security. Everything else: service role.           |
+| The photo rows, with roles and hashes | `bottle_photo_images`                                           | Service role only (row-level security on, no policy, all rights revoked from signed-in users).                                                                                                    |
+| Where a person stands      | `bottle_photo_status(wines)`, `bottle_photo_active(wines)`                 | The person, about their own contributions only.                                                                                                                                                   |
+| The retention setting      | `private.bottle_photo_settings`                                            | Nobody through the API: not signed-in people, not the service role.                                                                                                                               |
 
-A sent photo is never shown in the app, to anyone. What becomes visible is the illustration an admin makes and
-publishes, and a private wine's illustration only to its household (ART-LIFECYCLE.md).
+**A sent photo is never shown in the app, to anyone**, and never becomes shared. What becomes visible is the
+illustration an admin makes outside the app and publishes: a catalogue wine's to everyone who can see the wine, a
+household's own wine's only to that household, and a household wine inherits a catalogue picture only through a
+verified link, never a similar name (ART-LIFECYCLE.md). The step from private photo to shared picture is always a
+person at CELLR: review, artwork, publish.
 
-_Verified:_ read in 20261105000028 (bucket, table, policy, grants), 20261107000030 (`bottle_photo_images`) and by
-searching every migration for policies on `storage.objects`: none names `bottle-submissions`.
+_Verified:_ read in 20261105000028 (bucket, table, policy, grants), 20261107000030 (`bottle_photo_images`), and by
+searching every migration for policies on `storage.objects`: none names `bottle-submissions`. Tested for the new
+columns and functions in `99_bottle_photo_roles.test.sql`: no column privilege for signed-in or anonymous people on
+`role`, `content_sha256`, `photos_purged_at` or `account_points.submission_id`; a member of the same household and a
+person of another household see no row, no active contribution, and cannot withdraw; the admin, paths, report and
+purge functions are service-role only; nobody but the database owner can read or write the settings.
 
-## 8. Points
+## 9. Points
 
 Ten points for the first contribution of a wine identity by a person, written to `account_points` inside the same
 database function, once (`account_points_once`, and the check under the identity lock). More photos, a later
 contribution after a rejection, or the other wine of a verified link earn nothing more. A rejection takes nothing
-back. Advice from the on-device checks has no effect on points.
+back.
 
-## 9. Review, artwork, publication
+New: the ledger row says which contribution it was paid for (`account_points.submission_id`). That is what lets a
+withdrawal take back exactly that row. Rewards from before the migration are linked by a backfill, only where the
+pair is unambiguous: same person, the reward time of the contribution equal to the creation time of the ledger row
+(both were written by `now()` in one transaction), the same wine where it is still known, and exactly one candidate
+on each side.
 
-1. A contribution arrives as `pending` and appears on `/admin/bottle-photos` (`app/admin/bottle-photos/*`).
-2. An admin looks at the photos and marks the contribution `approved` or `rejected`
-   (`admin_review_bottle_photo`), linking a household's wine to a catalogue wine where that is verified.
-3. An admin makes the illustration **outside the app** and uploads it as a draft on the wine's visual page
-   (`addBottleArt` → `admin_add_bottle_art`), then publishes it (`admin_publish_bottle_art`), ticking the
-   contributions it was made from (they become `used`).
+_Verified:_ the new link and the reversal are tested. The **backfill is read, not tested**: the test database starts
+empty, so it links nothing there.
 
-**Nothing generates a picture automatically.** Sending photos calls no image model, and neither does any admin action:
-the upload route, `server/bottle-library/*` and `server/privileged/bottle-library.ts` contain no call to an image
-generation service (searched for; none found in `apps/web/src` or `packages`). The step where a paid generation
-would be started, if it is ever built, is step 3, by an admin, per wine.
+## 10. Review, artwork, publication
 
-## 10. Retention and deletion
+1. A contribution arrives as `pending` and appears on `/admin/bottle-photos`.
+2. An admin looks at the photos (each named by its role, with the duplicate note where there is one) and marks the
+   contribution `approved` or `rejected` (`admin_review_bottle_photo`).
+3. An admin makes the illustration **outside the app**, uploads it as a draft on the wine's visual page and publishes
+   it (`admin_publish_bottle_art`), ticking the contributions it was made from (they become `used`).
+
+**Nothing generates a picture, and nothing here costs money per photo.** Sending, withdrawing, the sweep and the
+purge call no model. `apps/web/src`, `packages` and `scripts` were searched for calls to an image generation service:
+none. The step where a paid generation would be started, if it is ever built, is step 3, by an admin, per wine.
+
+## 11. Withdrawal
+
+A person can withdraw their own contribution while it is still waiting: `pending` or `approved`.
+
+- **Where:** on the wine's page, under "Photos received": a quiet "Withdraw my photos". It is shown only when the
+  server says this contribution can be withdrawn (`mine.withdrawable` in `GET /api/v1/bottle-photos/status`).
+- **Confirmation:** a sheet that says the photos are deleted and no longer used, that the points earned for them go
+  back (with the number, when there are any), and that **a bottle picture CELLR has already published is a separate
+  thing and stays**. Nothing happens without the second tap.
+- **The request:** `DELETE /api/v1/bottle-photos/<submission id>`.
+- **In the database** (`withdraw_bottle_photos`, as the person, one transaction): the same person-and-wine lock as
+  sending, then the row lock; the contribution must be theirs and pending or approved; the ledger row paid for it is
+  deleted; the contribution and its photo rows are deleted. It returns the file paths.
+- **Then the files:** the service removes them with the service role, only ever under the person's own folder. If
+  that fails the withdrawal has still happened: no row names the files, nobody can open them, the failure is logged
+  (a count, never a path), and the sweep of section 14 removes them.
+
+Refused, with nothing changed:
+
+| Case                                                        | Answer                                                                                         |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Not theirs, or no such contribution                         | `NOT_FOUND`, the same for both, so nothing is learned about other people's contributions.      |
+| `used`: a picture was published from it; or `rejected`      | `CONFLICT`, "can't be withdrawn any more".                                                     |
+| It earned points, and no ledger row is linked to it         | `CONFLICT`, "write to us". Points are never left behind and never guessed at (section 9).      |
+| The database has no migration 0061                          | `CONFLICT`, "isn't available yet"; the link is not shown in the first place.                   |
+
+**Points.** If the contribution earned the ten points, they go back, and the wine reads `eligible` again: new photos
+earn them once more, once. If it earned nothing (a second try after a rejection), nothing goes back and the points of
+the earlier, rejected contribution stay, as a rejection leaves them.
+
+**What withdrawal does not touch:** a published illustration (`wine_bottle_art`), ever. A contribution that was used
+for one cannot be withdrawn in the app; a waiting one never made a picture.
+
+_Verified:_ tested in `99_bottle_photo_roles.test.sql` (owner only; household member and other household refused;
+anonymous refused; points back exactly; re-contribution earns once; approved allowed; rejected and used refused; a
+reward without a linked row refused; a published picture untouched), `service.test.ts` (database first, then the
+files; a failed file removal is logged without paths) and `bottle-photo.test.tsx` (when the link is shown, the
+confirmation's words, Dutch). The whole flow in a browser: e2e written, not run. File removal against real Storage:
+**not verified**.
+
+## 12. Deletion
 
 - **On the device:** photos chosen but not kept are released when the sheet closes; photos kept are released when
-  they are sent, let go ("Don't send") or the review is left. Closing the app before the bottles are added loses
-  them: they were never uploaded.
+  they are sent, let go, or the review is left. They were never uploaded.
 - **A refused or failed upload:** the service removes the files it stored for that request.
-- **On the server:** a contribution and its files are kept until the sender's account is deleted. There is no
-  expiry, also not for rejected contributions, and no way for a person to withdraw one in the app.
-- **Deleting the account:** `purgeBottlePhotos` removes every file the rows name (`bottle_photo_paths_of`), then
-  everything else directly in the person's own folder `bottle-submissions/<user id>/` (`sweepPhotoFolder`: files no
-  row names, left by a request that died between storing and recording). Then the user is deleted and the rows go
-  with it (`on delete cascade`). The sweep is best effort: a listing or removal that fails is logged and does not
-  stop the deletion.
-- **Removing a bottle, leaving a household, a wine being merged or deleted:** the contribution stays (it belongs to
-  the person); its links to the wine, vintage or household become empty and the names stored with it remain.
+- **Withdrawal:** section 11.
+- **Deleting the account:** `purgeBottlePhotos` removes every file the rows name, then everything else directly in
+  the person's own folder (`sweepPhotoFolder`), then the user is deleted and the rows go with it (`on delete
+cascade`): contributions, photo rows with their roles and hashes, and the ledger.
+- **Removing a bottle, leaving a household:** the contribution stays (it belongs to the person).
+- **A wine being merged or deleted** (`merge_wines`, the fold of a provisional wine, a household purge): the
+  contribution stays; `source_wine_id`, `source_vintage_id` or `household_id` become empty (`on delete set null`) and
+  the names stored with it remain, so the admin can still read what it was. See "Known gaps" 2 for what that does to
+  the status.
 - The illustration made from the photos is a separate asset with its own life (ART-LIFECYCLE.md); it is not deleted
   when the photos are.
 
-## 11. Ready for a 2D generation workflow
+_Verified:_ account deletion is tested in the database (`99_bottle_photo_roles.test.sql`: contributions, photo rows,
+hashes and ledger gone) and with a stand-in bucket (`server/privileged/bottle-library.test.ts`). The wine merge is
+read, not tested.
 
-What a later, admin-started generation step can rely on, for contributions sent from this sprint on:
+## 13. Retention of raw photos: a proposal, switched off
 
-- **A confirmed identity:** every contribution names a vintage of a wine the person saved bottles of, and the
-  catalogue wine where there is one.
-- **Role by order:** photo 1 is the front of the whole bottle; the back and an extra view follow when given.
-- **No repeated file** within a contribution, and at most one active contribution per person and wine.
-- **Clean inputs:** JPEG, metadata stripped twice (device and server), at most 1600 px, at least 400 px on the short
-  side, at most 3 MB each.
-- **Consent recorded** per contribution, for exactly this use.
+**Today, and after this sprint as shipped:** a contribution's raw photos are kept until the person withdraws a
+waiting contribution or deletes their account. There is no expiry.
 
-What it cannot rely on: that the photos are good. The checks are advice; the admin's review is the gate.
+**Proposed:** remove the raw photos, and their hashes, once they have served.
+
+| Kind                                               | Counted from                               | Proposed | Why                                                                                                        |
+| -------------------------------------------------- | ------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
+| Rejected contributions                             | the review                                 | 90 days  | Long enough to answer "why was mine rejected?" and for an admin to change their mind ("Back to pending"). |
+| Contributions whose picture is published (`used`)  | the later of publication and the review    | 180 days | Long enough to redo an illustration from the originals if it has to be replaced.                           |
+
+What a purge removes: the photo files, the photo rows and their hashes. What stays: the contribution's record (who,
+which wine, status, review note, points, which picture it was used for) with `photos_purged_at` set; the admin's page
+then says the raw photos were removed. Nothing changes for the sender: the status and the points are the same. A
+picture that is not published any more (taken off, or removed) is not counted, so its photos stay. After a purge the
+"very bytes of a rejected photo" check of section 5 forgets those bytes.
+
+**Where the setting lives, and why there.** `private.bottle_photo_settings`: one row, two periods in days,
+`NULL` = keep, at least 7 (no value can mean "at once"). It follows `private.cellar_settings` (migration 0043). A
+database setting was chosen over an environment variable because the database function that removes rows reads the
+period itself: no caller, script or deployment can hand it a shorter one, and a hosted variable set by mistake cannot
+delete anything. The service role cannot write the table, so the maintenance script cannot switch retention on.
+
+**Activating takes all of these, in this order:**
+
+1. The owner decides the periods (and whether the privacy text should mention them).
+2. A new migration sets them, for example
+   `update private.bottle_photo_settings set rejected_retention_days = 90, published_retention_days = 180, set_at = now();`
+   reviewed and applied by `docs/MIGRATIONS.md` §2. This alone removes nothing.
+3. A dry run of the script, to read how many contributions and photos are due:
+   `node scripts/bottle-photo-maintenance.mjs` (or, before step 2, `--preview 90,180` to see what would be due).
+4. The same with `--apply --confirm <project ref>`. Only this removes anything, and it cannot be undone (Storage
+   files are not in the database backups; `docs/BACKUP-RECOVERY.md`).
+
+No cron job is added. Scheduling it later is its own decision (a pg_cron job cannot remove Storage files; it would
+need a server route or a scheduled run of the script).
+
+_Verified:_ tested in `99_bottle_photo_roles.test.sql`: shipped with both periods null; nothing is due and the purge
+removes nothing while they are null, whatever the age; the service role cannot set a period; a period under 7 days
+cannot be stored; a preview counts without changing anything; with a period set, only what is past it goes, the
+record stays, a second run finds nothing, an unpublished picture's photos are not due, the published picture is
+untouched. The script's own logic: `server/bottle-library/maintenance.test.ts`, with a stand-in bucket and database.
+**Not verified:** the script against a real project.
+
+## 14. Files without a row, and the maintenance script
+
+A photo is stored before its row is written. If the server process dies in between, the file stays in
+`bottle-submissions/<user id>/` with no row; so does a file whose removal failed after a withdrawal or a purge. Nobody
+but the service role can read such a file. Account deletion removes them; until this sprint nothing did while the
+account lived.
+
+`scripts/bottle-photo-maintenance.mjs` (logic in `apps/web/src/server/bottle-library/maintenance.ts`), run by hand:
+
+- lists each person's folder, asks the database which files that person's rows still name
+  (`bottle_photo_paths_of`), and removes a file only when **no row names it and it is older than the grace period**
+  (24 hours by default, never under 1 hour);
+- is a **dry run unless `--apply --confirm <project ref>`** is given; the dry run reports folders, files, files
+  without a row (old and young) and removes nothing;
+- fails closed: a folder is skipped when the database cannot say which files it names or the folder cannot be
+  listed; a file without a creation time, in a deeper folder, or outside a person's folder is never touched; just
+  before removing, the named files are read once more and anything that gained a row is kept;
+- runs the retention purge first (which does nothing while no period is set), so that files it could not remove are
+  picked up by the sweep once they are old enough;
+- reads the service-role key from the environment (`CELLR_MAINT_SUPABASE_URL`, `CELLR_MAINT_SERVICE_KEY`), never from
+  an argument.
+
+_Verified:_ `maintenance.test.ts` (20 tests) with a **stand-in bucket and a stand-in database**. The script was
+started here without a project (it refuses), against an unreachable address (it reports and exits 1), and with
+`--apply` without `--confirm` (it refuses). **Real Supabase Storage was not exercised**: not the listing (its paging,
+that folders come back without an id, that files carry `created_at`), not the removal call. Run the dry run against a
+test project and compare its counts with the bucket before the first `--apply`.
+
+## 15. With and without migration 0061
+
+| Deployed app | Database | What happens                                                                                                                                                              |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| old          | new      | The old app sends no roles: accepted, `role = null`. The server (old) sends no hash: `content_sha256 = null`. Everything else as before.                                  |
+| new          | old      | The new server passes `role` and `sha256` inside each photo of `p_photos`; the old function reads only `path`, `width`, `height` and ignores the rest. Photos are recorded by position. The same photo twice in one upload is still refused (by the service). `bottle_photo_active` is missing: the status carries no `mine`, so withdrawing is not offered; a direct `DELETE` answers "isn't available yet". The admin function returns no roles or duplicate counts: the page shows photos by position. |
+| new          | new      | Everything in this document.                                                                                                                                              |
+
+`submit_bottle_photos` keeps its signature (`uuid, jsonb, boolean`), so there is no extra-argument case to fall back
+from: the new information travels as optional keys of the photos. Missing functions are recognised the way
+`server/scans/repository.ts` does (`PGRST202`, `42883`).
+
+_Verified:_ "old client, new database" is tested in the database (a call without roles or hashes) and in the service.
+"New app, old database": the repository's handling of a missing function is read, the service's behaviour for it is
+tested with a stand-in repository (`active: null`, `withdraw: "missing"`); **no test ran the new app against a
+database without the migration**.
+
+## 16. What is verified, and how
+
+**By test, run in this sprint**
+
+- Database (`pnpm db:test`, Postgres 16 with the Supabase shim, 65 checks in `99_bottle_photo_roles.test.sql`): roles,
+  hashes, the three duplicate cases, grants and row-level security of every new column and function, ownership of
+  withdrawal, points reversal, retention off as shipped and what a period would do, account deletion.
+- Unit (`vitest`): `server/bottle-library/service.test.ts`, `maintenance.test.ts`, `features/scan/photo-invite.test.tsx`,
+  `features/cellar/bottle-photo.test.tsx`, `packages/domain/src/bottle-library.test.ts`.
+
+**By reading only**
+
+- That no storage policy lets a signed-in person into `bottle-submissions`.
+- The backfill of `account_points.submission_id` (it has nothing to link in an empty test database).
+- What a wine merge does to a contribution.
+- That nothing calls an image generation service.
+
+**Not verified at all**
+
+- Real Supabase Storage: storing, removing, listing, the sweep and the purge of files.
+- The end-to-end cases (`e2e/scan-photo-invite.spec.ts`): the existing ones were not re-run, and four new ones
+  (roles read back, a lost answer, withdrawing, "not yours") were written and never run.
+- A real phone: that "Take a photo" opens the camera; how the sheet looks with two actions.
+- Hosted pg_cron: nothing is scheduled, so there is nothing to verify.
+- Concurrency under real load: a withdrawal racing a review or a publication is argued from the locks
+  (both sides lock the row), not tested with two connections.
+- Production: nothing was read from or written to it.
 
 ## Known gaps
 
-1. **No role column.** Position 2 is ambiguous when a contribution has a front and an extra view but no back, and
-   older contributions have no role order at all. Closing it needs a migration (not written): a
-   `role text check (role in ('front','back','extra'))` on `bottle_photo_images` (nullable for old rows), an optional
-   `role` in the elements of `p_photos` in `submit_bottle_photos`, a `role` form field per photo on the route, and
-   the role in `admin_bottle_photo`'s `photos`. The app already knows each photo's role.
-2. **No duplicate detection on the server.** Within a contribution the function refuses a repeated _path_, not
-   repeated bytes; the device check is the only one. The same file can be sent again after a rejection, or by another
-   person. A `content_sha256` column on `bottle_photo_images`, computed by the service from the sanitised bytes, would
-   allow both to be seen (a migration; not written).
-3. **Orphan files after a crash, until the account goes.** Files are stored before the row is written. If the server
-   process dies between the two, the files stay in `bottle-submissions/<user id>/` with no row. Account deletion now
-   removes them (section 10); nothing sweeps them while the account lives, and nobody but the service role can read
-   them meanwhile.
-4. **A retry after a lost response says "not needed"**, not "sent", because the app cannot tell its own earlier
-   request from an older contribution. Nothing is lost; the points were written; the message is merely modest.
-5. **No retention limit and no withdrawal** for sent photos, including rejected ones (section 10).
-6. **The quality checks are uncalibrated** on real photos and deliberately weak (section 3). Mild blur, a bottle that
-   is not centred and anything on a busy background pass without advice.
-7. **Too-small photos are stopped on the device only where the photo can be opened there.** Where it cannot (no
-   canvas), the size is still checked on the prepared photo before upload; in the scan flow that is after the bottles
-   are added, and the message then says the photo is too small instead of offering a retry that works.
-8. **No live viewfinder** for bottle photos: the framing guide is a drawing, and the checks run after the photo is
-   taken, not while aiming.
-9. **A rejected contribution is not re-invited from a scan** (only on the wine's page), by the existing
+1. **Used and rejected contributions cannot be withdrawn in the app** (owner decision 4). Their raw photos stay until
+   the account goes, or until retention is switched on.
+2. **A wine merge loosens a contribution from its wine.** When the household's own wine a contribution was sent for
+   is merged away, the contribution keeps its text but not its wine; the surviving wine reads `eligible` for that
+   person, they can contribute again, and a reward recorded for the vanished wine is no longer counted for the
+   surviving one, so the ten points can be earned a second time. The contribution can still be withdrawn by its id,
+   but no page shows the link. This is from before this sprint and was not changed.
+3. **Duplicates are exact bytes only** (section 5). Near-duplicates need a perceptual hash, which is not built.
+4. **The duplicate count is only on the contribution's own page**, not in the admin's list.
+5. **The quality checks are uncalibrated** on real photos and deliberately weak (section 3).
+6. **No live viewfinder** for bottle photos (section 2).
+7. **A rejected contribution is not re-invited from a scan** (only on the wine's page), by the existing
    `contributionView` rule.
+8. **Files left by a failed removal wait for a run of the script**, which nobody is scheduled to do (decision 3).

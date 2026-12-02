@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { DomainError, type ScanSessionSummary } from "@cellr/domain";
 import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
-import type { NoteStatus, ScanSessionRepository, SettleKind } from "./repository";
-import { createScanSessionService } from "./service";
+import type { KeptAnswer, NoteStatus, ScanSessionRepository, SettleKind } from "./repository";
+import { answerToKeep, createScanSessionService } from "./service";
 
 const SESSION = "0e9f6f0a-6f5c-4d55-9a0b-5a1d2c3b4e5f";
 const ITEM = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -27,6 +27,7 @@ function setup(
     note?: NoteStatus;
     recordFails?: boolean;
     complete?: Awaited<ReturnType<ScanSessionRepository["complete"]>>;
+    items?: Awaited<ReturnType<ScanSessionRepository["items"]>>;
     noHousehold?: boolean;
   } = {},
 ) {
@@ -35,6 +36,8 @@ function setup(
     starts: [] as unknown[],
     notes: [] as Array<{ sessionId: string; householdId: string; userId: string; item: string }>,
     records: [] as Array<{ item: string; kind: SettleKind }>,
+    answers: [] as Array<KeptAnswer | null>,
+    itemReads: [] as unknown[],
     completes: [] as unknown[],
   };
   const fail = () => {
@@ -62,10 +65,17 @@ function setup(
       fail();
       return options.absent ? null : (options.note ?? "ok");
     },
-    async record(_key, item, kind) {
+    async record(_key, item, kind, answer = null) {
       state.records.push({ item, kind });
+      state.answers.push(answer);
       if (options.recordFails) throw new Error("database unavailable");
       return true;
+    },
+    async items(key) {
+      state.itemReads.push(key);
+      fail();
+      if (options.absent) return null;
+      return options.items ?? { ok: true, session: { status: "open", pending: 0, items: [] } };
     },
     async complete(key, summary) {
       state.completes.push({ key, summary });
@@ -299,6 +309,101 @@ describe("a reading inside a batch", () => {
       expect(await service.reading(null, async () => "scanned")).toBe("scanned");
       expect(state.notes).toEqual([]);
       expect(state.records).toEqual([]);
+    }
+  });
+});
+
+describe("the answer of a reading is kept, so it can be asked again instead of paid again", () => {
+  const reading = { sessionId: SESSION, item: ITEM };
+  const RESULT = {
+    image: { id: "img-1", blurColor: null, width: 600, height: 800 },
+    outcome: "found",
+    facts: { producer: "Domaine Lot", name: "Vingt", confidence: { producer: "high" } },
+    matches: [{ wine: { id: "w1", producer: "Domaine Lot", name: "Vingt" }, score: 0.97 }],
+    reason: null,
+    labelCorners: null,
+  };
+
+  it("is handed to the same call that settles the reading, for every step that answered", async () => {
+    for (const path of ["model", "cache", "text"] as const) {
+      const { service, state } = setup(OPEN);
+      const result = await service.reading(reading, async (mark) => {
+        mark(path);
+        return RESULT;
+      });
+      expect(result).toBe(RESULT);
+      expect(state.records).toEqual([{ item: ITEM, kind: path }]);
+      expect(state.answers).toEqual([{ imageId: "img-1", result: RESULT }]);
+    }
+  });
+
+  it("nothing is kept when nothing answered, when the scan failed, or when it is no scan answer", async () => {
+    const none = setup(OPEN);
+    await none.service.reading(reading, async () => ({ ...RESULT, outcome: "unread" }));
+    expect(none.state.records).toEqual([{ item: ITEM, kind: "none" }]);
+    expect(none.state.answers).toEqual([null]);
+
+    const failed = setup(OPEN);
+    await expect(
+      failed.service.reading(reading, async (mark) => {
+        mark("model");
+        throw new Error("timeout");
+      }),
+    ).rejects.toThrow("timeout");
+    expect(failed.state.records).toEqual([{ item: ITEM, kind: "model" }]);
+    expect(failed.state.answers).toEqual([null]);
+
+    const other = setup(OPEN);
+    await other.service.reading(reading, async (mark) => {
+      mark("model");
+      return "label read";
+    });
+    expect(other.state.answers).toEqual([null]);
+  });
+
+  it("an answer larger than the bound is not kept; the scan still answers", async () => {
+    const big = { ...RESULT, facts: { ...RESULT.facts, name: "é".repeat(9000) } }; // 18 000 bytes
+    expect(answerToKeep(big)).toBeNull();
+    expect(answerToKeep(RESULT)).toEqual({ imageId: "img-1", result: RESULT });
+    const { service, state } = setup(OPEN);
+    const result = await service.reading(reading, async (mark) => {
+      mark("model");
+      return big;
+    });
+    expect(result).toBe(big);
+    expect(state.records).toEqual([{ item: ITEM, kind: "model" }]);
+    expect(state.answers).toEqual([null]);
+  });
+
+  it("keeping it never changes the scan's answer, also when the database fails", async () => {
+    const { service } = setup(OPEN, { recordFails: true });
+    expect(
+      await service.reading(reading, async (mark) => {
+        mark("model");
+        return RESULT;
+      }),
+    ).toBe(RESULT);
+  });
+
+  it("the starter asks for the photos of their batch, under this request's person and household", async () => {
+    const session = {
+      status: "open" as const,
+      pending: 1,
+      items: [{ item: ITEM, readings: 1, result: RESULT as never }],
+    };
+    const { service, state } = setup(OPEN, { items: { ok: true, session } });
+    expect(await service.items(SESSION)).toEqual(session);
+    expect(state.itemReads).toEqual([{ sessionId: SESSION, householdId: "h1", userId: "me" }]);
+  });
+
+  it("someone else's batch, or no batches here, is not found, under either policy", async () => {
+    for (const gate of [OPEN, PREMIUM]) {
+      await expect(
+        setup(gate, { items: { ok: false, reason: "not_found" } }).service.items(SESSION),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(setup(gate, { absent: true }).service.items(SESSION)).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
     }
   });
 });

@@ -1145,7 +1145,14 @@ export function createCellarService(
       });
       // The same request again: its first answer. (With another request whose bottles could not be read back, e.g.
       // because they were removed since: still nothing is added, and the ids are those of the first add.)
+      // A REPEAT ANSWERS WHAT WAS ADDED THEN, NOT WHAT IS IN THE CELLAR NOW: bottles removed since are not added
+      // again (the person took them out), and their ids are still the answer.
       if (prior) return answered(prior.answer, prior.hash !== requestHash);
+      /** The key turned out to be used after all (the other request with it finished while this one was busy). */
+      const repeatOf = async (earlier: { hash: string; answer: BottleAddAnswer }) =>
+        earlier.hash === requestHash
+          ? answered(earlier.answer)
+          : ((await asAdded(householdId, earlier.answer)) ?? answered(earlier.answer, true));
 
       // A photo given now is used; otherwise a new bottle shares the photo of its siblings.
       if (input.imageId && !(await repo.getImageRef(householdId, input.imageId)))
@@ -1162,8 +1169,14 @@ export function createCellarService(
             )
           : [];
         // The spot asked for is taken (perhaps a moment ago): say so, never put the bottle somewhere else.
-        if (slots === null)
+        if (slots === null) {
+          // Unless it was taken BY THIS VERY ADD: the same key sent twice at once (a double tap, a retry that
+          // crossed its first try), and the other request put its bottle there after this one looked the key up.
+          // That is "already added", with the first answer, exactly as when the key is found at the start.
+          const mine = once && addOnce ? await addOnce.lookup(householdId, once.key) : null;
+          if (mine) return repeatOf(mine);
           throw new DomainError("CONFLICT", "That spot was just taken. Pick another.");
+        }
         const rows: NewBottle[] = Array.from({ length: input.quantity }, (_, i) => {
           const slot = slots[i];
           return {
@@ -1189,9 +1202,11 @@ export function createCellarService(
             });
             // The same key arrived twice at once and the other request won: its answer, and none of what follows
             // (the learning steps below ran with the request that added the bottles).
-            if (outcome?.status === "replayed") return answered(outcome.answer);
-            if (outcome?.status === "mismatch")
-              return (await asAdded(householdId, outcome.answer)) ?? answered(outcome.answer, true);
+            if (outcome?.status === "replayed" || outcome?.status === "mismatch")
+              return repeatOf({
+                hash: outcome.status === "replayed" ? requestHash : "",
+                answer: outcome.answer,
+              });
             // null: the database step is not taken yet, so the key cannot be kept; add the plain way.
             bottleIds = outcome?.answer.bottleIds ?? null;
           }

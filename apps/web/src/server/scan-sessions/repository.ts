@@ -2,6 +2,8 @@ import "server-only";
 import type {
   ScanAnswerPath,
   ScanPlan,
+  ScanResult,
+  ScanSessionItems,
   ScanSessionStart,
   ScanSessionSummary,
   ScanSessionTotals,
@@ -20,6 +22,12 @@ export interface SessionKey {
   userId: string;
 }
 
+/** The answer of a reading, to keep with its photo: the stored photo it is about and what the scan answered. */
+export interface KeptAnswer {
+  imageId: string;
+  result: ScanResult;
+}
+
 /**
  * Every answer is NULL when sessions do not exist in this deployment (no service key, or the migration has not been
  * run); the service decides what that means under the deployment's policy. A real failure is thrown.
@@ -33,7 +41,17 @@ export interface ScanSessionRepository {
     introAllowance: number;
   }): Promise<{ ok: true; session: ScanSessionStart } | { ok: false; reason: StartRefusal } | null>;
   note(key: SessionKey, item: string): Promise<NoteStatus | null>;
-  record(key: SessionKey, item: string, kind: SettleKind): Promise<boolean | null>;
+  /** Settles a reading; with `answer`, keeps it with the photo in the same transaction. */
+  record(
+    key: SessionKey,
+    item: string,
+    kind: SettleKind,
+    answer?: KeptAnswer | null,
+  ): Promise<boolean | null>;
+  /** The photos of a batch with the answers kept for them; `not_found` for anyone but its starter. */
+  items(
+    key: SessionKey,
+  ): Promise<{ ok: true; session: ScanSessionItems } | { ok: false; reason: "not_found" } | null>;
   complete(
     key: SessionKey,
     summary: ScanSessionSummary,
@@ -52,7 +70,13 @@ export interface ScanSessionCalls {
     introAllowance: number;
   }): Promise<unknown | null>;
   noteScanSession(key: SessionKey, item: string): Promise<unknown | null>;
-  recordScanSession(key: SessionKey, item: string, kind: string): Promise<unknown | null>;
+  recordScanSession(
+    key: SessionKey,
+    item: string,
+    kind: string,
+    answer?: { imageId: string; result: unknown } | null,
+  ): Promise<unknown | null>;
+  itemsOfScanSession(key: SessionKey): Promise<unknown | null>;
   completeScanSession(key: SessionKey, summary: Record<string, number>): Promise<unknown | null>;
 }
 
@@ -71,6 +95,22 @@ const record = (value: unknown): Record<string, unknown> | null =>
     : null;
 const count = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+
+const SESSION_STATUSES = ["open", "completed", "expired"] as const;
+const OUTCOMES: readonly unknown[] = ["found", "choose", "new", "unread"];
+
+/**
+ * A kept answer, as it was stored: it is what this server answered itself, so only its outline is checked (a
+ * photo, an outcome, the lists). One that does not have it is treated as "no answer kept", never guessed at.
+ */
+export function keptResultOf(value: unknown): ScanResult | null {
+  const r = record(value);
+  const image = record(r?.image);
+  if (!r || !image || typeof image.id !== "string") return null;
+  if (!OUTCOMES.includes(r.outcome) || !Array.isArray(r.matches)) return null;
+  if (r.facts !== null && !record(r.facts)) return null;
+  return r as unknown as ScanResult;
+}
 
 /** An answer this code does not understand is a failure, never a quiet "yes". */
 const unreadable = (what: string) => new Error(`scan sessions: unreadable answer from ${what}`);
@@ -118,9 +158,38 @@ export function createScanSessionRepository(calls: ScanSessionCalls): ScanSessio
       return raw as NoteStatus;
     },
 
-    async record(key, item, kind) {
-      const raw = await calls.recordScanSession(key, item, kind);
+    async record(key, item, kind, answer = null) {
+      const raw = await calls.recordScanSession(key, item, kind, answer);
       return raw === null ? null : raw === true;
+    },
+
+    async items(key) {
+      const raw = await calls.itemsOfScanSession(key);
+      if (raw === null) return null;
+      const row = record(raw);
+      if (!row) throw unreadable("scan_session_items");
+      if (row.ok !== true) return { ok: false, reason: "not_found" };
+      const status = SESSION_STATUSES.find((s) => s === row.status);
+      if (!status || !Array.isArray(row.items)) throw unreadable("scan_session_items");
+      return {
+        ok: true,
+        session: {
+          status,
+          pending: count(row.pending),
+          items: row.items.flatMap((entry) => {
+            const item = record(entry);
+            return item && typeof item.item === "string"
+              ? [
+                  {
+                    item: item.item,
+                    readings: count(item.readings),
+                    result: keptResultOf(item.result),
+                  },
+                ]
+              : [];
+          }),
+        },
+      };
     },
 
     async complete(key, summary) {

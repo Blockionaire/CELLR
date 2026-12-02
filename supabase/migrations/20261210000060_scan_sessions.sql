@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 0060 Scanner 2.0: scan plans, batch sessions, and adding bottles exactly once
 -- =====================================================================
--- ADDITIVE: four new tables in `private` (not reachable through the API), ten new functions and one pg_cron job.
+-- ADDITIVE: four new tables in `private` (not reachable through the API), twelve new functions and one pg_cron job.
 -- Nothing that exists changes; no existing row is rewritten. Applying this switches NOTHING on by itself: until the
 -- app is told otherwise (CELLR_BULK_SCAN, docs/sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md) batch scanning stays
 -- open to everyone, as before.
@@ -16,9 +16,15 @@
 --    which step answered each reading (the paid model, the recognition cache, the label text). A photo is known by
 --    an id the client makes up for it (private.scan_session_items): reading the same photo again is not a new
 --    photo, and one photo is read at most 3 times, so retries are bounded too (at most 90 readings a batch).
---    It holds COUNTS AND IDS ONLY: no label text, no wine, no photo, no file name. Written only by the app's server
---    with the service role, after it has established who is asking. One person has at most one open session per
---    household.
+--    The session itself holds COUNTS AND IDS ONLY: no label text, no wine, no photo, no file name. Written only by
+--    the app's server with the service role, after it has established who is asking. One person has at most one open
+--    session per household.
+--    ONE EXCEPTION, and a short-lived one: THE ANSWER of a photo's latest settled reading is kept with the photo
+--    (scan_session_items.image_id, .result: what POST /api/v1/scans answered, i.e. the label facts read and the
+--    wines it may be), so a batch whose answer never reached the device (the tab was closed, the connection dropped)
+--    gets it back from public.scan_session_items instead of paying for a second reading. It is the household's own
+--    reading of its own photo, at most 16 kB, and it is cleared when the batch is completed, by the daily purge
+--    once the batch is no longer open, and with the session.
 --      open       takes photos until it has 30, is completed, is replaced by a new one, or 7 days pass
 --      completed  the person finished the batch; `summary` holds what it came to (five counts)
 --      expired    closed without being completed: its 7 days passed, or the person started another batch
@@ -32,17 +38,23 @@
 -- RETENTION (public.scan_sessions_purge, daily by pg_cron):
 --    * sessions: an open one past its 7 days becomes 'expired'; a session is DELETED 30 days after it was completed
 --      or expired. The plan row and its counter stay (they are the entitlement, not usage history).
---    * add-request keys: deleted 7 days after they were made (a retry later than that adds again).
+--    * stored answers of readings: cleared when the batch is completed; of a batch that expired or was replaced, by
+--      the next daily purge (so a batch replaced by accident can still be recovered that day). Never kept longer
+--      than the batch is open (7 days) plus a day.
+--    * add-request keys: deleted 30 days after they were made. A retry later than that would add again, so this is
+--      kept well above what a device holds on to: it forgets a batch, and its keys, 7 days after it was last touched.
 --    * everything goes with the household (cascade); a session also goes with the account of who started it.
 --
--- Who can reach what: the session and plan functions are for the service role only. The two add-request functions
--- are for signed-in people and check membership of the household themselves. anon can call nothing. Nobody but the
+-- Who can reach what: the session and plan functions are for the service role only. The add-request functions
+-- (add_bottles_once, bottle_add_lookup, bottle_adds_known) are for signed-in people and check membership of the household themselves. anon can call nothing. Nobody but the
 -- functions reads or writes the four tables, the service role included (00_hygiene and 99_scan_sessions tests).
 --
 -- Rollback (only if this was applied and must go; drops batch history, plans and keys, and no bottle):
 --   select cron.unschedule('scan-sessions-purge');
 --   drop function public.scan_session_start(uuid, uuid, text, int), public.scan_session_note(uuid, uuid, uuid, uuid),
---     public.scan_session_record(uuid, uuid, uuid, uuid, text), public.scan_session_complete(uuid, uuid, uuid, jsonb),
+--     public.scan_session_record(uuid, uuid, uuid, uuid, text, uuid, jsonb),
+--     public.scan_session_items(uuid, uuid, uuid), public.bottle_adds_known(uuid, uuid[]),
+--     public.scan_session_complete(uuid, uuid, uuid, jsonb),
 --     public.scan_plan_of(uuid), public.scan_plan_set(uuid, text), public.scan_sessions_purge(),
 --     public.add_bottles_once(uuid, uuid, text, jsonb, jsonb), public.bottle_add_lookup(uuid, uuid);
 --   drop function private.bottle_add_claim(uuid, uuid, text), private.bottle_add_store(uuid, uuid, jsonb);
@@ -112,11 +124,20 @@ create index scan_sessions_expiry_idx on private.scan_sessions (expires_at);
 
 -- The photos of a batch: an id the client made up for each (the same id it later sends as the key of the "add"),
 -- and how often that photo was read. Nothing else is known about a photo here.
+--
+-- `image_id` / `result`: the answer of the photo's latest settled reading (see scan_session_record), kept only so
+-- that a device which never received it can get it back without a second paid reading. The household's own label
+-- reading, bounded, and cleared as soon as the batch is done (the header's RETENTION).
 create table private.scan_session_items (
   session_id uuid not null references private.scan_sessions on delete cascade,
   item       uuid not null,
   readings   int not null default 1 check (readings between 1 and 3),
-  primary key (session_id, item)
+  -- the stored photo that reading belongs to (public.bottle_images); no foreign key: an answer whose photo is gone
+  -- is simply not handed out any more (scan_session_items)
+  image_id   uuid,
+  result     jsonb check (result is null or (jsonb_typeof(result) = 'object' and octet_length(result::text) <= 16384)),
+  primary key (session_id, item),
+  constraint scan_session_items_answer check ((result is null) = (image_id is null))
 );
 
 create table private.bottle_add_requests (
@@ -283,8 +304,17 @@ end $$;
 -- A reading is settled once: each note leaves one reading pending and each record takes one away, so a second
 -- 'model' for the same reading is not counted (false). Also works on a batch closed in the meantime: the work was
 -- done.
-create function public.scan_session_record(p_session uuid, p_household uuid, p_user uuid, p_item uuid, p_kind text)
-  returns boolean language plpgsql volatile security definer set search_path = '' as $$
+--
+-- p_image / p_result (both or neither): THE ANSWER of this reading, as the scan answered it, kept with the photo in
+-- the same transaction that settles the reading, so "the server answered" and "the answer can be asked again" are
+-- one fact. Kept only for a reading that a step answered ('model', 'cache', 'text'), only while the batch is open,
+-- only when p_image is a stored photo of this household, and only up to 16 kB; anything else settles the reading
+-- exactly as before and leaves the answer of an earlier reading of the photo alone. A newer answer replaces the
+-- older one: one answer per photo at most.
+create function public.scan_session_record(
+  p_session uuid, p_household uuid, p_user uuid, p_item uuid, p_kind text,
+  p_image uuid default null, p_result jsonb default null
+) returns boolean language plpgsql volatile security definer set search_path = '' as $$
 declare
   s private.scan_sessions;
   n int;
@@ -316,11 +346,79 @@ begin
          cache_hits  = cache_hits  + (p_kind = 'cache')::int,
          text_hits   = text_hits   + (p_kind = 'text')::int
    where id = p_session;
+  -- CASE, not AND: the size is only asked of an object
+  if p_kind <> 'none' and s.status = 'open' and p_image is not null and p_result is not null
+     and (case when jsonb_typeof(p_result) = 'object' then octet_length(p_result::text) <= 16384 else false end)
+     and exists (select 1 from public.bottle_images b where b.id = p_image and b.household_id = p_household) then
+    update private.scan_session_items set image_id = p_image, result = p_result
+     where session_id = p_session and item = p_item;
+  end if;
   return true;
 end $$;
 
--- Closes a batch with what it came to (counts only; private.scan_counts_ok). Completing twice changes nothing and
--- answers the same. Answers {"ok":true,"status":"completed","photoCount",..,"readings",..,"modelCalls",..,
+-- The photos of a batch and the answer kept for each, for the person who started it: what a device asks when it
+-- picks a batch up again, BEFORE it would pay for a reading a second time. Same checks as every session function
+-- (the person still belongs to the household; the batch is theirs, in that household); someone else's batch looks
+-- exactly like none. Also answers for a batch that is no longer open ("status" says so), with whatever answers the
+-- clean-up has not cleared yet. An answer whose photo is no longer a stored photo of the household is not handed
+-- out. Reads only.
+-- Answers {"ok":true,"status":"open"|"completed"|"expired","pending":<readings not settled yet>,
+--          "items":[{"item":<uuid>,"readings":1..3,"result":<the stored answer>|null}, ..]}
+--      or {"ok":false,"reason":"not_found"}.
+create function public.scan_session_items(p_session uuid, p_household uuid, p_user uuid)
+  returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  s private.scan_sessions;
+begin
+  if p_session is null or p_household is null or p_user is null then
+    raise exception 'invalid_arguments' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.household_members m
+                  where m.household_id = p_household and m.user_id = p_user) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  select * into s from private.scan_sessions
+   where id = p_session and household_id = p_household and created_by = p_user;
+  if not found then return jsonb_build_object('ok', false, 'reason', 'not_found'); end if;
+  return jsonb_build_object(
+    'ok', true, 'status', s.status, 'pending', s.pending,
+    'items', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'item', i.item, 'readings', i.readings,
+               'result', case when exists (select 1 from public.bottle_images b
+                                            where b.id = i.image_id and b.household_id = p_household)
+                              then i.result end)
+               order by i.item)
+        from private.scan_session_items i where i.session_id = p_session), '[]'::jsonb));
+end $$;
+revoke all on function public.scan_session_items(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.scan_session_items(uuid, uuid, uuid) to service_role;
+
+-- Which of these add keys (the idempotency keys of POST /api/v1/bottles; a batch photo's key is also its item id
+-- above) already have their bottles in, for the signed-in person's own household: [{"key":..,"result":<the stored
+-- answer: bottle ids and placement numbers>}, ..], only for the keys that are known. A device that picks a batch
+-- up again asks this once, so a photo whose bottles went in just before the tab closed is shown as added instead
+-- of "to review". At most 30 keys (a batch holds 20 photos). Reads only; a key older than 7 days is not known any
+-- more (scan_sessions_purge). A sibling of public.bottle_add_lookup, which answers for one key.
+create function public.bottle_adds_known(p_household uuid, p_keys uuid[]) returns jsonb
+  language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_household is null or p_keys is null or coalesce(array_length(p_keys, 1), 0) not between 1 and 30 then
+    raise exception 'invalid_arguments' using errcode = '22023';
+  end if;
+  if not private.is_household_member(p_household) then
+    raise exception 'not_a_member' using errcode = '42501';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('key', r.key, 'result', r.result) order by r.key)
+                     from private.bottle_add_requests r
+                    where r.household_id = p_household and r.key = any (p_keys) and r.result is not null),
+                  '[]'::jsonb);
+end $$;
+revoke all on function public.bottle_adds_known(uuid, uuid[]) from public, anon;
+grant execute on function public.bottle_adds_known(uuid, uuid[]) to authenticated, service_role;
+
+-- Closes a batch with what it came to (counts only; private.scan_counts_ok), and clears the answers kept for its
+-- photos. Completing twice changes nothing and answers the same. Answers {"ok":true,"status":"completed","photoCount",..,"readings",..,"modelCalls",..,
 -- "cacheHits",..,"textHits",..} or {"ok":false,"reason":"not_found"|"closed"} ('closed': replaced or expired before it was
 -- completed).
 create function public.scan_session_complete(p_session uuid, p_household uuid, p_user uuid, p_summary jsonb)
@@ -345,6 +443,10 @@ begin
      where id = p_session and household_id = p_household and created_by = p_user;
     if not found then return jsonb_build_object('ok', false, 'reason', 'not_found'); end if;
     if s.status <> 'completed' then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
+  else
+    -- the batch is done: nothing is left to recover, so the answers kept for that go now
+    update private.scan_session_items set image_id = null, result = null
+     where session_id = p_session and result is not null;
   end if;
   return jsonb_build_object('ok', true, 'status', s.status, 'photoCount', s.photo_count, 'readings', s.readings,
                             'modelCalls', s.model_calls, 'cacheHits', s.cache_hits, 'textHits', s.text_hits);
@@ -395,7 +497,7 @@ grant execute on function private.bottle_add_claim(uuid, uuid, text) to authenti
 grant execute on function private.bottle_add_store(uuid, uuid, jsonb) to authenticated, service_role;
 
 -- What was stored under a key, for the signed-in person's own household: {"hash":..,"result":..}, or null when the
--- key is not known (never used, rolled back, or older than 7 days). Asked BEFORE a retry works out where the
+-- key is not known (never used, rolled back, or older than 30 days). Asked BEFORE a retry works out where the
 -- bottles would go: the spot the first try took is no longer free, and must not turn the retry into a conflict.
 create function public.bottle_add_lookup(p_household uuid, p_key uuid) returns jsonb
   language plpgsql stable security definer set search_path = '' as $$
@@ -420,7 +522,8 @@ end $$;
 -- Answers {"status":"added","result":{..p_summary,"bottleIds":[..]}}, {"status":"replayed","result":<the first
 -- answer>} when the key was used before with the same request, or {"status":"mismatch","result":<the first answer>}
 -- when it was used for another request. Either way nothing is added: a key only exists once its bottles are in, so a
--- reused key always means "already added", and the caller is told what was added then. Any error (a taken spot: 23505) undoes the whole call, the key included.
+-- reused key always means "already added", and the caller is told what was added then (also when those bottles were
+-- removed since: removed stays removed). Any error (a taken spot: 23505) undoes the whole call, the key included.
 create function public.add_bottles_once(
   p_household uuid, p_key uuid, p_request_hash text, p_rows jsonb, p_summary jsonb
 ) returns jsonb language plpgsql volatile security invoker set search_path = '' as $$
@@ -428,6 +531,7 @@ declare
   prior  jsonb;
   ids    uuid[];
   answer jsonb;
+  place  uuid;
 begin
   if p_household is null or p_key is null
      or p_request_hash is null or p_request_hash !~ '^[0-9a-f]{64}$'
@@ -444,6 +548,18 @@ begin
     end if;
     return jsonb_build_object('status', 'replayed', 'result', prior->'result');
   end if;
+
+  -- Two adds into the same place take their turn (a lock per place, held until this transaction ends). Without it,
+  -- two adds whose spots overlap in another order (one starts on an exact spot the other reaches last) each hold a
+  -- spot the other waits for, and the database aborts one of them as a deadlock (scripts/db-add-once-concurrency.sh,
+  -- step 11). In turn, the second one simply finds its spot taken (23505), which the app answers by looking again.
+  -- Places are locked in one fixed order, so the locks themselves cannot deadlock either.
+  for place in
+    select distinct (e->>'location_id')::uuid from jsonb_array_elements(p_rows) e
+     where e->>'location_id' is not null order by 1
+  loop
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('cellr.add_bottles_once:' || place::text, 0));
+  end loop;
 
   with added as (
     insert into public.bottles (household_id, vintage_id, format_ml, status, location_id, loc_row, loc_col,
@@ -468,21 +584,29 @@ end $$;
 
 -- ---- 5. Retention ---------------------------------------------------------------------------------------------
 
--- Closes batches whose 7 days passed, deletes batches 30 days after they were completed or expired, and deletes
--- add-request keys older than 7 days. Answers how many of each.
+-- Closes batches whose 7 days passed, clears the answers kept for the photos of batches that are no longer open,
+-- deletes batches 30 days after they were completed or expired, and deletes add-request keys older than 30 days.
+-- Answers how many of each.
 create function public.scan_sessions_purge() returns jsonb
   language plpgsql volatile security definer set search_path = '' as $$
 declare
-  n_expired int; n_sessions int; n_keys int;
+  n_expired int; n_sessions int; n_keys int; n_answers int;
 begin
   update private.scan_sessions set status = 'expired' where status = 'open' and expires_at <= now();
   get diagnostics n_expired = row_count;
+  update private.scan_session_items i set image_id = null, result = null
+    from private.scan_sessions s
+   where s.id = i.session_id and s.status <> 'open' and i.result is not null;
+  get diagnostics n_answers = row_count;
   delete from private.scan_sessions
    where status <> 'open' and coalesce(completed_at, expires_at) < now() - interval '30 days';
   get diagnostics n_sessions = row_count;
-  delete from private.bottle_add_requests where created_at < now() - interval '7 days';
+  -- 30 days, on purpose much longer than a batch can wait on a device (it is deleted there 7 days after it was last
+  -- touched): a key must outlive every retry the device can still send, or that retry would add the bottles again.
+  delete from private.bottle_add_requests where created_at < now() - interval '30 days';
   get diagnostics n_keys = row_count;
-  return jsonb_build_object('expired', n_expired, 'sessionsDeleted', n_sessions, 'keysDeleted', n_keys);
+  return jsonb_build_object('expired', n_expired, 'sessionsDeleted', n_sessions, 'keysDeleted', n_keys,
+                            'answersCleared', n_answers);
 end $$;
 
 -- ---- 6. Grants ------------------------------------------------------------------------------------------------
@@ -491,14 +615,14 @@ revoke all on function public.scan_plan_of(uuid) from public, anon, authenticate
 revoke all on function public.scan_plan_set(uuid, text) from public, anon, authenticated;
 revoke all on function public.scan_session_start(uuid, uuid, text, int) from public, anon, authenticated;
 revoke all on function public.scan_session_note(uuid, uuid, uuid, uuid) from public, anon, authenticated;
-revoke all on function public.scan_session_record(uuid, uuid, uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.scan_session_record(uuid, uuid, uuid, uuid, text, uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.scan_session_complete(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.scan_sessions_purge() from public, anon, authenticated;
 grant execute on function public.scan_plan_of(uuid) to service_role;
 grant execute on function public.scan_plan_set(uuid, text) to service_role;
 grant execute on function public.scan_session_start(uuid, uuid, text, int) to service_role;
 grant execute on function public.scan_session_note(uuid, uuid, uuid, uuid) to service_role;
-grant execute on function public.scan_session_record(uuid, uuid, uuid, uuid, text) to service_role;
+grant execute on function public.scan_session_record(uuid, uuid, uuid, uuid, text, uuid, jsonb) to service_role;
 grant execute on function public.scan_session_complete(uuid, uuid, uuid, jsonb) to service_role;
 grant execute on function public.scan_sessions_purge() to service_role;
 

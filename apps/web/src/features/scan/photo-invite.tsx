@@ -17,6 +17,7 @@ import {
   PhotoPicker,
   RewardPill,
   TooSmallPhotoError,
+  useRefusalText,
   useSendBottlePhoto,
   type PickedPhoto,
 } from "@/features/cellar/bottle-photo";
@@ -85,6 +86,11 @@ const SLOT_LABEL = { front: "slotFront", back: "slotBack", extra: "slotExtra" } 
  * is one quiet row for a review that comes round many times (a bulk scan's items): a small bottle, one line, "Add
  * photos" and a small button to skip. Both open the same sheet, keep the same photos and report the same steps.
  * Skipping is one tap in either; it only reports the step ("later"): whoever renders this decides what `open` is next.
+ *
+ * The card says three things before anything is tapped: that it is optional (the line above the title), what the
+ * photo becomes (the drawing), and how little is asked (the three places as small outlines: the front is enough).
+ * Points are shown only when the status says they are still to be earned; nothing is promised for a wine that does
+ * not exist yet.
  */
 export function ScanPhotoInvite({
   wine,
@@ -161,8 +167,12 @@ export function ScanPhotoInvite({
         <span aria-hidden="true" className="grid h-9 w-5 shrink-0 place-items-center">
           <BottleOutline className={cn("h-9", has ? "text-accent-fg" : "text-ink-3")} />
         </span>
-        <h3 id={heading} className="min-w-0 flex-1 text-small text-ink text-pretty">
+        <h3
+          id={heading}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-ink text-pretty"
+        >
           {has ? t("compactKept", { count: kept.length }) : t("compactTitle")}
+          {wine !== "new" && view.reward !== null && !has && <RewardPill points={view.reward} />}
         </h3>
         <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={choose}>
           {has ? t("compactChange") : t("compactAdd")}
@@ -190,6 +200,11 @@ export function ScanPhotoInvite({
     >
       {!has && <PhotoToCellar />}
       <div>
+        {!has && (
+          <p className="mb-1 text-caption font-semibold uppercase tracking-wide text-ink-3">
+            {t("eyebrow")}
+          </p>
+        )}
         <h3
           id={heading}
           className="flex flex-wrap items-center gap-2 font-display text-title text-ink text-balance"
@@ -201,6 +216,17 @@ export function ScanPhotoInvite({
           {has ? t("keptBody", { count: kept.length }) : t("body")}
         </p>
       </div>
+      {!has && (
+        // the three places, before the sheet is opened: the front is the one that is needed
+        <div className="flex items-center gap-3" data-testid="scan-photo-places">
+          <span aria-hidden="true" className="flex shrink-0 items-end gap-1.5">
+            <BottleOutline role="front" className="h-9 text-accent-fg" />
+            <BottleOutline role="back" className="h-9 text-ink-3" />
+            <BottleOutline role="extra" className="h-9 text-ink-3" />
+          </span>
+          <p className="text-caption text-ink-2 text-pretty">{t("places")}</p>
+        </div>
+      )}
       {has && (
         <ul className="grid grid-cols-3 gap-2" data-testid="scan-photo-kept">
           {inRoleOrder(kept).map((p) => {
@@ -323,30 +349,72 @@ export type SendOutcome =
 export type SendResult = Exclude<SendOutcome, { state: "sending" }>;
 
 /**
+ * The vintages this page has already started an upload for. A try whose answer was lost (the connection dropped
+ * after the server had recorded the photos) looks like a failure here; when the person tries again, the status says
+ * "submitted", and this is how that is told apart from photos they sent some other day. Kept for the page's life.
+ */
+const tried = new Set<string>();
+
+/** For tests: forget which uploads were started. */
+export const forgetTries = () => tried.clear();
+
+/**
+ * What a send ended in, from what the server says now. `tried`: this page started an upload for the vintage before.
+ *  - a picture is published: nothing was needed;
+ *  - photos are there and this page tried before: the earlier try did arrive, so they are SENT, with what that
+ *    contribution earned when the server says (`mine.points`; without it, no points are claimed);
+ *  - photos are there and this page never tried: they were sent some other time, nothing is needed now;
+ *  - anything else: not decided here (null), the photos are to be sent.
+ */
+export function arrivedOutcome(
+  now: ContributionState | null,
+  wasTried: boolean,
+): SendResult | null {
+  if (!now) return null;
+  if (now.status === "published") return { state: "not_needed" };
+  if (now.status !== "submitted") return null;
+  if (!wasTried) return { state: "not_needed" };
+  return {
+    state: "sent",
+    result: { id: now.mine?.id ?? "", points: now.mine?.points ?? 0, total: null },
+  };
+}
+
+/**
  * Sends the photos kept with a scan, now that its bottles are saved: to the vintage just added, with the yes given on
  * the review. First asks where the person stands with the wine (the wine may turn out to be one with a picture, or
  * one they sent photos of before: the server keeps one wine per identity), and then sends nothing. A failure leaves
- * the bottles as they are and the photos on the device, to try again.
+ * the bottles as they are and the photos on the device, to try again; a try again after an upload that did arrive
+ * (only its answer was lost) says "sent", with the points it earned, not "not needed".
  */
 export function useSendKeptPhotos() {
   const send = useSendBottlePhoto();
   const te = useTranslations();
   const t = useTranslations("bottlePhoto");
+  const refusal = useRefusalText();
   return async (added: AddBottlesResult, files: File[]): Promise<SendResult> => {
-    try {
+    const standing = async () => {
       const { items } = await api.get<{ items: ContributionState[] | null }>(
         `/bottle-photos/status?wine=${encodeURIComponent(added.wine.id)}`,
       );
-      const now = items?.find((s) => s.wineId === added.wine.id) ?? null;
-      if (now && (now.status === "published" || now.status === "submitted"))
-        return { state: "not_needed" };
+      return items?.find((s) => s.wineId === added.wine.id) ?? null;
+    };
+    const wasTried = tried.has(added.vintageId);
+    try {
+      const decided = arrivedOutcome(await standing(), wasTried);
+      if (decided) return decided;
+      tried.add(added.vintageId);
       return {
         state: "sent",
         result: await send.mutateAsync({ vintageId: added.vintageId, files }),
       };
     } catch (e) {
-      // already sent (an earlier try that did arrive): nothing more to do
-      if (e instanceof ApiError && e.code === "CONFLICT") return { state: "not_needed" };
+      // Refused because photos of this wine are already there. If this page started an upload before (now, or a
+      // moment ago in another tap), that upload arrived: say so, with its points. Otherwise nothing more to do.
+      if (e instanceof ApiError && e.code === "CONFLICT") {
+        const now = await standing().catch(() => null);
+        return arrivedOutcome(now, wasTried) ?? { state: "not_needed" };
+      }
       return {
         state: "failed",
         message:
@@ -354,7 +422,7 @@ export function useSendKeptPhotos() {
             ? t("unreadable")
             : e instanceof TooSmallPhotoError
               ? t("tooSmall")
-              : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
+              : (refusal(e) ?? errorMessage(e, (k) => te(k), ERROR_MESSAGES)),
       };
     }
   };
@@ -381,7 +449,7 @@ export function KeptPhotosResult({
       {outcome.state === "sent" && (
         <>
           <p className="text-body font-medium text-ink">{tp("thanks")}</p>
-          <p className="mt-0.5 text-small text-ink-2">
+          <p className="mt-0.5 text-small text-ink-2" data-testid="scan-photo-sent">
             {outcome.result.points > 0
               ? tp("earned", { points: outcome.result.points })
               : t("sentNoPoints")}

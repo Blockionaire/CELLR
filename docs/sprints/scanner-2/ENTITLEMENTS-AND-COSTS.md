@@ -276,3 +276,83 @@ allowance by creating a new household (as with every per-household limit in CELL
 | Ad-hoc run on a throwaway database (not in CI)             | 50 simultaneous photos → 30 accepted; 12 simultaneous re-readings → 3 in total; 8 simultaneous adds with one key → one set of bottles                                                                                                                                                                                                                                                                           |
 | End-to-end spec (`apps/web/e2e/scan-sessions-api.spec.ts`) | **written, not run in this sprint step**: the cap through the real API, a foreign household's session, idempotent add, a scan without a session. The `premium` policy is not set on the default test server, so it is covered by the DB and unit tests above                                                                                                                                                    |
 | Reading only                                               | the pg_cron schedule on a real Supabase stack (plain Postgres in tests has no pg_cron); that no log line or stored value carries text, beyond what the tests assert; the order of checks in `POST /api/v1/scans` against the route code                                                                                                                                                                         |
+
+## 11. Wine profiles for a batch (sprint A.1)
+
+**Estimates from the code's own price table (`apps/web/src/server/ai/pricing.ts`, version `openai-2026-10-25`) and
+the profile request's parameters. Nothing was measured: no paid call was made in this sprint, every test ran against
+programmed fakes.** Measured use per call is in `public.ai_usage` (task `wine_insight`); profiles reused from the
+shared cache are marked `cache_result = 'hit'` on `vintage_insights`. Design and rules: `ENRICHMENT.md`.
+
+### One profile
+
+The request (`server/insights/service.ts`, task `wine_insight`): the advice model (`AI_MODEL_ADVICE`, else the chat
+model; default `gpt-6-luna`), no image, `maxOutputTokens: 1200`, web search required with at most 2 searches, a system
+and user prompt of about 3 940 characters. When the search does not run for a new profile, one second call is made
+without search.
+
+```
+cost = tokensIn × 0.125 + tokensOut × 0.5 + searches × (10 000 + 8 000 × 0.125)     (micro-USD; pricing.ts `costOf`)
+tokensIn ≈ ceil(3939 / 3) = 1 313                                                    (~3 chars a token)
+```
+
+| Case                                                                   | Searches | tokensOut | micro-USD | USD    |
+| ---------------------------------------------------------------------- | -------- | --------- | --------- | ------ |
+| Reused: the household's own profile, or the shared profile of the wine | 0        | 0         | 0         | 0      |
+| Typical low (assumption: one search, a 600-token answer)               | 1        | 600       | 11 465    | 0.011  |
+| Typical high (assumption: both searches, a 600-token answer)           | 2        | 600       | 22 465    | 0.022  |
+| Ceiling of the call (both searches, the whole output allowance)        | 2        | 1 200     | 22 765    | 0.023  |
+| What the platform budget holds for it (`estimateCost`)                 | 2        | 1 200     | 24 765    | 0.025  |
+| The fallback without search (only after a search that did not run)     | 0        | 600       | 465       | 0.0005 |
+
+A profile costs roughly 20 to 40 times a label reading (§9), and almost all of it is the web search (USD 0.01 a
+search call plus its content tokens), not the text. Assumptions: the answer's length (600 tokens) is a guess; the
+planning figure of 8 000 content tokens per search is the code's own and errs high; reasoning tokens, when the advice
+model thinks, count as output and are not in the table (at most a few thousand tokens, under USD 0.003); no
+cached-input discount is counted. With `AI_MODEL_ADVICE=gpt-4.1-mini` the same rows are about 25% higher.
+
+### What costs nothing
+
+- **The free check** (`PATCH /api/v1/cellar/:vintageId/insight`): reads the household's profile and the shared
+  profile; no model, no allowance unit, no usage row, no research claim.
+- **A profile that exists**: the paid endpoint itself gives a current profile back without asking the model or
+  spending allowance, and takes a shared profile over the same way.
+- **A wine left for later, a queue that was stopped, a batch shown again, a reload**: nothing is asked of the model.
+- **A call the platform budget refused**: not sent, so not paid; it does spend one allowance unit (the allowance is
+  counted before the model is asked), which is why the queue stops after two unanswered calls in a row.
+
+Not part of the batch queue, on purpose: the price lookup (`wine_valuation`, up to 4 searches, about USD 0.045 at
+the same price table) that a single add starts after its profile. A batch writes profiles only.
+
+### A 20-wine batch
+
+`cost ≈ paidProfiles × (0.011 … 0.022) USD`, where `paidProfiles = distinct wines − reused`.
+
+| Batch of 20 distinct wines                                            | Paid profiles | Typical (USD) | Budget hold (USD) |
+| --------------------------------------------------------------------- | ------------- | ------------- | ----------------- |
+| 0% reuse (none in the catalogue with a shared profile, none known)    | 20            | 0.23 – 0.45   | 0.50              |
+| 30% reuse (assumption: 6 wines have a shared or an own profile)       | 14            | 0.16 – 0.31   | 0.35              |
+| 100% reuse (every wine already has a profile, own or shared)          | 0             | 0             | 0                 |
+| The same batch again (shown, reloaded, a second device), once written | 0             | 0             | 0                 |
+
+The 30% is an assumption for illustration, not a measurement. Reuse needs a canonical catalogue wine whose profile
+another household had researched in the same language with high confidence (or this household's own profile, e.g. of a
+vintage it already had); a new cellar of wines nobody scanned before is the 0% row. For comparison, reading the same
+20 labels costs about USD 0.011 (§9): the profiles, not the scanning, are the cost of a batch.
+
+### The start policy and the hourly allowance
+
+- **Start policy** (`AUTO_ENRICH_MAX` in `features/scan/enrichment.ts`, proposed 5): when at most 5 profiles of a
+  batch are missing after the free checks they are written without asking (at most about USD 0.11 unasked per batch);
+  with more missing nothing is paid for until the person taps "Write N profiles", which says these are AI requests
+  counted toward the hourly limit. `0` always asks; `20` never asks (up to about USD 0.45 unasked per batch).
+- **Allowance** (`LIMITS.insights`): 40 paid profile requests an hour per person, a sliding window, shared with the
+  wine page's "Tell me about this wine" and with single adds. One batch of 20 fits. **Two batches of 20 without reuse
+  in one hour do not**: the 41st request is refused before the model is asked; the queue marks that wine "Limit
+  reached", stops, leaves the rest waiting (unpaid), and says the hourly limit is reached. It does not try again by
+  itself, also not after a reload; "Try again" goes on, and each wine's own page offers its profile as always.
+- **Per person per hour, at most**: 40 profiles ≈ USD 0.45 – 0.90 typical, USD 0.99 at the budget's hold figure. For
+  everyone together the bound is the platform budget (`AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD`); `wine_insight`
+  is one of the tasks that go ahead when that budget cannot be checked (`BUDGET_MODES`, unchanged here).
+- **Not prevented**: two devices of one household writing the profile of the same self-added (non-catalogue) wine
+  at the same moment both pay; for catalogue wines the server's research claim makes the second wait and reuse.

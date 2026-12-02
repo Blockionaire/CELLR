@@ -6,9 +6,12 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BOTTLE_PHOTO_LIMITS,
+  bottlePhotoRefusal,
   contributionView,
   ERROR_MESSAGES,
+  parsePhotoRoles,
   type BottlePhotoResult,
+  type BottlePhotoWithdrawal,
   type ContributionState,
 } from "@cellr/domain";
 import { BottleGuide, BottleOutline } from "@/features/scan/bottle-guide";
@@ -34,7 +37,6 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import { preparePhoto, UnreadablePhotoError } from "@/lib/photo";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
-import { FileButton } from "@/ui/file-button";
 import { Sheet } from "@/ui/sheet";
 
 /**
@@ -79,9 +81,42 @@ export function useContributionStatus(wineId: string) {
 }
 
 /**
- * Sends one contribution of 1 to 3 bottle photos with the explicit yes, in the order given: the server numbers them
- * as they arrive and keeps no role, so the caller sends the front first (`inRoleOrder`). Afterwards (sent, or refused because one was
- * already sent) my points and every contribution status are read again, and Home's invitation with them.
+ * The place each chosen file was given in the picker (front, back, extra), remembered beside the file itself so it
+ * is still known when only the files are handed on (the scan keeps `File`s until the bottles are saved). Held only
+ * as long as the file.
+ */
+const placed = new WeakMap<File, PhotoRole>();
+
+/** Remembers the place of each of these photos (the picker does, whenever a photo is placed). */
+export function notePlaces(photos: readonly { file: File; role?: PhotoRole }[]) {
+  for (const photo of photos) if (photo.role) placed.set(photo.file, photo.role);
+}
+
+/**
+ * The roles to send with these files: one per file, as the picker placed them, when every file has one and together
+ * they make a contribution (one front, nothing twice). Otherwise none are sent, and the server reads the order as it
+ * always did; a role is never made up here.
+ */
+export function rolesOf(files: readonly File[]): PhotoRole[] | null {
+  const roles = files.map((f) => placed.get(f));
+  const checked = parsePhotoRoles(roles, files.length);
+  return checked === "invalid" ? null : checked;
+}
+
+/** The sentence for a refusal the server explains (the same photo twice, a photo it could not use before…). */
+export function useRefusalText() {
+  const t = useTranslations("bottlePhoto");
+  return (e: unknown): string | null => {
+    const known = e instanceof ApiError ? bottlePhotoRefusal(e.serverMessage) : null;
+    return known ? t(`refusal.${known}`) : null;
+  };
+}
+
+/**
+ * Sends one contribution of 1 to 3 bottle photos with the explicit yes, in the order given (front first:
+ * `inRoleOrder`), each with the place it was given (`rolesOf`): the server stores the role, and still numbers the
+ * photos as they arrive. Afterwards (sent, or refused because one was already sent) my points and every contribution
+ * status are read again, and Home's invitation with them.
  */
 export function useSendBottlePhoto() {
   const queryClient = useQueryClient();
@@ -98,6 +133,8 @@ export function useSendBottlePhoto() {
         throw new TooSmallPhotoError();
       const form = new FormData();
       prepared.forEach((p, i) => form.append("photo", p.photo, `bottle-${i + 1}.jpg`));
+      // one role per photo, in the same order; none when they are not all known
+      for (const role of rolesOf(files) ?? []) form.append("role", role);
       form.set("vintageId", vintageId);
       form.set("consent", "true");
       return api.upload<BottlePhotoResult>("/bottle-photos", form);
@@ -130,6 +167,7 @@ export function BottlePhotoSheet({
 }) {
   const t = useTranslations("bottlePhoto");
   const te = useTranslations();
+  const refusal = useRefusalText();
   const send = useSendBottlePhoto();
   const [picked, setPicked] = useState<Picked[]>([]);
   const [consent, setConsent] = useState(false);
@@ -170,9 +208,10 @@ export function BottlePhotoSheet({
           ? t("unreadable")
           : e instanceof TooSmallPhotoError
             ? t("tooSmall")
-            : e instanceof ApiError && e.code === "CONFLICT"
-              ? t("alreadySent")
-              : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
+            : (refusal(e) ??
+              (e instanceof ApiError && e.code === "CONFLICT"
+                ? t("alreadySent")
+                : errorMessage(e, (k) => te(k), ERROR_MESSAGES))),
       );
     }
   }
@@ -282,6 +321,9 @@ export function BottlePhotoContribution({
           {t("receivedBody")}
           {view.earned > 0 && <> {t("receivedPoints", { points: view.earned })}</>}
         </p>
+        {status.data?.mine?.withdrawable && (
+          <WithdrawPhotos wineId={wineId} mine={status.data.mine} />
+        )}
       </div>
     ) : (
       <div data-testid="bottle-photo-ask" data-state={view.show}>
@@ -302,6 +344,98 @@ export function BottlePhotoContribution({
     <>
       {content}
       {sheet}
+    </>
+  );
+}
+
+/**
+ * "Withdraw my photos": quiet, under the thank-you, only while the contribution is still waiting (the server says
+ * so: `mine.withdrawable`). One tap opens a confirmation that says what goes (the photos, and the points they
+ * earned) and what does not (a picture CELLR already published). Nothing is removed without the second tap.
+ */
+function WithdrawPhotos({
+  wineId,
+  mine,
+}: {
+  wineId: string;
+  mine: NonNullable<ContributionState["mine"]>;
+}) {
+  const t = useTranslations("bottlePhoto");
+  const te = useTranslations();
+  const refusal = useRefusalText();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [gone, setGone] = useState<BottlePhotoWithdrawal | null>(null);
+  const withdraw = useMutation({
+    mutationFn: () => api.delete<BottlePhotoWithdrawal>(`/bottle-photos/${mine.id}`),
+    onSuccess: setGone,
+  });
+  // The status is read again only when the sheet closes: this component lives inside "photos received", which
+  // disappears with the new status, and the confirmation of what happened would disappear with it.
+  const close = () => {
+    setOpen(false);
+    withdraw.reset();
+    if (gone || withdraw.isError) {
+      void queryClient.invalidateQueries({ queryKey: ["points"] });
+      void queryClient.invalidateQueries({ queryKey: contributionKey(wineId) });
+      void queryClient.invalidateQueries({ queryKey: ["bottle-photo-status"] });
+      router.refresh();
+    }
+    setGone(null);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="-mx-1 mt-1 inline-flex min-h-11 items-center rounded-control px-1 text-small text-ink-3 underline underline-offset-4 transition-colors duration-150 hover:text-ink"
+        data-testid="bottle-photo-withdraw"
+      >
+        {t("withdraw")}
+      </button>
+      <Sheet open={open} onClose={close} title={t("withdrawTitle")}>
+        {gone ? (
+          <div className="flex flex-col gap-3" data-testid="bottle-photo-withdrawn" role="status">
+            <p className="text-body text-ink">{t("withdrawn")}</p>
+            {gone.points > 0 && (
+              <p className="text-small text-ink-2">
+                {t("withdrawnPoints", { points: gone.points })}
+              </p>
+            )}
+            <Button block onClick={close}>
+              {t("close")}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3" data-testid="bottle-photo-withdraw-confirm">
+            <p className="text-body text-ink-2 text-pretty">{t("withdrawBody")}</p>
+            {mine.points > 0 && (
+              <p className="text-small text-ink-2">
+                {t("withdrawPoints", { points: mine.points })}
+              </p>
+            )}
+            <p className="text-small text-ink-3 text-pretty">{t("withdrawKeeps")}</p>
+            {withdraw.isError && (
+              <p role="alert" className="text-small text-danger">
+                {refusal(withdraw.error) ??
+                  errorMessage(withdraw.error, (k) => te(k), ERROR_MESSAGES)}
+              </p>
+            )}
+            <Button
+              block
+              variant="secondary"
+              loading={withdraw.isPending}
+              onClick={() => withdraw.mutate()}
+            >
+              {t("withdrawConfirm")}
+            </Button>
+            <Button block variant="ghost" onClick={close}>
+              {t("withdrawCancel")}
+            </Button>
+          </div>
+        )}
+      </Sheet>
     </>
   );
 }
@@ -421,8 +555,11 @@ function usePhotoAdvice(picked: PickedPhoto[]) {
  * with a local preview and a way to remove it, advice about a photo that looks dark, blurred or cut off, and the
  * explicit yes. Nothing is sent from here.
  *
- * One button fills the place that is next (or the empty place the person tapped). It is a plain file input for
- * pictures without `capture`, so a phone offers both its camera and its photo library.
+ * Two plain actions fill the place that is next (or the empty place the person tapped): "Take a photo", which opens
+ * the phone's camera directly, and "Choose from library". Both use ONE file input for pictures; taking a photo only
+ * sets `capture` on it for that one opening. The camera action is shown where the pointer is a finger (a phone or a
+ * tablet); a computer shows the one action that makes sense there. There is no live viewfinder: the framing guide is
+ * the drawing above.
  *
  * Two things are refused, each with a sentence that says why: the same file chosen twice (with the place that already
  * holds it), and a photo too small for the server to accept (the one hard rule about a photo's quality: it would
@@ -453,6 +590,17 @@ export function PhotoPicker({
   const [refused, setRefused] = useState<{ twin: PhotoRole } | "small" | null>(null);
   const advice = usePhotoAdvice(picked);
   const tiles = useRef<Partial<Record<PhotoRole, HTMLButtonElement | null>>>({});
+  // The one file input. "Take a photo" asks the phone for its camera for this one opening; "Choose from library"
+  // opens it plainly. `capture` is taken off again as soon as a file arrives, so the input is always found as it
+  // was: one `input[type="file"]` in the sheet, without `capture`.
+  const input = useRef<HTMLInputElement>(null);
+  const openInput = (from: "camera" | "library") => {
+    const el = input.current;
+    if (!el) return;
+    if (from === "camera") el.setAttribute("capture", "environment");
+    else el.removeAttribute("capture");
+    el.click();
+  };
 
   // A file is fingerprinted before it is placed, which takes a moment: by then the photos may have changed, and a
   // second file may be waiting. So files are placed one after another, each against the photos as they are then.
@@ -486,6 +634,8 @@ export function PhotoPicker({
           latest.current.active,
         );
         if (!next) return;
+        // the place of each file, for when only the files are handed on (see `rolesOf`)
+        notePlaces(next);
         latest.current = { picked: next, active: nextRole(next) };
         setRefused(null);
         setTarget(null);
@@ -609,15 +759,41 @@ export function PhotoPicker({
       </ul>
 
       {active && (
-        <div className="flex flex-col gap-1.5">
-          <FileButton
-            variant={picked.length ? "ghost" : "secondary"}
-            block
+        <div className="flex flex-col gap-2" data-testid="bottle-photo-actions">
+          <p className="text-center text-small font-medium text-ink">{t(SLOT[active].choose)}</p>
+          {/* Opened by the two buttons below (which a keyboard and a screen reader use), never focused itself. */}
+          <input
+            ref={input}
+            type="file"
             accept="image/*"
-            onFile={add}
-          >
-            {t(SLOT[active].choose)}
-          </FileButton>
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = ""; // choosing the same file again must work (and be refused in words)
+              event.target.removeAttribute("capture");
+              if (file) add(file);
+            }}
+          />
+          <div className="grid gap-2 pointer-coarse:grid-cols-2">
+            <Button
+              variant={picked.length ? "ghost" : "secondary"}
+              className="hidden px-3 pointer-coarse:inline-flex"
+              onClick={() => openInput("camera")}
+              data-testid="bottle-photo-camera"
+            >
+              {t("takePhoto")}
+            </Button>
+            <Button
+              variant={picked.length ? "ghost" : "secondary"}
+              className="px-3"
+              onClick={() => openInput("library")}
+              data-testid="bottle-photo-library"
+            >
+              {t("chooseLibrary")}
+            </Button>
+          </div>
           <p className="text-center text-caption text-ink-3">{t(SLOT[active].hint)}</p>
         </div>
       )}
