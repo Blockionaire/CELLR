@@ -1499,7 +1499,8 @@ describe("catalogue learning", () => {
 });
 
 describe("adding bottles once per key (Scanner 2.0)", () => {
-  const KEY = "5b0b5c0e-7c1f-4f7e-9d59-0c8c5c1d2a11";
+  // a made-up idempotency key (a plain UUID, nothing secret): low-entropy on purpose, so no secret scanner mistakes it
+  const KEY = "00000000-0000-4000-8000-0000000000a1";
   const add = {
     wineId,
     year: 2020,
