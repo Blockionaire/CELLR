@@ -42,7 +42,8 @@
 --      the next daily purge (so a batch replaced by accident can still be recovered that day). Never kept longer
 --      than the batch is open (7 days) plus a day.
 --    * add-request keys: deleted 30 days after they were made. A retry later than that would add again, so this is
---      kept well above what a device holds on to: it forgets a batch, and its keys, 7 days after it was last touched.
+--      kept well above what a device holds on to: it forgets a batch, and its keys, 7 days after it was last
+--      touched and in any case 14 days after it was started.
 --    * everything goes with the household (cascade); a session also goes with the account of who started it.
 --
 -- Who can reach what: the session and plan functions are for the service role only. The add-request functions

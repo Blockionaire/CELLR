@@ -305,7 +305,14 @@ earn them once more, once. If it earned nothing (a second try after a rejection)
 the earlier, rejected contribution stay, as a rejection leaves them.
 
 **What withdrawal does not touch:** a published illustration (`wine_bottle_art`), ever. A contribution that was used
-for one cannot be withdrawn in the app; a waiting one never made a picture.
+for one cannot be withdrawn in the app.
+
+**A gap, for the owner to decide:** an `approved` contribution can still be withdrawn, and an admin may already have
+made a draft illustration from its photos outside the app. The draft is not removed by the withdrawal. Publishing it
+with the withdrawn contribution named as its source is refused by the database; publishing it without that source
+would put a picture live that was made from photos their sender took back. Until this is decided (for example:
+withdrawal only while `pending`, or a withdrawal that also discards drafts made from it), an admin should not publish
+a draft whose source contribution is gone. Found by the independent review, not tested.
 
 _Verified:_ tested in `99_bottle_photo_roles.test.sql` (owner only; household member and other household refused;
 anonymous refused; points back exactly; re-contribution earns once; approved allowed; rejected and used refused; a

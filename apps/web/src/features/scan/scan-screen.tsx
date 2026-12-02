@@ -326,6 +326,11 @@ export function ScanScreen({
   useEffect(() => {
     bulkNow.current = bulk;
   });
+  // Taken over by another tab while a photo of the batch is open here: back to the list, which is read-only now.
+  // Nothing of this batch is added from a tab that no longer holds it. (Decided while rendering, so no render
+  // shows a review that may not add.)
+  if (bulk.role === "reader" && stage.name === "review" && stage.itemId)
+    setStage({ name: "batch" });
   // Another tab holds this batch: this one shows it and changes nothing until it is taken over here.
   const reader = bulk.role === "reader";
   useEffect(() => {
@@ -454,6 +459,22 @@ export function ScanScreen({
    * "Add all reviewed": the photos the person approved, one after another, each with its own idempotency key. One
    * that fails (a place that went, no connection) stays approved with what went wrong on its row; the others go on.
    */
+  /**
+   * An add of a batch photo came back as the answer of an EARLIER add under the same key, made with other details
+   * (its first answer was lost, and something was changed before it was sent again). The bottles in the cellar are
+   * the first add's. Photos merged into this one since then cannot be in it: when the first add covered no more than
+   * this photo's own bottles, they are taken apart again and wait as rows of their own, so no bottle falls out of
+   * the count. Said either way. Must run BEFORE the photo is finished (a finished row holds on to what is merged).
+   */
+  function settleReplay(item: QueueItem, result: AddBottlesResult) {
+    if (!result.replayedDifferent) return;
+    const queue = bulkNow.current.queue;
+    const merged = queue.items.filter((i) => i.status === "merged" && i.mergedInto === item.n);
+    if (merged.length > 0 && result.bottleIds.length <= item.quantity)
+      for (const m of merged) queue.unmerge(m.id);
+    toast.show(t("alreadyAdded"));
+  }
+
   async function addReviewed(placeId: string | null) {
     if (addingNow.current) return;
     addingNow.current = true;
@@ -497,6 +518,7 @@ export function ScanScreen({
             idempotencyKey: item.addKey,
           });
           bottles += result.bottleIds.length;
+          settleReplay(item, result);
           now().queue.finish(
             item.id,
             t("series.added", {
@@ -555,7 +577,8 @@ export function ScanScreen({
     said = false,
   ) {
     // Once only: a second save of the same photo (a double tap) changes nothing.
-    if (!series.queue.finish(itemId, outcome, added)) return;
+    // (the batch as it is now, not as it was when "Add" was tapped: it may have been replaced meanwhile)
+    if (!bulkNow.current.queue.finish(itemId, outcome, added)) return;
     if (!said) toast.show(outcome);
     navigator.vibrate?.(14);
     onward(itemId);
@@ -867,7 +890,10 @@ export function ScanScreen({
               onDone={(result, placeId, photos) => {
                 // A save sent again after its answer was lost, with something changed meanwhile: the bottles were in
                 // already, as first saved. Said, so nobody adds them a second time by scanning again.
-                if (result.replayedDifferent) toast.show(t("alreadyAdded"));
+                if (result.replayedDifferent) {
+                  if (stageItem) settleReplay(stageItem, result);
+                  else toast.show(t("alreadyAdded"));
+                }
                 closeInvite();
                 if (photos.length > 0) {
                   // a single scan asks once; in a batch a person who sends photos is asked again for the next wine
