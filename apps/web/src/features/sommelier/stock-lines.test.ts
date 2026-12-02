@@ -57,14 +57,14 @@ describe("one wine's bottles, said by the app", () => {
     const bottles = [toSommelierBottle(tignanello)];
     expect(stockLines(stock, bottles, t.nl as never)).toEqual([
       "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
-      "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
+      "Formaten: 1 magnum (150 cl), 2 × 75 cl; omgerekend 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
       "Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
       "1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.",
       "Zet er eventueel een vergelijkbare wijn bij.",
     ]);
     expect(stockLines(stock, bottles, t.en as never)).toEqual([
       "Antinori Tignanello 2018: 3 bottles in your cellar, 1 reserved, 2 free to open.",
-      "Sizes: 1 magnum (150 cl), 2 × 75 cl; 4 bottles of 75 cl in all. 1 reserved (size not recorded): 2 to 3 bottles of 75 cl free to open; I count cautiously with 2.",
+      "Sizes: 1 magnum (150 cl), 2 × 75 cl; equal to 4 bottles of 75 cl. 1 reserved (size not recorded): 2 to 3 bottles of 75 cl free to open; I count cautiously with 2.",
       "For 6 people at dinner: 3 bottles of 75 cl (assuming about 3 glasses each, 6 glasses per 75 cl bottle).",
       "1 bottle short: 2 free to open against 3 needed.",
       "You could add a similar wine to make up the difference.",
@@ -76,7 +76,7 @@ describe("one wine's bottles, said by the app", () => {
     const stock = stockAdvice({ kind: "wine", item: halves, from: "named" }, null, 1000);
     expect(stockLines(stock, [toSommelierBottle(halves)], t.en as never)).toEqual([
       "Antinori Tignanello 2018: 3 bottles in your cellar, 0 reserved, 3 free to open.",
-      "Sizes: 3 half bottles (37.5 cl); 1.5 bottles of 75 cl in all, 1.5 of them free to open.",
+      "Sizes: 3 half bottles (37.5 cl); equal to 1.5 bottles of 75 cl, 1.5 of them free to open.",
       "I count for 1 to 500 people; 1000 is outside that, so I give no number needed.",
     ]);
   });
@@ -213,7 +213,7 @@ describe("owner's NO-GO: a recorded reserved size is said exactly", () => {
     });
     const stock = stockAdvice({ kind: "wine", item: item0, from: "conversation" }, six);
     expect(stockLines(stock, [toSommelierBottle(item0)], t.nl as never)[1]).toBe(
-      "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl, waarvan 2 vrij om te openen. Gereserveerd: 1 magnum (150 cl).",
+      "Formaten: 1 magnum (150 cl), 2 × 75 cl; omgerekend 4 flessen van 75 cl, waarvan 2 vrij om te openen. Gereserveerd: 1 magnum (150 cl).",
     );
   });
 });

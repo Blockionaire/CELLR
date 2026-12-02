@@ -634,7 +634,7 @@
     },
     "stock": {
       "have": "{wine}: {bottles, plural, one {# fles} other {# flessen}} in je kelder, {reserved} gereserveerd, {free} vrij om te openen.",
-      "sizes": "Formaten: {sizes}; in totaal {standard, plural, one {# fles} other {# flessen}} van 75 cl, waarvan {standardFree} vrij om te openen.",
+      "sizes": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl, waarvan {standardFree} vrij om te openen.",
       "size": {
         "magnum": "{count, plural, one {# magnum} other {# magnums}} (150 cl)",
         "half": "{count, plural, one {# halve fles} other {# halve flessen}} (37,5 cl)",
@@ -655,7 +655,7 @@
       "missing": "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
       "notOfKind": "{names} is niet dat soort wijn. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
       "orWholeCellar": "Bedoel je {names}, of je hele kelder?",
-      "sizesUnknown": "Formaten: {sizes}; in totaal {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
+      "sizesUnknown": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
       "reservedSizes": " Gereserveerd: {sizes}.",
       "closeShort": "Zet er eventueel een vergelijkbare wijn bij."
     }

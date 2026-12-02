@@ -1086,7 +1086,7 @@ describe("decision on #181: a stock or need answer is the app's own lines, never
     expect(shown(run.answer, "nl")).toBe(
       [
         "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
-        "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
+        "Formaten: 1 magnum (150 cl), 2 × 75 cl; omgerekend 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
         "Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
         "1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.",
         "Zet er eventueel een vergelijkbare wijn bij.",

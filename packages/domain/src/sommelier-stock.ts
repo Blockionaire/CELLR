@@ -31,8 +31,8 @@ import { detectIntent, type ChatMessage } from "./sommelier";
  * Which wine that is comes from the cards the sommelier showed (their vintage ids, kept by the server or sent back by
  * the screen as a hint), never from a model's reading of a name, and every id is checked against the household's own
  * cellar before it is used. The numbers (bottles, reserved, free to open, the sizes, what N people need, short or
- * enough) are counted here; the model only words them. When it is not clear which wine is meant, the person is asked,
- * naming the candidates; no number is given for a wine that was not made clear.
+ * enough) are counted here, and the answer is the app's own lines: no model is called. When it is not clear which
+ * wine is meant, the person is asked, naming the candidates; no number is given for a wine that was not made clear.
  *
  * What it reads, and what it cannot (known limits, on purpose):
  *  - A follow-up is one that points back ("hiervan", "daarvan", "ervan", "deze wijn", "of it", "of these", "this
