@@ -396,7 +396,8 @@
       "addedRemoved": "Added earlier (removed since)",
       "recovered": "{readings, plural, =0 {} one {# photo was already read: no second scan. } other {# photos were already read: no second scan. }}{adds, plural, =0 {} one {# wine was already in your cellar.} other {# wines were already in your cellar.}}",
       "emptyTitle": "No photos in this batch",
-      "emptyBody": "Take a photo per wine, or choose several from your library. They are read while you go on."
+      "emptyBody": "Take a photo per wine, or choose several from your library. They are read while you go on.",
+      "confirmSpot": "The first bottle goes on {spot}; the others take the next free spots."
     },
     "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
   },
@@ -1041,7 +1042,8 @@
     "spotPickBody": "Tap a free spot.",
     "spotAuto": "Let CELLR choose",
     "firstAt": "The first is on {spot}.",
-    "recordNotice": "These details come from {provider}, an external source that CELLR has not verified. Check them before you continue; the wine is added as your own."
+    "recordNotice": "These details come from {provider}, an external source that CELLR has not verified. Check them before you continue; the wine is added as your own.",
+    "spotChoose": "Choose an exact spot"
   },
   "newPlace": {
     "title": "A place for your bottles",

@@ -837,6 +837,7 @@ export function AddReviewedSheet({
   places,
   placeId,
   onPlace,
+  note,
   onConfirm,
 }: {
   open: boolean;
@@ -847,6 +848,8 @@ export function AddReviewedSheet({
   /** The batch's destination: a place, null for "not placed yet", undefined while not chosen. */
   placeId: string | null | undefined;
   onPlace: (placeId: string | null) => void;
+  /** A line about where exactly (the batch was started from a spot in this rack). */
+  note?: string | undefined;
   onConfirm: () => void;
 }) {
   const t = useTranslations("scan");
@@ -865,6 +868,11 @@ export function AddReviewedSheet({
           {chosen && chosen.free < bottles && (
             <p role="status" className="text-small text-ink-2">
               {tAdd("notEnough", { free: chosen.free, rest: bottles - chosen.free })}
+            </p>
+          )}
+          {note && (
+            <p className="text-small text-ink" data-testid="workspace-confirm-spot">
+              {note}
             </p>
           )}
           <Button

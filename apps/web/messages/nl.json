@@ -396,7 +396,8 @@
       "addedRemoved": "Eerder toegevoegd (daarna verwijderd)",
       "recovered": "{readings, plural, =0 {} one {# foto was al gelezen: geen tweede scan. } other {# foto’s waren al gelezen: geen tweede scan. }}{adds, plural, =0 {} one {# wijn stond al in je kelder.} other {# wijnen stonden al in je kelder.}}",
       "emptyTitle": "Geen foto’s in deze batch",
-      "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat."
+      "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat.",
+      "confirmSpot": "De eerste fles komt op {spot}; de andere krijgen de eerstvolgende vrije plekken."
     },
     "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
   },
@@ -1041,7 +1042,8 @@
     "spotPickBody": "Tik op een vrije plek.",
     "spotAuto": "Laat CELLR kiezen",
     "firstAt": "De eerste staat op {spot}.",
-    "recordNotice": "Deze gegevens komen van {provider}, een externe bron die CELLR niet heeft geverifieerd. Controleer ze voordat je verdergaat; de wijn wordt als je eigen wijn toegevoegd."
+    "recordNotice": "Deze gegevens komen van {provider}, een externe bron die CELLR niet heeft geverifieerd. Controleer ze voordat je verdergaat; de wijn wordt als je eigen wijn toegevoegd.",
+    "spotChoose": "Kies een exacte plek"
   },
   "newPlace": {
     "title": "Een plek voor je flessen",

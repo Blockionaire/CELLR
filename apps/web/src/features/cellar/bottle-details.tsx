@@ -88,6 +88,12 @@ interface BottleDetailsProps {
    */
   spot?: PreferredSpot | null | undefined;
   onSpotChange?: ((spot: PreferredSpot | null) => void) | undefined;
+  /**
+   * An exact spot can be chosen here even when the flow did not start from one (the scan's review, also for a photo
+   * of a batch): "Choose an exact spot" under the place opens the same picker. Without it, a spot is only shown and
+   * changed when the flow brought one.
+   */
+  spotChoice?: boolean | undefined;
   /** Without it, no wine card is shown here: the caller shows (and lets the person change) the wine itself. */
   onChangeWine?: (() => void) | undefined;
   /**
@@ -141,6 +147,7 @@ export function BottleDetails({
   labels,
   spot = null,
   onSpotChange,
+  spotChoice = false,
   onChangeWine,
   resolveWine,
   onYearChange,
@@ -507,6 +514,17 @@ export function BottleDetails({
               </button>
             </div>
           )}
+          {unit && !activeSpot && spotChoice && onSpotChange && unit.free > 0 && (
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              data-testid="add-spot-choose"
+              className="mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-[16px] bg-raised/60 px-3.5 text-left text-small font-medium text-accent-fg transition-colors duration-150 ease-cellr hover:bg-raised"
+            >
+              {t("spotChoose")}
+              <span aria-hidden="true">›</span>
+            </button>
+          )}
           {unit && unit.free < quantity && (
             <p role="status" className="mt-3 text-small text-ink-2">
               {t("notEnough", { free: unit.free, rest: quantity - unit.free })}
@@ -607,7 +625,7 @@ export function BottleDetails({
         onClose={() => setSheetOpen(false)}
         onCreated={(created) => choosePlace(created.id)}
       />
-      {unit && activeSpot && (
+      {unit && (activeSpot || spotChoice) && (
         <SpotPickerSheet
           open={pickerOpen}
           placeId={unit.id}

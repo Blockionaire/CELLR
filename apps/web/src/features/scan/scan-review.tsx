@@ -565,6 +565,8 @@ export function ScanReview({
         savedLabel={savedLabel}
         initialQuantity={initialQuantity}
         minQuantity={minQuantity}
+        // every scanned wine, also one of a batch, can be given its exact spot in a rack
+        spotChoice
         onQuantityChange={onQuantityChange}
         stickySubmit
         idempotencyKey={addKey}

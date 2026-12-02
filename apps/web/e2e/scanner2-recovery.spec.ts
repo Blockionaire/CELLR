@@ -9,6 +9,7 @@ import {
   furnish,
   LABELS,
   leftOnDevice,
+  openMenu,
   quantityOf,
   startBatch,
   stepper,
@@ -105,6 +106,12 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
     });
     await other.goto("/scan");
     await expect(other.getByTestId("shutter")).toBeVisible();
+    // (a single scan is never in the way: the batch is said to be waiting, and Bulk shows it)
+    await expect(other.getByTestId("batch-resume")).toContainText(
+      "An unfinished batch of 2 photos is waiting.",
+    );
+    await other.getByRole("radio", { name: "Bulk" }).click();
+    await expect(other.getByTestId("capture")).toHaveAttribute("data-mode", "batch");
     const reader = other.getByTestId("batch-reader");
     await expect(reader).toContainText(
       "This batch is open in another tab. Here you can look, not change.",
@@ -113,8 +120,6 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
     await expect(page.getByTestId("batch-reader")).toHaveCount(0);
 
     // A photo chosen in the tab that only looks: refused, said, not read, and not in the batch.
-    await other.getByRole("radio", { name: "Bulk" }).click();
-    await expect(other.getByTestId("capture")).toHaveAttribute("data-mode", "batch");
     await choosePhotos(other, [sizes[2]!]);
     await expect(
       other.getByText("This batch is open in another tab. Use it here first to change it."),
@@ -302,7 +307,7 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
     await resume(page);
     const row = workspaceRow(page, 1);
     await expect(row).toHaveAttribute("data-status", "done", { timeout: 20_000 });
-    await expect(row).toHaveAttribute("data-group", "done");
+    await expect(row).toHaveAttribute("data-group", "added");
     await expect(row.getByTestId("state")).toContainText("2 bottles");
     await expect(page.getByTestId("batch-recovered")).toContainText(
       "1 wine was already in your cellar.",
@@ -381,7 +386,8 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
     await approve(page, 1);
     await addReviewed(page, /Wine fridge/);
     await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "done", { timeout: 20_000 });
-    // the last screen, where the profiles of the batch's wines are queued
+    // photo 2 is left out; the last screen is where the profiles of the batch's wines are queued
+    await (await openMenu(page, 2)).getByRole("button", { name: "Skip this photo" }).click();
     await page.getByTestId("workspace-summary").click();
     await expect(page.getByTestId("series-summary")).toBeVisible();
     await expect(page.getByTestId("bulk-profiles")).toBeVisible();
@@ -427,6 +433,8 @@ test.describe("Bulk Scan: a tab that loses the batch while a photo is open", () 
 
     const other = await context.newPage();
     await other.goto("/scan");
+    await other.getByTestId("batch-resume").getByRole("button", { name: "Continue" }).click();
+    await expect(other.getByTestId("workspace")).toBeVisible();
     const reader = other.getByTestId("batch-reader");
     await expect(reader).toBeVisible();
     await reader.getByRole("button", { name: "Use it here" }).click();
@@ -447,9 +455,6 @@ test.describe("Bulk Scan: a tab that loses the batch while a photo is open", () 
     expect(await bottleCount(householdId)).toBe(0);
 
     // The tab that holds it adds photo 1, once.
-    await other.getByRole("radio", { name: "Bulk" }).click();
-    await other.getByTestId("capture-review").click();
-    await expect(other.getByTestId("workspace")).toBeVisible();
     await approve(other, 1);
     await addReviewed(other, /Wine fridge/);
     await expect(workspaceRow(other, 1)).toHaveAttribute("data-status", "done", {

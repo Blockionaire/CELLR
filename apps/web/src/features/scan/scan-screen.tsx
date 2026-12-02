@@ -145,6 +145,7 @@ export function ScanScreen({
   const t3 = useTranslations("quickAdd");
   const te = useTranslations();
   const ta = useTranslations("scanAccess");
+  const tv = useTranslations("vintage");
   const scan = useScan();
   const wines = useWines();
   const queryClient = useQueryClient();
@@ -481,6 +482,10 @@ export function ScanScreen({
     setConfirming(false);
     let bottles = 0;
     let failed = 0;
+    // A batch started from a spot in a rack: when the bottles go to that rack, the first one goes on exactly that
+    // spot (said in the question before). Taken meanwhile: that photo is not added and says so; nothing is put
+    // somewhere else in its place. The spot is used once.
+    let slot = spot && placeId === spot.locationId ? { row: spot.row, col: spot.col } : undefined;
     // The batch as it is at each step, never a copy kept across a wait: taken over by another tab meanwhile, this
     // tab's queue is replaced by one that refuses every change, and the loop stops adding at once.
     const now = () => bulkNow.current;
@@ -504,6 +509,8 @@ export function ScanScreen({
         }
         if (!now().queue.beginAdd(item.id)) continue;
         setAdding(item.id);
+        const asked = slot;
+        slot = undefined;
         try {
           const result = await addBottles.mutateAsync({
             wineId: wine.id,
@@ -516,7 +523,9 @@ export function ScanScreen({
             formatMl: 750,
             imageId: r.image.id,
             idempotencyKey: item.addKey,
+            ...(asked ? { slot: asked } : {}),
           });
+          if (asked) setSpot(null);
           bottles += result.bottleIds.length;
           settleReplay(item, result);
           now().queue.finish(
@@ -1028,6 +1037,11 @@ export function ScanScreen({
         places={storage.data ?? []}
         placeId={bulk.defaultPlaceId}
         onPlace={bulk.setDefaultPlaceId}
+        note={
+          spot && bulk.defaultPlaceId === spot.locationId
+            ? t("bulk.confirmSpot", { spot: tv("spot", { row: spot.row, col: spot.col }) })
+            : undefined
+        }
         onConfirm={() => void addReviewed(bulk.defaultPlaceId ?? null)}
       />
       <TrayPhotoSheet
