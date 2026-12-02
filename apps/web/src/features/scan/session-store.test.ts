@@ -6,6 +6,7 @@ import {
   LEASE_BEAT_MS,
   LEASE_MS,
   lockName,
+  MAX_AGE_MS,
   openSessionStore,
   openWriterLock,
   purgeExpired,
@@ -131,6 +132,28 @@ describe("the batch kept on the device", () => {
     expect(await store.load()).toBeNull();
     expect(idb.store("sessions").size + idb.store("photos").size).toBe(0);
     expect(RETENTION_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  });
+
+  it("a batch started more than two weeks ago is deleted when found, however recently it was touched", async () => {
+    const { idb, as } = fake();
+    let now = NOW + MAX_AGE_MS;
+    const store = await openSessionStore(MINE, { idb: as, now: () => now });
+    // Touched a moment ago, every time: only its start counts here.
+    await store.save(record(MINE, { startedAt: NOW, updatedAt: now }), ANY);
+    await store.putBlob("item-1", jpeg("a"));
+    expect(await store.load()).not.toBeNull(); // exactly 14 days: still there
+    now += 1;
+    expect(await store.peek()).toBeNull(); // a tab that only looks does not show it, and deletes nothing
+    expect(idb.store("sessions").size).toBe(1);
+    expect(await store.load()).toBeNull();
+    expect(idb.store("sessions").size + idb.store("photos").size).toBe(0);
+    expect(MAX_AGE_MS).toBe(14 * 24 * 60 * 60 * 1000);
+    // The purge finds such a batch too, of any scope.
+    idb
+      .store("sessions")
+      .set(THEIRS, { ...record(THEIRS, { startedAt: NOW, updatedAt: now }), rev: 1 });
+    expect(await purgeExpired({ idb: as, now: () => now })).toBe(1);
+    expect(idb.store("sessions").size).toBe(0);
   });
 
   it("something that is not a record of this version is deleted, not returned", async () => {

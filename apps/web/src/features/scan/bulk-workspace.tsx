@@ -11,7 +11,9 @@ import { CheckIcon, MinusIcon, PlusIcon } from "@/ui/icons";
 import { spring } from "@/ui/motion";
 import { Sheet } from "@/ui/sheet";
 import {
+  bottlesOf,
   canApproveInline,
+  mergedBottlesOf,
   canReadAgain,
   needsAttention,
   overview,
@@ -158,7 +160,7 @@ export function BulkWorkspace({
   const read = o.total - o.processing - o.paused;
   const reviewedBottles = items
     .filter((i) => groupOf(i) === "reviewed")
-    .reduce((sum, i) => sum + i.quantity, 0);
+    .reduce((sum, i) => sum + bottlesOf(items, i), 0);
 
   return (
     <section aria-labelledby="series-title" className="flex flex-col gap-5" data-testid="workspace">
@@ -243,6 +245,8 @@ export function BulkWorkspace({
                     item={item}
                     group={group}
                     same={sameWine(items, item)}
+                    total={bottlesOf(items, item)}
+                    minimum={mergedBottlesOf(items, item) + 1}
                     busy={adding === item.id}
                     locked={adding !== null}
                     actions={actions}
@@ -386,7 +390,7 @@ export function BulkWorkspace({
                 wine: headline(mergeInto, t),
                 n: mergeItem.n,
                 into: mergeInto.n,
-                count: mergeInto.quantity + mergeItem.quantity,
+                count: bottlesOf(items, mergeInto) + bottlesOf(items, mergeItem),
               })}
             </p>
             <Button
@@ -396,7 +400,9 @@ export function BulkWorkspace({
                 setMerging(null);
               }}
             >
-              {t("bulk.mergeConfirm", { count: mergeInto.quantity + mergeItem.quantity })}
+              {t("bulk.mergeConfirm", {
+                count: bottlesOf(items, mergeInto) + bottlesOf(items, mergeItem),
+              })}
             </Button>
             <Button block variant="ghost" onClick={() => setMerging(null)}>
               {t("bulk.mergeCancel")}
@@ -437,6 +443,8 @@ function Row({
   item,
   group,
   same,
+  total,
+  minimum,
   busy,
   locked,
   actions,
@@ -446,6 +454,9 @@ function Row({
   item: QueueItem;
   group: Group;
   same: ReturnType<typeof sameWine>;
+  /** The bottles this row stands for (its own and those merged into it), and the fewest it can be set to. */
+  total: number;
+  minimum: number;
   busy: boolean;
   /** "Add all reviewed" is running: nothing about any photo is changed until it is through. */
   locked: boolean;
@@ -544,7 +555,8 @@ function Row({
           )}
           <MiniStepper
             label={t("bulk.quantityOf", { n: item.n })}
-            value={item.quantity}
+            value={total}
+            min={minimum}
             disabled={locked}
             onChange={(q) => actions.onQuantity(item, q)}
           />
@@ -647,11 +659,14 @@ function RowAction({
 function MiniStepper({
   label,
   value,
+  min = 1,
   onChange,
   disabled,
 }: {
   label: string;
   value: number;
+  /** Bottles that belong to photos merged into this one cannot be stepped away. */
+  min?: number;
   onChange: (value: number) => void;
   disabled?: boolean;
 }) {
@@ -664,7 +679,7 @@ function MiniStepper({
         type="button"
         className={step}
         aria-label={tc("oneFewer")}
-        disabled={disabled || value <= 1}
+        disabled={disabled || value <= min}
         onClick={() => onChange(value - 1)}
       >
         <MinusIcon size={16} />

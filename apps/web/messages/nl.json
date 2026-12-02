@@ -387,7 +387,8 @@
       "discardTitle": "Deze batch weggooien?",
       "discardBody": "Foto’s die nog niet zijn toegevoegd verdwijnen. {added, plural, =0 {Er is nog niets toegevoegd.} one {De # wijn die al is toegevoegd blijft in je kelder.} other {De # wijnen die al zijn toegevoegd blijven in je kelder.}}",
       "discardConfirm": "Batch weggooien",
-      "discardCancel": "Bewaren"
+      "discardCancel": "Bewaren",
+      "mergeTooMany": "Samen is dat meer dan {max} flessen, het meeste dat in één keer kan. Houd ze apart."
     },
     "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
   },

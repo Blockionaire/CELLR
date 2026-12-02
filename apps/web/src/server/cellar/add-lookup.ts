@@ -121,7 +121,7 @@ export function createAddLookup(deps: AddLookupDeps) {
   return {
     /**
      * Of these keys, the ones whose bottles are already in (in the order asked), each with what was added. A key
-     * that is not known is left out: never used, its add failed, or it is older than the 7 days keys are kept.
+     * that is not known is left out: never used, its add failed, or it is older than the 30 days keys are kept.
      * Empty when this deployment keeps no keys.
      */
     async lookup(keys: readonly string[]): Promise<KnownAdd[]> {

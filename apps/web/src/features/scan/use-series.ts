@@ -243,6 +243,9 @@ class ReaderQueue extends ScanQueue {
   override setQuantity() {
     return false;
   }
+  override setBottles() {
+    return false;
+  }
   override approve() {
     return false;
   }
@@ -1167,6 +1170,8 @@ export class BulkSession {
     this.current.dispose();
     this.unpark();
     for (const go of this.idleWaiters.splice(0)) go();
+    // whoever still looks at it hears that it is over (`isClosed`), once
+    for (const fn of this.listeners) fn();
     this.listeners.clear();
     this.itemListeners.clear();
     this.onClosed();
@@ -1238,23 +1243,22 @@ export function useBulkSession({
   const [session, setSession] = useState(() =>
     bulkSessionFor(scope, { read, describe, describeAdded }),
   );
+  // A session ends once its screen is gone and nothing is on its way. A component that kept one across that (its
+  // effects were taken down and set up again much later) moves on to the scope's live session.
+  const closed = useSyncExternalStore(
+    session.subscribe,
+    () => session.isClosed,
+    () => false,
+  );
   // Another scope is another batch: decided while rendering, so no render ever shows the wrong household's photos.
-  if (session.scope !== scope) setSession(bulkSessionFor(scope, { read, describe, describeAdded }));
+  if (session.scope !== scope || closed)
+    setSession(bulkSessionFor(scope, { read, describe, describeAdded }));
 
   useEffect(
     () => session.setDeps({ read, describe, describeAdded }),
     [session, read, describe, describeAdded],
   );
-  useEffect(() => {
-    // A session that ended while this component kept it (its effects ran again later): the scope's live one.
-    if (session.isClosed) {
-      setSession(bulkSessionFor(session.scope, { read, describe, describeAdded }));
-      return;
-    }
-    return session.connect();
-    // the deps are kept current by the effect above; only the session itself decides when to connect
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
+  useEffect(() => session.connect(), [session]);
 
   const items = useSyncExternalStore(session.subscribeItems, session.getItems, session.getItems);
   const state = useSyncExternalStore(session.subscribe, session.getState, () => initial);

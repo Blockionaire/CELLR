@@ -8,6 +8,7 @@ import {
   ERROR_MESSAGES,
   formatVintage,
   MATCH,
+  MAX_BOTTLES_PER_ADD,
   matchLabel,
   scoreWine,
   SCAN_BATCH_LIMIT,
@@ -55,6 +56,8 @@ import {
 } from "./photo-invite";
 import {
   BATCH_LIMIT,
+  bottlesOf,
+  mergedBottlesOf,
   overview,
   photosOf,
   PhotoLostError,
@@ -454,7 +457,8 @@ export function ScanScreen({
           const result = await addBottles.mutateAsync({
             wineId: wine.id,
             year: r.facts.nonVintage ? null : r.facts.year,
-            quantity: item.quantity,
+            // what this row stands for: its own bottles and those of every photo merged into it
+            quantity: bottlesOf(bulk.queue.items, item),
             locationId: placeId,
             priceCents: null,
             purchasedAt: null,
@@ -645,14 +649,16 @@ export function ScanScreen({
                   if (approved ? bulk.queue.approve(item.id) : bulk.queue.unapprove(item.id))
                     navigator.vibrate?.(8);
                 },
-                onQuantity: (item, quantity) => bulk.queue.setQuantity(item.id, quantity),
+                onQuantity: (item, quantity) => bulk.queue.setBottles(item.id, quantity),
                 onRetry: (item) => bulk.queue.retry(item.id),
                 onReadAnyway: (item) => bulk.queue.readAnyway(item.id),
                 onSkip: (item) => bulk.queue.skip(item.id),
                 onRemove: (item) => bulk.queue.remove(item.id),
                 onMerge: (item, intoId) => {
                   // no toast: the photo moving to "left out" as "counted with photo N" says it
-                  bulk.queue.merge(item.id, intoId);
+                  // refused when the two together would be more than one add takes: said, nothing changed
+                  if (!bulk.queue.merge(item.id, intoId))
+                    toast.show(t("bulk.mergeTooMany", { max: MAX_BOTTLES_PER_ADD }));
                 },
                 onUnmerge: (item) => bulk.queue.unmerge(item.id),
               }}
@@ -677,6 +683,7 @@ export function ScanScreen({
           <StageIn>
             <BulkComplete
               items={bulk.items}
+              scope={scope}
               photoContributions={contributions}
               onNewBatch={newBatch}
               onBack={() => setStage({ name: "batch" })}
@@ -725,10 +732,12 @@ export function ScanScreen({
               currency={currency}
               mode={mode}
               inBatch={!!stage.itemId}
-              initialQuantity={stageItem?.quantity ?? 1}
+              initialQuantity={stageItem ? bottlesOf(bulk.items, stageItem) : 1}
+              // bottles of photos merged into this one cannot be taken away here: they are un-merged in the batch
+              minQuantity={stageItem ? mergedBottlesOf(bulk.items, stageItem) + 1 : 1}
               onQuantityChange={
                 stage.itemId
-                  ? (quantity) => void bulk.queue.setQuantity(stage.itemId!, quantity)
+                  ? (quantity) => void bulk.queue.setBottles(stage.itemId!, quantity)
                   : undefined
               }
               // A photo of a batch has its own key; a single scan gets one per photo, so a save sent twice (a lost
@@ -938,7 +947,7 @@ export function ScanScreen({
         open={confirming}
         onClose={() => setConfirming(false)}
         wines={new Set(reviewed.map((i) => i.result?.matches[0]?.wine.id)).size}
-        bottles={reviewed.reduce((sum, i) => sum + i.quantity, 0)}
+        bottles={reviewed.reduce((sum, i) => sum + bottlesOf(bulk.items, i), 0)}
         places={storage.data ?? []}
         placeId={bulk.defaultPlaceId}
         onPlace={bulk.setDefaultPlaceId}

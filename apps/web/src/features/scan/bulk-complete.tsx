@@ -6,6 +6,7 @@ import { LabelImage } from "@/features/cellar/label-image";
 import { Button, buttonStyles } from "@/ui/button";
 import { CheckIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
+import { BulkProfiles } from "./bulk-profiles";
 import { headline } from "./bulk-workspace";
 import { overview, totals, type QueueItem } from "./queue";
 
@@ -16,11 +17,14 @@ import { overview, totals, type QueueItem } from "./queue";
  */
 export function BulkComplete({
   items,
+  scope,
   photoContributions,
   onNewBatch,
   onBack,
 }: {
   items: readonly QueueItem[];
+  /** `<userId>:<householdId>`: whose batch this is (the profiles' progress is kept per person and household). */
+  scope: string;
   /** For how many wines of this batch bottle photos were sent to the 2D library. */
   photoContributions: number;
   /** Another batch; the destination chosen for this one is kept. */
@@ -128,6 +132,9 @@ export function BulkComplete({
           testid="done-photos"
         />
       </dl>
+
+      {/* The wines' AI profiles: reused where one exists, written one by one where not, never in the way. */}
+      <BulkProfiles scope={scope} items={items} />
 
       <div className="flex w-full max-w-sm flex-col gap-3">
         <Button size="lg" block onClick={onNewBatch} data-testid="bulk-new-batch">

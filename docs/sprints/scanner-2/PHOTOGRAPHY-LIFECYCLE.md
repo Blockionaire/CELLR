@@ -12,8 +12,9 @@ The life of the finished picture (the illustration: who sees it, how it is reuse
 
 Nothing below happens by merging or by applying the migration. Each is a separate decision.
 
-1. **Apply migration `20261211000061`** (by `docs/MIGRATIONS.md` §2). It is additive: three columns, one small
-   settings table, six new or replaced functions, one backfill of a new nullable column (`account_points.submission_id`).
+1. **Apply migration `20261211000061`** (by `docs/MIGRATIONS.md` §2). It is additive: four nullable columns, three
+   indexes, one small settings table, eight new or replaced functions, and one backfill of a new nullable column
+   (`account_points.submission_id`).
    Until it is applied the app works as before: no roles or hashes are stored, nothing can be withdrawn (the link is
    not shown), and the duplicate check is the one inside a single upload only. Section 15.
 2. **Retention of raw photos: yes or no, and how long.** Proposed: **90 days** after a rejection, **180 days** after
@@ -102,14 +103,14 @@ leaves the device for it. What it finds is **advice** under the photo and never 
 not taken (shorter side under 400 px after `preparePhoto` reduces the longest side to 1600 px). The same rule is
 applied to the exact prepared size just before upload (`TooSmallPhotoError`).
 
-| Advice                          | How it is found                                                                             | What it cannot see, or gets wrong                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Too small (refused, not advice) | the shorter side of the photo as it is sent is under 400 px                                 | Exact: the same arithmetic as the server's rule.                                     |
-| Held sideways                   | wider than tall by more than 10%                                                            | Does not know whether the bottle is lying down or the phone was.                     |
-| Dark                            | the average grey value is low **and** 90% of the frame is below a mid grey                  | Misses a dark bottle before a bright window.                                         |
-| Washed out                      | half of the middle of the frame is pure white, or the whole frame is pale                   | Can be wrong for a large, correctly white label.                                     |
-| Top / bottom cut off            | along that edge, the two ends are plain and alike and the middle is clearly different       | Silent with a busy background or a bottle off to one side.                           |
-| Blurry                          | the variance of a Laplacian over the middle half is low in itself **and** for its contrast  | Only clear blur; the picture looked at is about an eighth of a phone photo's size.   |
+| Advice                          | How it is found                                                                            | What it cannot see, or gets wrong                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Too small (refused, not advice) | the shorter side of the photo as it is sent is under 400 px                                | Exact: the same arithmetic as the server's rule.                                   |
+| Held sideways                   | wider than tall by more than 10%                                                           | Does not know whether the bottle is lying down or the phone was.                   |
+| Dark                            | the average grey value is low **and** 90% of the frame is below a mid grey                 | Misses a dark bottle before a bright window.                                       |
+| Washed out                      | half of the middle of the frame is pure white, or the whole frame is pale                  | Can be wrong for a large, correctly white label.                                   |
+| Top / bottom cut off            | along that edge, the two ends are plain and alike and the middle is clearly different      | Silent with a busy background or a bottle off to one side.                         |
+| Blurry                          | the variance of a Laplacian over the middle half is low in itself **and** for its contrast | Only clear blur; the picture looked at is about an eighth of a phone photo's size. |
 
 The thresholds were set on synthetic pictures (`photo-quality.test.ts`), **not tuned on real bottle photos**. None of
 the checks knows what a bottle is. A person at CELLR still looks at every contribution.
@@ -144,11 +145,11 @@ sent.
 **On the server** (new): the service takes the SHA-256 of each photo's **cleaned** bytes, the bytes that are stored
 after the metadata is stripped, and the database keeps it in `bottle_photo_images.content_sha256`.
 
-| Case                                                                              | What happens                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The same bytes twice in one contribution                                          | Refused by the service before anything is stored, and again by the database (`duplicate_photo`). Two uploads that differ only in their stripped metadata count as the same.                  |
-| The same person, the same wine, the very bytes of their own **rejected** photo    | Refused (`photo_rejected_before`), with: "You sent exactly this photo of this wine before, and we couldn't use it then. A new photo is very welcome." The stored files of the try are removed. |
-| The same bytes from **another person**, or from the same person for another wine  | Accepted like any photo. The sender is told nothing. The admin's page says "The same file is in N other contribution(s)" beside that photo, with a link to the earliest.                      |
+| Case                                                                             | What happens                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The same bytes twice in one contribution                                         | Refused by the service before anything is stored, and again by the database (`duplicate_photo`). Two uploads that differ only in their stripped metadata count as the same.                    |
+| The same person, the same wine, the very bytes of their own **rejected** photo   | Refused (`photo_rejected_before`), with: "You sent exactly this photo of this wine before, and we couldn't use it then. A new photo is very welcome." The stored files of the try are removed. |
+| The same bytes from **another person**, or from the same person for another wine | Accepted like any photo. The sender is told nothing. The admin's page says "The same file is in N other contribution(s)" beside that photo, with a link to the earliest.                       |
 
 The count for the admin is worked out when the page is read (`admin_bottle_photo`), by the partial index
 `bottle_photo_images_sha_idx`; nothing is stored about it, so it is always current.
@@ -221,13 +222,13 @@ For contributions, a wine's **identity** is the catalogue wine it is verifiably 
 
 ## 8. Storage, who can read, and private to shared
 
-| Thing                      | Where                                                                      | Who can read it                                                                                                                                                                                   |
-| -------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The photo files            | bucket `bottle-submissions`, private, JPEG only, at `<user id>/<uuid>.jpg` | Only the service role. There is **no** storage policy on this bucket for signed-in users: not even the sender can read the file back. The admin's photo route reads it after `verifyAdmin`.       |
-| The contribution row       | `bottle_photo_submissions`                                                 | The sender, seven columns only (`id`, `user_id`, `source_wine_id`, `source_vintage_id`, `status`, `reward_points`, `created_at`), by row-level security. Everything else: service role.           |
-| The photo rows, with roles and hashes | `bottle_photo_images`                                           | Service role only (row-level security on, no policy, all rights revoked from signed-in users).                                                                                                    |
-| Where a person stands      | `bottle_photo_status(wines)`, `bottle_photo_active(wines)`                 | The person, about their own contributions only.                                                                                                                                                   |
-| The retention setting      | `private.bottle_photo_settings`                                            | Nobody through the API: not signed-in people, not the service role.                                                                                                                               |
+| Thing                                 | Where                                                                      | Who can read it                                                                                                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The photo files                       | bucket `bottle-submissions`, private, JPEG only, at `<user id>/<uuid>.jpg` | Only the service role. There is **no** storage policy on this bucket for signed-in users: not even the sender can read the file back. The admin's photo route reads it after `verifyAdmin`. |
+| The contribution row                  | `bottle_photo_submissions`                                                 | The sender, seven columns only (`id`, `user_id`, `source_wine_id`, `source_vintage_id`, `status`, `reward_points`, `created_at`), by row-level security. Everything else: service role.     |
+| The photo rows, with roles and hashes | `bottle_photo_images`                                                      | Service role only (row-level security on, no policy, all rights revoked from signed-in users).                                                                                              |
+| Where a person stands                 | `bottle_photo_status(wines)`, `bottle_photo_active(wines)`                 | The person, about their own contributions only.                                                                                                                                             |
+| The retention setting                 | `private.bottle_photo_settings`                                            | Nobody through the API: not signed-in people, not the service role.                                                                                                                         |
 
 **A sent photo is never shown in the app, to anyone**, and never becomes shared. What becomes visible is the
 illustration an admin makes outside the app and publishes: a catalogue wine's to everyone who can see the wine, a
@@ -255,8 +256,11 @@ pair is unambiguous: same person, the reward time of the contribution equal to t
 (both were written by `now()` in one transaction), the same wine where it is still known, and exactly one candidate
 on each side.
 
-_Verified:_ the new link and the reversal are tested. The **backfill is read, not tested**: the test database starts
-empty, so it links nothing there.
+_Verified:_ the new link and the reversal are tested. The **backfill is not in the test suite** (the test database
+starts empty, so it links nothing there). It was run once by hand in this sprint: a throwaway Postgres with every
+migration up to 0060, four rewarded contributions made through the old function (two of them in one transaction, so
+with identical times), then 0061: all four ledger rows were linked to the contribution of their own wine, none
+wrongly, and one of those contributions could then be withdrawn with its ten points going back.
 
 ## 10. Review, artwork, publication
 
@@ -289,12 +293,12 @@ A person can withdraw their own contribution while it is still waiting: `pending
 
 Refused, with nothing changed:
 
-| Case                                                        | Answer                                                                                         |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Not theirs, or no such contribution                         | `NOT_FOUND`, the same for both, so nothing is learned about other people's contributions.      |
-| `used`: a picture was published from it; or `rejected`      | `CONFLICT`, "can't be withdrawn any more".                                                     |
-| It earned points, and no ledger row is linked to it         | `CONFLICT`, "write to us". Points are never left behind and never guessed at (section 9).      |
-| The database has no migration 0061                          | `CONFLICT`, "isn't available yet"; the link is not shown in the first place.                   |
+| Case                                                   | Answer                                                                                    |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Not theirs, or no such contribution                    | `NOT_FOUND`, the same for both, so nothing is learned about other people's contributions. |
+| `used`: a picture was published from it; or `rejected` | `CONFLICT`, "can't be withdrawn any more".                                                |
+| It earned points, and no ledger row is linked to it    | `CONFLICT`, "write to us". Points are never left behind and never guessed at (section 9). |
+| The database has no migration 0061                     | `CONFLICT`, "isn't available yet"; the link is not shown in the first place.              |
 
 **Points.** If the contribution earned the ten points, they go back, and the wine reads `eligible` again: new photos
 earn them once more, once. If it earned nothing (a second try after a rejection), nothing goes back and the points of
@@ -338,10 +342,10 @@ waiting contribution or deletes their account. There is no expiry.
 
 **Proposed:** remove the raw photos, and their hashes, once they have served.
 
-| Kind                                               | Counted from                               | Proposed | Why                                                                                                        |
-| -------------------------------------------------- | ------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------- |
-| Rejected contributions                             | the review                                 | 90 days  | Long enough to answer "why was mine rejected?" and for an admin to change their mind ("Back to pending"). |
-| Contributions whose picture is published (`used`)  | the later of publication and the review    | 180 days | Long enough to redo an illustration from the originals if it has to be replaced.                           |
+| Kind                                              | Counted from                            | Proposed | Why                                                                                                       |
+| ------------------------------------------------- | --------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| Rejected contributions                            | the review                              | 90 days  | Long enough to answer "why was mine rejected?" and for an admin to change their mind ("Back to pending"). |
+| Contributions whose picture is published (`used`) | the later of publication and the review | 180 days | Long enough to redo an illustration from the originals if it has to be replaced.                          |
 
 What a purge removes: the photo files, the photo rows and their hashes. What stays: the contribution's record (who,
 which wine, status, review note, points, which picture it was used for) with `photos_purged_at` set; the admin's page
@@ -398,7 +402,7 @@ account lived.
 - reads the service-role key from the environment (`CELLR_MAINT_SUPABASE_URL`, `CELLR_MAINT_SERVICE_KEY`), never from
   an argument.
 
-_Verified:_ `maintenance.test.ts` (20 tests) with a **stand-in bucket and a stand-in database**. The script was
+_Verified:_ `maintenance.test.ts` (18 tests) with a **stand-in bucket and a stand-in database**. The script was
 started here without a project (it refuses), against an unreachable address (it reports and exits 1), and with
 `--apply` without `--confirm` (it refuses). **Real Supabase Storage was not exercised**: not the listing (its paging,
 that folders come back without an id, that files carry `created_at`), not the removal call. Run the dry run against a
@@ -406,11 +410,11 @@ test project and compare its counts with the bucket before the first `--apply`.
 
 ## 15. With and without migration 0061
 
-| Deployed app | Database | What happens                                                                                                                                                              |
-| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| old          | new      | The old app sends no roles: accepted, `role = null`. The server (old) sends no hash: `content_sha256 = null`. Everything else as before.                                  |
+| Deployed app | Database | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| old          | new      | The old app sends no roles: accepted, `role = null`. The server (old) sends no hash: `content_sha256 = null`. Everything else as before.                                                                                                                                                                                                                                                                                                                                                                  |
 | new          | old      | The new server passes `role` and `sha256` inside each photo of `p_photos`; the old function reads only `path`, `width`, `height` and ignores the rest. Photos are recorded by position. The same photo twice in one upload is still refused (by the service). `bottle_photo_active` is missing: the status carries no `mine`, so withdrawing is not offered; a direct `DELETE` answers "isn't available yet". The admin function returns no roles or duplicate counts: the page shows photos by position. |
-| new          | new      | Everything in this document.                                                                                                                                              |
+| new          | new      | Everything in this document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 `submit_bottle_photos` keeps its signature (`uuid, jsonb, boolean`), so there is no extra-argument case to fall back
 from: the new information travels as optional keys of the photos. Missing functions are recognised the way
@@ -431,10 +435,14 @@ database without the migration**.
 - Unit (`vitest`): `server/bottle-library/service.test.ts`, `maintenance.test.ts`, `features/scan/photo-invite.test.tsx`,
   `features/cellar/bottle-photo.test.tsx`, `packages/domain/src/bottle-library.test.ts`.
 
+**By hand, once (not repeatable from the test suite)**
+
+- The backfill of `account_points.submission_id` on a database that already held rewarded contributions (section 9).
+- The maintenance script's refusals: no project given, `--apply` without `--confirm`, an unreachable address.
+
 **By reading only**
 
 - That no storage policy lets a signed-in person into `bottle-submissions`.
-- The backfill of `account_points.submission_id` (it has nothing to link in an empty test database).
 - What a wine merge does to a contribution.
 - That nothing calls an image generation service.
 

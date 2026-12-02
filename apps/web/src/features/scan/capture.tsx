@@ -94,10 +94,12 @@ export function Capture({
   async function shoot() {
     // Without the live picture (not asked for, refused, none) the phone's own camera takes the photo.
     if (!live) return cameraInput.current?.click();
-    const file = await capture();
-    if (!file) return cameraInput.current?.click();
+    // The tap is answered at once (a flash, a tick in the hand), before the frame is even encoded: taking the
+    // picture must never feel like waiting for it.
     navigator.vibrate?.(12);
     setFlash((n) => n + 1);
+    const file = await capture();
+    if (!file) return cameraInput.current?.click();
     onFiles([file]);
   }
 

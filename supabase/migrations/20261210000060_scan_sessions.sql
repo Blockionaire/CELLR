@@ -398,7 +398,7 @@ grant execute on function public.scan_session_items(uuid, uuid, uuid) to service
 -- above) already have their bottles in, for the signed-in person's own household: [{"key":..,"result":<the stored
 -- answer: bottle ids and placement numbers>}, ..], only for the keys that are known. A device that picks a batch
 -- up again asks this once, so a photo whose bottles went in just before the tab closed is shown as added instead
--- of "to review". At most 30 keys (a batch holds 20 photos). Reads only; a key older than 7 days is not known any
+-- of "to review". At most 30 keys (a batch holds 20 photos). Reads only; a key older than 30 days is not known any
 -- more (scan_sessions_purge). A sibling of public.bottle_add_lookup, which answers for one key.
 create function public.bottle_adds_known(p_household uuid, p_keys uuid[]) returns jsonb
   language plpgsql stable security definer set search_path = '' as $$

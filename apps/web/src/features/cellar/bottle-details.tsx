@@ -53,6 +53,8 @@ interface BottleDetailsProps {
   imageId?: string | undefined;
   /** How many to start with (a photo of a batch that stands for several bottles starts at that number). */
   initialQuantity?: number | undefined;
+  /** The fewest that can be chosen (default one). */
+  minQuantity?: number | undefined;
   /** Hears the quantity as it is changed (a batch keeps it with its photo). */
   onQuantityChange?: ((quantity: number) => void) | undefined;
   /** What the "Add" button says instead of "Add N bottles" (a batch says "Confirm & next"). */
@@ -125,6 +127,7 @@ export function BottleDetails({
   initialYear,
   imageId,
   initialQuantity = 1,
+  minQuantity = 1,
   quantityHint,
   onQuantityChange,
   submitLabel,
@@ -419,7 +422,7 @@ export function BottleDetails({
             label={t("quantityLabel")}
             value={quantity}
             onChange={setQuantity}
-            min={1}
+            min={minQuantity}
             max={MAX_BOTTLES_PER_ADD}
             className="gap-3"
           />

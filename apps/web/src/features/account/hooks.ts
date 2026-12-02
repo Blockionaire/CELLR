@@ -104,8 +104,12 @@ export const useSetActiveHousehold = () =>
  * session ends on purpose: signing out, here and in the admin, and deleting the account. Never fails its caller.
  */
 export const forgetDeviceBatches = (): Promise<void> =>
-  import("@/features/scan/session-store")
-    .then((store) => store.deleteAllSessions())
+  Promise.all([
+    import("@/features/scan/session-store").then((store) => store.deleteAllSessions()),
+    // …and which of a batch's wines still wait for their AI profile (ids and states only)
+    import("@/features/scan/enrichment-store").then((store) => store.clearEnrichment()),
+  ])
+    .then(() => undefined)
     .catch(() => undefined);
 
 export const useSignOut = () =>

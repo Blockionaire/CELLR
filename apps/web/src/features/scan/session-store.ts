@@ -8,7 +8,8 @@ import type { QueueSnapshot } from "./queue";
  * - Two object stores: `sessions` (the batch as plain data, see `QueueSnapshot`) and `photos` (the prepared JPEG of
  *   a photo that still has to be read, by scope and item). A photo is deleted as soon as its item has an answer
  *   or left the batch; a read photo is shown from the server by its id.
- * - A batch nobody touched for `RETENTION_MS` is deleted when it is found, not resumed.
+ * - A batch nobody touched for `RETENTION_MS`, or that was started more than `MAX_AGE_MS` ago however recently it
+ *   was touched, is deleted when it is found, not resumed.
  * - ONE TAB WRITES. The same batch can be open in two tabs; if both wrote, the last one would silently win. So a
  *   scope has one writer at a time (`openWriterLock`, at the foot of this file), and as a second line every stored
  *   record carries a revision (`rev`) and the tab that wrote it: `save` and `clear` are refused, in the same
@@ -23,6 +24,13 @@ import type { QueueSnapshot } from "./queue";
  */
 
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * The most a batch may be old, counted from when it was STARTED, however recently it was touched: past this it is
+ * deleted when found, exactly like one nobody touched. A batch carries the idempotency keys of its adds, and the
+ * server forgets a key after 30 days; a batch kept alive by a touch every week would outlive its keys, and a late
+ * retry of an add would then add the bottles twice. 14 days stays well inside the 30.
+ */
+export const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 export const RECORD_VERSION = 1;
 export const DB_NAME = "cellr-scan";
 const DB_VERSION = 1;
@@ -235,6 +243,10 @@ const isRecord = (v: unknown, scope: string): v is SessionRecord => {
 
 const expired = (updatedAt: unknown, now: number) =>
   typeof updatedAt !== "number" || now - updatedAt > RETENTION_MS || updatedAt - now > RETENTION_MS;
+/** Not touched for too long, or started too long ago (`MAX_AGE_MS`). A writer lease has no start and no such cap. */
+const outdated = (record: { updatedAt?: unknown; startedAt?: unknown } | undefined, now: number) =>
+  expired(record?.updatedAt, now) ||
+  (typeof record?.startedAt === "number" && now - record.startedAt > MAX_AGE_MS);
 
 const asFile = (p: PhotoRecord): File | null => {
   if (typeof File !== "undefined" && p.file instanceof File) return p.file;
@@ -273,7 +285,7 @@ export async function openSessionStore(
       transact(db, "readwrite", null, async (sessions, photos) => {
         const found: unknown = await request(sessions.get(scope));
         if (found === undefined) return null;
-        if (isRecord(found, scope) && !expired(found.updatedAt, now())) return withRev(found);
+        if (isRecord(found, scope) && !outdated(found, now())) return withRev(found);
         // too old, or not a record this version wrote: gone, with its photos
         await request(sessions.delete(scope));
         await deletePhotos(photos, (k) => !k.startsWith(prefix));
@@ -283,7 +295,7 @@ export async function openSessionStore(
     peek: () =>
       transact(db, "readonly", null, async (sessions) => {
         const found: unknown = await request(sessions.get(scope));
-        return isRecord(found, scope) && !expired(found.updatedAt, now()) ? withRev(found) : null;
+        return isRecord(found, scope) && !outdated(found, now()) ? withRev(found) : null;
       }),
 
     loadBlobs: () =>
@@ -365,8 +377,9 @@ export async function purgeExpired(options: StoreOptions = {}): Promise<number> 
     );
     const gone: string[] = [];
     for (const scope of scopes) {
-      const record = (await request(sessions.get(scope))) as { updatedAt?: unknown } | undefined;
-      if (!expired(record?.updatedAt, now)) continue;
+      const record = (await request(sessions.get(scope))) as
+        { updatedAt?: unknown; startedAt?: unknown } | undefined;
+      if (!outdated(record, now)) continue;
       await request(sessions.delete(scope));
       gone.push(scope);
     }

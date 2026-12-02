@@ -387,7 +387,8 @@
       "discardTitle": "Discard this batch?",
       "discardBody": "Photos not yet added are let go. {added, plural, =0 {Nothing was added yet.} one {The # wine already added stays in your cellar.} other {The # wines already added stay in your cellar.}}",
       "discardConfirm": "Discard the batch",
-      "discardCancel": "Keep it"
+      "discardCancel": "Keep it",
+      "mergeTooMany": "Together that is more than {max} bottles, the most one add takes. Keep them apart."
     },
     "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
   },

@@ -71,6 +71,7 @@ export function ScanReview({
   mode,
   inBatch,
   initialQuantity = 1,
+  minQuantity = 1,
   onQuantityChange,
   addKey,
   preferredPlaceId,
@@ -96,6 +97,8 @@ export function ScanReview({
   inBatch: boolean;
   /** How many bottles to start with (a photo of a batch keeps its own number; a single scan starts at one). */
   initialQuantity?: number | undefined;
+  /** The fewest bottles this add can be (a batch photo other photos were merged into). */
+  minQuantity?: number | undefined;
   onQuantityChange?: ((quantity: number) => void) | undefined;
   /** The idempotency key of this add (a photo of a batch has its own): a repeated save adds nothing twice. */
   addKey?: string | undefined;
@@ -522,6 +525,24 @@ export function ScanReview({
         )}
       </section>
 
+      {/* The invitation to picture the bottle sits right under the wine it is about, where it is seen; it is never a
+          step: "Add" stays in reach below whatever is done with it. */}
+      <ScanPhotoInvite
+        wine={pick?.kind === "wine" ? { id: pick.wine.id } : pick?.kind === "new" ? "new" : null}
+        hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
+        open={photoInvite}
+        variant={inBatch ? "compact" : "card"}
+        kept={kept}
+        onKeep={(photos) => {
+          // previews no longer kept are let go
+          kept.filter((p) => !photos.includes(p)).forEach((p) => URL.revokeObjectURL(p.url));
+          setKept(photos);
+        }}
+        onStep={(step, photos) =>
+          onInviteStep(step, pick?.kind === "wine" ? "existing" : "new", photos)
+        }
+      />
+
       <BottleDetails
         wine={pick?.kind === "wine" ? pick.wine : null}
         currency={currency}
@@ -531,6 +552,7 @@ export function ScanReview({
         savedHref={savedHref}
         savedLabel={savedLabel}
         initialQuantity={initialQuantity}
+        minQuantity={minQuantity}
         onQuantityChange={onQuantityChange}
         stickySubmit
         idempotencyKey={addKey}
@@ -557,25 +579,6 @@ export function ScanReview({
           >
             {tWish("saveFromScan")}
           </Button>
-        }
-        beforeSubmit={
-          <ScanPhotoInvite
-            wine={
-              pick?.kind === "wine" ? { id: pick.wine.id } : pick?.kind === "new" ? "new" : null
-            }
-            hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
-            open={photoInvite}
-            variant={inBatch ? "compact" : "card"}
-            kept={kept}
-            onKeep={(photos) => {
-              // previews no longer kept are let go
-              kept.filter((p) => !photos.includes(p)).forEach((p) => URL.revokeObjectURL(p.url));
-              setKept(photos);
-            }}
-            onStep={(step, photos) =>
-              onInviteStep(step, pick?.kind === "wine" ? "existing" : "new", photos)
-            }
-          />
         }
         onDone={(added, placeId) => {
           report("added");
