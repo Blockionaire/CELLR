@@ -1,5 +1,8 @@
 # Mega Sprint A — Scanner 2.0: report
 
+> **Continued in [`REPORT-A1.md`](REPORT-A1.md)** (Mega Sprint A.1, final hardening). Several limitations listed in
+> sections 9, 10 and 13 below were closed there; where the two reports disagree, A.1 is the later word.
+
 Written at the end of the sprint, against `main` at `dde78ef` (the merge of PR #176). What is stated as verified was
 run in this sprint's environment (a cloud container: desktop Chromium emulating phone sizes, the local no-Docker
 stack, a programmed model). Nothing here was run on a physical phone, against production, or with a real model call.
