@@ -39,6 +39,7 @@ import { useAddWish } from "@/features/wishlist/hooks";
 import { track } from "@/lib/analytics";
 import { api, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
+import { cn } from "@/ui/cn";
 import { CheckIcon, SearchIcon } from "@/ui/icons";
 import type { PickedPhoto } from "@/features/cellar/bottle-photo";
 import { ScanPhotoInvite, type InviteStep } from "./photo-invite";
@@ -341,16 +342,26 @@ export function ScanReview({
           </p>
         </div>
       )}
-      <div className="rounded-[28px] bg-hero p-3 shadow-raised">
+      {/* The photo, the verdict and the wine arrive one after another (each on its own: the bar fixed to the screen
+          further down must never sit inside something that is being moved). From photo to photo of a batch this is
+          what says "the next one". In a batch the photo is lower: the wine and "Confirm" share the first screen. */}
+      <div className="reveal rounded-[28px] bg-hero p-3 shadow-raised">
         <LabelImage
           image={result.image}
           size="photo"
           alt={t("photoAlt")}
-          className="h-40 w-full rounded-[16px] object-contain md:h-52"
+          className={cn(
+            "w-full rounded-[16px] object-contain",
+            batch ? "h-28 md:h-44" : "h-40 md:h-52",
+          )}
         />
       </div>
 
-      <div role={outcome === "unread" ? "status" : undefined} className="flex items-start gap-3">
+      <div
+        role={outcome === "unread" ? "status" : undefined}
+        className="reveal flex items-start gap-3"
+        style={{ ["--i" as string]: 1 }}
+      >
         {outcome === "found" && match && reliable && (
           <span
             aria-hidden="true"
@@ -378,7 +389,8 @@ export function ScanReview({
         tabIndex={-1}
         aria-labelledby="scan-review-wine"
         data-testid="scan-review-wine"
-        className="flex scroll-mt-24 flex-col gap-4 rounded-card bg-surface p-4 shadow-raised outline-none ring-1 ring-hairline"
+        className="reveal flex scroll-mt-24 flex-col gap-4 rounded-card bg-surface p-4 shadow-raised outline-none ring-1 ring-hairline"
+        style={{ ["--i" as string]: 2 }}
       >
         <h3
           id="scan-review-wine"

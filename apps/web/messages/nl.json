@@ -210,7 +210,8 @@
       "retry": "Camera opnieuw proberen",
       "preview": "Camerabeeld",
       "idle": "De live camera staat uit.",
-      "start": "Camera gebruiken"
+      "start": "Camera gebruiken",
+      "idleHint": "Zet hem aan en richt hier op het etiket. De ontspanknop werkt hoe dan ook."
     },
     "searchMine": "Al in je kelder? Zoek in je wijnen",
     "searchTitle": "Welke van je wijnen is het?",
@@ -393,7 +394,9 @@
       "otherTab": "Deze batch is open in een ander tabblad. Hier kun je kijken, niet wijzigen.",
       "takeOver": "Hier gebruiken",
       "addedRemoved": "Eerder toegevoegd (daarna verwijderd)",
-      "recovered": "{readings, plural, =0 {} one {# foto was al gelezen: geen tweede scan. } other {# foto’s waren al gelezen: geen tweede scan. }}{adds, plural, =0 {} one {# wijn stond al in je kelder.} other {# wijnen stonden al in je kelder.}}"
+      "recovered": "{readings, plural, =0 {} one {# foto was al gelezen: geen tweede scan. } other {# foto’s waren al gelezen: geen tweede scan. }}{adds, plural, =0 {} one {# wijn stond al in je kelder.} other {# wijnen stonden al in je kelder.}}",
+      "emptyTitle": "Geen foto’s in deze batch",
+      "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat."
     },
     "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
   },

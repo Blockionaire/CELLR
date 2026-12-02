@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { LabelImage } from "@/features/cellar/label-image";
 import { Button, buttonStyles } from "@/ui/button";
+import { cn } from "@/ui/cn";
 import { CheckIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
 import { BulkProfiles } from "./bulk-profiles";
@@ -133,9 +134,8 @@ export function BulkComplete({
         />
       </dl>
 
-      {/* The wines' AI profiles: reused where one exists, written one by one where not, never in the way. */}
-      <BulkProfiles scope={scope} items={items} />
-
+      {/* The ways on come before the profiles: with twenty wines that list is long, and nobody should have to scroll
+          past it to start the next batch. */}
       <div className="flex w-full max-w-sm flex-col gap-3">
         <Button size="lg" block onClick={onNewBatch} data-testid="bulk-new-batch">
           {t("series.newBatch")}
@@ -152,6 +152,9 @@ export function BulkComplete({
           </Button>
         )}
       </div>
+
+      {/* The wines' AI profiles: reused where one exists, written one by one where not, never in the way. */}
+      <BulkProfiles scope={scope} items={items} />
     </section>
   );
 }
@@ -160,7 +163,15 @@ function Line({ label, value, testid }: { label: string; value: string; testid?:
   return (
     <div className="flex items-baseline justify-between gap-4 py-3" data-testid={testid}>
       <dt className="min-w-0 text-body text-ink-2">{label}</dt>
-      <dd className="shrink-0 text-body font-medium text-ink tnum">{value}</dd>
+      {/* a line with nothing to report is there (it says "none"), and steps back */}
+      <dd
+        className={cn(
+          "shrink-0 text-body tnum",
+          value === "0" ? "text-ink-2" : "font-medium text-ink",
+        )}
+      >
+        {value}
+      </dd>
     </div>
   );
 }

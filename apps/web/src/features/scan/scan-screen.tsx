@@ -606,7 +606,8 @@ export function ScanScreen({
           })}
         </Notice>
       )}
-      {bulk.restored && bulk.items.length > 0 && (
+      {/* one thing at a time: in a tab that may only look, "open in another tab" is what matters */}
+      {bulk.restored && !reader && bulk.items.length > 0 && (
         <Notice
           testid="batch-restored"
           action={{ label: t("bulk.restoredOk"), onClick: bulk.dismissRestored }}
@@ -743,25 +744,24 @@ export function ScanScreen({
         )}
 
         {stage.name === "reading" && (
+          // The photo just taken, held still in its frame, and one hairline with light passing along it: something is
+          // happening, nothing more is claimed. The only thing that moves is that line (a transform on a 64 px
+          // element); under reduced motion it stands still.
           <div role="status" className="flex flex-col items-center gap-5 py-2 text-center">
-            <div className="w-full rounded-[28px] bg-hero p-5 shadow-raised">
-              <div className="relative mx-auto w-fit max-w-full">
+            <div className="flex w-full flex-col items-center gap-5 rounded-[28px] bg-hero px-5 pb-5 pt-6 shadow-raised">
+              <div className="relative mx-auto w-fit max-w-full motion-safe:animate-[pop-in_420ms_var(--ease-spring)_both]">
                 {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of the photo just taken */}
                 <img
                   src={stage.preview}
                   alt={t("photoAlt")}
                   className="max-h-[50vh] w-auto max-w-full rounded-[16px] object-contain"
                 />
-                {/* A calm sheen over the photo while it is read (still when motion is reduced). */}
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-[16px] bg-gradient-to-b from-transparent via-white/25 to-transparent motion-safe:animate-pulse"
-                />
                 <FramingGuide className="-inset-2.5" />
               </div>
+              <span aria-hidden="true" className="reading-line" />
             </div>
             <div>
-              <p className="font-display text-headline motion-safe:animate-pulse">{t("reading")}</p>
+              <p className="font-display text-headline">{t("reading")}</p>
               <p className="mt-1 text-body text-ink-2">{t("readingHint")}</p>
             </div>
           </div>
@@ -1092,15 +1092,15 @@ function Notice({
     <div
       role="status"
       data-testid={testid}
-      className="flex items-center justify-between gap-3 rounded-card bg-raised px-3.5 py-2.5 ring-1 ring-hairline"
+      className="flex items-center justify-between gap-3 rounded-[18px] bg-raised py-2 pl-4 pr-2 ring-1 ring-hairline"
     >
-      <p className="min-w-0 text-small text-ink">{children}</p>
+      <p className="min-w-0 py-1 text-small text-ink text-pretty">{children}</p>
       {action && (
         <Button
           size="sm"
           variant="secondary"
           onClick={action.onClick}
-          className="shrink-0 bg-surface"
+          className="h-11 shrink-0 bg-surface text-accent-fg"
         >
           {action.label}
         </Button>

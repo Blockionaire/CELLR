@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import { useTranslations } from "next-intl";
-import { useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatVintage, MAX_BOTTLES_PER_ADD, type StorageUnitView } from "@cellr/domain";
 import { LabelImage } from "@/features/cellar/label-image";
 import { Button } from "@/ui/button";
@@ -164,6 +164,32 @@ export function BulkWorkspace({
   const reviewedBottles = items
     .filter((i) => groupOf(i) === "reviewed")
     .reduce((sum, i) => sum + bottlesOf(items, i), 0);
+  // The rows are given the same functions for as long as the workspace lives (they call whatever the caller handed
+  // over last), so a row is drawn again only when something about its own photo changed: with twenty photos and two
+  // readings at a time, every answer would otherwise redraw all twenty.
+  const actionsNow = useRef(actions);
+  useEffect(() => {
+    actionsNow.current = actions;
+  });
+  const stable = useMemo<WorkspaceActions>(
+    () => ({
+      onOpen: (item) => actionsNow.current.onOpen(item),
+      onApprove: (item, approved) => actionsNow.current.onApprove(item, approved),
+      onQuantity: (item, quantity) => actionsNow.current.onQuantity(item, quantity),
+      onRetry: (item) => actionsNow.current.onRetry(item),
+      onReadAnyway: (item) => actionsNow.current.onReadAnyway(item),
+      onSkip: (item) => actionsNow.current.onSkip(item),
+      onRemove: (item) => actionsNow.current.onRemove(item),
+      onMerge: (item, intoId) => actionsNow.current.onMerge(item, intoId),
+      onUnmerge: (item) => actionsNow.current.onUnmerge(item),
+    }),
+    [],
+  );
+  const askMerge = useCallback((id: string, intoId: string) => setMerging({ id, intoId }), []);
+  // What is said at the foot (toasts) is said above the bar that sticks there, not on top of it. One button leaves
+  // room under the usual place; two do not.
+  const bar = (o.reviewed > 0 ? 1 : 0) + (onSummary ? 1 : 0) + (onReviewNext ? 1 : 0);
+  useToastLift(bar > 1 ? "9.25rem" : null);
 
   return (
     <section aria-labelledby="series-title" className="flex flex-col gap-5" data-testid="workspace">
@@ -189,7 +215,12 @@ export function BulkWorkspace({
       </div>
 
       {/* How far the batch is, in the four numbers that matter; a bar only while photos are still being read. */}
-      <div className="rounded-card bg-surface p-4 shadow-raised ring-1 ring-hairline">
+      <div
+        className={cn(
+          "rounded-card bg-surface p-4 shadow-raised ring-1 ring-hairline",
+          o.total === 0 && "hidden",
+        )}
+      >
         <dl className="grid grid-cols-4 divide-x divide-hairline" data-testid="series-counts">
           <Stat label={t("bulk.stat.review")} value={toReview} strong={toReview > 0} />
           <Stat label={t("bulk.stat.reviewed")} value={o.reviewed} />
@@ -238,6 +269,21 @@ export function BulkWorkspace({
         </div>
       )}
 
+      {o.total === 0 && (
+        // Every photo was taken out again: not a bare page, but the way back to the camera.
+        <div
+          className="flex flex-col items-center gap-3 rounded-card bg-surface px-6 py-8 text-center ring-1 ring-hairline"
+          data-testid="workspace-empty"
+        >
+          <p className="font-display text-title text-ink">{t("bulk.emptyTitle")}</p>
+          <p className="text-small text-ink-2 text-pretty">{t("bulk.emptyBody")}</p>
+          <Button onClick={onAddMore} className="mt-1">
+            <PlusIcon size={18} />
+            {t("bulk.addMore")}
+          </Button>
+        </div>
+      )}
+
       <div className="flex flex-col gap-5" data-testid="series">
         {GROUPS.map((group) => {
           const rows = items.filter((i) => groupOf(i) === group);
@@ -248,21 +294,26 @@ export function BulkWorkspace({
                 {t(`bulk.group.${group}`)} <span className="tnum text-ink-3">{rows.length}</span>
               </h2>
               <ul className="flex flex-col gap-2">
-                {rows.map((item) => (
-                  <Row
-                    key={item.id}
-                    item={item}
-                    group={group}
-                    same={sameWine(items, item)}
-                    total={bottlesOf(items, item)}
-                    minimum={mergedBottlesOf(items, item) + 1}
-                    busy={adding === item.id}
-                    locked={adding !== null || readOnly}
-                    actions={actions}
-                    onMenu={() => setMenu(item.id)}
-                    onMergeAsk={(intoId) => setMerging({ id: item.id, intoId })}
-                  />
-                ))}
+                {rows.map((item) => {
+                  const same = sameWine(items, item);
+                  return (
+                    <Row
+                      key={item.id}
+                      item={item}
+                      group={group}
+                      sameId={same?.id ?? null}
+                      sameN={same?.n ?? null}
+                      sameAdded={same?.added ?? false}
+                      total={bottlesOf(items, item)}
+                      minimum={mergedBottlesOf(items, item) + 1}
+                      busy={adding === item.id}
+                      locked={adding !== null || readOnly}
+                      actions={stable}
+                      onMenu={setMenu}
+                      onMergeAsk={askMerge}
+                    />
+                  );
+                })}
               </ul>
             </div>
           );
@@ -294,7 +345,8 @@ export function BulkWorkspace({
           )}
           {onReviewNext && (
             <Button
-              size="lg"
+              // beside a primary action it is the smaller of the two: the bar stays low on a small phone
+              size={o.reviewed > 0 ? "md" : "lg"}
               block
               variant={o.reviewed > 0 ? "secondary" : "primary"}
               disabled={adding !== null || readOnly}
@@ -307,9 +359,11 @@ export function BulkWorkspace({
         </div>
       )}
 
-      <Button variant="ghost" block onClick={onDiscard} disabled={adding !== null || readOnly}>
-        {t("bulk.discard")}
-      </Button>
+      {o.total > 0 && (
+        <Button variant="ghost" block onClick={onDiscard} disabled={adding !== null || readOnly}>
+          {t("bulk.discard")}
+        </Button>
+      )}
 
       {/* What else can be done with one photo: kept off the rows, so a row stays a wine and one action. */}
       <Sheet
@@ -449,10 +503,12 @@ function Stat({
   );
 }
 
-function Row({
+const Row = memo(function Row({
   item,
   group,
-  same,
+  sameId,
+  sameN,
+  sameAdded,
   total,
   minimum,
   busy,
@@ -463,7 +519,10 @@ function Row({
 }: {
   item: QueueItem;
   group: Group;
-  same: ReturnType<typeof sameWine>;
+  /** An earlier photo that reads as the same wine (its id and number, and whether it is added already), or null. */
+  sameId: string | null;
+  sameN: number | null;
+  sameAdded: boolean;
   /** The bottles this row stands for (its own and those merged into it), and the fewest it can be set to. */
   total: number;
   minimum: number;
@@ -471,8 +530,8 @@ function Row({
   /** "Add all reviewed" is running: nothing about any photo is changed until it is through. */
   locked: boolean;
   actions: WorkspaceActions;
-  onMenu: () => void;
-  onMergeAsk: (intoId: string) => void;
+  onMenu: (id: string) => void;
+  onMergeAsk: (id: string, intoId: string) => void;
 }) {
   const t = useTranslations("scan");
   const label = t("series.photoN", { n: item.n });
@@ -481,6 +540,7 @@ function Row({
   const open = item.status === "ready";
   const settled = group === "added" || group === "out";
   const attention = group === "review" && !approvable;
+  const same = sameId !== null && sameN !== null;
   return (
     <motion.li
       // A row arriving in a group (read, approved, added) settles in; nothing else moves or waits for it.
@@ -492,8 +552,8 @@ function Row({
       data-reviewed={item.reviewed || undefined}
       aria-label={`${label}: ${title}`}
       className={cn(
-        "flex flex-col gap-2 rounded-card bg-surface p-2.5 ring-1",
-        attention ? "ring-accent-fg/50" : "ring-hairline",
+        "flex flex-col rounded-card bg-surface py-2 pl-2.5 pr-1.5 ring-1",
+        attention ? "ring-accent-fg/45" : "ring-hairline",
         group === "out" && "opacity-60",
       )}
     >
@@ -504,17 +564,19 @@ function Row({
           type="button"
           disabled={!open || locked}
           onClick={() => actions.onOpen(item)}
-          className="min-w-0 flex-1 self-stretch text-left disabled:cursor-default"
+          className="flex min-h-12 min-w-0 flex-1 flex-col justify-center self-stretch text-left disabled:cursor-default"
           data-testid="row-open"
         >
-          <span className="block text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
-            {label}
+          {/* which photo it is stands on the thumbnail; said here for whoever does not see it */}
+          <span className="sr-only">{label}: </span>
+          <span className="line-clamp-2 block text-body font-medium leading-snug text-ink">
+            {title}
           </span>
-          <span className="line-clamp-2 block text-body font-medium text-ink">{title}</span>
           <span
             className={cn(
-              "line-clamp-2 block text-small",
-              item.error ? "text-danger" : "text-ink-2",
+              "block text-small",
+              // what went wrong is read in full; a state is one quiet line
+              item.error ? "line-clamp-3 text-danger" : "line-clamp-2 leading-snug text-ink-2",
             )}
             data-testid="state"
           >
@@ -525,9 +587,9 @@ function Row({
         {!locked && item.status !== "done" && item.status !== "reading" && (
           <button
             type="button"
-            onClick={onMenu}
+            onClick={() => onMenu(item.id)}
             aria-label={t("bulk.more", { n: item.n })}
-            className="-mr-1 grid size-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+            className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition-colors duration-150 hover:bg-raised hover:text-ink"
           >
             <MoreIcon />
           </button>
@@ -535,32 +597,33 @@ function Row({
       </div>
 
       {item.addError && (
-        <p role="alert" className="px-1 text-small text-danger" data-testid="row-add-error">
+        <p role="alert" className="px-1 pt-1 text-small text-danger" data-testid="row-add-error">
           {t("bulk.addFailed", { reason: item.addError })}
         </p>
       )}
       {item.duplicateOf !== null && item.status === "held" && (
-        <p className="px-1 text-small text-ink">
+        <p className="px-1 pt-1 text-small text-ink">
           {t("series.duplicatePhoto", { n: item.duplicateOf })}
         </p>
       )}
 
-      {/* How many bottles this photo stands for: said here for a confident reading, so approving it is one tap. */}
+      {/* How many bottles this photo stands for: said here for a confident reading, so approving it is one tap. It
+          sits under the wine's name, in one quiet line: no rule, no second card. */}
       {open && approvable && !settled && (
-        <div className="flex items-center justify-between gap-3 border-t border-hairline pt-2 pl-1">
-          {same && !same.added ? (
+        <div className="flex items-center justify-between gap-2 pl-[3.75rem] pr-1">
+          {same && !sameAdded ? (
             <button
               type="button"
               disabled={locked}
-              onClick={() => onMergeAsk(same.id)}
-              className="min-h-11 text-left text-small font-medium text-accent-fg underline-offset-2 hover:underline"
+              onClick={() => onMergeAsk(item.id, sameId)}
+              className="min-h-11 text-left text-small font-medium leading-tight text-accent-fg underline-offset-2 hover:underline"
               data-testid="row-merge"
             >
-              {t("bulk.sameMerge", { n: same.n })}
+              {t("bulk.sameMerge", { n: sameN })}
             </button>
           ) : (
-            <p className="text-small text-ink-2">
-              {same ? t("bulk.sameAdded", { n: same.n }) : t("bulk.howMany")}
+            <p className="text-small leading-tight text-ink-2">
+              {same ? t("bulk.sameAdded", { n: sameN }) : t("bulk.howMany")}
             </p>
           )}
           <MiniStepper
@@ -573,13 +636,13 @@ function Row({
         </div>
       )}
       {open && !approvable && same && (
-        <p className="px-1 text-small text-ink-2">
-          {same.added ? t("bulk.sameAdded", { n: same.n }) : t("bulk.sameCheck", { n: same.n })}
+        <p className="pb-1 pl-[3.75rem] pr-1 text-small text-ink-2">
+          {sameAdded ? t("bulk.sameAdded", { n: sameN }) : t("bulk.sameCheck", { n: sameN })}
         </p>
       )}
     </motion.li>
   );
-}
+});
 
 /** The one thing to do with a row, at its right edge. */
 function RowAction({
@@ -640,7 +703,15 @@ function RowAction({
   if (item.status !== "ready") return null;
   if (!canApproveInline(item))
     return (
-      <Button size="sm" className="h-11" disabled={locked} onClick={() => actions.onOpen(item)}>
+      // Tonal, not filled: the one filled button of this screen is the bar at its foot. The row's ring already says
+      // that this photo needs a look.
+      <Button
+        size="sm"
+        variant="secondary"
+        className="h-11 font-semibold text-accent-fg"
+        disabled={locked}
+        onClick={() => actions.onOpen(item)}
+      >
         {t("series.review")}
       </Button>
     );
@@ -657,7 +728,7 @@ function RowAction({
         "grid size-11 shrink-0 place-items-center rounded-full transition-[background-color,transform] duration-150 ease-cellr active:scale-90",
         item.reviewed
           ? "bg-accent text-accent-ink"
-          : "text-ink-3 ring-[1.5px] ring-inset ring-ink-3 hover:text-ink hover:ring-ink",
+          : "text-ink-2 ring-[1.5px] ring-inset ring-ink-3/70 hover:text-ink hover:ring-ink",
       )}
     >
       <CheckIcon size={18} />
@@ -681,10 +752,13 @@ function MiniStepper({
   disabled?: boolean;
 }) {
   const tc = useTranslations("common");
+  // Thumb-sized to tap (44 px), smaller to look at: twenty of these should not out-shout the wines.
   const step =
-    "grid size-11 place-items-center rounded-full bg-raised text-ink transition-transform duration-150 ease-cellr active:scale-95 disabled:opacity-35";
+    "group grid size-11 place-items-center rounded-full text-ink disabled:text-ink-3 disabled:opacity-40";
+  const face =
+    "grid size-8 place-items-center rounded-full bg-raised transition-transform duration-150 ease-cellr group-active:scale-90";
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1.5">
+    <div role="group" aria-label={label} className="flex shrink-0 items-center">
       <button
         type="button"
         className={step}
@@ -692,10 +766,12 @@ function MiniStepper({
         disabled={disabled || value <= min}
         onClick={() => onChange(value - 1)}
       >
-        <MinusIcon size={16} />
+        <span aria-hidden="true" className={face}>
+          <MinusIcon size={14} />
+        </span>
       </button>
       {/* no live region: with a stepper on every row, twenty of them would talk at once */}
-      <output className="min-w-7 text-center font-display text-title tnum">{value}</output>
+      <output className="min-w-6 text-center text-body font-medium text-ink tnum">{value}</output>
       <button
         type="button"
         className={step}
@@ -703,24 +779,39 @@ function MiniStepper({
         disabled={disabled || value >= MAX_BOTTLES_PER_ADD}
         onClick={() => onChange(value + 1)}
       >
-        <PlusIcon size={16} />
+        <span aria-hidden="true" className={face}>
+          <PlusIcon size={14} />
+        </span>
       </button>
     </div>
   );
 }
 
+/**
+ * Which photo a row is, on the photo itself: the number rides on the thumbnail's corner, so the row's first line is
+ * the wine and not a label.
+ */
 function Thumb({ item }: { item: QueueItem }) {
   const busy = item.status === "waiting" || item.status === "reading";
-  const className = cn(
-    "size-14 shrink-0 rounded-[12px] object-cover",
-    busy && "motion-safe:animate-pulse",
+  const className = cn("size-12 rounded-[12px] object-cover", busy && "motion-safe:animate-pulse");
+  return (
+    <span className="relative shrink-0">
+      {item.preview ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a local preview of a photo just taken
+        <img src={item.preview} alt="" className={className} />
+      ) : item.result ? (
+        <LabelImage image={item.result.image} size="thumb" className={className} />
+      ) : (
+        <span aria-hidden="true" className={cn(className, "block bg-raised")} />
+      )}
+      <span
+        aria-hidden="true"
+        className="absolute -left-1 -top-1 grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full bg-ink px-1 text-[0.6875rem] font-semibold leading-none text-canvas ring-2 ring-surface tnum"
+      >
+        {item.n}
+      </span>
+    </span>
   );
-  if (item.preview)
-    // eslint-disable-next-line @next/next/no-img-element -- a local preview of a photo just taken
-    return <img src={item.preview} alt="" className={className} />;
-  if (item.result)
-    return <LabelImage image={item.result.image} size="thumb" className={className} />;
-  return <span aria-hidden="true" className={cn(className, "bg-raised")} />;
 }
 
 function MoreIcon() {
@@ -841,4 +932,20 @@ export function PlaceChoice({
       })}
     </div>
   );
+}
+
+/**
+ * While a bar sticks to the foot of a scanner screen, what the app says there in passing (a toast) is lifted above
+ * it instead of landing on its buttons: `--toast-lift` is read by ui/toast.tsx, and is gone again with the screen.
+ * `lift`: how far above the tab bar, or null for the usual place.
+ */
+export function useToastLift(lift: string | null) {
+  useEffect(() => {
+    if (!lift) return;
+    const root = document.documentElement;
+    root.style.setProperty("--toast-lift", lift);
+    return () => {
+      root.style.removeProperty("--toast-lift");
+    };
+  }, [lift]);
 }

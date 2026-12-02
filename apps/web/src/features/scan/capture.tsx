@@ -2,7 +2,15 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 import { CatalogScanNote } from "@/features/account/catalog-section";
 import { LabelImage } from "@/features/cellar/label-image";
 import { Button } from "@/ui/button";
@@ -84,6 +92,10 @@ export function Capture({
   const bulk = mode === "batch";
   const count = batch?.items.length ?? 0;
   const full = !!batch && count >= batch.limit;
+  // Where the label goes: the brackets, and whatever is said while there is no live picture, share this box.
+  const framed = bulk && count > 0 ? "bottom-[38%]" : "bottom-[28%]";
+  // With the tray in the picture the frame is lower: what is said in it keeps to the essentials.
+  const crowded = bulk && count > 0;
 
   const pick = (multiple: boolean) => (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.target.files ?? [])];
@@ -188,8 +200,11 @@ export function Capture({
         />
         <FramingGuide
           className={cn(
-            "inset-x-[14%] top-[16%] rounded-[28px] ring-1 ring-white/15",
-            bulk && count > 0 ? "bottom-[38%]" : "bottom-[28%]",
+            // it makes room for the tray in one move, not a jump
+            "inset-x-[14%] top-[16%] rounded-[28px] ring-1 ring-white/15 transition-[bottom,opacity] duration-300 ease-cellr motion-reduce:transition-none",
+            framed,
+            // without a live picture there is nothing to frame yet: the brackets step back for the invitation
+            !live && "opacity-40",
           )}
         />
         <div className="absolute inset-x-4 top-3 flex items-start justify-center gap-3">
@@ -198,30 +213,51 @@ export function Capture({
           </p>
         </div>
         {status && (
+          // No live picture (yet): said inside the frame, where the eye already is. The first time, this is an
+          // invitation with one obvious button; the shutter below works whatever is answered here.
           <div
             role="status"
-            className="absolute inset-x-8 top-1/2 flex -translate-y-1/2 flex-col items-center gap-3 text-center"
+            className={cn(
+              "absolute inset-x-[10%] top-[16%] flex flex-col items-center justify-center gap-3 text-center",
+              framed,
+            )}
           >
-            <p className="text-body text-hero-ink">{status}</p>
-            {cameraState === "idle" && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={start}
-                className="bg-white/15 text-hero-ink hover:bg-white/25"
+            {cameraState !== "starting" && !crowded && (
+              <span
+                aria-hidden="true"
+                className="grid size-12 place-items-center rounded-full bg-white/10 text-hero-gold ring-1 ring-hero-gold/40"
               >
-                {t("camera.start")}
-              </Button>
+                <CameraIcon off={cameraState !== "idle"} />
+              </span>
+            )}
+            {cameraState === "idle" ? (
+              <>
+                <div>
+                  <p className="font-display text-title text-hero-ink">{status}</p>
+                  {!crowded && (
+                    <p className="mt-1 text-small text-hero-ink/80 text-pretty">
+                      {t("camera.idleHint")}
+                    </p>
+                  )}
+                </div>
+                <button type="button" onClick={start} className={cameraAction}>
+                  {t("camera.start")}
+                </button>
+              </>
+            ) : (
+              <p
+                className={cn(
+                  "text-pretty text-hero-ink",
+                  cameraState === "starting" ? "text-body text-hero-ink/80" : "text-small",
+                )}
+              >
+                {status}
+              </p>
             )}
             {(cameraState === "denied" || cameraState === "error") && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={retryCamera}
-                className="bg-white/15 text-hero-ink hover:bg-white/25"
-              >
+              <button type="button" onClick={retryCamera} className={cameraAction}>
                 {t("camera.retry")}
-              </Button>
+              </button>
             )}
           </div>
         )}
@@ -235,6 +271,7 @@ export function Capture({
 
         <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3 pb-5 pt-3">
           {batch && count > 0 && <CaptureTray batch={batch} />}
+          {/* Three fixed columns: whatever arrives beside it (the tray above, "Review"), the shutter never moves. */}
           <div className="grid grid-cols-3 items-center px-5">
             <button
               type="button"
@@ -260,7 +297,7 @@ export function Capture({
                 type="button"
                 onClick={batch.onReview}
                 data-testid="capture-review"
-                className="flex h-12 items-center gap-1.5 justify-self-end rounded-full bg-hero-ink pl-4 pr-3 text-small font-semibold text-accent shadow-raised transition-transform duration-150 ease-cellr active:scale-95 dark:text-canvas"
+                className="flex h-12 items-center gap-1.5 justify-self-end rounded-full bg-hero-ink pl-3.5 pr-2.5 text-small font-semibold text-accent shadow-raised transition-transform duration-150 ease-cellr active:scale-95 dark:text-canvas"
               >
                 {t("bulk.review")}
                 <span
@@ -303,6 +340,13 @@ function CaptureTray({ batch }: { batch: CaptureBatch }) {
     const el = row.current;
     if (el) el.scrollTo({ left: el.scrollWidth, behavior: "auto" });
   }, [count]);
+  // One function for every photo, for as long as the tray lives: a photo whose reading has not changed is not drawn
+  // again when another one's has (twenty photos, two readings at a time).
+  const openNow = useRef(batch.onOpen);
+  useEffect(() => {
+    openNow.current = batch.onOpen;
+  });
+  const open = useCallback((item: QueueItem) => openNow.current(item), []);
   return (
     <div className="flex items-center gap-2 pl-5" data-testid="capture-tray">
       <p
@@ -310,7 +354,8 @@ function CaptureTray({ batch }: { batch: CaptureBatch }) {
         aria-live="polite"
         data-testid="capture-count"
       >
-        <span aria-hidden="true">
+        {/* the number ticks as the photo lands: one gesture from the shutter to here */}
+        <span key={count} aria-hidden="true" className="pop-in inline-block">
           {count}/{batch.limit}
         </span>
         <span className="sr-only">{t("bulk.counter", { count, limit: batch.limit })}</span>
@@ -322,32 +367,50 @@ function CaptureTray({ batch }: { batch: CaptureBatch }) {
       >
         <AnimatePresence initial={false}>
           {batch.items.map((item) => (
-            <motion.li
+            <TrayItem
               key={item.id}
-              layout
-              initial={{ opacity: 0, scale: 0.5, y: -18 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.6 }}
-              transition={spring.snap}
-              className="shrink-0"
-              data-status={item.status}
-            >
-              <button
-                type="button"
-                onClick={() => batch.onOpen(item)}
-                aria-label={t("bulk.trayItem", { n: item.n, state: t(`bulk.dot.${dotOf(item)}`) })}
-                className="relative block size-12 rounded-[12px] ring-1 ring-white/40 transition-transform duration-150 ease-cellr active:scale-95"
-              >
-                <TrayThumb item={item} />
-                <TrayDot item={item} />
-              </button>
-            </motion.li>
+              item={item}
+              label={t("bulk.trayItem", { n: item.n, state: t(`bulk.dot.${dotOf(item)}`) })}
+              onOpen={open}
+            />
           ))}
         </AnimatePresence>
       </ul>
     </div>
   );
 }
+
+/** One photo in the tray. It drops in from the viewfinder above it and settles; nothing else in the row moves. */
+const TrayItem = memo(function TrayItem({
+  item,
+  label,
+  onOpen,
+}: {
+  item: QueueItem;
+  label: string;
+  onOpen: (item: QueueItem) => void;
+}) {
+  return (
+    <motion.li
+      initial={{ opacity: 0, scale: 0.5, y: -18 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.6 }}
+      transition={spring.snap}
+      className="shrink-0"
+      data-status={item.status}
+    >
+      <button
+        type="button"
+        onClick={() => onOpen(item)}
+        aria-label={label}
+        className="relative block size-12 rounded-[12px] ring-1 ring-white/40 transition-transform duration-150 ease-cellr active:scale-95"
+      >
+        <TrayThumb item={item} />
+        <TrayDot item={item} />
+      </button>
+    </motion.li>
+  );
+});
 
 type Dot = "reading" | "ready" | "attention" | "failed" | "added" | "out";
 const dotOf = (item: QueueItem): Dot => {
@@ -419,6 +482,31 @@ function PhotosIcon() {
       <rect x="3" y="4" width="18" height="16" rx="3" />
       <circle cx="9" cy="10" r="1.75" />
       <path d="m21 16-5.5-5.5L6 20" />
+    </svg>
+  );
+}
+
+/** The one thing to tap inside the viewfinder: gold on the deep wine, the same in both themes. */
+const cameraAction =
+  "inline-flex h-12 items-center justify-center rounded-full bg-hero-gold px-6 text-body font-medium text-[#1a1012] shadow-raised transition-transform duration-150 ease-cellr active:scale-[0.98]";
+
+/** A camera, or a camera that is not there (`off`: a stroke through it). */
+function CameraIcon({ off = false }: { off?: boolean }) {
+  return (
+    <svg
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.2-1.8h6.2L16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z" />
+      <circle cx="12" cy="12.5" r="3.4" />
+      {off && <path d="M4 4l16 16" />}
     </svg>
   );
 }

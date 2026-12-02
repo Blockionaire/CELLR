@@ -210,7 +210,8 @@
       "retry": "Try the camera again",
       "preview": "Camera view",
       "idle": "The live camera is off.",
-      "start": "Use the camera"
+      "start": "Use the camera",
+      "idleHint": "Turn it on to frame the label right here. The shutter works either way."
     },
     "searchMine": "Already in your cellar? Search your wines",
     "searchTitle": "Which of your wines is it?",
@@ -393,7 +394,9 @@
       "otherTab": "This batch is open in another tab. Here you can look, not change.",
       "takeOver": "Use it here",
       "addedRemoved": "Added earlier (removed since)",
-      "recovered": "{readings, plural, =0 {} one {# photo was already read: no second scan. } other {# photos were already read: no second scan. }}{adds, plural, =0 {} one {# wine was already in your cellar.} other {# wines were already in your cellar.}}"
+      "recovered": "{readings, plural, =0 {} one {# photo was already read: no second scan. } other {# photos were already read: no second scan. }}{adds, plural, =0 {} one {# wine was already in your cellar.} other {# wines were already in your cellar.}}",
+      "emptyTitle": "No photos in this batch",
+      "emptyBody": "Take a photo per wine, or choose several from your library. They are read while you go on."
     },
     "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
   },
