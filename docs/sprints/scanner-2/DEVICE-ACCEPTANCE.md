@@ -1,7 +1,7 @@
 # Scanner 2.0 — acceptance on a real phone
 
-For the owner. Nothing in this sprint was tried on a physical device: every test ran in a desktop Chromium (and
-WebKit) drawing phone-sized pages against a local stack with a programmed model. This is the list of what only a
+For the owner. Nothing in this sprint was tried on a physical device: every test ran in a desktop Chromium
+drawing phone-sized pages against a local stack with a programmed model. This is the list of what only a
 phone can show, and what must be in place before the list means anything.
 
 ## 0. Before you start: which environment
@@ -47,6 +47,9 @@ Each line: do it, look, tick or note. iPhone first (Safari, then installed to th
 - [ ] Switch to another app and back: the camera comes back by itself, without a second prompt.
 - [ ] Deny the camera in settings: the screen says so, and the shutter opens the phone's own camera.
 - [ ] Home Screen app: the same four checks. Note whether iOS asks again after the app was closed.
+- [ ] Open the scanner ten times in a row (from Cellar, tap Scan): the shutter is there at once every time. Note any
+      visit where it takes noticeably longer (an unexplained delay of about half a second was seen in emulation,
+      roughly one visit in ten).
 - [ ] The framing brackets and the tray never cover the label you are aiming at (also on a phone with a notch).
 
 ### Single scan and quantity
@@ -95,6 +98,8 @@ Each line: do it, look, tick or note. iPhone first (Safari, then installed to th
 - [ ] The same with a quantity of 3: the first on the spot, the next on the following free spots, said on the last
       screen.
 - [ ] In a batch review, choose a place and an exact spot for one wine; another wine into another place.
+- [ ] Choose an exact spot on one photo, go back to the batch without adding, open another photo: it has no spot
+      chosen, and "Add reviewed" does not mention one.
 - [ ] Choose a spot, have someone else (or a second device) fill it, then add: you are told the spot was taken and
       nothing is placed elsewhere without you choosing.
 - [ ] More bottles than the place has room: the rest are "not placed yet", and the last screen says how many.

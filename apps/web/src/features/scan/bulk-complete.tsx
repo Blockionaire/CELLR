@@ -220,18 +220,21 @@ export function BulkGateSheet({
 /** A photo of the batch, looked at from the capture tray: take it out, or take it again. */
 export function TrayPhotoSheet({
   item,
+  readOnly = false,
   onClose,
   onRemove,
   onRetake,
 }: {
   item: QueueItem | null;
+  /** This tab only looks (the batch is written in another one): the photo is shown, nothing can be done to it. */
+  readOnly?: boolean;
   onClose: () => void;
   onRemove: (item: QueueItem) => void;
   /** Takes it out and goes back to the camera for a new one. */
   onRetake: (item: QueueItem) => void;
 }) {
   const t = useTranslations("scan");
-  const removable = !!item && item.status !== "done";
+  const removable = !!item && item.status !== "done" && !readOnly;
   return (
     <Sheet
       open={item !== null}

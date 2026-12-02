@@ -632,6 +632,9 @@ export function BottleDetails({
           placeLabel={unit.label}
           onClose={() => setPickerOpen(false)}
           onPick={(row, col) => {
+            // A spot is a choice of its place too: a later change of the number must not move the bottles to
+            // another place and drop the spot without a word.
+            setChosenPlace(unit.id);
             onSpotChange?.({ locationId: unit.id, row, col });
             setSpotTaken(false);
             setError(null);

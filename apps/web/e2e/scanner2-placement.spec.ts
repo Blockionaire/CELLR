@@ -517,6 +517,53 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     expect(await bottleCount(householdId)).toBe(1);
   });
 
+  test("a spot chosen on one photo's review and then left without adding stays with that review: 'Add reviewed' promises no spot and uses none, and the next photo opens without it", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId } = await furnish(page, request, "plleft", ["margaux", "leflaive"]);
+    const sizes = [uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    await startBatch(page, sizes);
+    await toWorkspace(page);
+    await page.getByTestId("workspace-review-next").click();
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 1");
+    await page.getByTestId("add-spot-choose").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Shelf 2, position 3, empty" })
+      .click();
+    await expect(page.getByTestId("add-spot")).toContainText("Wine fridge · Shelf 2 · Position 3");
+    // left without adding
+    await page
+      .getByTestId("batch-position")
+      .getByRole("button", { name: "Back to the batch" })
+      .click();
+    await expect(page.getByTestId("workspace")).toBeVisible();
+    // the other photo's review does not inherit the spot
+    await workspaceRow(page, 2).getByTestId("row-open").click();
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 2");
+    await expect(page.getByTestId("add-spot")).toHaveCount(0);
+    await page
+      .getByTestId("batch-position")
+      .getByRole("button", { name: "Back to the batch" })
+      .click();
+    // nor does "Add reviewed": no spot is promised, and none but the next free ones is used
+    await approve(page, 1);
+    await approve(page, 2);
+    await page.getByTestId("workspace-add-reviewed").click();
+    const confirm = page.getByTestId("workspace-confirm");
+    await confirm.getByRole("radio", { name: /Wine fridge/ }).click();
+    await expect(page.getByTestId("workspace-confirm-spot")).toHaveCount(0);
+    await page.getByTestId("workspace-confirm-add").click();
+    await expect(page.getByTestId("series-summary")).toBeVisible({ timeout: 30_000 });
+    const placed = await spots(householdId);
+    expect(placed).toHaveLength(2);
+    expect(placed.join(" | ")).not.toContain("2:3");
+  });
+
   test("a batch started from a rack spot: the first photo reviewed goes on that spot or on another one picked in the rack, and the next photo starts with a place, not a spot", async ({
     page,
     request,

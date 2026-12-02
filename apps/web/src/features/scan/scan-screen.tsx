@@ -155,6 +155,9 @@ export function ScanScreen({
   const [lastPlace, setLastPlace] = useState<string | null | undefined>(undefined);
   // The rack spot this scan was started from; used once, by the first bottle added.
   const [spot, setSpot] = useState<PreferredSpot | null>(initialSpot ?? null);
+  // A spot chosen by hand on a review belongs to that review alone: leaving it without adding (back to the batch,
+  // skip, another scan) must not hand the spot to the next wine or to "Add reviewed".
+  const [picked, setPicked] = useState<{ key: string; spot: PreferredSpot } | null>(null);
   const [stage, setStage] = useState<Stage>({ name: "capture", error: null, retry: null });
   // The stage as it is now, for work that ends after the person may have moved on (sending bottle photos).
   const stageNow = useRef(stage);
@@ -539,6 +542,14 @@ export function ScanScreen({
         } catch (e) {
           failed += 1;
           now().queue.failAdd(item.id, describe(e));
+          if (asked) {
+            // The spot was taken meanwhile: it is not asked for again (this photo says why it was left out, and
+            // can be given another spot on its review). Any other failure: nothing reached the rack, so the spot
+            // is still the batch's, and the next bottle added takes it rather than some photo landing on it by
+            // chance.
+            if (e instanceof ApiError && e.code === "CONFLICT") setSpot(null);
+            else slot = asked;
+          }
         }
       }
     } finally {
@@ -656,6 +667,10 @@ export function ScanScreen({
       ? (bulk.items.find((i) => i.id === stage.itemId) ?? null)
       : null;
   const stageSame = stageItem ? sameWine(bulk.items, stageItem) : null;
+  const spotKey =
+    stage.name === "review" ? (stage.itemId ?? `single:${stage.result.image.id}`) : null;
+  const pickedHere = picked && picked.key === spotKey ? picked.spot : null;
+  const reviewSpot = pickedHere ?? spot;
 
   return (
     <>
@@ -831,16 +846,22 @@ export function ScanScreen({
               addKey={stageItem?.addKey ?? singleKey(stage.result.image.id)}
               // In a batch: the place last used in it, else the one chosen for the whole batch.
               preferredPlaceId={
-                spot
-                  ? spot.locationId
+                reviewSpot
+                  ? reviewSpot.locationId
                   : stage.itemId
                     ? lastPlace !== undefined
                       ? lastPlace
                       : bulk.defaultPlaceId
                     : undefined
               }
-              spot={spot}
-              onSpotChange={setSpot}
+              spot={reviewSpot}
+              onSpotChange={(next) => {
+                if (next) return setPicked({ key: spotKey!, spot: next });
+                // "No exact spot": what was chosen here goes; with nothing chosen here, the spot the scan was
+                // started from is let go of (as before).
+                if (pickedHere) setPicked(null);
+                else setSpot(null);
+              }}
               savedHref={
                 origin === "3d" && initialSpot
                   ? back3dHref(initialSpot.locationId, null)
@@ -925,6 +946,7 @@ export function ScanScreen({
                 // shown before it).
                 const coming = choice?.then((photo) => photo ?? shown) ?? null;
                 setSpot(null);
+                setPicked(null);
                 if (!stage.itemId) {
                   setStage({
                     name: "done",
@@ -1050,6 +1072,7 @@ export function ScanScreen({
       <TrayPhotoSheet
         item={bulk.items.find((i) => i.id === trayItem) ?? null}
         onClose={() => setTrayItem(null)}
+        readOnly={reader}
         onRemove={(item) => {
           bulk.queue.remove(item.id);
           setTrayItem(null);
