@@ -123,6 +123,7 @@ export function BulkWorkspace({
   adding,
   actions,
   onResume,
+  readOnly = false,
   onAddMore,
   onReviewNext,
   onAddReviewed,
@@ -138,6 +139,8 @@ export function BulkWorkspace({
   adding: string | null;
   actions: WorkspaceActions;
   onResume: () => void;
+  /** Another tab holds this batch: everything is shown, nothing can be changed here. */
+  readOnly?: boolean;
   onAddMore: () => void;
   /** Opens the next photo that still needs the person; absent when none does. */
   onReviewNext?: (() => void) | undefined;
@@ -223,7 +226,13 @@ export function BulkWorkspace({
           className="flex flex-col gap-2 rounded-card bg-raised p-3 ring-1 ring-hairline"
         >
           <p className="text-small text-ink">{t("series.paused", { count: unsent })}</p>
-          <Button size="sm" variant="secondary" onClick={onResume} className="h-11 self-start">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onResume}
+            disabled={readOnly}
+            className="h-11 self-start"
+          >
             {t("series.resume", { count: unsent })}
           </Button>
         </div>
@@ -248,7 +257,7 @@ export function BulkWorkspace({
                     total={bottlesOf(items, item)}
                     minimum={mergedBottlesOf(items, item) + 1}
                     busy={adding === item.id}
-                    locked={adding !== null}
+                    locked={adding !== null || readOnly}
                     actions={actions}
                     onMenu={() => setMenu(item.id)}
                     onMergeAsk={(intoId) => setMerging({ id: item.id, intoId })}
@@ -271,6 +280,7 @@ export function BulkWorkspace({
               size="lg"
               block
               loading={adding !== null}
+              disabled={readOnly}
               onClick={onAddReviewed}
               data-testid="workspace-add-reviewed"
             >
@@ -287,7 +297,7 @@ export function BulkWorkspace({
               size="lg"
               block
               variant={o.reviewed > 0 ? "secondary" : "primary"}
-              disabled={adding !== null}
+              disabled={adding !== null || readOnly}
               onClick={onReviewNext}
               data-testid="workspace-review-next"
             >
@@ -297,7 +307,7 @@ export function BulkWorkspace({
         </div>
       )}
 
-      <Button variant="ghost" block onClick={onDiscard} disabled={adding !== null}>
+      <Button variant="ghost" block onClick={onDiscard} disabled={adding !== null || readOnly}>
         {t("bulk.discard")}
       </Button>
 

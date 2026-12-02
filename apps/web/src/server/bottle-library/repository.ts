@@ -71,15 +71,6 @@ export interface BottleLibraryRepository {
 const notThere = (e: { code?: string }) =>
   isMissingTable(e) || e.code === "PGRST202" || e.code === "42883";
 
-/**
- * The functions of 20261211000061 are not in the generated types until they are regenerated; these two calls are
- * typed here instead. (To remove once `database.types.ts` knows `bottle_photo_active` and `withdraw_bottle_photos`.)
- */
-type LooseRpc = (
-  fn: string,
-  args: Record<string, unknown>,
-) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
-
 /** The refusals of sending and withdrawing that have their own sentence; everything else: `mapDbError`. */
 function mapPhotoError(error: { code?: string; message?: string }): DomainError {
   switch (error.message) {
@@ -114,7 +105,7 @@ export function createBottleLibraryRepository(db: Db): BottleLibraryRepository {
       const found = new Map<string, ActiveContribution>();
       const ids = [...new Set(wineIds)].slice(0, 100);
       if (ids.length === 0) return found;
-      const { data, error } = await (db.rpc as unknown as LooseRpc)("bottle_photo_active", {
+      const { data, error } = await db.rpc("bottle_photo_active", {
         p_wine_ids: ids,
       });
       if (error && notThere(error)) return null;
@@ -137,7 +128,7 @@ export function createBottleLibraryRepository(db: Db): BottleLibraryRepository {
     },
 
     async withdraw(submissionId) {
-      const { data, error } = await (db.rpc as unknown as LooseRpc)("withdraw_bottle_photos", {
+      const { data, error } = await db.rpc("withdraw_bottle_photos", {
         p_submission_id: submissionId,
       });
       if (error && notThere(error)) return "missing";

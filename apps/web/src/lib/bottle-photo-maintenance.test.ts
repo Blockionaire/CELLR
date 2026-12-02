@@ -5,7 +5,7 @@ import {
   sweepOrphanPhotos,
   type MaintenanceDb,
   type RetentionReport,
-} from "./maintenance";
+} from "./bottle-photo-maintenance";
 
 // Everything here runs against a stand-in bucket and a stand-in database. Real Supabase Storage is not exercised.
 

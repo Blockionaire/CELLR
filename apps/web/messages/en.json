@@ -388,7 +388,12 @@
       "discardBody": "Photos not yet added are let go. {added, plural, =0 {Nothing was added yet.} one {The # wine already added stays in your cellar.} other {The # wines already added stay in your cellar.}}",
       "discardConfirm": "Discard the batch",
       "discardCancel": "Keep it",
-      "mergeTooMany": "Together that is more than {max} bottles, the most one add takes. Keep them apart."
+      "mergeTooMany": "Together that is more than {max} bottles, the most one add takes. Keep them apart.",
+      "notWriter": "This batch is open in another tab. Use it here first to change it.",
+      "otherTab": "This batch is open in another tab. Here you can look, not change.",
+      "takeOver": "Use it here",
+      "addedRemoved": "Added earlier (removed since)",
+      "recovered": "{readings, plural, =0 {} one {# photo was already read: no second scan. } other {# photos were already read: no second scan. }}{adds, plural, =0 {} one {# wine was already in your cellar.} other {# wines were already in your cellar.}}"
     },
     "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
   },
@@ -917,7 +922,8 @@
       "placementAmbiguous": "This bottle lies behind another one. It can be moved once moving at depth is switched on.",
       "placementClosed": "Moving bottles here isn't switched on yet.",
       "sameCompartment": "Two bottles in one compartment can't trade places: a compartment has no order.",
-      "exportVersionUnavailable": "That export version isn't available."
+      "exportVersionUnavailable": "That export version isn't available.",
+      "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view."
     }
   },
   "offline": {

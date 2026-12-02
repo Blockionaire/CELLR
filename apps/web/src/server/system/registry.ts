@@ -39,13 +39,14 @@ const components = [
     status: "implemented",
     summary: "Installable Next.js app: cellar, scan, Tonight, sommelier, insights",
     responsibility:
-      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. One store on the device: an unfinished Bulk Scan batch (its readings and the photos still to be read) is kept in the browser's IndexedDB (features/scan/session-store.ts), one batch per person and household, deleted when stale and at sign-out, and never sent anywhere from there; the scanner works without it, only not resumable.",
+      "Every screen people use: pages are server components, interactive screens are client components that call /api/v1 through one fetch helper. Holds no secrets and no data access of its own. Two stores on the device, both per person and household, deleted when stale and at sign-out, and the scanner works without either. (1) An unfinished Bulk Scan batch (its readings and the photos still to be read) in the browser's IndexedDB (features/scan/session-store.ts), never sent anywhere from there; one tab at a time writes it: a Web Lock per scope where the browser has them, otherwise a lease record in the same store, and the tabs of a scope tell each other over a BroadcastChannel (features/scan/use-series.ts). A batch that is picked up again first asks the server which answers it still keeps (GET /scan-sessions/[id]/items) and which adds already went through (POST /bottles/lookup), before any photo is read or added a second time. (2) The profile queue of a finished batch in localStorage (features/scan/enrichment-store.ts): vintage ids, states and counters only. That queue is driven by the client from the completion screen (features/scan/enrichment.ts, use-enrichment.ts, bulk-profiles.tsx): every added wine is first checked for free (PATCH on the insight route, no model), and only what is still missing is written through the same paid POST the wine page uses, one at a time, a bounded number without asking and the rest only when the person asks.",
     inputs: ["Taps, photos, text", "JSON from /api/v1", "Server-rendered page data"],
     outputs: [
       "HTTP requests to /api/v1",
       "Label photos",
       "First-party usage events",
       "An unfinished batch on the device (IndexedDB)",
+      "A finished batch's profile queue on the device (localStorage; ids and states only)",
     ],
     sources: [
       W + "app/(app)/",
@@ -204,7 +205,7 @@ const components = [
     status: "implemented",
     summary: "Bottles, wines, places, tastings, Tonight, import",
     responsibility:
-      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060), and without those functions bottles are added as before.',
+      'The household\'s physical bottles and where they are, wines and vintages, tastings, favourites, the Wijnkelder import and "what shall we drink tonight" (deterministic ranking from the domain rules, never invented by AI). An add that carries a key happens once: a retry with the same key gets the first answer back (bottle_add_lookup, add_bottles_once; the keys are in private.bottle_add_requests, migration 0060, kept 30 days), adds into one place go one after the other (an advisory lock per place inside add_bottles_once), and without those functions bottles are added as before. A batch that is picked up again asks which of its keys already went through (POST /bottles/lookup, server/cellar/add-lookup.ts, bottle_adds_known): a read as the signed-in person, for their own household only.',
     inputs: ["Household scope", "Bottle art", "Drink windows and reservations"],
     outputs: ["Inventory, racks, Tonight picks", "Bottle and tasting writes", "Scan confirmations"],
     sources: [W + "server/cellar/"],
@@ -212,6 +213,7 @@ const components = [
       "/api/v1/bottles",
       "/api/v1/bottles/[id]",
       "/api/v1/bottles/[id]/tasting",
+      "/api/v1/bottles/lookup",
       "/api/v1/cellar",
       "/api/v1/cellar/[vintageId]",
       "/api/v1/cellar/[vintageId]/photo",
@@ -364,13 +366,18 @@ const components = [
     status: "implemented",
     summary: "Photo contributions, points, published 2D bottle art",
     responsibility:
-      "People contribute bottle photos (with points); an admin reviews them and publishes 2D artwork that every household then sees.",
+      "People contribute bottle photos (with points); an admin reviews them and publishes 2D artwork that every household then sees. A photo may carry its place (front, back, extra) and is stored with a hash of its bytes (migration 0061). The sender can withdraw a contribution that is still waiting (DELETE /bottle-photos/[submissionId], withdraw_bottle_photos): its rows go and the points it earned are taken back in one database step, then the files are removed with the service role; a published picture is not touched. Maintenance of the raw photos is a script run by hand (scripts/bottle-photo-maintenance.mjs over lib/bottle-photo-maintenance.ts; it reads CELLR_MAINT_SUPABASE_URL and CELLR_MAINT_SERVICE_KEY, names only here): a sweep of files no row names, and a retention purge that does nothing while the periods in private.bottle_photo_settings are unset, as they ship. Nothing schedules it and no route or screen calls it.",
     inputs: ["Contributed photos", "Published art"],
-    outputs: ["Submissions and points", "Art for cards and 3D"],
-    sources: [W + "server/bottle-library/"],
+    outputs: [
+      "Submissions and points",
+      "Art for cards and 3D",
+      "Withdrawals: rows, points and files gone",
+    ],
+    sources: [W + "server/bottle-library/", "scripts/bottle-photo-maintenance.mjs"],
     routes: [
       "/api/v1/bottle-art/[id]",
       "/api/v1/bottle-photos",
+      "/api/v1/bottle-photos/[submissionId]",
       "/api/v1/bottle-photos/invite",
       "/api/v1/bottle-photos/status",
       "/api/v1/me/points",
@@ -382,6 +389,14 @@ const components = [
         title: "2D bottle art is drawn by hand",
         detail:
           "Approved photos wait for an admin to create artwork. An automatic pipeline (image generation, human review, rights) is a planned component.",
+      },
+      {
+        id: "R-ART-2",
+        severity: "low",
+        title:
+          "Raw-photo retention is a proposal, switched off, and its tool has not run on a hosted project",
+        detail:
+          "Migration 0061 ships both retention periods unset, so raw photos are kept as before, and only a later migration can set one. The maintenance script (orphan sweep, retention purge) is tested with stand-ins only; its own header says it has not been run against real Supabase Storage. Whether migration 0061 has been applied to the database a deployment uses is not visible here; before it, sending works as before and withdrawing answers that it is not available.",
       },
     ],
   },
@@ -405,7 +420,7 @@ const components = [
     status: "gated",
     summary: "Bulk Scan batches on the server, plan, scan allowance",
     responsibility:
-      "A Bulk Scan batch on the server (Scanner 2.0): who may start one, at most 20 different photos per batch and 3 readings per photo (enforced in the database functions, whatever the client does), which step answered each reading, and the hourly allowance of paid readings per plan. Keeps counts and ids only: no label text, wine or photo. Plans and sessions are in private tables (household_scan_plans, scan_sessions, scan_session_items; migration 0060) reached only through service-role functions, always for the request's verified person in their active household. A household has Premium only when someone with database access granted it (scan_plan_set; no route or screen calls it). Under the open policy (CELLR_BULK_SCAN unset) sessions are bookkeeping and batch scanning works without them; under the premium policy they are the boundary and an absent database step refuses, never opens.",
+      "A Bulk Scan batch on the server (Scanner 2.0): who may start one, at most 20 different photos per batch and 3 readings per photo (enforced in the database functions, whatever the client does), which step answered each reading, and the hourly allowance of paid readings per plan. Keeps counts and ids, and, only while a batch is open, the answer of each photo's latest settled reading (scan_session_items.image_id and .result: ids, the label facts read, candidate wines; bounded in size, no photo, URL or path), so a device that never received an answer gets it back through GET /scan-sessions/[id]/items (scan_session_items, service role, the batch's starter only) instead of paying for a second reading; the answers are cleared when the batch is completed and by the daily purge once it is no longer open. Plans and sessions are in private tables (household_scan_plans, scan_sessions, scan_session_items; migration 0060) reached only through service-role functions, always for the request's verified person in their active household. A household has Premium only when someone with database access granted it (scan_plan_set; no route or screen calls it). Under the open policy (CELLR_BULK_SCAN unset) sessions are bookkeeping and batch scanning works without them; under the premium policy they are the boundary and an absent database step refuses, never opens.",
     inputs: [
       "Verified person and active household",
       "Session id and the client's id of a photo",
@@ -415,6 +430,7 @@ const components = [
       "Scanner access of the household",
       "Session start, per-photo acceptance or refusal",
       "Server-counted totals of a batch",
+      "The answers still kept for an open batch's photos",
       "Scan allowance for the rate limiter",
       "One `scan_session_completed` log line per finished batch (numbers only)",
     ],
@@ -427,6 +443,7 @@ const components = [
     routes: [
       "/api/v1/scan-sessions",
       "/api/v1/scan-sessions/[id]/complete",
+      "/api/v1/scan-sessions/[id]/items",
       "/api/v1/scan-sessions/access",
     ],
     gates: [
@@ -447,7 +464,7 @@ const components = [
         severity: "low",
         title: "Whether sessions exist on a deployment is not visible here",
         detail:
-          "The code answers for three things the repository cannot show: the value of CELLR_BULK_SCAN, a service-role key, and whether migration 0060 (functions, private tables, the daily scan-sessions-purge job) has been applied to the database a deployment uses. Where the functions are absent and the policy is open, a batch runs as before Scanner 2.0, bounded by the per-person rate limit and not by a session. Nothing sells Premium: a plan changes only through scan_plan_set.",
+          "The code answers for three things the repository cannot show: the value of CELLR_BULK_SCAN, a service-role key, and whether migration 0060 (functions, private tables, the daily scan-sessions-purge job) has been applied to the database a deployment uses. Where the functions are absent and the policy is open, a batch runs as before Scanner 2.0, bounded by the per-person rate limit and not by a session, and no answer is kept for recovery. The migration was changed in place during the hardening (scan_session_record takes 7 arguments; scan_session_items and bottle_adds_known are new), which is only right while it has been applied nowhere: that too is not visible here. Nothing sells Premium: a plan changes only through scan_plan_set.",
       },
     ],
   },
@@ -683,7 +700,7 @@ const components = [
     status: "implemented",
     summary: "AI drink windows, notes, values; shared profiles",
     responsibility:
-      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot.",
+      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for.",
     inputs: ["Vintage", "Stored insights"],
     outputs: ["vintage_insights / valuations", "Shared wine profiles", "Reminders data"],
     sources: [
@@ -1075,10 +1092,14 @@ const components = [
     layer: "data",
     status: "implemented",
     summary: "Label photos, contributions, 2D art, catalogue labels",
-    responsibility: "Metadata of every picture; the files themselves are in Supabase Storage.",
+    responsibility:
+      "Metadata of every picture; the files themselves are in Supabase Storage. Since migration 0061 a contributed photo has an optional place (bottle_photo_images.role) and a hash of its bytes (.content_sha256), a contribution records when its raw photos were purged (bottle_photo_submissions.photos_purged_at), and the retention periods of raw photos are in private.bottle_photo_settings (outside the generated types; both unset as shipped, writable by neither a person nor the service role).",
     inputs: [],
     outputs: [],
-    sources: [M + "20261110000033_bottle_photo_contribution_status.sql"],
+    sources: [
+      M + "20261110000033_bottle_photo_contribution_status.sql",
+      M + "20261211000061_bottle_photo_roles.sql",
+    ],
     tables: [
       "bottle_art_orphans",
       "bottle_images",
@@ -1203,7 +1224,7 @@ const components = [
     status: "implemented",
     summary: "Friendships, sharing, recommendations, points",
     responsibility:
-      "Friendships, what is shared with whom, recommendations and contribution points.",
+      "Friendships, what is shared with whom, recommendations and contribution points. Since migration 0061 a points row names the bottle-photo contribution it paid for (account_points.submission_id), so a withdrawal takes back exactly that row and refuses when it cannot tell which.",
     inputs: [],
     outputs: [],
     sources: [M + "20261020000015_friends.sql"],
@@ -1401,7 +1422,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites, e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1792,10 +1813,12 @@ const edges: SystemEdge[] = [
     "svc-cellar",
     "supabase-postgres",
     "data-write",
-    "add-request keys in a private table: an add happens once per key",
+    "add-request keys in a private table: an add happens once per key, one add at a time per place; which keys already went through is a read",
     web("server/cellar/repository.ts", '.rpc("bottle_add_lookup"'),
     web("server/cellar/repository.ts", '.rpc("add_bottles_once"'),
+    web("server/cellar/add-lookup.ts", '.rpc("bottle_adds_known"'),
     ev(M + "20261210000060_scan_sessions.sql", "create table private.bottle_add_requests"),
+    ev(M + "20261210000060_scan_sessions.sql", "'cellr.add_bottles_once:' || place::text"),
   ),
   edge(
     "svc-cellar",
@@ -1934,15 +1957,27 @@ const edges: SystemEdge[] = [
     "svc-bottle-library",
     "data-media",
     "data-write",
-    "submit photos",
+    "submit photos (place and content hash per photo), withdraw a waiting contribution, read my active one",
     web("server/bottle-library/repository.ts", '.rpc("submit_bottle_photos"'),
+    web("server/bottle-library/repository.ts", '.rpc("withdraw_bottle_photos"'),
+    web("server/bottle-library/repository.ts", '.rpc("bottle_photo_active"'),
+    ev(
+      M + "20261211000061_bottle_photo_roles.sql",
+      "delete from public.bottle_photo_submissions where id = s.id",
+    ),
   ),
   edge(
     "svc-bottle-library",
     "data-social",
     "data-write",
-    "points for contributions",
+    "points for contributions, taken back when one is withdrawn",
     ev(M + "20261110000033_bottle_photo_contribution_status.sql", "account_points"),
+    web("server/bottle-library/repository.ts", '.rpc("withdraw_bottle_photos"'),
+    ev(
+      M + "20261211000061_bottle_photo_roles.sql",
+      "insert into public.account_points (user_id, reason, ref_id, points, submission_id)",
+    ),
+    ev(M + "20261211000061_bottle_photo_roles.sql", "delete from public.account_points a"),
   ),
   edge(
     "svc-bottle-library",
@@ -1951,11 +1986,24 @@ const edges: SystemEdge[] = [
     "bottle-art",
     web("server/bottle-library/repository.ts", 'storage.from("bottle-art")'),
   ),
-  wired(
+  edge(
     "svc-bottle-library",
     "privileged-ops",
-    "store photos as service role",
-    "store: (bytes) => storeBottlePhoto(ctx.userId, bytes)",
+    "request",
+    "store photos, and remove them after a failed send or a withdrawal, as service role",
+    web(SERVICES, "store: (bytes) => storeBottlePhoto(ctx.userId, bytes)"),
+    web(SERVICES, "remove: (paths) => removeBottlePhotos(ctx.userId, paths)"),
+  ),
+  // Operator tooling: the code proves what the script would call, not that it was ever run (R-ART-2).
+  edge(
+    "svc-bottle-library",
+    "supabase-storage",
+    "ops",
+    "by hand, never scheduled: sweep of bottle-submissions files no row names, and the raw-photo retention purge (periods ship unset: off); not run against a hosted project",
+    ev("scripts/bottle-photo-maintenance.mjs", "/storage/v1/object/${BUCKET}"),
+    ev("scripts/bottle-photo-maintenance.mjs", 'rpc("purge_bottle_photo_raws"'),
+    ev("scripts/bottle-photo-maintenance.mjs", 'rpc("bottle_photo_retention_report"'),
+    ev(M + "20261211000061_bottle_photo_roles.sql", "create table private.bottle_photo_settings"),
   ),
 
   // Scans and catalogue
@@ -2022,7 +2070,7 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "svc-scan-sessions",
     "request",
-    "a batch's photo is taken by its session before it is kept or read; the scan allowance follows the plan",
+    "a batch's photo is taken by its session before it is kept or read, and its answer is kept with the reading it settles; the scan allowance follows the plan",
     web("app/api/v1/scans/route.ts", "services.scanSessions.reading("),
     web(SERVICES, "scanLimitOf(await scanSessions.allowance())"),
   ),
@@ -2226,9 +2274,11 @@ const edges: SystemEdge[] = [
     "svc-insights",
     "data-intelligence",
     "data-write",
-    "vintage insights and valuations",
+    "vintage insights and valuations; a shared profile read and kept for the household (reuse, no model)",
     web("server/insights/repository.ts", '.from("vintage_insights")'),
     web("server/insights/repository.ts", '.from("vintage_valuations")'),
+    web("server/insights/repository.ts", '.rpc("shared_wine_profile"'),
+    web("server/insights/service.ts", "async reuse(vintageId: string)"),
   ),
   edge(
     "svc-insights",
@@ -2434,6 +2484,8 @@ const edges: SystemEdge[] = [
     "data-write",
     "bottle-submissions, bottle-art, catalog-labels",
     web("server/privileged/bottle-library.ts", 'PHOTOS = "bottle-submissions"'),
+    // a failed send or a withdrawal: only files in the person's own folder
+    web("server/privileged/bottle-library.ts", "db.storage.from(PHOTOS).remove(own)"),
     web("server/privileged/wine-master.ts", 'LABELS = "catalog-labels"'),
     // account purge: lists and removes what is left in the person's own folder of bottle-submissions
     web("server/privileged/bottle-library.ts", "sweepPhotoFolder(db.storage.from(PHOTOS), userId)"),
@@ -2443,12 +2495,14 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-postgres",
     "data-write",
-    "scan plans and batch sessions: private tables, written only through service-role functions",
+    "scan plans and batch sessions, with the answer kept per photo while a batch is open: private tables, read and written only through service-role functions",
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
     web("server/privileged/scan-sessions.ts", 'call("scan_plan_of"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_start"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_note"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_record"'),
+    web("server/privileged/scan-sessions.ts", "p_result: answer?.result ?? null"),
+    web("server/privileged/scan-sessions.ts", 'call("scan_session_items"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_complete"'),
     web("server/privileged/scan-sessions.ts", 'db.rpc("scan_plan_set"'),
     ev(M + "20261210000060_scan_sessions.sql", "create table private.scan_sessions"),
@@ -2621,19 +2675,32 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "svc-scan-sessions",
     "ops",
-    "expires open batches after 7 days, deletes closed ones after 30 (daily)",
+    "expires open batches after 7 days, clears the answers kept for batches no longer open, deletes closed ones after 30 (daily)",
     ev(M + "20261210000060_scan_sessions.sql", "cron.schedule('scan-sessions-purge', '17 3 * * *'"),
     ev(M + "20261210000060_scan_sessions.sql", "create function public.scan_sessions_purge()"),
+    ev(
+      M + "20261210000060_scan_sessions.sql",
+      "update private.scan_session_items i set image_id = null, result = null",
+    ),
   ),
   edge(
     "pg-cron",
     "svc-cellar",
     "ops",
-    "the same daily job deletes add-request keys after 7 days",
+    "the same daily job deletes add-request keys after 30 days",
     ev(
       M + "20261210000060_scan_sessions.sql",
-      "delete from private.bottle_add_requests where created_at < now() - interval '7 days'",
+      "delete from private.bottle_add_requests where created_at < now() - interval '30 days'",
     ),
+  ),
+  edge(
+    "github-actions",
+    "svc-cellar",
+    "verifies",
+    "adding bottles exactly once under real concurrency, on a throwaway database, on every PR",
+    ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
+    ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
+    ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
   ),
   edge(
     "github-actions",
@@ -2798,8 +2865,12 @@ const edges: SystemEdge[] = [
     "data-intelligence",
     "svc-insights",
     "feedback",
-    "a stored insight is reused",
+    "a stored insight, or the shared profile of the same wine and vintage, is reused instead of a model call",
     web("server/insights/repository.ts", '.from("vintage_insights")'),
+    web(
+      "server/insights/service.ts",
+      "const shared = await deps.repo.getShared(vintageId, language)",
+    ),
   ),
   edge(
     "data-intelligence",
@@ -3161,7 +3232,7 @@ const flows: SystemFlow[] = [
     name: "AI wine knowledge → stored intelligence",
     status: "partial",
     summary:
-      "An insight or value is asked from the model (optionally with web research), stored, reused instead of a new call, and published as a shared profile that Koopcheck can reuse.",
+      "An insight or value is asked from the model (optionally with web research), stored, reused instead of a new call, and published as a shared profile that Koopcheck can reuse. A household's own or a shared profile can also be taken without any model call (the insight route's PATCH); Bulk Scan's profile queue does that first for every wine of a batch.",
     steps: [
       step("svc-insights", "ai-gateway", "request"),
       step("ai-gateway", "openai", "external-call"),
@@ -3188,8 +3259,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.16.0",
-  reviewedOn: "2026-12-01",
+  version: "1.17.0",
+  reviewedOn: "2026-12-02",
   repository: "Blockionaire/CELLR",
   components,
   edges,

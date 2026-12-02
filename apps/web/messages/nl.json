@@ -388,7 +388,12 @@
       "discardBody": "Foto’s die nog niet zijn toegevoegd verdwijnen. {added, plural, =0 {Er is nog niets toegevoegd.} one {De # wijn die al is toegevoegd blijft in je kelder.} other {De # wijnen die al zijn toegevoegd blijven in je kelder.}}",
       "discardConfirm": "Batch weggooien",
       "discardCancel": "Bewaren",
-      "mergeTooMany": "Samen is dat meer dan {max} flessen, het meeste dat in één keer kan. Houd ze apart."
+      "mergeTooMany": "Samen is dat meer dan {max} flessen, het meeste dat in één keer kan. Houd ze apart.",
+      "notWriter": "Deze batch is open in een ander tabblad. Gebruik hem eerst hier om iets te wijzigen.",
+      "otherTab": "Deze batch is open in een ander tabblad. Hier kun je kijken, niet wijzigen.",
+      "takeOver": "Hier gebruiken",
+      "addedRemoved": "Eerder toegevoegd (daarna verwijderd)",
+      "recovered": "{readings, plural, =0 {} one {# foto was al gelezen: geen tweede scan. } other {# foto’s waren al gelezen: geen tweede scan. }}{adds, plural, =0 {} one {# wijn stond al in je kelder.} other {# wijnen stonden al in je kelder.}}"
     },
     "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
   },
@@ -917,7 +922,8 @@
       "placementAmbiguous": "Deze fles ligt achter een andere. Hij kan worden verplaatst zodra verplaatsen in de diepte aan staat.",
       "placementClosed": "Flessen verplaatsen staat hier nog niet aan.",
       "sameCompartment": "Twee flessen in één vak kunnen niet van plaats wisselen: een vak heeft geen volgorde.",
-      "exportVersionUnavailable": "Die exportversie is niet beschikbaar."
+      "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
+      "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra."
     }
   },
   "offline": {

@@ -387,7 +387,7 @@ A photo is stored before its row is written. If the server process dies in betwe
 but the service role can read such a file. Account deletion removes them; until this sprint nothing did while the
 account lived.
 
-`scripts/bottle-photo-maintenance.mjs` (logic in `apps/web/src/server/bottle-library/maintenance.ts`), run by hand:
+`scripts/bottle-photo-maintenance.mjs` (logic in `apps/web/src/lib/bottle-photo-maintenance.ts`), run by hand:
 
 - lists each person's folder, asks the database which files that person's rows still name
   (`bottle_photo_paths_of`), and removes a file only when **no row names it and it is older than the grace period**

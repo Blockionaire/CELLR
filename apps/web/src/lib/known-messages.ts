@@ -82,6 +82,8 @@ export const KNOWN_MESSAGES = {
   "Not allowed.": "notAllowed",
   "Tick the box to let CELLR use your photo.": "consentRequired",
   "Sending photos isn't available right now.": "photosUnavailable",
+  "Bottle photos need one front photo, and at most one back and one extra view.":
+    "bottlePhotoRoles",
   "That photo is too small to work from. Try a sharper one of the whole bottle.":
     "bottlePhotoSmall",
   // Smart Cellar, sprint 1C: a place with a template, the layout API and export version 2

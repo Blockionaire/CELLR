@@ -43,7 +43,7 @@ import { BackLabelPicker, BackLabelResult, BackLabelRetries, type BackRetry } fr
 import { BulkComplete, BulkGateSheet, TrayPhotoSheet } from "./bulk-complete";
 import { AddReviewedSheet, BulkWorkspace } from "./bulk-workspace";
 import { Capture, FramingGuide } from "./capture";
-import { useScan } from "./hooks";
+import { readLabel as readLabelPhoto, useScan } from "./hooks";
 import { warmOcr } from "./ocr";
 import { type ScanMode } from "./modes";
 import {
@@ -68,7 +68,7 @@ import {
   type QueueItem,
 } from "./queue";
 import { ScanReview } from "./scan-review";
-import { useBulkSession } from "./use-series";
+import { NotWriterError, useBulkSession } from "./use-series";
 
 type SeriesItem = QueueItem;
 
@@ -276,7 +276,9 @@ export function ScanScreen({
     async (file: File, item?: { addKey: string }) => {
       const sessionId = await ensureSession();
       const send = (id: string | null) =>
-        readLabel({ file, sessionId: id, sessionItem: item?.addKey ?? null });
+        // not through the screen's own mutation: a reading of a batch belongs to the batch, and its answer is kept
+        // even when it arrives after this screen was left
+        readLabelPhoto({ file, sessionId: id, sessionItem: item?.addKey ?? null });
       try {
         return await send(sessionId);
       } catch (e) {
@@ -286,11 +288,12 @@ export function ScanScreen({
         return send(await ensureSession());
       }
     },
-    [ensureSession, readLabel],
+    [ensureSession],
   );
   const describeInBatch = useCallback(
     (e: unknown) => {
       if (e instanceof PhotoLostError) return t("bulk.photoLost");
+      if (e instanceof NotWriterError) return t("bulk.notWriter");
       // What the server says about a photo of a session, in the batch's own words (scan-sessions/service.ts).
       if (e instanceof ApiError && e.code === "FORBIDDEN") return ta("premiumRequired");
       if (e instanceof ApiError && e.code === "CONFLICT")
@@ -302,7 +305,29 @@ export function ScanScreen({
     },
     [describe, t, ta],
   );
-  const bulk = useBulkSession({ read: readInBatch, describe: describeInBatch, scope });
+  // What became of a photo found added already when a batch is picked up again (null: added, and removed since).
+  const describeAdded = useCallback(
+    (added: AddedSummary | null) =>
+      added
+        ? t("series.added", {
+            count: added.bottles,
+            wine: `${added.wine} ${formatVintage(added.year)}`,
+          })
+        : t("bulk.addedRemoved"),
+    [t],
+  );
+  const bulk = useBulkSession({
+    read: readInBatch,
+    describe: describeInBatch,
+    describeAdded,
+    scope,
+  });
+  const bulkNow = useRef(bulk);
+  useEffect(() => {
+    bulkNow.current = bulk;
+  });
+  // Another tab holds this batch: this one shows it and changes nothing until it is taken over here.
+  const reader = bulk.role === "reader";
   useEffect(() => {
     const store = bulk.setServerSessionId;
     sessionNow.current = {
@@ -383,7 +408,8 @@ export function ScanScreen({
   }
 
   async function addToBatch(files: File[]) {
-    const { refused } = await bulk.add(files);
+    const { refused, reason } = await bulk.add(files);
+    if (reason === "not-writer") return toast.show(t("bulk.notWriter"));
     if (refused > 0) toast.show(t("series.full", { count: refused }));
   }
 
@@ -434,11 +460,15 @@ export function ScanScreen({
     setConfirming(false);
     let bottles = 0;
     let failed = 0;
+    // The batch as it is at each step, never a copy kept across a wait: taken over by another tab meanwhile, this
+    // tab's queue is replaced by one that refuses every change, and the loop stops adding at once.
+    const now = () => bulkNow.current;
     try {
-      for (const { id } of bulk.queue.reviewedItems()) {
+      for (const { id } of now().queue.reviewedItems()) {
         // The photo as it is NOW, not as it was when the loop began (the workspace is locked meanwhile, and this
         // holds whatever happens): still approved, and with the number of bottles it stands for at this moment.
-        const item = bulk.queue.items.find((i) => i.id === id);
+        if (now().role !== "writer") break;
+        const item = now().queue.items.find((i) => i.id === id);
         if (!item || item.status !== "ready" || !item.reviewed || !item.result) continue;
         const approved = item.result.matches[0]?.wine.id;
         // Matched again against the wines as they are now: a wine made from another photo of this batch meanwhile
@@ -447,18 +477,18 @@ export function ScanScreen({
         const r = current(item.result);
         const wine = r.matches[0]?.wine;
         if (!wine || !r.facts || !resultApprovable(r) || wine.id !== approved) {
-          bulk.queue.unapprove(item.id);
+          now().queue.unapprove(item.id);
           failed += 1;
           continue;
         }
-        if (!bulk.queue.beginAdd(item.id)) continue;
+        if (!now().queue.beginAdd(item.id)) continue;
         setAdding(item.id);
         try {
           const result = await addBottles.mutateAsync({
             wineId: wine.id,
             year: r.facts.nonVintage ? null : r.facts.year,
             // what this row stands for: its own bottles and those of every photo merged into it
-            quantity: bottlesOf(bulk.queue.items, item),
+            quantity: bottlesOf(now().queue.items, item),
             locationId: placeId,
             priceCents: null,
             purchasedAt: null,
@@ -467,17 +497,17 @@ export function ScanScreen({
             idempotencyKey: item.addKey,
           });
           bottles += result.bottleIds.length;
-          bulk.queue.finish(
+          now().queue.finish(
             item.id,
             t("series.added", {
               count: result.bottleIds.length,
               wine: `${result.wine.producer} ${result.wine.name} ${formatVintage(result.year)}`,
             }),
-            addedOf(result, photosOf(bulk.queue.items, item)),
+            addedOf(result, photosOf(now().queue.items, item)),
           );
         } catch (e) {
           failed += 1;
-          bulk.queue.failAdd(item.id, describe(e));
+          now().queue.failAdd(item.id, describe(e));
         }
       }
     } finally {
@@ -491,7 +521,7 @@ export function ScanScreen({
         ? t("bulk.addedSome", { count: bottles, failed })
         : t("bulk.addedAll", { count: bottles }),
     );
-    if (overview(bulk.queue.items).finished) complete();
+    if (overview(now().queue.items).finished) complete();
   }
 
   function newBatch() {
@@ -557,6 +587,25 @@ export function ScanScreen({
   const notices: ReactNode = (
     <>
       {!bulk.online && <Notice testid="scan-offline">{t("bulk.offline")}</Notice>}
+      {reader && (
+        <Notice
+          testid="batch-reader"
+          action={{
+            label: t("bulk.takeOver"),
+            onClick: () => void bulk.takeOver(),
+          }}
+        >
+          {t("bulk.otherTab")}
+        </Notice>
+      )}
+      {bulk.recovered && bulk.recovered.readings + bulk.recovered.adds > 0 && (
+        <Notice testid="batch-recovered">
+          {t("bulk.recovered", {
+            readings: bulk.recovered.readings,
+            adds: bulk.recovered.adds,
+          })}
+        </Notice>
+      )}
       {bulk.restored && bulk.items.length > 0 && (
         <Notice
           testid="batch-restored"
@@ -650,7 +699,8 @@ export function ScanScreen({
                     navigator.vibrate?.(8);
                 },
                 onQuantity: (item, quantity) => bulk.queue.setBottles(item.id, quantity),
-                onRetry: (item) => bulk.queue.retry(item.id),
+                // asks the server first whether this photo was answered already (free), then reads it
+                onRetry: (item) => void bulk.retry(item.id),
                 onReadAnyway: (item) => bulk.queue.readAnyway(item.id),
                 onSkip: (item) => bulk.queue.skip(item.id),
                 onRemove: (item) => bulk.queue.remove(item.id),
@@ -662,7 +712,8 @@ export function ScanScreen({
                 },
                 onUnmerge: (item) => bulk.queue.unmerge(item.id),
               }}
-              onResume={() => bulk.queue.resume()}
+              onResume={() => void bulk.resume()}
+              readOnly={reader}
               onAddMore={() => setStage({ name: "capture", error: null, retry: null })}
               onReviewNext={
                 bulk.queue.nextToReview()

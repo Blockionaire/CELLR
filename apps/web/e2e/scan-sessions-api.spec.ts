@@ -282,6 +282,69 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     expect(own.id).not.toBe(id);
   });
 
+  test("an answer that never arrived is got back from the batch, for free, and only by its starter", async ({
+    page,
+    browser,
+    request,
+  }) => {
+    const { email } = await arrive(page, "sessrecover");
+    const { call, token } = await apiClient(request, email);
+    const { id } = (await call<Started>("post", "/scan-sessions", {}, 201)).body.session!;
+    interface Items {
+      status: string;
+      pending: number;
+      items: Array<{ item: string; readings: number; result: Record<string, unknown> | null }>;
+    }
+    expect((await call<Items>("get", `/scan-sessions/${id}/items`, undefined, 200)).body).toEqual({
+      status: "open",
+      pending: 0,
+      items: [],
+    });
+
+    const size = uniqueSize();
+    await program(size, label());
+    const photo = await makeJpeg(page, size);
+    const item = randomUUID();
+    const answered = await scan(request, token, photo, { sessionId: id, sessionItem: item });
+    expect(answered.status()).toBe(200);
+    const result = (await answered.json()) as Record<string, unknown>;
+    expect(await modelCalls(size)).toBe(1);
+
+    // The device lost that answer: it asks the batch, and gets exactly what the scan answered. No model is asked.
+    const kept = (await call<Items>("get", `/scan-sessions/${id}/items`, undefined, 200)).body;
+    expect(kept).toMatchObject({ status: "open", pending: 0 });
+    expect(kept.items).toEqual([{ item, readings: 1, result }]);
+    expect(await modelCalls(size)).toBe(1);
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 1, readings: 1, model_calls: 1 });
+    // Nothing signed and no path is in it.
+    expect(JSON.stringify(kept)).not.toMatch(/https?:|token=|\/original\.|storage\/v1/);
+
+    // A reading nothing answered (the allowance is used up) is not kept: asking again is free anyway.
+    await spendAllowance(email);
+    const unread = randomUUID();
+    expect(
+      (await scan(request, token, photo, { sessionId: id, sessionItem: unread })).status(),
+    ).toBe(200);
+    const after = (await call<Items>("get", `/scan-sessions/${id}/items`, undefined, 200)).body;
+    expect(after.items.find((i) => i.item === unread)).toMatchObject({ readings: 1, result: null });
+
+    // Someone else, or an id that is no batch: 404, the same for both.
+    const context = await browser.newContext();
+    const stranger = await arrive(await context.newPage(), "sessrecoverother");
+    const theirs = await apiClient(request, stranger.email);
+    await context.close();
+    await theirs.call("get", `/scan-sessions/${id}/items`, undefined, 404);
+    await call("get", `/scan-sessions/${randomUUID()}/items`, undefined, 404);
+    await call("get", "/scan-sessions/not-a-uuid/items", undefined, 404);
+
+    // Completing the batch clears the answers kept for it: nothing is left to recover.
+    const summary = { winesAdded: 0, bottlesAdded: 0, skipped: 0, failed: 0, photosContributed: 0 };
+    await call("post", `/scan-sessions/${id}/complete`, summary, 200);
+    const done = (await call<Items>("get", `/scan-sessions/${id}/items`, undefined, 200)).body;
+    expect(done.status).toBe("completed");
+    expect(done.items.every((i) => i.result === null)).toBe(true);
+  });
+
   test("a scan without a session is exactly what it was", async ({ page, request }) => {
     const { email, householdId } = await arrive(page, "sessnone");
     const { call, token } = await apiClient(request, email);
@@ -394,6 +457,62 @@ test.describe("adding bottles once per key (Scanner 2.0)", () => {
     expect(one.bottleIds).not.toEqual(two.bottleIds);
     expect(one).not.toHaveProperty("replayed");
     expect(await bottleCount(householdId)).toBe(12);
+  });
+
+  test("which adds already went through: only this household's known keys, with what was added", async ({
+    page,
+    browser,
+    request,
+  }) => {
+    const { email, householdId } = await arrive(page, "addlookup");
+    const { call } = await apiClient(request, email);
+    const wine = (await call<{ id: string }>("post", "/wines", wineBody, 201)).body;
+    const key = randomUUID();
+    const never = randomUUID();
+    const first = (
+      await call<Added>(
+        "post",
+        "/bottles",
+        { wineId: wine.id, year: 2021, quantity: 2, idempotencyKey: key },
+        201,
+      )
+    ).body;
+    interface Known {
+      adds: Array<{ key: string; result: (Added & { wine: { id: string } }) | null }>;
+    }
+    const known = (await call<Known>("post", "/bottles/lookup", { keys: [never, key] }, 200)).body;
+    expect(known.adds).toHaveLength(1);
+    expect(known.adds[0]).toMatchObject({
+      key,
+      result: {
+        wine: { id: wine.id },
+        vintageId: first.vintageId,
+        year: 2021,
+        bottleIds: first.bottleIds,
+        unplaced: 2,
+        replayed: true,
+      },
+    });
+    // Asking adds nothing, however often.
+    await call("post", "/bottles/lookup", { keys: [key] }, 200);
+    expect(await bottleCount(householdId)).toBe(2);
+    // No keys, too many, or not UUIDs: refused.
+    await call("post", "/bottles/lookup", { keys: [] }, 422);
+    await call("post", "/bottles/lookup", { keys: ["nope"] }, 422);
+    await call(
+      "post",
+      "/bottles/lookup",
+      { keys: Array.from({ length: 31 }, () => randomUUID()) },
+      422,
+    );
+    // Another household does not learn that the key exists.
+    const context = await browser.newContext();
+    const stranger = await arrive(await context.newPage(), "addlookupother");
+    const theirs = await apiClient(request, stranger.email);
+    await context.close();
+    expect(
+      (await theirs.call<Known>("post", "/bottles/lookup", { keys: [key] }, 200)).body.adds,
+    ).toEqual([]);
   });
 
   test("a retry of an add on an exact spot gets its bottle back, not 'that spot was just taken'", async ({

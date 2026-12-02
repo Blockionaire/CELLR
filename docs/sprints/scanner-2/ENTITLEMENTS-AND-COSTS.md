@@ -96,13 +96,15 @@ find every beta household with its intro batches already spent.
 All routes need a signed-in person (`authed`); errors use the existing codes of `packages/domain/src/errors.ts` with
 their default messages. No new error code was added.
 
-| Route                                              | Answer                                                                                                                                                                                            | Errors                                                                                                                                                                                                                                     |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/v1/scan-sessions/access`                 | 200 `ScanAccess`                                                                                                                                                                                  | 404 no household yet                                                                                                                                                                                                                       |
-| `POST /api/v1/scan-sessions` (body `{}` or none)   | 201 `{ session: { id, limit, expiresAt } }`, or `{ session: null }` when the policy is open and no sessions exist here                                                                            | 403 `FORBIDDEN`: Premium required, or (policy `premium`) the server cannot check. `access` says which                                                                                                                                      |
-| `POST /api/v1/scans` + `sessionId`, `sessionItem?` | 200 the scan result, unchanged                                                                                                                                                                    | 404 `NOT_FOUND`: not your open session (someone else's, completed, replaced, expired). 409 `CONFLICT`: it took 30 different photos. 429 `RATE_LIMITED` with `retryable: false`: this photo was read 3 times. 422: an id that is not a UUID |
-| `POST /api/v1/scan-sessions/{id}/complete`         | 200 `{ status: "completed", photoCount, readings, modelCalls, cacheHits, textHits }`                                                                                                              | 404 not yours / none; 409 replaced or expired before completion; 422 anything but the five counts                                                                                                                                          |
-| `POST /api/v1/bottles` + `idempotencyKey?`         | 201 `AddBottlesResult`; a repeat has the same `bottleIds` and `replayed: true`; a repeat that asks for something else also has `replayedDifferent: true` and describes the bottles as first added | 409 a taken spot, as before                                                                                                                                                                                                                |
+| Route                                                   | Answer                                                                                                                                                                                            | Errors                                                                                                                                                                                                                                     |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v1/scan-sessions/access`                      | 200 `ScanAccess`                                                                                                                                                                                  | 404 no household yet                                                                                                                                                                                                                       |
+| `POST /api/v1/scan-sessions` (body `{}` or none)        | 201 `{ session: { id, limit, expiresAt } }`, or `{ session: null }` when the policy is open and no sessions exist here                                                                            | 403 `FORBIDDEN`: Premium required, or (policy `premium`) the server cannot check. `access` says which                                                                                                                                      |
+| `POST /api/v1/scans` + `sessionId`, `sessionItem?`      | 200 the scan result, unchanged                                                                                                                                                                    | 404 `NOT_FOUND`: not your open session (someone else's, completed, replaced, expired). 409 `CONFLICT`: it took 30 different photos. 429 `RATE_LIMITED` with `retryable: false`: this photo was read 3 times. 422: an id that is not a UUID |
+| `POST /api/v1/scan-sessions/{id}/complete`              | 200 `{ status: "completed", photoCount, readings, modelCalls, cacheHits, textHits }`                                                                                                              | 404 not yours / none; 409 replaced or expired before completion; 422 anything but the five counts                                                                                                                                          |
+| `POST /api/v1/bottles` + `idempotencyKey?`              | 201 `AddBottlesResult`; a repeat has the same `bottleIds` and `replayed: true`; a repeat that asks for something else also has `replayedDifferent: true` and describes the bottles as first added | 409 a taken spot, as before                                                                                                                                                                                                                |
+| `GET /api/v1/scan-sessions/{id}/items`                  | 200 `{ status: "open" \| "completed" \| "expired", pending, items: [{ item, readings, result \| null }] }`: the photos of the batch and the answer kept for each (§12). Free, reads only          | 404 `NOT_FOUND`: not your batch, not a UUID, or no batches are kept here                                                                                                                                                                   |
+| `POST /api/v1/bottles/lookup` `{ keys: uuid[] }` (1–30) | 200 `{ adds: [{ key, result: AddBottlesResult \| null }] }`: only the keys whose bottles are already in this household (`result: null`: added, and removed since). Reads only                     | 422 no keys, more than 30, not UUIDs                                                                                                                                                                                                       |
 
 `sessionItem` is the client's own UUID for a photo. A reading of an item the session already knows is not a new
 photo. Without `sessionItem` every call counts as a new photo.
@@ -141,14 +143,16 @@ added the bottles.
 
 ## 7. What is stored, and for how long
 
-| Table (all in `private`, no API access) | Holds                                                             | Kept                                                                |
-| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `household_scan_plans`                  | plan, intro batches used                                          | With the household                                                  |
-| `scan_sessions`                         | who, household, status, counts, a five-number summary, timestamps | Open for at most 7 days; deleted 30 days after completion or expiry |
-| `scan_session_items`                    | the client's id per photo and its number of readings              | With its session                                                    |
-| `bottle_add_requests`                   | key, request hash, bottle ids and placement numbers               | 7 days                                                              |
+| Table (all in `private`, no API access)  | Holds                                                                                | Kept                                                                                                                         |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `household_scan_plans`                   | plan, intro batches used                                                             | With the household                                                                                                           |
+| `scan_sessions`                          | who, household, status, counts, a five-number summary, timestamps                    | Open for at most 7 days; deleted 30 days after completion or expiry                                                          |
+| `scan_session_items`                     | the client's id per photo and its number of readings                                 | With its session                                                                                                             |
+| `scan_session_items.image_id`, `.result` | the answer of the photo's latest settled reading, as `POST /scans` returned it (§12) | Cleared when the batch is completed; of an expired or replaced batch by the next daily purge; at the latest with the session |
+| `bottle_add_requests`                    | key, request hash, bottle ids and placement numbers                                  | 30 days                                                                                                                      |
 
-No label text, wine name, photo, file name or price is stored in any of them; the summary and the stored answers
+With one exception (the stored answer of a reading, §12: the label facts read and the names of the wines it may be,
+the household's own data) no label text, wine name, photo, file name or price is stored in any of them; the summary and the stored answers
 are checked in the database to hold whole numbers only (`private.scan_counts_ok`). Everything is deleted with the
 household; a session also with the account of the person who started it.
 
@@ -259,8 +263,8 @@ closed.
 **Idempotency.** One transaction for claim, insert and stored answer; concurrent requests with one key serialise on
 the key's primary key; a failed insert releases the key; a reused key never inserts: the same request gets its first answer, another request gets that same stored answer marked `replayedDifferent`.
 
-**Privacy and retention.** Counts and ids only (§7), enforced in the database for the free-form parts; 30 days for
-sessions, 7 days for keys; cascade with household and account. Logs carry counts and codes only.
+**Privacy and retention.** Counts and ids only (§7), enforced in the database for the free-form parts, plus the
+short-lived answer of a reading (§12); 30 days for sessions, 30 days for keys; cascade with household and account. Logs carry counts and codes only.
 
 **Known limits.** §2 "What is NOT enforced". Also: the service-role session calls trust the app server to pass the
 verified person, as every other privileged call in `server/privileged/` does; a superseded session's in-flight
@@ -356,3 +360,62 @@ vintage it already had); a new cellar of wines nobody scanned before is the 0% r
   is one of the tasks that go ahead when that budget cannot be checked (`BUDGET_MODES`, unchanged here).
 - **Not prevented**: two devices of one household writing the profile of the same self-added (non-catalogue) wine
   at the same moment both pay; for catalogue wines the server's research claim makes the second wait and reuse.
+
+## 12. Recovery: what a lost answer costs (sprint A.1)
+
+**Cost figures here are the estimates of §9 (typical USD 0.00056 a reading, USD 0.0016 at the budget's hold figure),
+not measurements.** What is described as behaviour is in the code and covered by the tests named; what depends on
+the host or on a real browser is marked.
+
+### Before and now
+
+| What happened                                                                                          | Before A.1                                                                                                                      | Now                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The scanner was left (a navigation inside the app) while a reading was on its way                      | The answer was dropped; resuming read the photo again: **a second paid reading** (≈ USD 0.00056) per photo in flight, at most 2 | The batch, not the screen, owns the request: the answer is applied and saved with no screen mounted. **No second reading.**                                                                                                                                                                                                                                     |
+| The page was reloaded or closed while a reading was on its way, and the request had reached the server | A second paid reading on resume                                                                                                 | The server keeps the answer with the reading it settles. Picking the batch up asks `GET /scan-sessions/{id}/items` first: **no second reading** when the server had settled it by then, or settles it within about a minute (asked again after 4, 12, 30 and 60 s while the server reports a reading pending, and again before "Resume" and before "Try again") |
+| The reading failed on the device (connection dropped) after the server had answered                    | "Try again" was a second paid reading                                                                                           | "Try again" (`bulk.retry`) asks the server first: **no second reading**                                                                                                                                                                                                                                                                                         |
+| The tab closed between "add" and its answer                                                            | The photo came back "to review" though its bottles were in (a re-add was harmless, by key)                                      | `POST /bottles/lookup` on restore: the photo comes back as added, with what was added. Free                                                                                                                                                                                                                                                                     |
+| Two tabs on one batch                                                                                  | Last write won; a photo could be read in both tabs: up to **a second paid reading per photo**                                   | One tab writes and reads; the other shows the batch and sends nothing                                                                                                                                                                                                                                                                                           |
+
+The recovery calls themselves (`items`, `lookup`) ask no model, spend no allowance and write no `ai_usage` row: one
+or two database reads per restore.
+
+### What still costs a second reading
+
+1. **The request never reached the server** (unloaded during the upload, or offline): nothing was paid, so the
+   "second" reading is the first. Not a loss.
+2. **The page was unloaded and the person resumes before the server has settled the reading.** `resume` asks the
+   server first, but an answer that is not there yet cannot be found; the photo is then read again while the first
+   reading may still complete. Cost: one extra reading for that photo (≈ USD 0.00056 typical). The window is the
+   time the server still needs, a few seconds as a rule and at most the route's 60 s. Whether the host keeps running
+   a request whose client went away is the host's behaviour: nothing in the app cancels it (no code listens to the
+   request being aborted), **not verified on the production host**.
+3. **The answer was not kept**: it was larger than 16 kB (not expected for a label reading; not measured), the
+   bookkeeping call failed (logged as `scan_session_not_recorded`), the batch has no server session (policy `open`
+   without the migration or the service key), or the session was completed, or expired and purged, before the
+   device came back. Then the photo stays paused and a resume is a paid reading, as before A.1.
+4. **A reading nothing answered** (the allowance or budget was used up, no AI): not kept on purpose; asking again
+   costs nothing either.
+5. **A batch older than the server's session** (7 days): the device drops the stale id and goes on; unanswered
+   photos are read under a new session when the person resumes.
+6. **Taking a batch over from a tab that does not hand over in time** (frozen, 6 s): readings that tab had on
+   their way are recovered from the server like case 2, with the same window.
+
+Never automatic: in every case above a paid reading starts only when the person resumes or retries.
+
+### What is stored where, and for how long
+
+| Where                                            | What                                                                                                                                                                                                                                                                                                                                                                              | How long                                                                                                                                                                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The device (IndexedDB `cellr-scan`)              | The batch (answers, decisions), the photo only until it is read, a revision number and the writing tab's random id; without Web Locks a small lease record                                                                                                                                                                                                                        | 7 days after the last touch, and never longer than 14 days after the batch was started (so a batch cannot outlive its add keys, kept 30 days); cleared at sign-out and with a new batch                               |
+| `private.scan_session_items.image_id`, `.result` | The answer of the photo's latest settled reading, as `POST /scans` returned it: ids, the label facts read, candidate wines (the household's own or the shared catalogue's) with scores, public source suggestions. No URL, no path, nothing signed (checked by reading `ScanResult` and by the e2e spec's assertion, which was not run here). At most 16 kB; one answer per photo | Cleared when the batch is completed. For a batch that expired or was replaced: by the next daily purge. At most the batch's 7 open days plus a day; deleted with the session, the household and the starter's account |
+| `private.bottle_add_requests`                    | unchanged (ids and placement numbers)                                                                                                                                                                                                                                                                                                                                             | 30 days                                                                                                                                                                                                               |
+
+Handing out a stored answer is bound to the batch's starter in that household (the same checks as every session
+function), and an answer whose photo is no longer a stored photo of the household is not handed out.
+
+**Stale matches.** A stored answer names the wines that matched when it was read. Wines added, merged or deleted
+since are not reflected. The screen already matches a reading again against the current wines when it is opened or
+added (`current()` in `scan-screen.tsx`); a recovered answer goes through the same path. Answers found by the label
+text or the recognition cache (`fromText`, `remembered`) are not matched again there, so a wine they name that was
+deleted since is refused only when the add is sent (`NOT_FOUND`).

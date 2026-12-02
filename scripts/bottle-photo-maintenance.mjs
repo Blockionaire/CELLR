@@ -16,7 +16,7 @@ import { parseArgs } from "node:util";
 import {
   purgeExpiredRaws,
   sweepOrphanPhotos,
-} from "../apps/web/src/server/bottle-library/maintenance.ts";
+} from "../apps/web/src/lib/bottle-photo-maintenance.ts";
 
 const BUCKET = "bottle-submissions";
 const { values } = parseArgs({
