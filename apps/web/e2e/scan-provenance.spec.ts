@@ -119,7 +119,7 @@ test.describe("a catalogue wine (the resolver's server)", () => {
     await expect(page.getByTestId("wine-conflict")).toHaveCount(0);
     await expect(page.getByLabel("Vintage")).toHaveValue("2019");
     await expect(page.getByTestId("vintage-source")).toHaveAttribute("data-source", "label");
-    expect(await audit(page)).toEqual([]);
+    await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({
       path: `test-results/shots/provenance-catalog-${test.info().project.name}.png`,
       fullPage: true,
@@ -272,6 +272,6 @@ test.describe("the household's own wines", () => {
     await page.getByLabel("Wine name").fill("Deuxième");
     await expect(tag("name")).toHaveCount(0);
     await expect(tag("producer")).toHaveAttribute("data-source", "label");
-    expect(await audit(page)).toEqual([]);
+    await expect.poll(() => audit(page)).toEqual([]);
   });
 });

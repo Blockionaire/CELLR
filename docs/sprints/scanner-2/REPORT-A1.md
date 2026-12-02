@@ -144,16 +144,20 @@ link (the single scan has one).
 
 ## 9. Tests
 
-On the final code commit (`FINALSHA`; anything after it is documentation):
+On the final product code (`b6a55b7`; the only later change outside documentation is one wait in
+`scan-provenance.spec.ts`):
 
-| Check                                                                                                                                  | Result                                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `pnpm format:check`, `lint`, `typecheck`, `test`                                                                                       | pass (2380 web unit tests, 13 skipped; rerun by the lead)          |
-| `pnpm db:test`, `db:test:add-once`, `db:types:check`, inventory check, e2e suites check                                                | pass (2034 database tests; run by the QA agent on the merged tree) |
-| Register tests (`vitest run src/server/system`)                                                                                        | 27 passed                                                          |
-| Local e2e, phone **and** desktop: all scanner specs, placement, add-to-spot, quick add, racks, rack fill, photos, sprint K (412 tests) | 396 passed, 13 skipped, 3 failed; see below                        |
-| CI on the pull request (secret scan, format, lint, types, unit, database, bundle)                                                      | all green, secret scan included                                    |
-| CI by hand (`workflow_dispatch`): the whole e2e suite in 7 shards, the 3D suite in 7 shards, real database, backup                     | CIFULL                                                             |
+| Check                                                                                                                                  | Result                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint`, `typecheck`, `test`                                                                                       | pass (2380 web unit tests, 13 skipped; rerun by the lead)                                                                  |
+| `pnpm db:test`, `db:test:add-once`, `db:types:check`, inventory check, e2e suites check                                                | pass (2034 database tests; run by the QA agent on the merged tree)                                                         |
+| Register tests (`vitest run src/server/system`)                                                                                        | 27 passed                                                                                                                  |
+| Local e2e, phone **and** desktop: all scanner specs, placement, add-to-spot, quick add, racks, rack fill, photos, sprint K (412 tests) | 396 passed, 13 skipped, 3 failed; see below                                                                                |
+| CI on the pull request (secret scan, format, lint, types, unit, database, bundle)                                                      | all green, secret scan included                                                                                            |
+| CI by hand (`workflow_dispatch`): the whole e2e suite in 7 shards, the 3D suite in 7 shards, real database, backup                     | **all 24 jobs green on `b6a55b7`** (run 46960560418): secret scan, 7 e2e shards, 7 3D shards, both database suites, backup |
+
+After the second review's fixes the scanner, placement, photo-invite and provenance specs were run again locally on
+both projects: 246 tests, 234 passed, 11 skipped, 1 failed (the provenance audit below; fixed and rerun 30 of 30).
 
 The intermittent failures, explained (code read by the lead and, separately, by the independent reviewer):
 
@@ -172,8 +176,9 @@ The intermittent failures, explained (code read by the lead and, separately, by 
 - **`scanner2.spec.ts:924`** (sign-out) failed in CI twice with `waitForURL … ERR_ABORTED`: signing out replaces a
   navigation under way, which that call reports as aborted although the page arrives. The wait now checks the
   address; the storage assertions are unchanged. Green since.
-- **`scan-provenance.spec.ts:192`** measured colours during the review's entrance fade. The audit is now polled until
-  it is clean (the pattern the scanner specs already use); the assertion is unchanged.
+- **`scan-provenance.spec.ts`** (three audits) measured colours during the review's entrance fade, which this pull
+  request added. The audits are now polled until clean (the pattern the scanner specs already use); what is asserted
+  is unchanged: no violation once the screen stands still.
 
 New in A.1: six specs, 41 tests, run on both projects — placement (16), recovery and cross-tab (6), quantities (6),
 profiles (4), bottle photos (6), security (3) — plus property tests for the queue and the database concurrency
