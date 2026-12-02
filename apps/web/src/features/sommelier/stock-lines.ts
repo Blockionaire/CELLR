@@ -117,5 +117,7 @@ export function stockLines(
         needed: n.bottles,
       }),
     );
+  // Short: what can be done, without naming a wine the app has not counted.
+  if (w && n && e?.verdict === "short") lines.push(t("stock.closeShort"));
   return lines;
 }

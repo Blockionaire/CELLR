@@ -5,16 +5,13 @@ import { matrixQuestions } from "./sommelier-stock.fixtures";
 import type { ChatMessage, SommelierAnswer } from "./sommelier";
 import { isStoredAnswer, shownInConversation } from "./sommelier-conversation";
 import {
-  verdictSaid,
   doesNotChoose,
   peopleOutOfRange,
   pourNeed,
   readStockQuestion,
-  reconcileStockClaims,
   resolveStockWine,
   stockAdvice,
   StockAdviceSchema,
-  stockFactsText,
   wineStock,
   type StockContext,
 } from "./sommelier-stock";
@@ -382,96 +379,6 @@ describe("the numbers", () => {
   });
 });
 
-describe("what the model is shown", () => {
-  it("that wine only, with the assumption; never the cellar's totals", () => {
-    const advice = stockAdvice(
-      { kind: "wine", item: tignanello, from: "conversation" },
-      pourNeed([person(REPORTED)]),
-    );
-    const text = stockFactsText(advice, tignanello, "abc123", "conversation");
-    expect(text).toContain("Cellar facts");
-    expect(text).toContain("abc123 | Antinori — Tignanello | 2018");
-    expect(text).toContain(
-      "6 bottles of this wine and vintage; 2 reserved for an occasion; 4 free to open",
-    );
-    expect(text).toContain(
-      "Needed for 6 people at a dinner: 3 standard 75 cl bottles, assuming about 3 glasses each",
-    );
-    expect(text).toContain("6 glasses per 75 cl bottle");
-    expect(text).toContain("more than enough (1 to spare)");
-    expect(text).not.toMatch(/In the cellar: \d+ bottles of \d+ different wines/);
-  });
-});
-
-describe("the app's numbers lead over the model's", () => {
-  const advice = stockAdvice(
-    { kind: "wine", item: tignanello, from: "conversation" },
-    pourNeed([person(REPORTED)]),
-  );
-
-  it("drops the reported answer's numbers: one bottle per person, and the whole cellar", () => {
-    expect(
-      reconcileStockClaims(
-        "Voor 6 personen heb je 6 flessen nodig. Je kelder telt 13 flessen van 11 verschillende wijnen.",
-        advice,
-      ),
-    ).toEqual({ text: null, dropped: 2 });
-    expect(
-      reconcileStockClaims(
-        "You need 6 bottles. Your cellar holds 13 bottles of 11 different wines.",
-        advice,
-      ),
-    ).toEqual({ text: null, dropped: 2 });
-  });
-
-  it("keeps sentences that state the app's numbers", () => {
-    const text =
-      "Van de Tignanello 2018 heb je 6 flessen, waarvan 2 gereserveerd: 4 kun je openen. Voor 6 personen heb je ongeveer 3 flessen nodig, uitgaande van 3 glazen per persoon en 6 glazen per fles van 75 cl. Je hebt er dus 1 over.";
-    expect(reconcileStockClaims(text, advice)).toEqual({ text, dropped: 0 });
-    expect(
-      reconcileStockClaims(
-        "You need about three bottles; you have four free to open. Enjoy the 2018!",
-        advice,
-      ),
-    ).toMatchObject({ dropped: 0 });
-  });
-
-  it("trims only the wrong sentence", () => {
-    expect(
-      reconcileStockClaims(
-        "You have 6 bottles of it. For six people you need six bottles.",
-        advice,
-      ),
-    ).toEqual({ text: "You have 6 bottles of it.", dropped: 1 });
-  });
-
-  it("the verdict is the app's: not 'enough' when it is short, not 'short' when it is enough", () => {
-    expect(reconcileStockClaims("Je hebt er 4 vrij: te weinig. Proost!", advice)).toEqual({
-      text: "Proost!",
-      dropped: 1,
-    });
-    expect(reconcileStockClaims("That is more than enough.", advice)).toMatchObject({ dropped: 0 });
-    const short = stockAdvice(
-      { kind: "wine", item: wine(20, { count: 2 }), from: "conversation" },
-      pourNeed([person(REPORTED)]),
-    );
-    expect(reconcileStockClaims("Dat is ruim genoeg.", short)).toEqual({ text: null, dropped: 1 });
-    expect(reconcileStockClaims("Je komt 1 fles tekort, dus niet genoeg.", short)).toMatchObject({
-      dropped: 0,
-    });
-  });
-
-  it("without a number of people, any number needed is the model's own", () => {
-    const noNeed = stockAdvice({ kind: "wine", item: tignanello, from: "conversation" }, null);
-    expect(
-      reconcileStockClaims("You have 6 bottles. You need 4 bottles for a party.", noNeed),
-    ).toEqual({
-      text: "You have 6 bottles.",
-      dropped: 1,
-    });
-  });
-});
-
 describe("the wines of the kept conversation", () => {
   const answer = (ids: string[], over: Partial<SommelierAnswer> = {}): SommelierAnswer => ({
     source: "ai",
@@ -634,9 +541,6 @@ describe("review of #181: the numbers", () => {
     );
     expect(advice).toMatchObject({ need: null, enough: null, peopleOutOfRange: 1000 });
     expect(StockAdviceSchema.safeParse(advice).success).toBe(true);
-    expect(stockFactsText(advice, tignanello, null, "conversation")).toContain(
-      "The person named 1000 people",
-    );
     // A year is not a number of people.
     expect(peopleOutOfRange([person("Heb ik hier genoeg van voor 2026?")])).toBeNull();
   });
@@ -665,54 +569,6 @@ describe("review of #181: the numbers", () => {
       short: 0.5,
       spare: 0,
     });
-  });
-});
-
-describe("review of #181: the model's counts said without a unit", () => {
-  // Tignanello: 6 bottles, 2 reserved, 4 free; 6 people need 3.
-  const advice = stockAdvice(
-    { kind: "wine", item: tignanello, from: "conversation" },
-    pourNeed([person(REPORTED)]),
-  );
-  const short = stockAdvice(
-    { kind: "wine", item: wine(31, { count: 2 }), from: "conversation" },
-    pourNeed([person(REPORTED)]),
-  );
-
-  it.each([
-    "Van deze wijn heb je er nog 7 liggen.",
-    "Je hebt er nog 5 van.",
-    "You have five of them.",
-    "There are 9 left.",
-    "Open 5 flessen.",
-    "Er zijn 3 gereserveerd.",
-  ])("drops a wrong count: %s", (text) => {
-    expect(reconcileStockClaims(text, advice).text).toBeNull();
-  });
-
-  it.each([
-    "Van deze wijn heb je er nog 6 liggen.",
-    "Je hebt er nog 4 vrij van.",
-    "You have four of them free to open.",
-    "Er zijn 2 gereserveerd.",
-    "Open 3 flessen.",
-    "Reken op 2 à 3 glazen per persoon.",
-  ])("keeps a right count: %s", (text) => {
-    expect(reconcileStockClaims(text, advice).dropped).toBe(0);
-  });
-
-  it("'niet tekort' says it is enough: dropped when the app counts it short", () => {
-    expect(
-      reconcileStockClaims("Van deze wijn heb je er nog 7 liggen. Je komt niet tekort.", short),
-    ).toEqual({ text: null, dropped: 2 });
-    expect(reconcileStockClaims("You will not be short.", short).text).toBeNull();
-    expect(reconcileStockClaims("Je komt niet tekort.", advice).dropped).toBe(0);
-    // Two free, three needed: opening three is more than is free.
-    expect(reconcileStockClaims("Open 3 flessen.", short).text).toBeNull();
-  });
-
-  it("a range of glasses that does not hold the assumption is dropped", () => {
-    expect(reconcileStockClaims("Reken op 4 à 5 glazen per persoon.", advice).text).toBeNull();
   });
 });
 
@@ -775,21 +631,6 @@ describe("re-review of #181: dishes, people and occasions are not wines; nothing
     "Do I have enough time to decant this one?",
   ])("serving and keeping stay V1's: %s", (question) => {
     expect(readStockQuestion(question)).toBeNull();
-  });
-
-  it("a count of bottles must be the bottle count; a 75 cl figure only when worded as such", () => {
-    // 3 bottles: a magnum and two 75 cl, nothing reserved: 4 bottles of 75 cl.
-    const mixed = wine(40, {
-      count: 3,
-      formats: [
-        { ml: 1500, count: 1 },
-        { ml: 750, count: 2 },
-      ],
-    });
-    const advice = stockAdvice({ kind: "wine", item: mixed, from: "conversation" }, null);
-    expect(reconcileStockClaims("Je hebt er 4 van.", advice).text).toBeNull();
-    expect(reconcileStockClaims("Je hebt er 3 van.", advice).dropped).toBe(0);
-    expect(reconcileStockClaims("Dat is 4 flessen van 75 cl.", advice).dropped).toBe(0);
   });
 });
 
@@ -1005,45 +846,6 @@ describe("eighth review of #181: the three leaks are stock questions", () => {
   });
 });
 
-describe("owner's NO-GO: qualitative conclusions", () => {
-  const n = (t: string) => verdictSaid(t.toLowerCase().replace(/[^a-z0-9 ]+/g, " "));
-  it.each([
-    ["Je komt 1 fles tekort.", "short"],
-    ["Dat is niet genoeg.", "short"],
-    ["Te weinig voor zes.", "short"],
-    ["You'll run out.", "short"],
-    ["Too few bottles.", "short"],
-    ["You are one bottle short.", "short"],
-    ["Precies genoeg.", "exact"],
-    ["Net genoeg voor zes.", "exact"],
-    ["Just enough.", "exact"],
-    ["Ruim genoeg.", "plenty"],
-    ["Ruim voldoende.", "plenty"],
-    ["Meer dan genoeg.", "plenty"],
-    ["You have plenty.", "plenty"],
-    ["More than enough.", "plenty"],
-    ["Je houdt er een over.", "plenty"],
-    ["Dat is genoeg.", "enough"],
-    ["Je komt niet tekort.", "enough"],
-    ["You won't run out.", "enough"],
-    ["Waarschijnlijk genoeg.", "enough"],
-  ])("%s → %s", (text, verdict) => {
-    expect(n(text)).toBe(verdict);
-  });
-
-  it.each([
-    "Twee uur decanteren is genoeg.",
-    "Hij is koud genoeg.",
-    "Er zit genoeg zuur in voor de vis.",
-    "It has enough acidity for the lamb.",
-    "An hour of air is enough.",
-    "Lang genoeg op dronk.",
-    "Serveer hem op 16 graden; dat is genoeg.",
-  ])("about serving or pairing, no conclusion: %s", (text) => {
-    expect(n(text)).toBeNull();
-  });
-});
-
 describe("owner's NO-GO: which size is reserved", () => {
   const magnumAndTwo = (formats?: Array<{ ml: number; count: number }>) =>
     wine(70, {
@@ -1067,7 +869,7 @@ describe("owner's NO-GO: which size is reserved", () => {
     expect(kept75.standardFreeMax).toBeUndefined();
   });
 
-  it("not recorded: a range, counted cautiously with the least, and said so to the model", () => {
+  it("not recorded: a range, counted cautiously with the least", () => {
     const stock = wineStock(magnumAndTwo());
     expect(stock).toMatchObject({ standardFreeExact: 2, standardFreeMax: 3 });
     const advice = stockAdvice(
@@ -1075,9 +877,6 @@ describe("owner's NO-GO: which size is reserved", () => {
       pourNeed([person(REPORTED)]),
     );
     expect(advice.enough).toEqual({ verdict: "short", short: 1, spare: 0 });
-    expect(stockFactsText(advice, magnumAndTwo(), null, "conversation")).toContain(
-      "is not recorded: between 2 and 3 standard bottles are free to open; the app counts cautiously with 2",
-    );
     // A recorded size that does not add up is not used.
     expect(wineStock(magnumAndTwo([{ ml: 375, count: 1 }])).standardFreeMax).toBe(3);
   });

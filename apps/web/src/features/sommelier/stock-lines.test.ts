@@ -60,12 +60,14 @@ describe("one wine's bottles, said by the app", () => {
       "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
       "Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
       "1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.",
+      "Zet er eventueel een vergelijkbare wijn bij.",
     ]);
     expect(stockLines(stock, bottles, t.en as never)).toEqual([
       "Antinori Tignanello 2018: 3 bottles in your cellar, 1 reserved, 2 free to open.",
       "Sizes: 1 magnum (150 cl), 2 × 75 cl; 4 bottles of 75 cl in all. 1 reserved (size not recorded): 2 to 3 bottles of 75 cl free to open; I count cautiously with 2.",
       "For 6 people at dinner: 3 bottles of 75 cl (assuming about 3 glasses each, 6 glasses per 75 cl bottle).",
       "1 bottle short: 2 free to open against 3 needed.",
+      "You could add a similar wine to make up the difference.",
     ]);
   });
 
@@ -116,7 +118,7 @@ describe("one wine's bottles, said by the app", () => {
       stock: which,
     };
     expect(plainSentence(answer, t.nl as never)).toBe(
-      "Welke wijn bedoel je: Château Musar Rouge 2015 of Château Musar Rouge 2016? Of noem een andere. Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
+      "Welke wijn bedoel je: Château Musar Rouge 2015 of Château Musar Rouge 2016? Of noem een andere.\nVoor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
     );
     const none = stockAdvice({ kind: "which", candidates: [] }, null);
     expect(plainSentence({ ...answer, bottles: [], stock: none }, t.en as never)).toBe(

@@ -43,7 +43,6 @@ import { buyPriceLabel, checkNote, checkSentence } from "./check-sentence";
 import { AnnotationView } from "./annotation-view";
 import { servingNote } from "./annotation-lines";
 import { QuantityView } from "./quantity-view";
-import { StockView } from "./stock-view";
 import { MenuView } from "./menu-view";
 import { cn } from "@/ui/cn";
 import { ChevronRightIcon, ScanIcon } from "@/ui/icons";
@@ -802,12 +801,6 @@ function Answer({
       {quantity && (
         <div className="reveal" style={{ "--i": i++ + 1 } as React.CSSProperties}>
           {quantity}
-        </div>
-      )}
-      {/* One wine's bottles, counted by the app, under the model's words (a plain answer says them itself). */}
-      {answer.source === "ai" && answer.stock?.wine && (
-        <div className="reveal" style={{ "--i": i++ + 1 } as React.CSSProperties}>
-          <StockView stock={answer.stock} bottles={answer.bottles} />
         </div>
       )}
       {answer.buy && answer.buy.length > 0 && (

@@ -75,12 +75,11 @@ test.describe("how many of the wine we talked about", () => {
     for (const line of counted) await expect(log.getByText(line, { exact: false })).toBeVisible();
     await expect(log).not.toContainText("verschillende wijnen");
     await expect(log).not.toContainText("6 flessen nodig");
-    // The model was shown that wine's facts, never the cellar's totals.
-    const calls = (await modelCalls(m2)).filter((c) => c.user.includes(REPORTED));
-    expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]!.user).toContain(`${refOf(ids["Tignanello"]!)} | Antinori — Tignanello | 2018`);
-    expect(calls[0]!.user).toContain("Needed for 6 people at a dinner: 3 standard 75 cl bottles");
-    expect(calls[0]!.user).not.toContain("different wines");
+    // The app's own counted lines are the answer: no model is asked (decision on #181).
+    expect(await modelCalls(m2)).toHaveLength(0);
+    await expect(
+      log.getByText("Zet er eventueel een vergelijkbare wijn bij.", { exact: false }),
+    ).toHaveCount(0);
     await expectNoSidewaysScroll(page);
     await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({ path: shot("sommelier-stock-nl"), fullPage: true });

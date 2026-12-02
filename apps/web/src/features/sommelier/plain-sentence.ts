@@ -17,8 +17,8 @@ export function plainSentence(a: SommelierAnswer, t: SommelierT): string {
     if (a.plan.ask) return t(`plan.ask.${a.plan.ask}`);
     return t("plan.buy.title");
   }
-  // One wine's bottles (or which wine is meant): the app's count in its own words.
-  if (a.stock) return stockLines(a.stock, a.bottles, t).join(" ");
+  // One wine's bottles (or which wine is meant): the app's own counted lines, one per line. No model writes them.
+  if (a.stock) return stockLines(a.stock, a.bottles, t).join("\n");
   if (a.basic === "facts" && a.facts) {
     const located = a.facts.located ?? [];
     if (located.length > 0)

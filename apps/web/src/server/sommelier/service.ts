@@ -27,10 +27,8 @@ import {
   peopleOutOfRange,
   pourNeed,
   readStockQuestion,
-  reconcileStockClaims,
   resolveStockWine,
   stockAdvice,
-  stockFactsText,
   type StockAdvice,
   type StockTarget,
   type CellarFacts,
@@ -62,7 +60,7 @@ import {
   isFactQuestion,
   type SommelierFallback,
 } from "@/server/sommelier/parts/fallback";
-import { seeCardWords, stockCountedWords } from "@/server/sommelier/parts/serving-words";
+import { seeCardWords } from "@/server/sommelier/parts/serving-words";
 import { cardOnlyWords } from "@/server/sommelier/parts/check-words";
 import { sommelierAnswerLog } from "@/server/sommelier/parts/answer-log";
 import { logInfo } from "@/server/log";
@@ -422,24 +420,6 @@ export function createSommelierService(deps: SommelierDeps) {
     return target.kind === "wine" ? { target, advice } : advice;
   }
 
-  /** The plain answer to a stock question: the counted numbers (the screen words them), with the wine's card. */
-  function plainStock(
-    stock: Stock,
-    reason: SommelierAnswer["reason"],
-    check?: SommelierAnswer["check"],
-  ): SommelierAnswer {
-    return {
-      source: "basic",
-      text: null,
-      basic: "facts",
-      facts: null,
-      bottles: [toSommelierBottle(stock.target.item)],
-      reason,
-      stock: stock.advice,
-      ...(check ? { check } : {}),
-    };
-  }
-
   const v1 = {
     async ask(
       request: AskSommelier,
@@ -463,7 +443,22 @@ export function createSommelierService(deps: SommelierDeps) {
       // nothing is counted, spent or asked of a model. Not for Tonight, nor for an empty cellar.
       const resolved =
         !tonight && items.length > 0 ? await stockFor(request, question, items, context) : null;
-      if (resolved && resolved !== "advice" && resolved !== "whole" && !("target" in resolved)) {
+      // The wine is clear: its counted lines are the answer (decision on #181: the model writes no prose about this
+      // wine's quantity; a wording list could never prove its conclusions agree with the count). No model call, so no
+      // cost; the answer is kept in the conversation and logged like any other.
+      if (resolved && resolved !== "advice" && resolved !== "whole" && "target" in resolved) {
+        seen.facts = true;
+        return {
+          source: "basic",
+          text: null,
+          basic: "facts",
+          facts: null,
+          bottles: [toSommelierBottle(resolved.target.item)],
+          reason: null,
+          stock: resolved.advice,
+        };
+      }
+      if (resolved && resolved !== "advice" && resolved !== "whole") {
         seen.facts = true;
         const candidates = new Map(items.map((i) => [i.vintageId, i]));
         return {
@@ -478,7 +473,6 @@ export function createSommelierService(deps: SommelierDeps) {
           stock: resolved,
         };
       }
-      const stock = resolved === "advice" || resolved === "whole" ? null : resolved;
       /** The reply "the whole cellar": the facts of the question it answers ("hoeveel heb ik nog?"). */
       const wholeOf =
         resolved === "whole"
@@ -506,8 +500,8 @@ export function createSommelierService(deps: SommelierDeps) {
               wholeOf ?? question,
             )
           : null;
-      /** A question of fact: the cellar's (`facts`) or one wine's bottles (`stock`). */
-      const factual = facts !== null || stock !== null;
+      /** A question of fact about the cellar itself. */
+      const factual = facts !== null;
       seen.facts = factual;
       // The person's taste: only for advice (never for a question of fact, an empty cellar, or when they asked
       // for general advice), read at most once per question, and simply left out if it cannot be read.
@@ -536,8 +530,6 @@ export function createSommelierService(deps: SommelierDeps) {
       const withoutModel = async (
         reason: NonNullable<SommelierAnswer["reason"]>,
       ): Promise<SommelierAnswer> => {
-        // One wine's bottles: counted, whatever else is down.
-        if (stock) return plainStock(stock, reason);
         // "Which wine do I have for the oysters?" asks what to open: with the fallback on it is the engines'
         // question, as it is with the engines on. "How many" and "where" stay questions of fact.
         if (fallback && (!facts || !isFactQuestion(question))) {
@@ -624,13 +616,11 @@ export function createSommelierService(deps: SommelierDeps) {
       const digest = cellarDigest(
         items,
         question,
-        stock
-          ? new Set([stock.target.item.vintageId])
-          : facts
-            ? new Set(facts.matches.map((m) => m.item.vintageId))
-            : servingAbout || compare
-              ? new Set([...(servingAbout?.vintageIds ?? []), ...(compare?.vintageIds ?? [])])
-              : undefined,
+        facts
+          ? new Set(facts.matches.map((m) => m.item.vintageId))
+          : servingAbout || compare
+            ? new Set([...(servingAbout?.vintageIds ?? []), ...(compare?.vintageIds ?? [])])
+            : undefined,
       );
       const refOf = new Map([...digest.refs].map(([ref, item]) => [item.vintageId, ref]));
       const shown = digest.refs.size;
@@ -653,16 +643,7 @@ export function createSommelierService(deps: SommelierDeps) {
         serving?.text,
         guests ? guestsBlock(guests) : null,
       ].filter((block): block is string => typeof block === "string");
-      const factsText = stock
-        ? stockFactsText(
-            stock.advice,
-            stock.target.item,
-            refOf.get(stock.target.item.vintageId) ?? null,
-            stock.target.from,
-          )
-        : facts
-          ? cellarFactsText(facts, (id) => refOf.get(id) ?? null)
-          : null;
+      const factsText = facts ? cellarFactsText(facts, (id) => refOf.get(id) ?? null) : null;
       // V1+ `check` changes nothing about what the model is asked: the request is V1's own (prompt v6, its schema
       // and its room), so the wines chosen are V1's. Only V1's words are checked afterwards, by the names, vintages
       // and counts they say. (Prompt v7, with refs in the words and no price field, chose worse wines in the P8
@@ -745,16 +726,13 @@ export function createSommelierService(deps: SommelierDeps) {
         compare && compareRefs?.[0] && compareRefs[1]
           ? comparedCards(result.value.raw.bottle_refs, compare.vintageIds, items, digest)
           : null;
-      // One wine's bottles: that wine's card, whatever the model pointed at.
-      const bottles = stock
-        ? [toSommelierBottle(stock.target.item)]
-        : coursed
-          ? coursed.bottles
-          : compared && compared.length > 0
-            ? compared
-            : checked.bottles.length > 0
-              ? checked.bottles
-              : (named ?? about ?? []);
+      const bottles = coursed
+        ? coursed.bottles
+        : compared && compared.length > 0
+          ? compared
+          : checked.bottles.length > 0
+            ? checked.bottles
+            : (named ?? about ?? []);
       // With the engines on, a verdict and buying advice only ever come from them: the model's own are dropped.
       // (Also with buying advice switched off: a model-made product and price is never shown beside the
       // engines. Buying advice then comes with `sommelier_buying`, as styles.)
@@ -817,33 +795,7 @@ export function createSommelierService(deps: SommelierDeps) {
       // app's own sentence (never "the one to look at" for a question of how many or where).
       if (claims?.check.text === "replaced" && facts)
         return { ...plainFacts(facts, null), check: claims.check };
-      if (claims?.check.text === "replaced" && stock) return plainStock(stock, null, claims.check);
       const verdict = factual || deps.intelligence ? null : checked.verdict;
-      // One wine's bottles: the app's numbers lead. A sentence of the model's that states another count of bottles,
-      // glasses or people, or another number needed (its own "one bottle each"), is left out; with nothing left,
-      // one sentence points at the app's count under the answer. Parts on or off.
-      if (stock) {
-        const said = claims ? claims.text : checked.text;
-        const reconciled = said === null ? null : reconcileStockClaims(said, stock.advice);
-        const words =
-          reconciled === null || reconciled.dropped === 0
-            ? ("kept" as const)
-            : reconciled.text === null
-              ? ("replaced" as const)
-              : ("trimmed" as const);
-        return {
-          source: "ai",
-          text: reconciled?.text ?? stockCountedWords(locale),
-          basic: null,
-          bottles,
-          verdict: null,
-          buy: [],
-          ...(claims ? { check: claims.check } : {}),
-          reason: null,
-          personal: false,
-          stock: { ...stock.advice, words },
-        };
-      }
       return {
         source: "ai",
         // Words the check took away are replaced by one sentence made from the cards (`check.text` says so, and

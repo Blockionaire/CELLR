@@ -633,8 +633,6 @@
       "quickLabel": "Answer"
     },
     "stock": {
-      "label": "Counted from your cellar",
-      "counted": "The app has counted this wine for you: see below.",
       "have": "{wine}: {bottles, plural, one {# bottle} other {# bottles}} in your cellar, {reserved} reserved, {free} free to open.",
       "sizes": "Sizes: {sizes}; {standard, plural, one {# bottle} other {# bottles}} of 75 cl in all, {standardFree} of them free to open.",
       "size": {
@@ -658,7 +656,8 @@
       "notOfKind": "{names} is not that kind of wine. Which wine do you mean? Name it and I will count its bottles.",
       "orWholeCellar": "Do you mean {names}, or your whole cellar?",
       "sizesUnknown": "Sizes: {sizes}; {standard, plural, one {# bottle} other {# bottles}} of 75 cl in all. {reserved} reserved (size not recorded): {least} to {most} bottles of 75 cl free to open; I count cautiously with {least}.",
-      "reservedSizes": " Reserved: {sizes}."
+      "reservedSizes": " Reserved: {sizes}.",
+      "closeShort": "You could add a similar wine to make up the difference."
     }
   },
   "profile": {

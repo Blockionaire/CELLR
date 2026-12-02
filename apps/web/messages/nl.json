@@ -633,8 +633,6 @@
       "quickLabel": "Antwoord"
     },
     "stock": {
-      "label": "Geteld uit je kelder",
-      "counted": "De app heeft deze wijn voor je geteld: zie hieronder.",
       "have": "{wine}: {bottles, plural, one {# fles} other {# flessen}} in je kelder, {reserved} gereserveerd, {free} vrij om te openen.",
       "sizes": "Formaten: {sizes}; in totaal {standard, plural, one {# fles} other {# flessen}} van 75 cl, waarvan {standardFree} vrij om te openen.",
       "size": {
@@ -658,7 +656,8 @@
       "notOfKind": "{names} is niet dat soort wijn. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
       "orWholeCellar": "Bedoel je {names}, of je hele kelder?",
       "sizesUnknown": "Formaten: {sizes}; in totaal {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
-      "reservedSizes": " Gereserveerd: {sizes}."
+      "reservedSizes": " Gereserveerd: {sizes}.",
+      "closeShort": "Zet er eventueel een vergelijkbare wijn bij."
     }
   },
   "profile": {

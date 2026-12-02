@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import en from "../../../messages/en.json";
 import nl from "../../../messages/nl.json";
 import { stockLines } from "@/features/sommelier/stock-lines";
+import { plainSentence } from "@/features/sommelier/plain-sentence";
 import {
   parseSommelierParts,
   type AskSommelier,
@@ -179,15 +180,10 @@ const keptTignanello = { cards: [TIGNANELLO.vintageId], asked: false };
 const PRODUCTION = "annotate,quantities";
 
 describe("the reported scenario: a conversation about one wine, then how many for 6 people", () => {
-  it("answers about that wine only: its bottles, the need for 6 with the assumption, the comparison", async () => {
-    const { answer, asked } = await ask(
+  it("answers about that wine only, from the app alone: its bottles, the need for 6 with the assumption, short", async () => {
+    const { answer, asked, spent } = await ask(
       { messages: ABOUT_TIGNANELLO },
-      {
-        parts: PRODUCTION,
-        kept: keptTignanello,
-        model:
-          "Voor 6 personen heb je ongeveer 3 flessen nodig. Je hebt er 3, waarvan 1 gereserveerd: ruim genoeg.",
-      },
+      { parts: PRODUCTION, kept: keptTignanello, model: "Ruim genoeg." },
     );
     expect(answer.stock).toEqual({
       v: 1,
@@ -217,51 +213,19 @@ describe("the reported scenario: a conversation about one wine, then how many fo
         bottles: 3,
       },
       enough: { verdict: "short", short: 1, spare: 0 },
-      words: "trimmed",
+    });
+    // No model is asked (so nothing is spent or recorded as cost): the app's counted lines are the answer.
+    expect(asked).toHaveLength(0);
+    expect(spent).toBe(0);
+    expect(answer).toMatchObject({
+      source: "basic",
+      basic: "facts",
+      text: null,
+      facts: null,
+      reason: null,
     });
     expect(answer.bottles.map((b) => b.vintageId)).toEqual([TIGNANELLO.vintageId]);
-    // The model was shown that wine's facts, never the cellar's totals.
-    const user = asked[0]!.user;
-    expect(user).toContain("Cellar facts");
-    expect(user).toContain(`${ref(TIGNANELLO)} | Antinori — Tignanello | 2018`);
-    expect(user).toContain(
-      "3 bottles of this wine and vintage; 1 reserved for an occasion; 2 free to open",
-    );
-    expect(user).toContain("1 × 150 cl (magnum), 2 × 75 cl");
-    expect(user).toContain(
-      "Needed for 6 people at a dinner: 3 standard 75 cl bottles, assuming about 3 glasses each",
-    );
-    expect(user).toContain(
-      "between 2 and 3 standard bottles are free to open; the app counts cautiously with 2",
-    );
-    expect(user).toContain("2 free to open against 3 needed: 1 short");
-    expect(user).not.toContain("In the cellar: 13 bottles");
-    expect(user).not.toMatch(/different wines/);
-    // The model's "ruim genoeg" contradicts the app's verdict (1 short): that sentence is left out; its correct
-    // sentence about the need stays.
-    expect(answer.text).toBe("Voor 6 personen heb je ongeveer 3 flessen nodig.");
-    expect(answer.text).not.toContain("ruim genoeg");
-    // No whole-cellar facts, no separate guest count, no verdict or buying advice.
-    expect(answer.facts).toBeUndefined();
     expect(answer.quantity).toBeUndefined();
-    expect(answer.verdict).toBeNull();
-    expect(answer.buy).toEqual([]);
-  });
-
-  it("the model's own numbers of the report (a bottle each, the whole cellar) are left out", async () => {
-    const { answer } = await ask(
-      { messages: ABOUT_TIGNANELLO },
-      {
-        parts: PRODUCTION,
-        kept: keptTignanello,
-        model:
-          "Voor 6 personen heb je 6 flessen nodig. Je kelder telt 13 flessen van 11 verschillende wijnen.",
-      },
-    );
-    expect(answer.source).toBe("ai");
-    expect(answer.text).toBe("De app heeft deze wijn voor je geteld: zie hieronder.");
-    expect(answer.stock?.words).toBe("replaced");
-    expect(answer.stock?.need?.bottles).toBe(3);
   });
 
   it("is the same fix with no V1+ part on (it is V1's own fact path)", async () => {
@@ -271,7 +235,7 @@ describe("the reported scenario: a conversation about one wine, then how many fo
     );
     const off = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello });
     expect(off.answer.stock).toEqual(on.answer.stock);
-    expect(off.asked[0]!.user).toEqual(on.asked[0]!.user);
+    expect([on.asked.length, off.asked.length]).toEqual([0, 0]);
   });
 
   it("with the screen's hint instead of a kept conversation (keeping failed, or none)", async () => {
@@ -450,7 +414,7 @@ describe("routing", () => {
     });
   });
 
-  it("the model down, or no model: the counted answer without words of a model", async () => {
+  it("the model down, or no model: the same counted answer (no model is needed for it)", async () => {
     for (const model of ["down", "none"] as const) {
       const run = await ask(
         { messages: ABOUT_TIGNANELLO },
@@ -460,7 +424,7 @@ describe("routing", () => {
         source: "basic",
         basic: "facts",
         text: null,
-        reason: model === "none" ? "ai-off" : "ai-down",
+        reason: null,
       });
       expect(run.answer.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
     }
@@ -478,26 +442,10 @@ describe("routing", () => {
       .filter((l) => l.event === "sommelier_answer");
     spy.mockRestore();
     expect(lines).toEqual([
-      expect.objectContaining({ stock: "wine", stockWords: "kept", quantity: false }),
-      expect.objectContaining({ stock: "which", stockWords: null }),
+      expect.objectContaining({ stock: "wine", source: "basic", quantity: false }),
+      expect.objectContaining({ stock: "which", source: "basic" }),
     ]);
     expect(JSON.stringify(lines)).not.toContain("Tignanello");
-  });
-
-  it("with the check on, the model is checked against the wine's counted facts", async () => {
-    const run = await ask(
-      { messages: ABOUT_TIGNANELLO },
-      {
-        parts: `check,${PRODUCTION}`,
-        kept: keptTignanello,
-        model: "Van de Tignanello heb je 3 flessen; voor 6 personen heb je 3 flessen nodig.",
-      },
-    );
-    expect(run.answer.check?.text).toBe("kept");
-    expect(run.answer.stock?.words).toBe("kept");
-    expect(run.answer.text).toBe(
-      "Van de Tignanello heb je 3 flessen; voor 6 personen heb je 3 flessen nodig.",
-    );
   });
 
   it("Tonight is not this path's", async () => {
@@ -572,7 +520,7 @@ describe("review of #181", () => {
     ]) {
       const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
       expect(run.answer.stock?.wine?.vintageId, text).toBe(TIGNANELLO.vintageId);
-      expect(run.asked[0]!.user, text).not.toContain("different wines");
+      expect(run.asked, text).toHaveLength(0);
     }
   });
 
@@ -660,7 +608,7 @@ describe("review of #181", () => {
       { kept: keptTignanello },
     );
     expect(run.answer.stock).toMatchObject({ need: null, enough: null, peopleOutOfRange: 1000 });
-    expect(run.asked[0]!.user).toContain("The person named 1000 people");
+    expect(run.asked).toHaveLength(0);
   });
 });
 
@@ -681,8 +629,7 @@ describe("third review of #181: no cellar totals unless the whole cellar is aske
     ]) {
       const run = await ask(discussed(text), { parts: PRODUCTION, kept: keptTignanello });
       expect(run.answer.stock?.wine?.vintageId, text).toBe(TIGNANELLO.vintageId);
-      expect(run.asked[0]!.user, text).not.toContain(TOTALS);
-      expect(run.asked[0]!.user, text).not.toContain("different wines");
+      expect(run.asked, text).toHaveLength(0);
     }
   });
 
@@ -788,8 +735,7 @@ describe("fourth review of #181: needs without 'nodig', bare counts, no 'Wines m
         need: { guests: 6, bottles: 3, basis: "rule" },
         enough: { verdict: "short", short: 1 },
       });
-      expect(run.asked[0]!.user, text).not.toContain("Wines matching");
-      expect(run.asked[0]!.user, text).not.toContain("In the cellar: 13 bottles");
+      expect(run.asked, text).toHaveLength(0);
     }
     // The first turn: the one question back, no model.
     const first = await ask(
@@ -950,7 +896,7 @@ describe("seventh review of #181: no totals for a need, whatever it names", () =
       kept: keptTignanello,
     });
     expect(lower.answer.stock?.wine?.vintageId).toBe(TIGNANELLO.vintageId);
-    expect(lower.asked[0]!.user).not.toContain("In the cellar: 13 bottles");
+    expect(lower.asked).toHaveLength(0);
     for (const text of [
       "Heb ik genoeg rode wijn voor 6 personen?",
       "Heb ik genoeg rood voor 6 personen?",
@@ -1062,250 +1008,116 @@ describe("eighth review of #181: the invariant over a generated matrix, through 
   });
 });
 
-describe("owner's NO-GO: the conclusion is the app's, in what the person sees", () => {
+describe("decision on #181: a stock or need answer is the app's own lines, never a model's prose", () => {
   const t = {
     nl: createTranslator({ locale: "nl", messages: nl, namespace: "sommelier" }),
     en: createTranslator({ locale: "en", messages: en, namespace: "sommelier" }),
   };
-  /** What the screen shows: the answer's words, then the app's count under them. */
+  /** What the screen shows for a plain answer: its sentence (the app's lines, one per line). */
   const shown = (answer: SommelierAnswer, lang: "nl" | "en") =>
-    [
-      answer.text ?? "",
-      ...(answer.stock ? stockLines(answer.stock, answer.bottles, t[lang] as never) : []),
-    ].join("\n");
-  const one = (count: number) =>
-    wine(90, { producer: "Antinori", wineName: "Tignanello", count, reserved: null });
-  const cases = [
-    {
-      verdict: "short",
-      item: TIGNANELLO,
-      cellar: CELLAR,
-      wrong: [
-        "Dat is ruim genoeg.",
-        "You have plenty.",
-        "Je komt niet tekort.",
-        "You won't run out.",
+    plainSentence(answer, t[lang] as never);
+  const one = (count: number, over: Partial<CellarItem> = {}) =>
+    wine(92, { producer: "Antinori", wineName: "Tignanello", count, reserved: null, ...over });
+  const mixed = (formats?: Array<{ ml: number; count: number }>) =>
+    one(3, {
+      formats: [
+        { ml: 1500, count: 1 },
+        { ml: 750, count: 2 },
       ],
-      right: ["Je komt een fles tekort.", "Not enough, I'm afraid."],
+      reserved: { count: 1, title: "Jubileum", on: null, ...(formats ? { formats } : {}) },
+    });
+  const CASES = [
+    { name: "short", item: one(2), verdict: "short" },
+    { name: "exact", item: one(3), verdict: "exact" },
+    { name: "plenty", item: one(5), verdict: "more" },
+    {
+      name: "reserved size recorded (the magnum): short",
+      item: mixed([{ ml: 1500, count: 1 }]),
+      verdict: "short",
     },
     {
+      name: "reserved size recorded (a 75 cl): exact",
+      item: mixed([{ ml: 750, count: 1 }]),
       verdict: "exact",
-      item: one(3),
-      cellar: [one(3), ...CELLAR.slice(1)],
-      wrong: ["Je komt tekort.", "More than enough.", "Ruim genoeg, je houdt er over."],
-      right: ["Precies genoeg.", "Exactly enough."],
     },
     {
-      verdict: "more",
-      item: one(5),
-      cellar: [one(5), ...CELLAR.slice(1)],
-      wrong: ["Te weinig.", "Not enough.", "Precies genoeg, niet meer.", "Just enough."],
-      right: ["Ruim genoeg.", "More than enough."],
+      name: "reserved size not recorded: counted cautiously, short",
+      item: mixed(),
+      verdict: "short",
     },
   ] as const;
 
-  for (const c of cases)
-    it(`verdict ${c.verdict}: a contradicting conclusion (NL, EN) is removed, a consistent one stays`, async () => {
-      const kept = { cards: [c.item.vintageId], asked: false };
-      const messages = (text: string): AskSommelier => ({
-        messages: [
-          { role: "user", text: "Vertel me over de Tignanello." },
-          { role: "assistant", text: "De Tignanello 2018." },
-          { role: "user", text },
-        ],
-      });
-      for (const said of c.wrong) {
-        const run = await ask(messages(REPORTED), {
-          kept,
-          cellar: [...c.cellar],
-          model: `Voor 6 personen heb je ongeveer 3 flessen nodig. ${said}`,
-        });
-        expect(run.answer.stock?.enough?.verdict, said).toBe(c.verdict);
-        expect(run.answer.text, said).toBe("Voor 6 personen heb je ongeveer 3 flessen nodig.");
-        expect(shown(run.answer, "nl"), said).not.toContain(said);
-      }
-      for (const said of c.right) {
-        const run = await ask(messages(REPORTED), { kept, cellar: [...c.cellar], model: said });
-        expect(run.answer.text, said).toBe(said);
+  for (const c of CASES)
+    it(`${c.name}: no model call, and the shown text is exactly the app's lines (NL and EN)`, async () => {
+      for (const lang of ["nl", "en"] as const) {
+        const run = await ask(
+          {
+            messages: [
+              { role: "user", text: "Vertel me over de Tignanello." },
+              { role: "assistant", text: "De Tignanello 2018." },
+              { role: "user", text: REPORTED },
+            ],
+          },
+          {
+            parts: PRODUCTION,
+            kept: { cards: [c.item.vintageId], asked: false },
+            cellar: [c.item, ...CELLAR.slice(1)],
+            locale: lang,
+            // Whatever a model would say is never asked for.
+            model: "Ruim genoeg, je hebt er zat.",
+          },
+        );
+        expect(run.asked, lang).toHaveLength(0);
+        expect(run.spent, lang).toBe(0);
+        expect(run.answer.stock?.enough?.verdict, lang).toBe(c.verdict);
+        expect(run.answer.text, lang).toBeNull();
+        expect(shown(run.answer, lang), lang).toBe(
+          stockLines(run.answer.stock!, run.answer.bottles, t[lang] as never).join("\n"),
+        );
       }
     });
 
-  it("the reported scenario with 'ruim genoeg' or 'you have plenty': only the app's '1 fles te weinig …' is seen", async () => {
-    for (const said of [
-      "Ruim genoeg: je hebt er genoeg voor 6 personen.",
-      "You have plenty for 6 people.",
-    ]) {
-      const run = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello, model: said });
-      const seen = shown(run.answer, "nl");
-      expect(seen, said).toContain("1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.");
-      expect(seen.toLowerCase(), said).not.toContain("ruim genoeg");
-      expect(seen.toLowerCase(), said).not.toContain("plenty");
-      expect(run.answer.stock?.words, said).toBe("replaced");
-    }
+  it("the reported scenario, exactly as the person sees it in Dutch", async () => {
+    const run = await ask(
+      { messages: ABOUT_TIGNANELLO },
+      { parts: PRODUCTION, kept: keptTignanello },
+    );
+    expect(run.asked).toHaveLength(0);
+    expect(shown(run.answer, "nl")).toBe(
+      [
+        "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
+        "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
+        "Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
+        "1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.",
+        "Zet er eventueel een vergelijkbare wijn bij.",
+      ].join("\n"),
+    );
   });
 
-  it("serving and pairing sentences that say 'genoeg' are not touched", async () => {
-    for (const said of [
-      "Twee uur decanteren is genoeg.",
-      "Hij is koud genoeg.",
-      "Er zit genoeg zuur in voor de vis.",
-      "It has enough acidity for the lamb.",
-      "An hour of air is enough.",
-    ]) {
-      const run = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello, model: said });
-      expect(run.answer.text, said).toBe(said);
-    }
-  });
-});
-
-describe("tenth review of #181: a conclusion survives only when proven to agree (matrix on the shown text)", () => {
-  const t = createTranslator({ locale: "nl", messages: nl, namespace: "sommelier" });
-  const shownText = (answer: SommelierAnswer) =>
-    [
-      answer.text ?? "",
-      ...(answer.stock ? stockLines(answer.stock, answer.bottles, t as never) : []),
-    ].join("\n");
-  type Said = "short" | "exact" | "plenty" | "enough" | "tight" | "unclear";
-  /** About 40 conclusions, NL and EN, with the direction they say (negations and hedges included). */
-  const CONCLUSIONS: Array<[string, Said]> = [
-    ["Je hebt genoeg.", "enough"],
-    ["Dat is ruim genoeg.", "plenty"],
-    ["Ruim voldoende.", "plenty"],
-    ["Meer dan genoeg.", "plenty"],
-    ["Precies genoeg.", "exact"],
-    ["Net genoeg.", "exact"],
-    ["Je komt tekort.", "short"],
-    ["Je komt niet tekort.", "enough"],
-    ["Te weinig.", "short"],
-    ["Niet genoeg.", "short"],
-    ["Je raakt niet op.", "enough"],
-    ["Je raakt op.", "short"],
-    ["Je komt precies uit.", "exact"],
-    ["Je hebt er meer dan nodig.", "plenty"],
-    ["Je hebt er zat.", "plenty"],
-    ["Je zit goed.", "enough"],
-    ["Je houdt er over.", "plenty"],
-    ["Het is krap.", "tight"],
-    ["Dat lukt.", "enough"],
-    ["Daar red je het mee.", "enough"],
-    ["Waarschijnlijk genoeg.", "enough"],
-    ["Misschien genoeg.", "unclear"],
-    ["Niet ruim genoeg.", "unclear"],
-    ["Je komt kort.", "short"],
-    ["Bijna genoeg.", "short"],
-    ["You have enough.", "enough"],
-    ["You have plenty.", "plenty"],
-    ["More than enough.", "plenty"],
-    ["Just enough.", "exact"],
-    ["Exactly enough.", "exact"],
-    ["Not enough.", "short"],
-    ["You'll run out.", "short"],
-    ["You won't run out.", "enough"],
-    ["You're covered.", "enough"],
-    ["You're one bottle short.", "short"],
-    ["You'll have some to spare.", "plenty"],
-    ["There will be some left over.", "plenty"],
-    ["That's more than you need.", "plenty"],
-    ["You're fine.", "enough"],
-    ["You should be fine.", "enough"],
-    ["Maybe enough.", "unclear"],
-    ["Too few bottles.", "short"],
-    ["It's tight.", "tight"],
-  ];
-  const agrees = (said: Said, verdict: "short" | "exact" | "more") =>
-    said !== "unclear" &&
-    (verdict === "short"
-      ? said === "short"
-      : verdict === "exact"
-        ? said === "exact" || said === "enough" || said === "tight"
-        : said === "plenty" || said === "enough");
-  const one = (count: number) =>
-    wine(91, { producer: "Antinori", wineName: "Tignanello", count, reserved: null });
-  const VERDICTS = [
-    { verdict: "short", item: TIGNANELLO, cellar: CELLAR, bottles: 3 },
-    { verdict: "exact", item: one(3), cellar: [one(3), ...CELLAR.slice(1)], bottles: 3 },
-    { verdict: "more", item: one(5), cellar: [one(5), ...CELLAR.slice(1)], bottles: 5 },
-  ] as const;
-  const lower = (s: string) => s[0]!.toLowerCase() + s.slice(1);
-
-  it("every conclusion × verdict × frame: contradicting or unclear never survives, a proven one does", async () => {
-    expect(CONCLUSIONS.length).toBeGreaterThanOrEqual(40);
-    const wrong: string[] = [];
-    for (const v of VERDICTS)
-      for (const [said, direction] of CONCLUSIONS)
-        for (const framed of [false, true]) {
-          const sentence = framed ? `Je hebt er ${v.bottles}, ${lower(said)}` : said;
-          const run = await ask(
-            {
-              messages: [
-                { role: "user", text: "Vertel me over de Tignanello." },
-                { role: "assistant", text: "De Tignanello 2018." },
-                { role: "user", text: REPORTED },
-              ],
-            },
-            {
-              kept: { cards: [v.item.vintageId], asked: false },
-              cellar: [...v.cellar],
-              model: sentence,
-            },
-          );
-          expect(run.answer.stock?.enough?.verdict).toBe(v.verdict);
-          const survived = shownText(run.answer).includes(sentence);
-          if (survived !== agrees(direction, v.verdict))
-            wrong.push(
-              `${v.verdict} | ${direction} | ${survived ? "kept" : "removed"} | ${sentence}`,
-            );
-        }
-    expect(wrong).toEqual([]);
-  });
-
-  it("the six wordings of the tenth review, in the reported scenario (short): none is shown", async () => {
-    for (const said of [
-      "Je raakt niet op.",
-      "Je hebt er 3, dus je komt precies uit.",
-      "Je hebt er meer dan nodig.",
-      "Je hebt er zat.",
-      "Je zit goed.",
-      "You're covered.",
-    ]) {
-      const run = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello, model: said });
-      const seen = shownText(run.answer);
-      expect(seen, said).not.toContain(said);
-      expect(seen, said).toContain("1 fles te weinig");
-    }
-  });
-
-  it("serving and pairing sentences with these words are never removed, whatever the verdict", async () => {
-    const SERVING = [
-      "Hij is koud genoeg.",
-      "Twee uur decanteren is genoeg.",
-      "Er zit genoeg zuur in voor de vis.",
-      "It has enough tannin for the steak.",
-      "Laat hem lang genoeg ademen.",
-      "Je hebt genoeg tijd om te decanteren.",
-      "Een uur in de karaf is ruim genoeg.",
-      "Een kwartier in de koelkast is genoeg.",
-      "Ten minutes in the fridge is plenty.",
-      "Give it enough air before you pour.",
-      "De tannines zijn zacht genoeg.",
-      "It pairs well enough with lamb.",
-      "Hij komt uit Toscane.",
-      "Ik heb het over de Tignanello.",
-      "Serveer op 16 graden, dat is koel genoeg.",
+  it("the clarifying questions make no model call either", async () => {
+    const cases: Array<{
+      before: AskSommelier["messages"];
+      text: string;
+      kept: { cards: string[]; asked: boolean } | null;
+    }> = [
+      {
+        before: [
+          { role: "user", text: "Wat past bij lamsvlees?" },
+          { role: "assistant", text: "De Tignanello, of fris: de Chablis." },
+        ],
+        text: "Hoeveel heb ik hiervan?",
+        kept: { cards: [TIGNANELLO.vintageId, CHABLIS.vintageId], asked: false },
+      },
+      { before: ABOUT_TIGNANELLO.slice(0, 2), text: "Hoeveel heb ik nog?", kept: keptTignanello },
+      { before: [], text: "Hoeveel flessen heb ik nodig voor 6 personen?", kept: null },
     ];
-    const removed: string[] = [];
-    for (const v of VERDICTS)
-      for (const sentence of SERVING) {
-        const run = await ask(
-          { messages: ABOUT_TIGNANELLO },
-          {
-            kept: { cards: [v.item.vintageId], asked: false },
-            cellar: [...v.cellar],
-            model: sentence,
-          },
-        );
-        if (run.answer.text !== sentence) removed.push(`${v.verdict}: ${sentence}`);
-      }
-    expect(removed).toEqual([]);
+    for (const c of cases) {
+      const run = await ask(
+        { messages: [...c.before, { role: "user", text: c.text }] },
+        { parts: PRODUCTION, kept: c.kept },
+      );
+      expect(run.answer.stock?.wine, c.text).toBeNull();
+      expect(run.asked, c.text).toHaveLength(0);
+    }
   });
 });
