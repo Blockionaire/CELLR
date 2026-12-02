@@ -58,7 +58,15 @@ import {
   useNewConversation,
   useRateAnswer,
 } from "./hooks";
-import { chatExpired, EMPTY_CHAT, newQuestionId, spoken, type ChatState, type Turn } from "./turns";
+import {
+  chatExpired,
+  EMPTY_CHAT,
+  newQuestionId,
+  shownCards,
+  spoken,
+  type ChatState,
+  type Turn,
+} from "./turns";
 
 const CHIPS = ["tonight", "steak", "peak", "guests", "fish", "keep"] as const;
 /** Questions that lean on the person's own taste (shown while it is in use). */
@@ -249,9 +257,13 @@ export function SommelierChat({
       // is stale, and is not sent.
       const latest = history.findLast((x) => x.role === "sommelier");
       const lastPlan = latest?.role === "sommelier" ? latest.answer.plan : null;
+      // The wines on the latest answer's cards, for a follow-up that points back at "this wine": a hint only (the
+      // server prefers its kept conversation and checks every id against the cellar).
+      const shown = shownCards(history);
       const { saved, ...reply } = await ask.mutateAsync({
         messages,
         ...(lastPlan ? { state: lastPlan.state } : {}),
+        ...(shown.length > 0 ? { shown } : {}),
         mode,
         budget: mode === "tonight" ? budget : null,
         personal,

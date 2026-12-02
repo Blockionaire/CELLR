@@ -1494,3 +1494,51 @@ describe("catalogue learning", () => {
     expect(state.inserts).toHaveLength(1);
   });
 });
+
+describe("the inventory says which sizes are reserved (each reservation is of one bottle)", () => {
+  const row = (bottleId: string, formatMl: number): InventoryRow => ({
+    bottleId,
+    vintageId: "v1",
+    wineId: "w1",
+    producer: "Antinori",
+    wineName: "Tignanello",
+    type: "red",
+    year: 2018,
+    region: "Tuscany",
+    appellation: null,
+    countryCode: "IT",
+    locationId: null,
+    locationLabel: null,
+    row: null,
+    col: null,
+    priceCents: null,
+    currency: null,
+    addedAt: "2026-11-01T00:00:00Z",
+    formatMl,
+    image: null,
+  });
+  const rows = [row("b1", 1500), row("b2", 750), row("b3", 750)];
+  const serviceWith = (bottles: string[], count = bottles.length) => {
+    const { repo } = fakeRepo();
+    repo.listInventory = async () => rows;
+    return createCellarService(repo, {
+      userId: "me",
+      reservations: async () => ({
+        vintages: new Map([["v1", { count, title: "Jubileum", on: null }]]),
+        bottles: new Set(bottles),
+      }),
+    });
+  };
+
+  it("the magnum kept, or a 75 cl bottle kept", async () => {
+    const magnum = (await serviceWith(["b1"]).inventory()).items[0]!;
+    expect(magnum.reserved).toMatchObject({ count: 1, formats: [{ ml: 1500, count: 1 }] });
+    const standard = (await serviceWith(["b2"]).inventory()).items[0]!;
+    expect(standard.reserved).toMatchObject({ count: 1, formats: [{ ml: 750, count: 1 }] });
+  });
+
+  it("when the bottles do not add up to the count, no sizes are claimed", async () => {
+    const item = (await serviceWith(["b1"], 2).inventory()).items[0]!;
+    expect(item.reserved).toEqual({ count: 2, title: "Jubileum", on: null });
+  });
+});

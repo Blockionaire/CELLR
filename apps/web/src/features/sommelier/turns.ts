@@ -85,3 +85,18 @@ export function newQuestionId(): string {
   const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
+
+/**
+ * The wines on the cards of the latest answer that showed any (its plan's other bottles are not cards), at most 12,
+ * within the turns the server is sent: sent back with a follow-up as a hint of which wine "this one" is.
+ */
+export function shownCards(turns: readonly Turn[], window = 10): string[] {
+  // Only the turns the server is sent (the screen sends the last `window` of them).
+  const answer = turns
+    .slice(-window)
+    .findLast(
+      (t): t is Extract<Turn, { role: "sommelier" }> =>
+        t.role === "sommelier" && t.answer.bottles.length > 0,
+    );
+  return answer ? [...new Set(answer.answer.bottles.map((b) => b.vintageId))].slice(0, 12) : [];
+}

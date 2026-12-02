@@ -360,7 +360,7 @@ export function servicesFor(ctx: RequestContext) {
     sommelier,
     // The general sommelier's kept conversation and the ratings of its answers (migration 0046).
     sommelierChat: createSommelierChatService({
-      ask: (request, observe) => sommelier.ask(request, observe),
+      ask: (request, observe, context) => sommelier.ask(request, observe, context),
       repo: createSommelierConversationRepository(ctx.db),
       // always for this request's verified user, never a client-supplied id
       record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId }),

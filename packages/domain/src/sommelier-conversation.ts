@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { cellarQuestionKind, isCellarQuestion } from "./cellar-facts";
 import { readPlan } from "./sommelier-plan";
-import { detectIntent, type SommelierAnswer } from "./sommelier";
+import { detectIntent, type ChatMessage, type SommelierAnswer } from "./sommelier";
 import { AnswerCheckSchema, PriceBandSchema } from "./sommelier-check";
 import { readAnnotations } from "./sommelier-annotate";
 import { QuantityAdviceSchema } from "./sommelier-quantities";
 import { ServingCheckSchema } from "./sommelier-serving-claims";
 import { MenuAdviceSchema } from "./sommelier-menu";
+import { StockAdviceSchema } from "./sommelier-stock";
 
 /**
  * THE SOMMELIER'S MEMORY. The general sommelier keeps one conversation per person: it is there again after the
@@ -116,6 +117,53 @@ export function isStoredAnswer(value: unknown): value is SommelierAnswer {
       a.quantity === null ||
       QuantityAdviceSchema.safeParse(a.quantity).success) &&
     // A kept menu is drawn course by course, so it must still be one.
-    (a.menu === undefined || a.menu === null || MenuAdviceSchema.safeParse(a.menu).success)
+    (a.menu === undefined || a.menu === null || MenuAdviceSchema.safeParse(a.menu).success) &&
+    (a.stock === undefined || a.stock === null || StockAdviceSchema.safeParse(a.stock).success)
   );
+}
+
+// ---- What the conversation was about --------------------------------------------------------------------------
+
+/** The wines an answer showed as cards (its menu's wines are among them). */
+const cardsOf = (answer: SommelierAnswer) => [
+  ...new Set([...answer.bottles.map((b) => b.vintageId), ...(answer.stock?.candidates ?? [])]),
+];
+
+/**
+ * The wines the conversation is about, from the server's own kept copy: the cards of the latest kept answer that had
+ * any, among the answers the screen still sends (`messages`, the question being asked last). Only when the kept
+ * copy is the conversation being continued: its latest question must be the person's previous question in
+ * `messages` (keeping an answer can fail; an older kept answer is then not taken for the latest). `asked`: the latest
+ * answer asked which of these wines was meant. Null when there is nothing to go on; the ids are still to be checked
+ * against the household's cellar by the caller.
+ */
+export function shownInConversation(
+  conversation: SavedSommelierConversation | null,
+  messages: readonly ChatMessage[],
+): { cards: string[]; asked: boolean } | null {
+  if (!conversation) return null;
+  const earlier = messages.slice(0, -1);
+  const previous = earlier.findLast((m) => m.role === "user");
+  const answersSent = earlier.filter((m) => m.role === "assistant").length;
+  if (!previous || answersSent === 0) return null;
+  const kept = conversation.messages;
+  const lastQuestion = kept.findLast((m) => m.role === "user");
+  if (!lastQuestion || lastQuestion.text.trim() !== previous.text.trim()) return null;
+  const answers = kept
+    .flatMap((m) => (m.role === "assistant" ? [m.answer] : []))
+    .slice(-answersSent)
+    .reverse();
+  for (const [n, answer] of answers.entries()) {
+    // The latest answer asked which wine was meant (with candidates or, nothing discussed, none): the reply is read
+    // as naming it ("Tignanello", "de 2016").
+    if (n === 0 && answer.stock && answer.stock.wine === null)
+      return { cards: [...answer.stock.candidates], asked: true };
+    const cards = cardsOf(answer);
+    if (cards.length > 0)
+      return {
+        cards,
+        asked: false,
+      };
+  }
+  return null;
 }

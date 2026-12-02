@@ -513,6 +513,8 @@ const components = [
       "Question",
       "Cellar, storage, Tonight, taste profile",
       "Wine profiles (annotate part)",
+      "For a follow-up about one wine's bottles: the kept conversation's cards (from the chat service), else the screen's hint; every id checked against the household's cellar",
+      // A stock or need answer about one wine is the app's own counted lines: no model call, no AI cost (#181).
     ],
     outputs: [
       "Structured answer",
@@ -2061,8 +2063,8 @@ const edges: SystemEdge[] = [
   wired(
     "svc-sommelier-chat",
     "svc-sommelier",
-    "asks",
-    "ask: (request, observe) => sommelier.ask(request, observe)",
+    "asks; the kept conversation's wines for a follow-up that points back",
+    "ask: (request, observe, context) => sommelier.ask(request, observe, context)",
   ),
   edge(
     "svc-sommelier-chat",
@@ -3039,7 +3041,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.15.4",
+  version: "1.15.16",
   reviewedOn: "2026-12-01",
   repository: "Blockionaire/CELLR",
   components,
