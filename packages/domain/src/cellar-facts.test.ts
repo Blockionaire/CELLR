@@ -272,3 +272,85 @@ describe("the facts", () => {
     expect(none).toMatchObject({ bottles: 0, free: 0, asked: { unknown: ["musar"] }, matches: [] });
   });
 });
+
+describe("the cellar's totals only for a question about the whole cellar (owner's requirement 7)", () => {
+  const facts = (question: string) =>
+    cellarFactsText(cellarFacts(items, [], { units: [], unplaced: [] }, question), () => null);
+  it.each([
+    "Hoeveel flessen heb ik in totaal?",
+    "Hoeveel flessen liggen er in mijn kelder?",
+    "How many bottles are in my cellar?",
+    "How many bottles do I have?",
+    "Hoeveel rode heb ik?",
+    "How many wines do I have altogether?",
+  ])("whole cellar: %s", (question) => {
+    expect(facts(question)).toContain("- In the cellar: ");
+  });
+
+  it("beside a wine the question named and found, as V1 always did (the golden record)", () => {
+    expect(facts("How many bottles of Musar do I have?")).toContain("- In the cellar: ");
+  });
+
+  it.each([
+    "Hoeveel flessen heb ik nodig voor 6 personen?",
+    "Hoeveel flessen heb ik nodig voor 6 personen en hoeveel daarvan liggen er al in mijn kelder?",
+    "Heb ik genoeg voor 8 personen?",
+    "How many bottles of Opus One do I have?",
+  ])("never as the answer: %s", (question) => {
+    expect(facts(question)).not.toContain("- In the cellar: ");
+    expect(facts(question)).not.toContain("By kind");
+  });
+
+  it("room: the places without the totals", () => {
+    const text = facts("Hoeveel plekken zijn er nog vrij voor de Opus?");
+    expect(text).toContain("Free spots in all");
+    expect(text).not.toContain("- In the cellar: ");
+  });
+});
+
+describe("people and opening words are question words, never a wine's name", () => {
+  it.each([
+    "Hoeveel flessen heb ik voor 6 personen?",
+    "Hoeveel flessen moet ik openen voor 8 mensen?",
+    "How many bottles should I open?",
+    "Hoeveel gasten?",
+  ])("%s", (question) => {
+    const text = cellarFactsText(
+      cellarFacts(items, [], { units: [], unplaced: [] }, question),
+      () => null,
+    );
+    expect(text).not.toContain("Wines matching");
+  });
+
+  it("a serving-plus-need question (left to V1 and its serving facts) gets no totals", () => {
+    const text = cellarFactsText(
+      cellarFacts(
+        items,
+        [],
+        { units: [], unplaced: [] },
+        "Hoe lang decanteren en heb ik er genoeg van voor 6?",
+      ),
+      () => null,
+    );
+    expect(text).not.toContain("- In the cellar: ");
+  });
+});
+
+describe("a question that asks what is needed never gets the totals, whatever matched", () => {
+  it.each([
+    "heb ik genoeg musar voor 6",
+    "Heb ik genoeg rode wijn voor 6 personen?",
+    "Heb ik genoeg rood voor 6 personen?",
+    "Hoeveel rode heb ik nodig voor 6?",
+    "How many bottles of Musar do I need for 8 people?",
+    "Is de Musar 2018 voldoende voor 4?",
+    "Do I have enough red for 10?",
+  ])("%s", (question) => {
+    const text = cellarFactsText(
+      cellarFacts(items, [], { units: [], unplaced: [] }, question),
+      () => null,
+    );
+    expect(text).not.toContain("- In the cellar: ");
+    expect(text).not.toContain("By kind");
+  });
+});

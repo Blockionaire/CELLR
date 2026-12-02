@@ -1,3 +1,4 @@
+import { guestsIn, peopleForIn } from "./sommelier-quantities";
 import {
   normalizeText,
   type CellarItem,
@@ -75,11 +76,13 @@ const QUESTION_WORDS = new Set(
       "over in de het een uit van voor bij op wat met kast rek kelder wijnkelder wijnklimaatkast klimaatkast " +
       "koelkast wijnkast jaargang jaar beschikbaar totaal stuks meer minder alle allemaal geen wel ook nog er " +
       "daar hier zijn is die dat deze dit graag even nou eigenlijk precies " +
+      // People and opening: never a wine's name ("voor 6 personen", "moet ik openen").
+      "personen persoon mensen gasten gast open openen opentrekken moet moeten nodig genoeg " +
       // English
       "how many much bottles bottle wines wine different do does have has got still my our where is are " +
       "which spot spots place places free empty space storage room left available total the a an of from " +
       "in on at what any some all there here that this these those cellar fridge rack vintage year please " +
-      "exactly kept stored",
+      "exactly kept stored people persons person guests guest open should need needed enough",
   ).split(" "),
 );
 
@@ -113,7 +116,26 @@ export interface CellarFacts {
   matches: CellarMatch[];
   /** What the question wants to know about them. */
   kind: CellarQuestionKind;
+  /**
+   * Whether the model is shown the cellar's totals (bottles, wines, by kind, places): only for a question about the
+   * cellar as a whole ("hoeveel flessen heb ik in totaal", "how many bottles are in my cellar", "hoeveel rode"), or
+   * beside a wine the question named and found. Never for a question that names nothing and asks what is needed, and
+   * never as the answer to a question about a wine that is not there. Absent: shown (facts made before it existed).
+   */
+  totals?: boolean;
+  /** The question asks about room (free spots): the places are shown even without the totals. */
+  room?: boolean;
 }
+
+/** Asks what is needed, or whether there is enough: never answered with the cellar's totals. */
+const ASKS_NEED =
+  /\b(?:nodig|need|needed|needs|require|required|genoeg|enough|voldoende|sufficient|open|openen|opentrekken|ontkurken|uncork)\b/;
+/** Says it is about the cellar as a whole. */
+const ASKS_WHOLE =
+  /\b(?:in totaal|totaal|in total|total|altogether|all together|alles bij elkaar|bij elkaar|in (?:mijn|de|je|onze|m n|mn) (?:kelder|wijnkelder|collectie|verzameling|wijnkast|klimaatkast)|in my (?:cellar|collection|wine fridge)|all my wines?|al mijn wijnen?|alle wijnen|(?:mijn|de) hele kelder|whole cellar|entire cellar)\b/;
+/** Asks about room: free spots, space left. */
+const ASKS_ROOM =
+  /\b(?:ruimte|plek(?:ken)?\b.{0,20}\b(?:vrij|over)|vrije? plek(?:ken)?|(?:free|empty) (?:spot|place|slot|space)s?|(?:room|space) (?:left|in))\b/;
 
 /**
  * Every wine in the cellar that fits the words, year and kind of wine in the question. A word that names a
@@ -129,8 +151,34 @@ export function matchCellarItems(
 ): { asked: CellarFacts["asked"]; matches: CellarItem[] } {
   const year = /\b(1[89]\d\d|20\d\d)\b/.exec(question);
   const type = TYPE_WORDS.find(([pattern]) => pattern.test(question))?.[1] ?? null;
-  const text = (i: CellarItem) =>
-    ` ${normalizeText(`${i.producer} ${i.wineName} ${i.region ?? ""}`)} `;
+  const { candidates, words, unknown } = wineWordsIn(items, question, placeLabels);
+  if (candidates.length === 0 && !year && !type) return { asked: null, matches: [] };
+  const asked = { words, unknown, year: year ? Number(year[1]) : null, type };
+  if (unknown.length > 0) return { asked, matches: [] };
+  const matches = items.filter(
+    (i) =>
+      (!year || i.year === Number(year[1])) &&
+      (!type || i.type === type) &&
+      words.every((w) => itemText(i).includes(` ${w}`)),
+  );
+  return { asked, matches };
+}
+
+/** A wine's searchable words, padded with spaces. */
+const itemText = (i: CellarItem) =>
+  ` ${normalizeText(`${i.producer} ${i.wineName} ${i.region ?? ""}`)} `;
+
+/**
+ * The words of a question that could name a wine (`candidates`), split into those a cellar wine has (`words`) and
+ * the rest (`unknown`). Words of the question itself, kinds of wine, numbers, the household's places and `skip` are
+ * never candidates.
+ */
+export function wineWordsIn(
+  items: readonly CellarItem[],
+  question: string,
+  placeLabels: readonly string[] = [],
+  skip: ReadonlySet<string> = new Set(),
+): { candidates: string[]; words: string[]; unknown: string[] } {
   const places = ` ${placeLabels.map((l) => normalizeText(l)).join(" ")} `;
   const candidates = [
     ...new Set(
@@ -140,25 +188,39 @@ export function matchCellarItems(
           (w) =>
             w.length >= 3 &&
             !QUESTION_WORDS.has(w) &&
+            !skip.has(w) &&
             !/^\d+$/.test(w) &&
             typeOf(w) === null &&
             !places.includes(` ${w} `),
         ),
     ),
   ];
-  const known = (w: string) => items.some((i) => text(i).includes(` ${w}`));
-  const words = candidates.filter(known);
-  const unknown = candidates.filter((w) => !known(w));
-  if (candidates.length === 0 && !year && !type) return { asked: null, matches: [] };
-  const asked = { words, unknown, year: year ? Number(year[1]) : null, type };
-  if (unknown.length > 0) return { asked, matches: [] };
-  const matches = items.filter(
-    (i) =>
-      (!year || i.year === Number(year[1])) &&
-      (!type || i.type === type) &&
-      words.every((w) => text(i).includes(` ${w}`)),
-  );
-  return { asked, matches };
+  const known = (w: string) => items.some((i) => itemText(i).includes(` ${w}`));
+  return {
+    candidates,
+    words: candidates.filter(known),
+    unknown: candidates.filter((w) => !known(w)),
+  };
+}
+
+/**
+ * The cellar wines that have this exact word in their producer, name or region (a whole word, at least three letters:
+ * "vis" is not "Visconti", "do" is nothing).
+ */
+export const itemsWithWholeWord = (items: readonly CellarItem[], word: string) =>
+  word.length < 3 ? [] : items.filter((i) => itemText(i).includes(` ${word} `));
+
+/** The cellar wines that have every one of these words (see `wineWordsIn`). */
+export const itemsWithWords = (items: readonly CellarItem[], words: readonly string[]) =>
+  items.filter((i) => words.every((w) => itemText(i).includes(` ${w}`)));
+
+/** The vintage year and the kind of wine a question names, if any. */
+export function yearAndTypeIn(question: string): { year: number | null; type: WineType | null } {
+  const year = /\b(1[89]\d\d|20\d\d)\b/.exec(question);
+  return {
+    year: year ? Number(year[1]) : null,
+    type: TYPE_WORDS.find(([pattern]) => pattern.test(question))?.[1] ?? null,
+  };
 }
 
 /** The cellar in numbers and places, counted from what the database says now. */
@@ -212,6 +274,7 @@ export function cellarFacts(
     free: storage.reduce((s, u) => s + u.free, 0),
     asked,
     kind: cellarQuestionKind(question),
+    ...wholeOrNot(question, asked, matches.length),
     matches: matches.map((item) => ({
       item,
       spots: (spotsOf.get(item.vintageId) ?? []).sort(
@@ -219,6 +282,36 @@ export function cellarFacts(
       ),
       unplaced: unplacedOf.get(item.vintageId) ?? 0,
     })),
+  };
+}
+
+/**
+ * Whether a question about the cellar is about the cellar as a whole (its totals), and whether it asks about room.
+ * A question that names nothing, or only a kind or a year ("hoeveel rode"), is about the whole cellar, unless it asks
+ * what is needed. A question that named a wine the cellar has keeps the totals beside it (as V1 always did: the
+ * golden record of "How many bottles of Tignanello do I have?"); one whose wine is not there does not.
+ */
+function wholeOrNot(
+  question: string,
+  asked: CellarFacts["asked"],
+  matched: number,
+): { totals: boolean; room: boolean } {
+  const said = normalizeText(question.slice(0, 800));
+  // Structural: a number of people, or a word of need, opening or enough, makes it a question for the evening, never
+  // one about the whole cellar ("hoeveel flessen rode heb ik voor 6 personen?").
+  const need =
+    ASKS_NEED.test(said) ||
+    guestsIn([{ role: "user", text: question }]) !== null ||
+    peopleForIn(question) !== null;
+  const namesNoWine = asked === null || (asked.words.length === 0 && asked.unknown.length === 0);
+  // A choice among all the cellar's wines ("welke wijn heb ik daarvoor", "what wine do I have") is about the
+  // whole cellar (as V1 always answered it), unless it names a wine.
+  const choosing = cellarQuestionKind(question) === "selection" && (asked?.words.length ?? 0) === 0;
+  const whole = !need && (ASKS_WHOLE.test(said) || namesNoWine || choosing);
+  // A question that asks what is needed never gets the totals, whatever it named or matched.
+  return {
+    totals: !need && (whole || (asked !== null && matched > 0)),
+    room: ASKS_ROOM.test(said),
   };
 }
 
@@ -236,11 +329,20 @@ export function cellarFactsText(facts: CellarFacts, refOf: (vintageId: string) =
         `"${p.label.replace(/["\n]/g, " ")}" (${p.kind}): ${p.capacity} spots, ${p.used} taken, ${p.free} free`,
     )
     .join("; ");
+  // The cellar's totals only for a question about the cellar as a whole (see `wholeOrNot`): never the answer to a
+  // question about one wine, or about what is needed.
+  const totals = facts.totals !== false;
   const lines = [
     "Cellar facts (counted from the database just now; these are the only numbers and places to state):",
-    `- In the cellar: ${facts.bottles} bottles of ${facts.wines} different wines (${facts.vintages} wine-and-vintage combinations); ${facts.unplaced} bottles have no place yet.`,
-    `- By kind: ${types || "none"}.`,
-    `- Places: ${places || "none"}. Free spots in all: ${facts.free}.`,
+    ...(totals
+      ? [
+          `- In the cellar: ${facts.bottles} bottles of ${facts.wines} different wines (${facts.vintages} wine-and-vintage combinations); ${facts.unplaced} bottles have no place yet.`,
+          `- By kind: ${types || "none"}.`,
+        ]
+      : []),
+    ...(totals || facts.room
+      ? [`- Places: ${places || "none"}. Free spots in all: ${facts.free}.`]
+      : []),
   ];
   if (facts.asked) {
     const named = [

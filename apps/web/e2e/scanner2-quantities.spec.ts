@@ -222,3 +222,68 @@ test.describe("Bulk Scan: bottles are conserved", () => {
     expect(await bottleCount(householdId)).toBe(0);
   });
 });
+
+test.describe("Bulk Scan: an add that went through unheard, and a merge after it", () => {
+  test("the first add's answer is lost, another photo is merged into the row, and it is added again: the first add's bottles are in once, it is said, and the merged photo is a row of its own again", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    const { householdId } = await furnish(page, request, "qtreplay", ["margaux", "leflaive"]);
+    await threePhotos(page);
+    const sent: { quantity: number; idempotencyKey?: string }[] = [];
+    await page.route("**/api/v1/bottles", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      sent.push(route.request().postDataJSON());
+      const response = await route.fetch();
+      // the first add reaches the server and is made; its answer never arrives
+      if (sent.length === 1) return route.abort("connectionreset");
+      return route.fulfill({ response });
+    });
+    await approve(page, 1, 2);
+    await addReviewed(page, /Wine fridge/);
+    await expect(workspaceRow(page, 1).getByTestId("row-add-error")).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(await bottleCount(householdId)).toBe(2);
+    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
+
+    // Not knowing that, the person merges photo 2 (one bottle) into photo 1 and adds again.
+    await merge(page, 2);
+    await expect(quantityOf(page, 1)).toHaveText("3");
+    await expect(page.getByTestId("workspace-add-reviewed")).toHaveText("Add 3 reviewed bottles");
+    await addReviewed(page, /Wine fridge/);
+    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "done", { timeout: 20_000 });
+    await expect(
+      page.getByText(
+        "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice.",
+      ),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `test-results/shots/scanner2-replayed-different-${test.info().project.name}.png`,
+      fullPage: true,
+    });
+    // the same key both times; the second asked for three and got the first add's two back
+    expect(sent.map((a) => a.quantity)).toEqual([2, 3]);
+    expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    expect(await cellar(householdId)).toEqual([
+      { producer: MARGAUX, year: 2015, bottles: 2, place: "Wine fridge" },
+    ]);
+    // the row says what is really in the cellar for it
+    await expect(workspaceRow(page, 1).getByTestId("state")).toContainText("2 bottles");
+    // photo 2's bottle was in no add: it is a photo to review again, with its own number
+    await expect(workspaceRow(page, 2)).toHaveAttribute("data-status", "ready");
+    await expect(workspaceRow(page, 2)).toHaveAttribute("data-group", "review");
+    await expect(quantityOf(page, 2)).toHaveText("1");
+
+    // and adding it puts exactly one more in
+    await approve(page, 2);
+    await addReviewed(page, /Wine fridge/);
+    await expect(workspaceRow(page, 2)).toHaveAttribute("data-status", "done", { timeout: 20_000 });
+    expect(sent).toHaveLength(3);
+    expect(sent[2]!.idempotencyKey).not.toBe(sent[0]!.idempotencyKey);
+    expect(await cellar(householdId)).toEqual([
+      { producer: MARGAUX, year: 2015, bottles: 3, place: "Wine fridge" },
+    ]);
+  });
+});

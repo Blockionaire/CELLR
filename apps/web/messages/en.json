@@ -720,6 +720,33 @@
         }
       },
       "quickLabel": "Answer"
+    },
+    "stock": {
+      "have": "{wine}: {bottles, plural, one {# bottle} other {# bottles}} in your cellar, {reserved} reserved, {free} free to open.",
+      "sizes": "Sizes: {sizes}; equal to {standard, plural, one {# bottle} other {# bottles}} of 75 cl, {standardFree} of them free to open.",
+      "size": {
+        "magnum": "{count, plural, one {# magnum} other {# magnums}} (150 cl)",
+        "half": "{count, plural, one {# half bottle} other {# half bottles}} (37.5 cl)",
+        "standard": "{count} × 75 cl",
+        "other": "{count} × {cl} cl"
+      },
+      "need": "For {guests, plural, one {# person} other {# people}} {gathering}: {bottles, plural, one {# bottle} other {# bottles}} of 75 cl ({assumption}).",
+      "assumption": {
+        "rule": "assuming about {glasses, number} glasses each, {perBottle} glasses per 75 cl bottle",
+        "stated": "{glasses, plural, one {# glass} other {# glasses}} each, as you said, {perBottle} glasses per 75 cl bottle"
+      },
+      "short": "{short, plural, one {# bottle} other {# bottles}} short: {free} free to open against {needed} needed.",
+      "exact": "Exactly enough: {free} free to open, {needed} needed.",
+      "more": "More than enough: {free} free to open, {needed} needed ({spare} to spare).",
+      "which": "{count, plural, =0 {Which wine do you mean? Name it and I will count its bottles.} other {Which wine do you mean: {names}? Or name another one.}}",
+      "or": " or ",
+      "outOfRange": "I count for 1 to 500 people; {people} is outside that, so I give no number needed.",
+      "missing": "That wine is not in your cellar. Which wine do you mean? Name it and I will count its bottles.",
+      "notOfKind": "{names} is not that kind of wine. Which wine do you mean? Name it and I will count its bottles.",
+      "orWholeCellar": "Do you mean {names}, or your whole cellar?",
+      "sizesUnknown": "Sizes: {sizes}; equal to {standard, plural, one {# bottle} other {# bottles}} of 75 cl. {reserved} reserved (size not recorded): {least} to {most} bottles of 75 cl free to open; I count cautiously with {least}.",
+      "reservedSizes": " Reserved: {sizes}.",
+      "closeShort": "You could add a similar wine to make up the difference."
     }
   },
   "profile": {

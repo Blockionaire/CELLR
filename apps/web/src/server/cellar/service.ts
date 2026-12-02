@@ -760,9 +760,35 @@ export function createCellarService(
       ]);
       const view = aggregateInventory(rows, new Set(favorites), scores, now());
       const kept = await reserved();
+      // Which sizes the reserved bottles are: each reservation is of one bottle, and each bottle has its size, so
+      // a count of what is free to open never has to guess whether the magnum is the one kept.
+      const keptSizes = new Map<string, Map<number, number>>();
+      for (const r of rows)
+        if (kept.bottles.has(r.bottleId)) {
+          const sizes = keptSizes.get(r.vintageId) ?? new Map<number, number>();
+          const ml = r.formatMl ?? STANDARD_BOTTLE_ML;
+          sizes.set(ml, (sizes.get(ml) ?? 0) + 1);
+          keptSizes.set(r.vintageId, sizes);
+        }
       return {
         ...view,
-        items: view.items.map((i) => ({ ...i, reserved: kept.vintages.get(i.vintageId) ?? null })),
+        items: view.items.map((i) => {
+          const reservation = kept.vintages.get(i.vintageId) ?? null;
+          const sizes = keptSizes.get(i.vintageId);
+          const counted = sizes ? [...sizes.values()].reduce((a, b) => a + b, 0) : 0;
+          return {
+            ...i,
+            reserved:
+              reservation && sizes && counted === reservation.count
+                ? {
+                    ...reservation,
+                    formats: [...sizes]
+                      .sort(([a], [b]) => b - a)
+                      .map(([ml, count]) => ({ ml, count })),
+                  }
+                : reservation,
+          };
+        }),
       };
     },
 

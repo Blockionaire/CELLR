@@ -1,0 +1,123 @@
+import type { useTranslations } from "next-intl";
+import { formatVintage, type SommelierAnswer, type SommelierBottle } from "@cellr/domain";
+
+/** The sommelier namespace's translator. */
+type SommelierT = ReturnType<typeof useTranslations<"sommelier">>;
+
+type Stock = NonNullable<SommelierAnswer["stock"]>;
+
+/** A card's wine as the stock lines name it: producer, wine and vintage. */
+export const stockWineName = (b: SommelierBottle) =>
+  `${b.producer} ${b.wineName}${b.year === null ? "" : ` ${formatVintage(b.year)}`}`;
+
+/**
+ * One wine's bottles in lines, as the app counted them (sommelier-stock.ts): what the cellar holds of it (reserved,
+ * free to open), its sizes when not all are 75 cl, what the people named need and on which assumption, and whether
+ * it is enough. Without a clear wine: the question asked back, naming the candidates, and the need alone.
+ */
+export function stockLines(
+  stock: Stock,
+  bottles: readonly SommelierBottle[],
+  t: SommelierT,
+): string[] {
+  const lines: string[] = [];
+  const name = (vintageId: string) => {
+    const b = bottles.find((x) => x.vintageId === vintageId);
+    return b ? stockWineName(b) : null;
+  };
+  const w = stock.wine;
+  if (w) {
+    lines.push(
+      t("stock.have", {
+        wine: name(w.vintageId) ?? "",
+        bottles: w.bottles,
+        reserved: w.reserved,
+        free: w.free,
+      }),
+    );
+    if (w.formats.some((f) => f.ml !== 750)) {
+      const sizesOf = (formats: ReadonlyArray<{ ml: number; count: number }>) =>
+        formats
+          .map((f) =>
+            f.ml === 1500
+              ? t("stock.size.magnum", { count: f.count })
+              : f.ml === 375
+                ? t("stock.size.half", { count: f.count })
+                : f.ml === 750
+                  ? t("stock.size.standard", { count: f.count })
+                  : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
+          )
+          .join(", ");
+      // Three half bottles are 1.5 bottles of 75 cl, not 1.
+      const standard = w.standardExact ?? w.standard;
+      const least = w.standardFreeExact ?? w.standardFree;
+      lines.push(
+        w.standardFreeMax !== undefined
+          ? // Which size is reserved is not recorded: the range, and the cautious number counted with.
+            t("stock.sizesUnknown", {
+              sizes: sizesOf(w.formats),
+              standard,
+              reserved: w.reserved,
+              least,
+              most: w.standardFreeMax,
+            })
+          : t("stock.sizes", { sizes: sizesOf(w.formats), standard, standardFree: least }) +
+              (w.reservedFormats
+                ? t("stock.reservedSizes", { sizes: sizesOf(w.reservedFormats) })
+                : ""),
+      );
+    }
+  } else {
+    const names = stock.candidates.flatMap((id) => name(id) ?? []);
+    const last = names.pop();
+    if (stock.missing) lines.push(t("stock.missing"));
+    else if (stock.orWholeCellar)
+      lines.push(
+        t("stock.orWholeCellar", {
+          names:
+            names.length > 0 && last ? `${names.join(", ")}${t("stock.or")}${last}` : (last ?? ""),
+        }),
+      );
+    else if (stock.notOfKind)
+      lines.push(t("stock.notOfKind", { names: [...names, ...(last ? [last] : [])].join(", ") }));
+    else
+      lines.push(
+        t("stock.which", {
+          count: last === undefined ? 0 : names.length + 1,
+          names:
+            last === undefined
+              ? ""
+              : names.length > 0
+                ? `${names.join(", ")}${t("stock.or")}${last}`
+                : last,
+        }),
+      );
+  }
+  const n = stock.need;
+  if (n) {
+    const glasses = n.basis === "rule" ? Math.round(n.glassesEach * 2) / 2 : n.glassesEach;
+    lines.push(
+      t("stock.need", {
+        guests: n.guests,
+        gathering: t(`quantity.gathering.${n.gathering}`),
+        bottles: n.bottles,
+        assumption: t(`stock.assumption.${n.basis}`, { glasses, perBottle: n.glassesPerBottle }),
+      }),
+    );
+  }
+  if (stock.peopleOutOfRange !== undefined)
+    lines.push(t("stock.outOfRange", { people: stock.peopleOutOfRange }));
+  const e = stock.enough;
+  if (w && n && e)
+    lines.push(
+      t(`stock.${e.verdict}`, {
+        short: e.short,
+        spare: e.spare,
+        free: w.standardFreeExact ?? w.standardFree,
+        needed: n.bottles,
+      }),
+    );
+  // Short: what can be done, without naming a wine the app has not counted.
+  if (w && n && e?.verdict === "short") lines.push(t("stock.closeShort"));
+  return lines;
+}

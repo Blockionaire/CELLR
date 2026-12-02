@@ -21,7 +21,16 @@ import {
   cellarFacts,
   cellarFactsText,
   cellarQuestionKind,
+  doesNotChoose,
   isCellarQuestion,
+  meansWholeCellar,
+  peopleOutOfRange,
+  pourNeed,
+  readStockQuestion,
+  resolveStockWine,
+  stockAdvice,
+  type StockAdvice,
+  type StockTarget,
   type CellarFacts,
   type RackView,
   type StorageUnitView,
@@ -172,6 +181,20 @@ interface Seen {
   asked: Set<string>;
   /** The milliseconds left of this request's deadline (`SOMMELIER_REQUEST_BUDGET_MS` from its start). */
   timeLeft: () => number;
+}
+
+/**
+ * What the caller knows of the conversation beyond its words: the kept conversation's wines (server side, read as the
+ * person), asked for only by a question that points back at a wine ("hoeveel heb ik hiervan?").
+ */
+export interface SommelierAskContext {
+  shown?: () => Promise<{ cards: string[]; asked: boolean } | null>;
+}
+
+/** A stock question about one wine (sommelier-stock.ts), with the wine it is about. */
+interface Stock {
+  target: Extract<StockTarget, { kind: "wine" }>;
+  advice: StockAdvice;
 }
 
 export function createSommelierService(deps: SommelierDeps) {
@@ -347,11 +370,62 @@ export function createSommelierService(deps: SommelierDeps) {
     };
   }
 
+  /**
+   * A question about one wine's bottles that may only point back at it ("hoeveel heb ik hiervan?", "heb ik genoeg
+   * voor zes?"): which wine, from a name in the question or the conversation's cards (the kept conversation first,
+   * else the screen's hint; every id checked against this household's cellar), and its numbers, counted in code.
+   * Also the reply to "which one do you mean?" when it makes one wine clear. Null: not such a question; it is
+   * answered as before.
+   */
+  async function stockFor(
+    request: AskSommelier,
+    question: string,
+    items: readonly CellarItem[],
+    context: SommelierAskContext | undefined,
+  ): Promise<StockAdvice | Stock | "advice" | "whole" | null> {
+    const previous = request.messages.slice(0, -1).findLast((m) => m.role === "user")?.text ?? null;
+    let read = readStockQuestion(question, items);
+    // The reply to the question asked back ("De 2018"): only after a stock question, and only when the kept
+    // conversation says that answer asked which wine was meant.
+    const replying = !read && previous !== null && readStockQuestion(previous, items) !== null;
+    if (!read && !replying) return null;
+    const kept = context?.shown ? await context.shown().catch(() => null) : null;
+    if (replying) {
+      if (!kept?.asked) return null;
+      // "Mijn hele kelder" to "that wine, or the whole cellar?": the cellar's counted facts, for that question.
+      if (meansWholeCellar(question)) return "whole";
+      // "Ja", "beide": no choice made; the same question is asked again (never a guess).
+      read =
+        doesNotChoose(question) && readStockQuestion(previous!, items)?.bare
+          ? { pointsBack: false, need: false, counts: true, bare: true }
+          : { pointsBack: true, need: false, counts: true };
+    }
+    const target = resolveStockWine(question, read!, previous, items, {
+      kept: kept?.cards ?? null,
+      hint: replying ? null : (request.shown ?? null),
+    });
+    if (
+      target.kind === "v1" ||
+      (replying && target.kind !== "wine" && !(target.kind === "which" && target.orWholeCellar))
+    )
+      return null;
+    // A meal to pour for with no wine discussed: V1's advice, never the cellar's totals.
+    if (target.kind === "advice") return "advice";
+    // A number of people out of range is said to be so; an older number never takes its place.
+    const advice = stockAdvice(
+      target,
+      pourNeed(request.messages),
+      peopleOutOfRange(request.messages),
+    );
+    return target.kind === "wine" ? { target, advice } : advice;
+  }
+
   const v1 = {
     async ask(
       request: AskSommelier,
       observe: { model?: (id: string) => void } | undefined,
       seen: Seen,
+      context?: SommelierAskContext,
     ): Promise<SommelierAnswer> {
       const question = request.messages.at(-1)!.text;
       const { items } = await deps.cellar();
@@ -364,6 +438,48 @@ export function createSommelierService(deps: SommelierDeps) {
         bottles: [],
         reason: null,
       };
+      // A question about one wine's bottles that points back at it, or asks what is needed: that wine only (never
+      // the cellar's totals), counted in code. Not clear which wine: the person is asked, naming the candidates, and
+      // nothing is counted, spent or asked of a model. Not for Tonight, nor for an empty cellar.
+      const resolved =
+        !tonight && items.length > 0 ? await stockFor(request, question, items, context) : null;
+      // The wine is clear: its counted lines are the answer (decision on #181: the model writes no prose about this
+      // wine's quantity; a wording list could never prove its conclusions agree with the count). No model call, so no
+      // cost; the answer is kept in the conversation and logged like any other.
+      if (resolved && resolved !== "advice" && resolved !== "whole" && "target" in resolved) {
+        seen.facts = true;
+        return {
+          source: "basic",
+          text: null,
+          basic: "facts",
+          facts: null,
+          bottles: [toSommelierBottle(resolved.target.item)],
+          reason: null,
+          stock: resolved.advice,
+        };
+      }
+      if (resolved && resolved !== "advice" && resolved !== "whole") {
+        seen.facts = true;
+        const candidates = new Map(items.map((i) => [i.vintageId, i]));
+        return {
+          source: "basic",
+          text: null,
+          basic: "facts",
+          facts: null,
+          bottles: resolved.candidates.flatMap((id) =>
+            candidates.has(id) ? [toSommelierBottle(candidates.get(id)!)] : [],
+          ),
+          reason: null,
+          stock: resolved,
+        };
+      }
+      /** The reply "the whole cellar": the facts of the question it answers ("hoeveel heb ik nog?"). */
+      const wholeOf =
+        resolved === "whole"
+          ? (request.messages.slice(0, -1).findLast((m) => m.role === "user")?.text ?? question)
+          : null;
+      /** A question this path accepted is never answered with the cellar's totals. */
+      const noCellarFacts = resolved !== null && resolved !== "whole";
       // A question about the cellar itself is answered from counted facts: the places and spots are only read
       // for such a question, never for wine advice.
       // "Which wine do I have for the oysters?" asks what to open, not for an inventory: with the engines on, a
@@ -376,17 +492,24 @@ export function createSommelierService(deps: SommelierDeps) {
         /\b(for|with|voor|bij|met)\b/i.test(question) &&
         deps.intelligence.readsDish(question);
       const facts =
-        !tonight && isCellarQuestion(question) && !pairingInDisguise
-          ? cellarFacts(items, ...(await Promise.all([deps.storage(), deps.racks()])), question)
+        wholeOf !== null ||
+        (!noCellarFacts && !tonight && isCellarQuestion(question) && !pairingInDisguise)
+          ? cellarFacts(
+              items,
+              ...(await Promise.all([deps.storage(), deps.racks()])),
+              wholeOf ?? question,
+            )
           : null;
-      seen.facts = facts !== null;
+      /** A question of fact about the cellar itself. */
+      const factual = facts !== null;
+      seen.facts = factual;
       // The person's taste: only for advice (never for a question of fact, an empty cellar, or when they asked
       // for general advice), read at most once per question, and simply left out if it cannot be read.
       const explore = wantsSomethingDifferent(question);
       let tasteRead: Promise<TasteContext | null> | null = null;
       const taste = () =>
         (tasteRead ??=
-          request.personal !== false && !facts && items.length > 0 && deps.taste
+          request.personal !== false && !factual && items.length > 0 && deps.taste
             ? deps
                 .taste()
                 .then(tasteContextFrom)
@@ -427,7 +550,7 @@ export function createSommelierService(deps: SommelierDeps) {
       };
       // The engines first, for what they decide themselves: no model is asked and nothing is spent. A question
       // of fact never goes to them; a failure of theirs is not the person's problem (the old path answers).
-      if (deps.intelligence && !facts) {
+      if (deps.intelligence && !factual) {
         // Free of model cost, not free of limits: a script must not turn the engines into a CPU tap.
         await deps.spendEngine?.();
         const planned = await deps.intelligence
@@ -473,7 +596,7 @@ export function createSommelierService(deps: SommelierDeps) {
       // V1+ `menu`: a menu of several courses is put to the model as numbered courses, in this one call, and it
       // answers with one wine per course; a follow-up about that menu gets it again as context. "The Barolo or the
       // Chablis?" names two wines of the cellar: both are kept on the list and the model is asked to choose.
-      const menuOn = deps.parts !== undefined && hasSommelierPart(deps.parts, "menu") && !facts;
+      const menuOn = deps.parts !== undefined && hasSommelierPart(deps.parts, "menu") && !factual;
       const menu = menuOn ? menuContext(request.messages) : null;
       /** A menu said in this question is planned course by course; one from earlier is only context. */
       const planning = menu !== null && !menu.fromHistory ? menu.menu : null;
@@ -482,14 +605,14 @@ export function createSommelierService(deps: SommelierDeps) {
       // the wines it names, for the model to state as written (never its own temperature, time or years). First
       // which wines it is about, so they are on the list the model is shown; then their facts, with their profiles.
       const servingAbout =
-        on("annotate") && !facts && annotationEmphasis(question) !== null
+        on("annotate") && !factual && annotationEmphasis(question) !== null
           ? servingFactsBlock(request.messages, items, () => null, {
               profiles: new Map(),
               now: clock(),
             })
           : null;
       // V1+ `quantities`: how many people are drinking, when the person said so. The app counts the bottles.
-      const guests = on("quantities") && !facts ? guestsIn(request.messages) : null;
+      const guests = on("quantities") && !factual ? guestsIn(request.messages) : null;
       const digest = cellarDigest(
         items,
         question,
@@ -613,7 +736,7 @@ export function createSommelierService(deps: SommelierDeps) {
       // With the engines on, a verdict and buying advice only ever come from them: the model's own are dropped.
       // (Also with buying advice switched off: a model-made product and price is never shown beside the
       // engines. Buying advice then comes with `sommelier_buying`, as styles.)
-      const buy = facts || deps.intelligence ? [] : checked.buy;
+      const buy = factual || deps.intelligence ? [] : checked.buy;
       // V1+ `check`: a claim about the cellar that is not true (a wine named as owned that is not there, a vintage or
       // a number of bottles it does not hold), a price, a shop or an action is not shown; a ref the model wrote
       // anyway becomes the cellar's own name. V1's price for something to buy is dropped (the budget band is
@@ -672,7 +795,7 @@ export function createSommelierService(deps: SommelierDeps) {
       // app's own sentence (never "the one to look at" for a question of how many or where).
       if (claims?.check.text === "replaced" && facts)
         return { ...plainFacts(facts, null), check: claims.check };
-      const verdict = facts || deps.intelligence ? null : checked.verdict;
+      const verdict = factual || deps.intelligence ? null : checked.verdict;
       return {
         source: "ai",
         // Words the check took away are replaced by one sentence made from the cards (`check.text` says so, and
@@ -699,6 +822,7 @@ export function createSommelierService(deps: SommelierDeps) {
     async ask(
       request: AskSommelier,
       observe?: { model?: (id: string) => void },
+      context?: SommelierAskContext,
     ): Promise<SommelierAnswer> {
       // The request's deadline starts here, and every step after it takes from what is left.
       const tick = deps.clockMs ?? (() => performance.now());
@@ -712,7 +836,7 @@ export function createSommelierService(deps: SommelierDeps) {
         timeLeft: () => deadline - tick(),
       };
       const started = performance.now();
-      const answer = await finish(await v1.ask(request, observe, seen), request, seen);
+      const answer = await finish(await v1.ask(request, observe, seen, context), request, seen);
       // With a V1+ part on, one line of codes and counts for the owner to watch it by (parts/answer-log.ts).
       // Nothing with no part on: V1 is unchanged, and so is its log.
       if (deps.parts && deps.parts.on.size > 0)

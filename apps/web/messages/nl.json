@@ -720,6 +720,33 @@
         }
       },
       "quickLabel": "Antwoord"
+    },
+    "stock": {
+      "have": "{wine}: {bottles, plural, one {# fles} other {# flessen}} in je kelder, {reserved} gereserveerd, {free} vrij om te openen.",
+      "sizes": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl, waarvan {standardFree} vrij om te openen.",
+      "size": {
+        "magnum": "{count, plural, one {# magnum} other {# magnums}} (150 cl)",
+        "half": "{count, plural, one {# halve fles} other {# halve flessen}} (37,5 cl)",
+        "standard": "{count} × 75 cl",
+        "other": "{count} × {cl} cl"
+      },
+      "need": "Voor {guests, plural, one {# persoon} other {# personen}} {gathering}: {bottles, plural, one {# fles} other {# flessen}} van 75 cl ({assumption}).",
+      "assumption": {
+        "rule": "uitgaande van ongeveer {glasses, number} glazen per persoon, {perBottle} glazen per fles van 75 cl",
+        "stated": "{glasses, plural, one {# glas} other {# glazen}} per persoon, zoals je zei, {perBottle} glazen per fles van 75 cl"
+      },
+      "short": "{short, plural, one {# fles} other {# flessen}} te weinig: {free} vrij om te openen tegenover {needed} nodig.",
+      "exact": "Precies genoeg: {free} vrij om te openen, {needed} nodig.",
+      "more": "Ruim genoeg: {free} vrij om te openen, {needed} nodig ({spare} over).",
+      "which": "{count, plural, =0 {Welke wijn bedoel je? Noem hem, dan tel ik de flessen.} other {Welke wijn bedoel je: {names}? Of noem een andere.}}",
+      "or": " of ",
+      "outOfRange": "Ik reken voor 1 tot 500 personen; {people} valt daarbuiten, dus ik geef geen aantal nodig.",
+      "missing": "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
+      "notOfKind": "{names} is niet dat soort wijn. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
+      "orWholeCellar": "Bedoel je {names}, of je hele kelder?",
+      "sizesUnknown": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
+      "reservedSizes": " Gereserveerd: {sizes}.",
+      "closeShort": "Zet er eventueel een vergelijkbare wijn bij."
     }
   },
   "profile": {

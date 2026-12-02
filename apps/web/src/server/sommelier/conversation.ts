@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  shownInConversation,
   sommelierQuestionKind,
   type AskSommelier,
   type RateSommelierAnswer,
@@ -15,6 +16,10 @@ export interface SommelierChatDeps {
   ask: (
     request: AskSommelier,
     observe: { model: (id: string) => void },
+    context?: {
+      /** The kept conversation's wines, read only when a question points back at one. */
+      shown?: () => Promise<{ cards: string[]; asked: boolean } | null>;
+    },
   ) => Promise<SommelierAnswer>;
   /** Reads, deletes and ratings as the signed-in person (row-level security). */
   repo: SommelierConversationRepository;
@@ -52,7 +57,12 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
         };
 
       let model: string | null = null;
-      const answer = await deps.ask(request, { model: (id) => (model = id) });
+      // "Hoeveel heb ik hiervan?": the wines this conversation is about, from the server's own kept copy (read as the
+      // person, in this household), only when the question needs them. The sommelier checks every id against the
+      // household's cellar.
+      const shown = async () =>
+        shownInConversation(await deps.repo.current(householdId), request.messages);
+      const answer = await deps.ask(request, { model: (id) => (model = id) }, { shown });
       const question = request.messages.at(-1)!.text;
       const saved = await deps
         .record({

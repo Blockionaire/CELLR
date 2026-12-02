@@ -402,3 +402,63 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
     expect(await leftOnDevice(page)).toBe("nothing");
   });
 });
+
+test.describe("Bulk Scan: a tab that loses the batch while a photo is open", () => {
+  test("the review of a photo is closed when another tab takes the batch over: back to the list, which only looks, and nothing is added from here", async ({
+    page,
+    request,
+    context,
+  }) => {
+    test.slow();
+    const { householdId } = await furnish(page, request, "rcopen", ["margaux", "leflaive"]);
+    const sizes = [uniqueSize(), uniqueSize()];
+    await programModel(sizes[0]!, { content: LABELS.margaux() });
+    await programModel(sizes[1]!, { content: LABELS.leflaive() });
+    let adds = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/bottles")) adds += 1;
+    });
+    await startBatch(page, sizes);
+    await toWorkspace(page);
+    // photo 1 is open on its review in the first tab
+    await page.getByTestId("workspace-review-next").click();
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 1 · 2 left to review");
+    await expect(page.getByRole("button", { name: "Confirm & next" })).toBeVisible();
+
+    const other = await context.newPage();
+    await other.goto("/scan");
+    const reader = other.getByTestId("batch-reader");
+    await expect(reader).toBeVisible();
+    await reader.getByRole("button", { name: "Use it here" }).click();
+    await expect(reader).toHaveCount(0, { timeout: 15_000 });
+
+    // The first tab no longer holds the batch: its review is gone, the list is shown and only looks.
+    await expect(page.getByTestId("batch-reader")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("workspace")).toBeVisible();
+    await expect(page.getByTestId("batch-position")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Confirm & next" })).toHaveCount(0);
+    await expect(approveSwitch(page, 1)).toBeDisabled();
+    await expect(page.getByTestId("workspace-review-next")).toBeDisabled();
+    await page.screenshot({
+      path: `test-results/shots/scanner2-reader-from-review-${test.info().project.name}.png`,
+      fullPage: true,
+    });
+    expect(adds).toBe(0);
+    expect(await bottleCount(householdId)).toBe(0);
+
+    // The tab that holds it adds photo 1, once.
+    await other.getByRole("radio", { name: "Bulk" }).click();
+    await other.getByTestId("capture-review").click();
+    await expect(other.getByTestId("workspace")).toBeVisible();
+    await approve(other, 1);
+    await addReviewed(other, /Wine fridge/);
+    await expect(workspaceRow(other, 1)).toHaveAttribute("data-status", "done", {
+      timeout: 20_000,
+    });
+    expect(adds).toBe(0);
+    expect(await cellar(householdId)).toEqual([
+      { producer: MARGAUX, year: 2015, bottles: 1, place: "Wine fridge" },
+    ]);
+    await other.close();
+  });
+});

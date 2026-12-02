@@ -309,6 +309,88 @@ export function guestsIn(messages: readonly ChatMessage[]): GuestCount | null {
   return null;
 }
 
+// ---- For a question about one wine's bottles (sommelier-stock.ts) ----------------------------------------------
+
+/**
+ * "Heb ik genoeg voor zes?", "enough of it for six": a number of people said as "for N" / "voor N" alone, read only
+ * for a question about one wine's bottles (sommelier-stock.ts), where "for six" can only be the people drinking it.
+ * Not part of `guestsIn`: in other questions "for 6" may be anything ("for 6 euros", "for 2026"). Null when none.
+ */
+export function peopleForIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  let found: number | null = null;
+  for (const match of said.matchAll(
+    new RegExp(`\\b(?:for|voor) ${NUMBER}\\b(?! ${NOT_PEOPLE}\\b)`, "g"),
+  )) {
+    const value = numberValue(match[1]!);
+    if (value !== null && value >= 2 && value <= GUESTS_MAX) found = value;
+  }
+  return found;
+}
+
+/**
+ * Glasses per person, when the person says so ("2 glazen per persoon", "two glasses each", "een glas p.p.", "a glass
+ * each", "1,5 glas per persoon", "anderhalf glas p.p."): ½–12. Decimals are read before the text is normalised (which
+ * would make "1,5" two numbers). Null when they did not; the advice then states its own assumption.
+ */
+export function glassesEachIn(text: string): number | null {
+  const decimals = text
+    .slice(0, 800)
+    .toLowerCase()
+    .replace(/\b(?:een )?anderhal(?:f|ve)\b|\bone and a half\b/g, "1d5")
+    .replace(/\b(\d{1,2})[.,](\d{1,2})\b/g, "$1d$2")
+    .replace(/\bhalf a\b|\b(?:een )?half(?:je)?\b/g, "0d5");
+  const said = normalizeText(decimals);
+  const pattern = new RegExp(
+    `\\b(a|\\d{1,2}d\\d{1,2}|${NUMBER.slice(1, -1)}) (?:(?:wine )?glass(?:es)?|glazen|glas|glaasjes|glaasje)(?: (?:wijn|of wine))? (?:per (?:persoon|person|head|guest|gast|stuk)|each|elk|ieder|p p|pp|a head|a person|per man)\\b`,
+    "g",
+  );
+  let found: number | null = null;
+  for (const match of said.matchAll(pattern)) {
+    const said1 = match[1]!;
+    const value =
+      said1 === "a"
+        ? 1
+        : /d/.test(said1) && /^\d/.test(said1)
+          ? Number(said1.replace("d", "."))
+          : numberValue(said1);
+    if (value !== null && Number.isFinite(value) && value >= 0.5 && value <= 12) found = value;
+  }
+  return found;
+}
+
+/**
+ * The number of people a text states, whatever it is ("for 1000 people", "voor 0 mensen"), so that a number out of
+ * range is said to be so instead of an older number taking its place. Years ("voor 2026") are not people. Null when
+ * the text states none.
+ */
+export function peopleStatedIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  let found: { value: number; at: number } | null = null;
+  for (const pattern of [
+    new RegExp(`\\b${NUMBER} ${PEOPLE}\\b`, "g"),
+    new RegExp(`\\b(?:for|voor) ${NUMBER}\\b(?! ${NOT_PEOPLE}\\b)`, "g"),
+  ])
+    for (const match of said.matchAll(pattern)) {
+      const value = numberValue(match[1]!);
+      if (value === null || (value >= 1900 && value <= 2100)) continue;
+      const at = match.index ?? 0;
+      if (!found || at >= found.at) found = { value, at };
+    }
+  return found?.value ?? null;
+}
+
+/** The numbers a text states with the word after them (digits and EN/NL number words), for checking claims. */
+export function numbersIn(text: string): Array<{ value: number; at: number; end: number }> {
+  const out: Array<{ value: number; at: number; end: number }> = [];
+  for (const match of text.matchAll(new RegExp(`\\b${NUMBER}\\b`, "g"))) {
+    const value = numberValue(match[1]!);
+    if (value !== null)
+      out.push({ value, at: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
+  }
+  return out;
+}
+
 // ---- The advice ----------------------------------------------------------------------------------------------
 
 /** At most this many wines are counted in one advice (a menu has at most eight courses). */

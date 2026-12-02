@@ -2047,6 +2047,7 @@ describe("Sommelier V1+ monitoring: one line of codes per answer while a part is
         "quantity",
         "menuCourses",
         "fallback",
+        "stock",
         "cards",
         "ms",
       ].sort(),
