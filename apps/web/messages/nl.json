@@ -656,7 +656,9 @@
       "outOfRange": "Ik reken voor 1 tot 500 personen; {people} valt daarbuiten, dus ik geef geen aantal nodig.",
       "missing": "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
       "notOfKind": "{names} is niet dat soort wijn. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
-      "orWholeCellar": "Bedoel je {names}, of je hele kelder?"
+      "orWholeCellar": "Bedoel je {names}, of je hele kelder?",
+      "sizesUnknown": "Formaten: {sizes}; in totaal {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
+      "reservedSizes": " Gereserveerd: {sizes}."
     }
   },
   "profile": {

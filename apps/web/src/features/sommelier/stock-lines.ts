@@ -35,25 +35,38 @@ export function stockLines(
         free: w.free,
       }),
     );
-    if (w.formats.some((f) => f.ml !== 750))
+    if (w.formats.some((f) => f.ml !== 750)) {
+      const sizesOf = (formats: ReadonlyArray<{ ml: number; count: number }>) =>
+        formats
+          .map((f) =>
+            f.ml === 1500
+              ? t("stock.size.magnum", { count: f.count })
+              : f.ml === 375
+                ? t("stock.size.half", { count: f.count })
+                : f.ml === 750
+                  ? t("stock.size.standard", { count: f.count })
+                  : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
+          )
+          .join(", ");
+      // Three half bottles are 1.5 bottles of 75 cl, not 1.
+      const standard = w.standardExact ?? w.standard;
+      const least = w.standardFreeExact ?? w.standardFree;
       lines.push(
-        t("stock.sizes", {
-          sizes: w.formats
-            .map((f) =>
-              f.ml === 1500
-                ? t("stock.size.magnum", { count: f.count })
-                : f.ml === 375
-                  ? t("stock.size.half", { count: f.count })
-                  : f.ml === 750
-                    ? t("stock.size.standard", { count: f.count })
-                    : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
-            )
-            .join(", "),
-          // Three half bottles are 1.5 bottles of 75 cl, not 1.
-          standard: w.standardExact ?? w.standard,
-          standardFree: w.standardFreeExact ?? w.standardFree,
-        }),
+        w.standardFreeMax !== undefined
+          ? // Which size is reserved is not recorded: the range, and the cautious number counted with.
+            t("stock.sizesUnknown", {
+              sizes: sizesOf(w.formats),
+              standard,
+              reserved: w.reserved,
+              least,
+              most: w.standardFreeMax,
+            })
+          : t("stock.sizes", { sizes: sizesOf(w.formats), standard, standardFree: least }) +
+              (w.reservedFormats
+                ? t("stock.reservedSizes", { sizes: sizesOf(w.reservedFormats) })
+                : ""),
       );
+    }
   } else {
     const names = stock.candidates.flatMap((id) => name(id) ?? []);
     const last = names.pop();

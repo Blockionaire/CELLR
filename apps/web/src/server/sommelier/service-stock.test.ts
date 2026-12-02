@@ -1,4 +1,8 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
+import en from "../../../messages/en.json";
+import nl from "../../../messages/nl.json";
+import { stockLines } from "@/features/sommelier/stock-lines";
 import {
   parseSommelierParts,
   type AskSommelier,
@@ -111,6 +115,7 @@ async function ask(
     refs?: string[];
     kept?: { cards: string[]; asked: boolean } | null;
     locale?: string;
+    cellar?: CellarItem[];
   } = {},
 ): Promise<Run> {
   const asked: GenerateObjectRequest<unknown>[] = [];
@@ -136,7 +141,10 @@ async function ask(
     },
   };
   const service = createSommelierService({
-    cellar: async () => ({ items: CELLAR, bottleCount: CELLAR.reduce((s, i) => s + i.count, 0) }),
+    cellar: async () => {
+      const items = options.cellar ?? CELLAR;
+      return { items, bottleCount: items.reduce((s, i) => s + i.count, 0) };
+    },
     storage: async () => {
       reads.storage++;
       return [];
@@ -196,6 +204,8 @@ describe("the reported scenario: a conversation about one wine, then how many fo
         standardFree: 2,
         standardExact: 4,
         standardFreeExact: 2,
+        // Which size the reserved bottle is was not recorded here: 2 to 3 free, counted with 2.
+        standardFreeMax: 3,
       },
       candidates: [],
       need: {
@@ -221,12 +231,16 @@ describe("the reported scenario: a conversation about one wine, then how many fo
     expect(user).toContain(
       "Needed for 6 people at a dinner: 3 standard 75 cl bottles, assuming about 3 glasses each",
     );
+    expect(user).toContain(
+      "between 2 and 3 standard bottles are free to open; the app counts cautiously with 2",
+    );
     expect(user).toContain("2 free to open against 3 needed: 1 short");
     expect(user).not.toContain("In the cellar: 13 bottles");
     expect(user).not.toMatch(/different wines/);
-    // "ruim genoeg" stays (no number); the sentence "Je hebt er 3, …" states the app's own numbers. Only the
-    // model's verdict is not checked, the numbers are: nothing is the whole cellar's.
-    expect(answer.text).not.toContain("13");
+    // The model's "ruim genoeg" contradicts the app's verdict (1 short): that sentence is left out; its correct
+    // sentence about the need stays.
+    expect(answer.text).toBe("Voor 6 personen heb je ongeveer 3 flessen nodig.");
+    expect(answer.text).not.toContain("ruim genoeg");
     // No whole-cellar facts, no separate guest count, no verdict or buying advice.
     expect(answer.facts).toBeUndefined();
     expect(answer.quantity).toBeUndefined();
@@ -1045,5 +1059,101 @@ describe("eighth review of #181: the invariant over a generated matrix, through 
     });
     expect(kind.answer.stock).toMatchObject({ wine: null, need: { guests: 6 } });
     expect(kind.asked).toHaveLength(0);
+  });
+});
+
+describe("owner's NO-GO: the conclusion is the app's, in what the person sees", () => {
+  const t = {
+    nl: createTranslator({ locale: "nl", messages: nl, namespace: "sommelier" }),
+    en: createTranslator({ locale: "en", messages: en, namespace: "sommelier" }),
+  };
+  /** What the screen shows: the answer's words, then the app's count under them. */
+  const shown = (answer: SommelierAnswer, lang: "nl" | "en") =>
+    [
+      answer.text ?? "",
+      ...(answer.stock ? stockLines(answer.stock, answer.bottles, t[lang] as never) : []),
+    ].join("\n");
+  const one = (count: number) =>
+    wine(90, { producer: "Antinori", wineName: "Tignanello", count, reserved: null });
+  const cases = [
+    {
+      verdict: "short",
+      item: TIGNANELLO,
+      cellar: CELLAR,
+      wrong: [
+        "Dat is ruim genoeg.",
+        "You have plenty.",
+        "Je komt niet tekort.",
+        "You won't run out.",
+      ],
+      right: ["Je komt een fles tekort.", "Not enough, I'm afraid."],
+    },
+    {
+      verdict: "exact",
+      item: one(3),
+      cellar: [one(3), ...CELLAR.slice(1)],
+      wrong: ["Je komt tekort.", "More than enough.", "Ruim genoeg, je houdt er over."],
+      right: ["Precies genoeg.", "Exactly enough."],
+    },
+    {
+      verdict: "more",
+      item: one(5),
+      cellar: [one(5), ...CELLAR.slice(1)],
+      wrong: ["Te weinig.", "Not enough.", "Precies genoeg, niet meer.", "Just enough."],
+      right: ["Ruim genoeg.", "More than enough."],
+    },
+  ] as const;
+
+  for (const c of cases)
+    it(`verdict ${c.verdict}: a contradicting conclusion (NL, EN) is removed, a consistent one stays`, async () => {
+      const kept = { cards: [c.item.vintageId], asked: false };
+      const messages = (text: string): AskSommelier => ({
+        messages: [
+          { role: "user", text: "Vertel me over de Tignanello." },
+          { role: "assistant", text: "De Tignanello 2018." },
+          { role: "user", text },
+        ],
+      });
+      for (const said of c.wrong) {
+        const run = await ask(messages(REPORTED), {
+          kept,
+          cellar: [...c.cellar],
+          model: `Voor 6 personen heb je ongeveer 3 flessen nodig. ${said}`,
+        });
+        expect(run.answer.stock?.enough?.verdict, said).toBe(c.verdict);
+        expect(run.answer.text, said).toBe("Voor 6 personen heb je ongeveer 3 flessen nodig.");
+        expect(shown(run.answer, "nl"), said).not.toContain(said);
+      }
+      for (const said of c.right) {
+        const run = await ask(messages(REPORTED), { kept, cellar: [...c.cellar], model: said });
+        expect(run.answer.text, said).toBe(said);
+      }
+    });
+
+  it("the reported scenario with 'ruim genoeg' or 'you have plenty': only the app's '1 fles te weinig …' is seen", async () => {
+    for (const said of [
+      "Ruim genoeg: je hebt er genoeg voor 6 personen.",
+      "You have plenty for 6 people.",
+    ]) {
+      const run = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello, model: said });
+      const seen = shown(run.answer, "nl");
+      expect(seen, said).toContain("1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.");
+      expect(seen.toLowerCase(), said).not.toContain("ruim genoeg");
+      expect(seen.toLowerCase(), said).not.toContain("plenty");
+      expect(run.answer.stock?.words, said).toBe("replaced");
+    }
+  });
+
+  it("serving and pairing sentences that say 'genoeg' are not touched", async () => {
+    for (const said of [
+      "Twee uur decanteren is genoeg.",
+      "Hij is koud genoeg.",
+      "Er zit genoeg zuur in voor de vis.",
+      "It has enough acidity for the lamb.",
+      "An hour of air is enough.",
+    ]) {
+      const run = await ask({ messages: ABOUT_TIGNANELLO }, { kept: keptTignanello, model: said });
+      expect(run.answer.text, said).toBe(said);
+    }
   });
 });

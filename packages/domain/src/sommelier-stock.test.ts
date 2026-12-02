@@ -5,6 +5,7 @@ import { matrixQuestions } from "./sommelier-stock.fixtures";
 import type { ChatMessage, SommelierAnswer } from "./sommelier";
 import { isStoredAnswer, shownInConversation } from "./sommelier-conversation";
 import {
+  verdictSaid,
   doesNotChoose,
   peopleOutOfRange,
   pourNeed,
@@ -1001,5 +1002,83 @@ describe("eighth review of #181: the three leaks are stock questions", () => {
     expect(readStockQuestion("Heb ik genoeg visconti voor 6 personen?", [visconti])).toMatchObject({
       need: true,
     });
+  });
+});
+
+describe("owner's NO-GO: qualitative conclusions", () => {
+  const n = (t: string) => verdictSaid(t.toLowerCase().replace(/[^a-z0-9 ]+/g, " "));
+  it.each([
+    ["Je komt 1 fles tekort.", "short"],
+    ["Dat is niet genoeg.", "short"],
+    ["Te weinig voor zes.", "short"],
+    ["You'll run out.", "short"],
+    ["Too few bottles.", "short"],
+    ["You are one bottle short.", "short"],
+    ["Precies genoeg.", "exact"],
+    ["Net genoeg voor zes.", "exact"],
+    ["Just enough.", "exact"],
+    ["Ruim genoeg.", "plenty"],
+    ["Ruim voldoende.", "plenty"],
+    ["Meer dan genoeg.", "plenty"],
+    ["You have plenty.", "plenty"],
+    ["More than enough.", "plenty"],
+    ["Je houdt er een over.", "plenty"],
+    ["Dat is genoeg.", "enough"],
+    ["Je komt niet tekort.", "enough"],
+    ["You won't run out.", "enough"],
+    ["Waarschijnlijk genoeg.", "enough"],
+  ])("%s → %s", (text, verdict) => {
+    expect(n(text)).toBe(verdict);
+  });
+
+  it.each([
+    "Twee uur decanteren is genoeg.",
+    "Hij is koud genoeg.",
+    "Er zit genoeg zuur in voor de vis.",
+    "It has enough acidity for the lamb.",
+    "An hour of air is enough.",
+    "Lang genoeg op dronk.",
+    "Serveer hem op 16 graden; dat is genoeg.",
+  ])("about serving or pairing, no conclusion: %s", (text) => {
+    expect(n(text)).toBeNull();
+  });
+});
+
+describe("owner's NO-GO: which size is reserved", () => {
+  const magnumAndTwo = (formats?: Array<{ ml: number; count: number }>) =>
+    wine(70, {
+      count: 3,
+      formats: [
+        { ml: 1500, count: 1 },
+        { ml: 750, count: 2 },
+      ],
+      reserved: { count: 1, title: "x", on: null, ...(formats ? { formats } : {}) },
+    });
+  it("recorded: exactly what is free (the magnum kept: 2; a 75 cl kept: 3)", () => {
+    expect(wineStock(magnumAndTwo([{ ml: 1500, count: 1 }]))).toMatchObject({
+      standardFreeExact: 2,
+      reservedFormats: [{ ml: 1500, count: 1 }],
+    });
+    const kept75 = wineStock(magnumAndTwo([{ ml: 750, count: 1 }]));
+    expect(kept75).toMatchObject({
+      standardFreeExact: 3,
+      reservedFormats: [{ ml: 750, count: 1 }],
+    });
+    expect(kept75.standardFreeMax).toBeUndefined();
+  });
+
+  it("not recorded: a range, counted cautiously with the least, and said so to the model", () => {
+    const stock = wineStock(magnumAndTwo());
+    expect(stock).toMatchObject({ standardFreeExact: 2, standardFreeMax: 3 });
+    const advice = stockAdvice(
+      { kind: "wine", item: magnumAndTwo(), from: "conversation" },
+      pourNeed([person(REPORTED)]),
+    );
+    expect(advice.enough).toEqual({ verdict: "short", short: 1, spare: 0 });
+    expect(stockFactsText(advice, magnumAndTwo(), null, "conversation")).toContain(
+      "is not recorded: between 2 and 3 standard bottles are free to open; the app counts cautiously with 2",
+    );
+    // A recorded size that does not add up is not used.
+    expect(wineStock(magnumAndTwo([{ ml: 375, count: 1 }])).standardFreeMax).toBe(3);
   });
 });

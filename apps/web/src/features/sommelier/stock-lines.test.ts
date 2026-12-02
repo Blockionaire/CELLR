@@ -57,13 +57,13 @@ describe("one wine's bottles, said by the app", () => {
     const bottles = [toSommelierBottle(tignanello)];
     expect(stockLines(stock, bottles, t.nl as never)).toEqual([
       "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
-      "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl, waarvan 2 vrij om te openen.",
+      "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl. 1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
       "Voor 6 personen aan tafel: 3 flessen van 75 cl (uitgaande van ongeveer 3 glazen per persoon, 6 glazen per fles van 75 cl).",
       "1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.",
     ]);
     expect(stockLines(stock, bottles, t.en as never)).toEqual([
       "Antinori Tignanello 2018: 3 bottles in your cellar, 1 reserved, 2 free to open.",
-      "Sizes: 1 magnum (150 cl), 2 × 75 cl; 4 bottles of 75 cl in all, 2 of them free to open.",
+      "Sizes: 1 magnum (150 cl), 2 × 75 cl; 4 bottles of 75 cl in all. 1 reserved (size not recorded): 2 to 3 bottles of 75 cl free to open; I count cautiously with 2.",
       "For 6 people at dinner: 3 bottles of 75 cl (assuming about 3 glasses each, 6 glasses per 75 cl bottle).",
       "1 bottle short: 2 free to open against 3 needed.",
     ]);
@@ -197,5 +197,21 @@ describe("the hint the screen sends back", () => {
     expect(shownCards([{ role: "user", text: "a" }, answer(["v1"]), ...filler.slice(2)])).toEqual([
       "v1",
     ]);
+  });
+});
+
+describe("owner's NO-GO: a recorded reserved size is said exactly", () => {
+  it("the magnum kept: 2 free, and which one is reserved", () => {
+    const item0 = item(60, {
+      formats: [
+        { ml: 1500, count: 1 },
+        { ml: 750, count: 2 },
+      ],
+      reserved: { count: 1, title: "x", on: null, formats: [{ ml: 1500, count: 1 }] },
+    });
+    const stock = stockAdvice({ kind: "wine", item: item0, from: "conversation" }, six);
+    expect(stockLines(stock, [toSommelierBottle(item0)], t.nl as never)[1]).toBe(
+      "Formaten: 1 magnum (150 cl), 2 × 75 cl; in totaal 4 flessen van 75 cl, waarvan 2 vrij om te openen. Gereserveerd: 1 magnum (150 cl).",
+    );
   });
 });

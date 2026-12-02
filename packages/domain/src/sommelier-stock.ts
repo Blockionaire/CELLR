@@ -493,6 +493,14 @@ export interface WineStock {
    */
   standardExact?: number | undefined;
   standardFreeExact?: number | undefined;
+  /** The sizes of the reserved bottles, when the cellar records them and the sizes differ: what is free is exact. */
+  reservedFormats?: Array<{ ml: number; count: number }> | undefined;
+  /**
+   * When the cellar does not record which sizes are reserved: the most that may be free (reserved bottles taken
+   * from the smallest). `standardFreeExact` is then the least (taken from the largest), and the advice counts with
+   * it, saying so.
+   */
+  standardFreeMax?: number | undefined;
 }
 
 export interface PourNeed {
@@ -559,16 +567,49 @@ export function wineStock(item: CellarItem): WineStock {
   const formats = [...sizes.entries()]
     .map(([ml, count]) => ({ ml, count }))
     .sort((a, b) => b.ml - a.ml);
-  return {
+  const all = standardExact(formats, 0);
+  const base = {
     vintageId: item.vintageId,
     bottles,
     reserved,
     free: bottles - reserved,
     formats,
     standard: standardBottlesFree(bottles, 0, item.formats),
-    standardFree: standardBottlesFree(bottles, reserved, item.formats),
-    standardExact: standardExact(formats, 0),
-    standardFreeExact: standardExact(formats, reserved),
+    standardExact: all,
+  };
+  // Which sizes are reserved, when the cellar records it (each reservation is of one bottle, and each bottle has its
+  // size): exactly what is free. Checked against the sizes there are; anything that does not add up is not used.
+  const kept = (item.reserved?.formats ?? []).map((f) => ({
+    ml: Math.round(f.ml),
+    count: whole(f.count),
+  }));
+  const keptKnown =
+    reserved > 0 &&
+    kept.reduce((s, f) => s + f.count, 0) === reserved &&
+    kept.every((f) => (sizes.get(f.ml) ?? 0) >= f.count);
+  if (reserved === 0 || formats.length === 1 || keptKnown) {
+    const keptMl = keptKnown
+      ? kept.reduce((s, f) => s + f.ml * f.count, 0)
+      : reserved * (formats[0]?.ml ?? STANDARD_BOTTLE_ML);
+    const freeExact = two(all - keptMl / STANDARD_BOTTLE_ML);
+    return {
+      ...base,
+      standardFree: Math.floor(freeExact + 1e-9),
+      standardFreeExact: freeExact,
+      ...(keptKnown && formats.length > 1
+        ? { reservedFormats: kept.filter((f) => f.count > 0) }
+        : {}),
+    };
+  }
+  // Not recorded which sizes are reserved: from the largest (the least that may be free, what is counted with) to the
+  // smallest (the most). Said as such, never as one exact number.
+  const least = standardExact(formats, reserved);
+  const most = standardExact([...formats].reverse(), reserved);
+  return {
+    ...base,
+    standardFree: Math.floor(least + 1e-9),
+    standardFreeExact: least,
+    ...(most !== least ? { standardFreeMax: most } : {}),
   };
 }
 
@@ -665,6 +706,11 @@ export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
       standardFree: count,
       standardExact: amount.optional(),
       standardFreeExact: amount.optional(),
+      reservedFormats: z
+        .array(z.object({ ml: z.number().int().min(1).max(30_000), count }))
+        .max(12)
+        .optional(),
+      standardFreeMax: amount.optional(),
     })
     .nullable(),
   candidates: z.array(z.string().min(1).max(64)).max(STOCK_CANDIDATES_MAX),
@@ -732,7 +778,9 @@ export function stockFactsText(
     "Cellar facts (counted from the database just now, for the one wine this question is about; these are the only numbers to state):",
     `- The wine: ${ref ?? "(not in the list)"} | ${label(item.producer)} — ${label(item.wineName)} | ${item.year ?? "NV"} | ${item.type}${from === "conversation" ? " (the person did not name it: it is the wine of the conversation, the one shown last)" : ""}.`,
     `- In the cellar: ${w.bottles} ${w.bottles === 1 ? "bottle" : "bottles"} of this wine and vintage; ${w.reserved} reserved for an occasion; ${w.free} free to open.`,
-    `- Sizes: ${formatsText(w.formats) || "none"}; in standard 75 cl bottles: ${all} in all, ${free} free to open.`,
+    w.standardFreeMax !== undefined
+      ? `- Sizes: ${formatsText(w.formats) || "none"}; in standard 75 cl bottles: ${all} in all. Which size the ${w.reserved} reserved ${w.reserved === 1 ? "bottle is" : "bottles are"} is not recorded: between ${free} and ${w.standardFreeMax} standard bottles are free to open; the app counts cautiously with ${free}. Say this assumption.`
+      : `- Sizes: ${formatsText(w.formats) || "none"}; in standard 75 cl bottles: ${all} in all, ${free} free to open${w.reservedFormats ? ` (reserved: ${formatsText(w.reservedFormats)})` : ""}.`,
   ];
   const n = advice.need;
   if (n)
@@ -781,11 +829,46 @@ const NEED_WORD = /^(?:need|needs|needed|require|required)$/;
 /** A sentence that speaks of 75 cl bottles' worth, or weighs what is free against the need. */
 const EQUIVALENT_WORDS =
   /\b(?:75 cl|75cl|standaardflessen|standaardfles|standard|equivalent|equivalents|omgerekend|worth|nodig|need|needed|tegenover|against|vs)\b/;
-/** "Niet tekort", "not short": enough. Then: saying it is not enough; and saying it is. */
-const NOT_SHORT = /\b(?:niet|not|geen|no|never|nooit|nothing) (?:\w+ ){0,2}?(?:tekort|short)\b/g;
-const NOT_ENOUGH =
-  /\b(?:niet genoeg|not enough|te weinig|tekort|short|onvoldoende|niet voldoende|isn t enough|isnt enough)\b/;
-const ENOUGH_SAID = /\b(?:genoeg|enough|voldoende|plenty|sufficient)\b/;
+/** "Genoeg" / "enough" about something else: time, air, acidity, glasses …, or an adjective ("koud genoeg"). */
+const OTHER_ENOUGH =
+  /\b(?:genoeg|voldoende|enough|sufficient|plenty of) (?:tijd|time|lucht|air|zuur|zuren|zuurgraad|acidity|acid|tannine|tannines|tannins|body|structuur|structure|fruit|kracht|power|frisheid|freshness|ruimte|room|koeling|kou|ijs|ice|glazen|glasses|smaak|flavou?r|diepte|depth|concentratie|concentration|alcohol|zoet|sweetness|rijping|ageing|aging|potentieel|potential)\b|\b(?:oud|koud|warm|rijp|lang|klaar|goed|krachtig|fris|zacht|droog|zoet|old|cold|warm|ripe|long|ready|good|mature|chilled|aged|fresh|soft|dry|sweet|bold|strong) (?:genoeg|enough)\b/g;
+/** Words that make a sentence about serving or pairing, not about how many bottles there are. */
+const SERVING_TOPIC =
+  /\b(?:decant\w*|decanteer\w*|karaf|carafe|lucht|air|temperatuur|temperature|graden|degrees|koel\w*|chill\w*|fridge|koelkast|uur|uren|hours?|minuten|minutes?|tijd|time|past|pairs?|pairing|smaak|taste|zuur|acid\w*|tannin\w*|tannine\w*|rijp|ripe|klaar|ready|bewaren|dronk)\b/;
+/** Words that make it about the bottles: then a conclusion in it is checked. */
+const QUANTITY_TOPIC =
+  /\b(?:fles|flessen|bottle|bottles|magnum|magnums|personen|people|gasten|guests|nodig|need|needed|tekort|short|vrij|free|over|left|spare|opraken|run out)\b/;
+/** Not short, not running out: enough. */
+const NOT_SHORT =
+  /\b(?:niet|not|geen|no|never|nooit|nothing|won t|wont|will not|zal niet|zult niet|zul je niet) (?:\w+ ){0,3}?(?:tekort|te kort|short|run out|opraken|op raken)\b/g;
+const SAYS_SHORT =
+  /\b(?:niet genoeg|niet voldoende|onvoldoende|te weinig|tekort|te kort|not enough|isn t enough|isnt enough|too few|too little|insufficient|run out|runs out|running out|opraken|raakt op|raken op)\b|\b(?:be|are|is|re|come up|comes up|fall|falls|you re|you are|we are|we re|bottles?) (?:\w+ ){0,2}?short\b|\bshort (?:by|of)\b|\b\d+ (?:\w+ )?short\b/g;
+const SAYS_EXACT =
+  /\b(?:precies genoeg|net genoeg|precies voldoende|net voldoende|exact genoeg|exactly enough|just enough|precisely enough|net aan|precies goed)\b/;
+const SAYS_PLENTY =
+  /\b(?:ruim genoeg|ruim voldoende|meer dan genoeg|meer dan voldoende|more than enough|plenty|ample|to spare|left over|overhoud\w*|(?:houdt|hou|houd|blijft|blijven) (?:\w+ ){0,3}over)\b/;
+const SAYS_ENOUGH = /\b(?:genoeg|voldoende|enough|sufficient)\b/;
+
+/**
+ * The conclusion a sentence draws about the bottles, if any: short, exactly enough, plenty, or (just) enough. Negation
+ * is read ("niet tekort", "you won't run out" are enough; "niet genoeg" is short); a hedge ("waarschijnlijk genoeg",
+ * "probably plenty") is still the claim. Null for a sentence about something else ("lang genoeg decanteren", "genoeg
+ * zuur", "twee uur is genoeg") or that draws none.
+ */
+export function verdictSaid(normalized: string): "short" | "exact" | "plenty" | "enough" | null {
+  let said = ` ${normalized.replace(OTHER_ENOUGH, " ")} `;
+  if (SERVING_TOPIC.test(said) && !QUANTITY_TOPIC.test(said)) return null;
+  const notShort = new RegExp(NOT_SHORT.source).test(said);
+  said = said.replace(NOT_SHORT, " ");
+  const short = new RegExp(SAYS_SHORT.source).test(said);
+  said = said.replace(SAYS_SHORT, " ");
+  if (short) return "short";
+  if (SAYS_EXACT.test(said)) return "exact";
+  if (SAYS_PLENTY.test(said)) return "plenty";
+  if (notShort || SAYS_ENOUGH.test(said)) return "enough";
+  return null;
+}
+
 /** A token that is a number on its own ("6", "zes", "six"), or null. */
 const numberToken = (token: string | undefined) => {
   if (!token) return null;
@@ -825,7 +908,10 @@ export function reconcileStockClaims(
             w.reserved,
             ...freeCounts,
             ...(equivalents ? exact(w.standardExact, w.standard) : []),
+            // The most that may be free when the reserved size is not recorded ("2 tot 3").
+            ...(equivalents && w.standardFreeMax !== undefined ? [w.standardFreeMax] : []),
             ...w.formats.map((f) => f.count),
+            ...(w.reservedFormats ?? []).map((f) => f.count),
             ...(n ? [n.bottles] : []),
             ...(e ? [e.short, e.spare] : []),
           ]
@@ -965,15 +1051,19 @@ export function reconcileStockClaims(
         break;
       }
     });
-    // "Ruim genoeg" when the app counts it short, "te weinig" when it is enough: the verdict is the app's. "Niet
-    // tekort" / "not short" says it is enough.
+    // The conclusion is the app's: "ruim genoeg" when it counts short, "te weinig" when it is enough, "precies
+    // genoeg" when there is plenty, "ruim genoeg" when it is exactly enough. A sentence about serving or pairing that
+    // only happens to say "genoeg" ("twee uur decanteren is genoeg") is not a conclusion about the bottles.
     if (e && !sentence.trim().endsWith("?")) {
-      const notShort = new RegExp(NOT_SHORT.source).test(said);
-      const rest = said.replace(NOT_SHORT, " ");
-      const negative = NOT_ENOUGH.test(rest);
-      const positive =
-        notShort || ENOUGH_SAID.test(rest.replace(new RegExp(NOT_ENOUGH.source, "g"), " "));
-      if (e.verdict === "short" ? positive && !negative : negative) wrong = true;
+      const said1 = verdictSaid(said);
+      const contradicts =
+        said1 !== null &&
+        (e.verdict === "short"
+          ? said1 !== "short"
+          : e.verdict === "exact"
+            ? said1 === "short" || said1 === "plenty"
+            : said1 === "short" || (said1 === "exact" && e.spare >= 1));
+      if (contradicts) wrong = true;
     }
     if (!wrong) kept.push(sentence.trim());
   }
