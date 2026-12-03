@@ -430,8 +430,8 @@ export function ScanScreen({
     // Said once per batch: coming back to this screen from the list reports nothing again.
     if (completed.current) return;
     completed.current = true;
-    const o = overview(bulk.queue.items);
-    const sum = totals(bulk.queue.items);
+    const o = overview(bulkNow.current.queue.items);
+    const sum = totals(bulkNow.current.queue.items);
     track("bulk_scan_completed", {
       photos: o.total,
       wines: sum.wines,
@@ -455,9 +455,9 @@ export function ScanScreen({
 
   /** Where to after a photo of the batch is settled: the next one that needs the person, the list, or the end. */
   function onward(afterId: string) {
-    const item = bulk.queue.nextToReview(afterId);
+    const item = bulkNow.current.queue.nextToReview(afterId);
     if (item) return open(item);
-    if (overview(bulk.queue.items).finished) return complete();
+    if (overview(bulkNow.current.queue.items).finished) return complete();
     setStage({ name: "batch" });
   }
 
@@ -604,7 +604,7 @@ export function ScanScreen({
     if (!bulkNow.current.queue.finish(itemId, outcome, added)) return;
     // The last photo of a batch goes straight to the batch's last screen, which says what was added: a toast there
     // would cover its buttons for a few seconds.
-    const last = !bulk.queue.nextToReview(itemId) && overview(bulk.queue.items).finished;
+    const last = !bulkNow.current.queue.nextToReview(itemId) && overview(bulkNow.current.queue.items).finished;
     if (!said && !last) toast.show(outcome);
     navigator.vibrate?.(14);
     onward(itemId);

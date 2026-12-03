@@ -411,7 +411,8 @@ export function ScanReview({
         </div>
       </div>
 
-      {pick?.kind !== "wine" && invite}
+      {/* (also while searching for another wine: photos already kept must stay in sight and removable) */}
+      {(pick?.kind !== "wine" || searching) && invite}
 
       <section
         ref={wineSection}

@@ -130,6 +130,16 @@ export function ScanPhotoInvite({
     }
   }, [visible, kept.length, onStep]);
 
+  // After keeping, the button that opened the sheet may be gone ("Add photos" became "Change photos"): focus goes to
+  // what took its place rather than to the top of the page.
+  const section = useRef<HTMLElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || sheet) return;
+    refocus.current = false;
+    section.current?.querySelector<HTMLButtonElement>("[data-refocus]")?.focus();
+  }, [sheet, has]);
+
   if (!visible && !sheet) return null;
 
   const choose = () => {
@@ -149,6 +159,7 @@ export function ScanPhotoInvite({
         onKeep(photos);
         onStep("kept", photos.length);
         setSheet(false);
+        refocus.current = true;
       }}
     />
   );
@@ -159,125 +170,139 @@ export function ScanPhotoInvite({
     "data-state": has ? "kept" : "ask",
   } as const;
 
+  // One element in every state, with the sheet always its second child: keeping photos must not unmount the open
+  // sheet (it has to close properly) and focus must have somewhere to return to.
+  //
   // Not answered yet: one compact block for both variants, small enough to sit on the review's first screen above the
   // "Add" bar. The drawing says what is asked (the whole bottle in the frame), the line what it becomes; everything
   // else (the three places, the framing guide, the checks) is in the sheet.
-  if (!has)
-    return (
-      <motion.section
-        {...common}
-        // arrives once, quietly; under reduced motion the app-wide MotionConfig leaves only the fade
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={spring.glide}
-        className="flex items-stretch gap-3 rounded-card bg-raised/60 p-1.5 ring-1 ring-hairline"
-      >
-        <span
-          aria-hidden="true"
-          className="grid w-12 shrink-0 place-items-center rounded-[16px] bg-hero"
-        >
-          <FramedBottle className="h-14" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-start gap-1">
-            <h3
-              id={heading}
-              className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-small font-medium text-ink text-pretty"
-            >
-              {t(variant === "compact" ? "compactTitle" : "title")}
-              {wine !== "new" && view.reward !== null && <RewardPill points={view.reward} />}
-            </h3>
-            <button
-              type="button"
-              aria-label={t(variant === "compact" ? "compactDismiss" : "later")}
-              onClick={skip}
-              className="grid size-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-150 hover:text-ink"
-            >
-              <CloseIcon className="size-4" />
-            </button>
-          </div>
-          <div className="flex items-center gap-2 pb-0.5 pr-1.5">
-            <p className="min-w-0 flex-1 text-caption text-ink-2 text-pretty">{t("pitch")}</p>
-            <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={choose}>
-              {t("compactAdd")}
-            </Button>
-          </div>
-        </div>
-        {keepSheet}
-      </motion.section>
-    );
-
-  if (variant === "compact")
-    return (
-      <section
-        {...common}
-        className="flex items-center gap-2 rounded-card bg-raised/60 py-1 pl-3 pr-1 ring-1 ring-hairline"
-      >
-        <span aria-hidden="true" className="grid h-9 w-5 shrink-0 place-items-center">
-          <BottleOutline className="h-9 text-accent-fg" />
-        </span>
-        <h3
-          id={heading}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-ink text-pretty"
-        >
-          {t("compactKept", { count: kept.length })}
-        </h3>
-        <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={choose}>
-          {t("compactChange")}
-        </Button>
-        <button
-          type="button"
-          aria-label={t("compactRemove")}
-          onClick={skip}
-          className="grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition-colors duration-150 hover:text-ink"
-        >
-          <CloseIcon className="size-4" />
-        </button>
-        {keepSheet}
-      </section>
-    );
-
   return (
     <motion.section
+      ref={section}
       {...common}
+      // arrives once, quietly; under reduced motion the app-wide MotionConfig leaves only the fade
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={spring.glide}
-      className="flex flex-col gap-3 rounded-card bg-raised/60 p-4 ring-1 ring-hairline"
+      className={
+        !has
+          ? "flex items-stretch gap-3 rounded-card bg-raised/60 p-1.5 ring-1 ring-hairline"
+          : variant === "compact"
+            ? "flex items-center gap-2 rounded-card bg-raised/60 py-1 pl-3 pr-1 ring-1 ring-hairline"
+            : "flex flex-col gap-3 rounded-card bg-raised/60 p-4 ring-1 ring-hairline"
+      }
     >
-      <div>
-        <h3 id={heading} className="font-display text-title text-ink text-balance">
-          {t("title")}
-        </h3>
-        <p className="mt-1 text-small text-ink-2 text-pretty">
-          {t("keptBody", { count: kept.length })}
-        </p>
-      </div>
-      <ul className="grid grid-cols-3 gap-2" data-testid="scan-photo-kept">
-        {inRoleOrder(kept).map((p) => {
-          const slot = tp(SLOT_LABEL[p.role]);
-          return (
-            <li key={p.url} data-slot={p.role}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, not sent yet */}
-              <img
-                src={p.url}
-                alt={t("previewAlt", { slot })}
-                className="aspect-[3/4] w-full rounded-[14px] bg-raised object-cover ring-1 ring-hairline"
-              />
-              <p aria-hidden="true" className="mt-1 text-center text-caption font-medium text-ink">
-                {slot}
+      <div className="contents">
+        {!has ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="grid w-12 shrink-0 place-items-center rounded-[16px] bg-hero"
+            >
+              <FramedBottle className="h-14" />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex items-start gap-1">
+                <h3
+                  id={heading}
+                  className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-small font-medium text-ink text-pretty"
+                >
+                  {t(variant === "compact" ? "compactTitle" : "title")}
+                  {wine !== "new" && view.reward !== null && <RewardPill points={view.reward} />}
+                </h3>
+                <button
+                  type="button"
+                  aria-label={t(variant === "compact" ? "compactDismiss" : "later")}
+                  onClick={skip}
+                  className="grid size-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-150 hover:text-ink"
+                >
+                  <CloseIcon className="size-4" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2 pb-0.5 pr-1.5">
+                <p className="min-w-0 flex-1 text-caption text-ink-2 text-pretty">{t("pitch")}</p>
+                <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={choose}>
+                  {t("compactAdd")}
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : variant === "compact" ? (
+          <>
+            <span aria-hidden="true" className="grid h-9 w-5 shrink-0 place-items-center">
+              <BottleOutline className="h-9 text-accent-fg" />
+            </span>
+            <h3
+              id={heading}
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-ink text-pretty"
+            >
+              {t("compactKept", { count: kept.length })}
+            </h3>
+            <Button
+              data-refocus=""
+              size="sm"
+              variant="secondary"
+              className="h-11 shrink-0"
+              onClick={choose}
+            >
+              {t("compactChange")}
+            </Button>
+            <button
+              type="button"
+              aria-label={t("compactRemove")}
+              onClick={skip}
+              className="grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition-colors duration-150 hover:text-ink"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </>
+        ) : (
+          <>
+            <div>
+              <h3 id={heading} className="font-display text-title text-ink text-balance">
+                {t("title")}
+              </h3>
+              <p className="mt-1 text-small text-ink-2 text-pretty">
+                {t("keptBody", { count: kept.length })}
               </p>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" className="h-11" onClick={choose}>
-          {t("change")}
-        </Button>
-        <Button size="sm" variant="ghost" className="h-11" onClick={skip}>
-          {t("removeAll")}
-        </Button>
+            </div>
+            <ul className="grid grid-cols-3 gap-2" data-testid="scan-photo-kept">
+              {inRoleOrder(kept).map((p) => {
+                const slot = tp(SLOT_LABEL[p.role]);
+                return (
+                  <li key={p.url} data-slot={p.role}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, not sent yet */}
+                    <img
+                      src={p.url}
+                      alt={t("previewAlt", { slot })}
+                      className="aspect-[3/4] w-full rounded-[14px] bg-raised object-cover ring-1 ring-hairline"
+                    />
+                    <p
+                      aria-hidden="true"
+                      className="mt-1 text-center text-caption font-medium text-ink"
+                    >
+                      {slot}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                data-refocus=""
+                size="sm"
+                variant="secondary"
+                className="h-11"
+                onClick={choose}
+              >
+                {t("change")}
+              </Button>
+              <Button size="sm" variant="ghost" className="h-11" onClick={skip}>
+                {t("removeAll")}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
       {keepSheet}
     </motion.section>

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { BottleGlyph } from "@/ui/bottle-glyph";
 import { cn } from "@/ui/cn";
 import type { PhotoRole } from "./photo-slots";
 
@@ -101,44 +100,6 @@ export function BottleGuide({ children, className }: { children: ReactNode; clas
     >
       <FramedBottle className="w-16" />
       <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  );
-}
-
-/**
- * What a bottle photo is for, at a glance: the framed bottle on the left becomes the bottle on the shelf of the
- * digital cellar, in full colour between the ones still waiting. Decoration: the text beside it says the same.
- */
-export function PhotoToCellar({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        "flex h-28 items-center justify-center gap-4 overflow-hidden rounded-[16px] bg-hero px-4",
-        className,
-      )}
-    >
-      <FramedBottle className="h-20" />
-      <svg
-        viewBox="0 0 40 12"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="w-8 shrink-0 text-hero-gold"
-      >
-        <path d="M1 6H38M33 1.5 38 6l-5 4.5" strokeDasharray="1 4" />
-        <path d="M33 1.5 38 6l-5 4.5" />
-      </svg>
-      <span className="relative flex h-20 items-end gap-2 border-b border-hero-gold/60 px-1">
-        <BottleOutline dashed className="h-16 text-hero-ink/45" />
-        {/* the bottle that arrives: once, and plainly there under reduced motion */}
-        <span className="h-[4.75rem] origin-bottom motion-safe:animate-[settle-in_760ms_var(--ease-spring)_both] motion-safe:[animation-delay:160ms]">
-          <BottleGlyph className="h-full w-auto" tint="red" />
-        </span>
-        <BottleOutline dashed className="h-16 text-hero-ink/45" />
-      </span>
     </div>
   );
 }
