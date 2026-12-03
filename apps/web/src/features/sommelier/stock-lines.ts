@@ -1,5 +1,10 @@
 import type { useTranslations } from "next-intl";
-import { formatVintage, type SommelierAnswer, type SommelierBottle } from "@cellr/domain";
+import {
+  formatVintage,
+  stockOutcome,
+  type SommelierAnswer,
+  type SommelierBottle,
+} from "@cellr/domain";
 
 /** The sommelier namespace's translator. */
 type SommelierT = ReturnType<typeof useTranslations<"sommelier">>;
@@ -14,11 +19,16 @@ export const stockWineName = (b: SommelierBottle) =>
  * One wine's bottles in lines, as the app counted them (sommelier-stock.ts): what the cellar holds of it (reserved,
  * free to open), its sizes when not all are 75 cl, what the people named need and on which assumption, and whether
  * it is enough. Without a clear wine: the question asked back, naming the candidates, and the need alone.
+ *
+ * `possibly` (the interactive drawing, switch `sommelier_interactive`): short by the cautious count while the most
+ * that may be free would do is said as "possibly short", the same choice the planner beside it words
+ * (`stockOutcome`, the one place it is made). Without it the lines are exactly what they always were.
  */
 export function stockLines(
   stock: Stock,
   bottles: readonly SommelierBottle[],
   t: SommelierT,
+  options: { possibly?: boolean } = {},
 ): string[] {
   const lines: string[] = [];
   const name = (vintageId: string) => {
@@ -108,7 +118,16 @@ export function stockLines(
   if (stock.peopleOutOfRange !== undefined)
     lines.push(t("stock.outOfRange", { people: stock.peopleOutOfRange }));
   const e = stock.enough;
-  if (w && n && e)
+  if (w && n && e && options.possibly && stockOutcome(w, n).outcome === "possiblyShort")
+    lines.push(
+      t("stock.possiblyShort", {
+        short: stockOutcome(w, n).short,
+        free: w.standardFreeExact ?? w.standardFree,
+        most: w.standardFreeMax ?? w.standardFree,
+        needed: n.bottles,
+      }),
+    );
+  else if (w && n && e)
     lines.push(
       t(`stock.${e.verdict}`, {
         short: e.short,

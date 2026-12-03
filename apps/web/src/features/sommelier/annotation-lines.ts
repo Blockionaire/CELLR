@@ -17,13 +17,18 @@ const SEP = " · ";
 const join = (parts: ReadonlyArray<string | null | false | undefined>) =>
   parts.filter((p): p is string => typeof p === "string" && p !== "").join(SEP);
 
+/** "Can be opened now, will still improve": the phase's advice sentence; null when the app calls it unknown. */
+export function drinkAdvice(d: BottleAnnotation["drink"], t: SommelierT): string | null {
+  if (d.advice === "unknown") return null;
+  return d.advice === "keep" && d.phase === "developing"
+    ? t("annotate.drink.improving")
+    : t(`annotate.drink.${d.advice}`);
+}
+
 /** "At its best now", and in full "At its best now · 2022–2031, an estimate for its style". */
 function drinkText(d: BottleAnnotation["drink"], full: boolean, t: SommelierT): string {
-  if (d.advice === "unknown") return full ? t("annotate.drink.unknown") : "";
-  const advice =
-    d.advice === "keep" && d.phase === "developing"
-      ? t("annotate.drink.improving")
-      : t(`annotate.drink.${d.advice}`);
+  const advice = drinkAdvice(d, t);
+  if (advice === null) return full ? t("annotate.drink.unknown") : "";
   const years =
     d.from !== null && d.until !== null
       ? t("annotate.window.range", { from: d.from, until: d.until })

@@ -737,6 +737,7 @@
         "stated": "{glasses, plural, one {# glas} other {# glazen}} per persoon, zoals je zei, {perBottle} glazen per fles van 75 cl"
       },
       "short": "{short, plural, one {# fles} other {# flessen}} te weinig: {free} vrij om te openen tegenover {needed} nodig.",
+      "possiblyShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig: {free} tot {most} vrij om te openen tegenover {needed} nodig.",
       "exact": "Precies genoeg: {free} vrij om te openen, {needed} nodig.",
       "more": "Ruim genoeg: {free} vrij om te openen, {needed} nodig ({spare} over).",
       "which": "{count, plural, =0 {Welke wijn bedoel je? Noem hem, dan tel ik de flessen.} other {Welke wijn bedoel je: {names}? Of noem een andere.}}",

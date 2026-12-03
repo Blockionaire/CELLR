@@ -590,8 +590,11 @@ export function SommelierChat({
 }
 
 /** The sentence of an answer that has no words of its own (see `basicSentence`). */
-const unworded = (a: SommelierAnswer, t: Parameters<typeof plainSentence>[1]) =>
-  a.source === "ai" ? checkSentence(a, t) : plainSentence(a, t);
+const unworded = (
+  a: SommelierAnswer,
+  t: Parameters<typeof plainSentence>[1],
+  stock: Parameters<typeof plainSentence>[2] = {},
+) => (a.source === "ai" ? checkSentence(a, t) : plainSentence(a, t, stock));
 /** What the question before an answer asked about its wines, for the cards' facts (see annotationEmphasis). */
 const emphasisOf = (turn: Turn | undefined) =>
   turn?.role === "user" ? annotationEmphasis(turn.text) : null;
@@ -802,7 +805,9 @@ export function Answer({
         <p className="whitespace-pre-wrap font-display text-title text-ink">
           <span className="sr-only">{t("sommelier")}: </span>
           {answer.check?.text === "replaced" || answer.text === null
-            ? unworded(answer, t)
+            ? // Drawn with the planner beside it: one wording for one verdict (what is sent on as the chat so far
+              // stays the plain sentence, `basicSentence`).
+              unworded(answer, t, { possibly: part !== null })
             : answer.text}
         </p>
         {note && (

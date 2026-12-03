@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Disclosure } from "./disclosure";
+import { Disclosure, disclosureTransition } from "./disclosure";
+import { spring } from "./motion";
 import { parseNumber, Range, sliderMaxFor, snapToStep } from "./range";
 
 /** The two primitives of the interactive answer, as the server draws them (the repo's way of testing markup). */
@@ -31,6 +32,19 @@ describe("Disclosure", () => {
     expect(/<div id="[^"]+"[^>]*>/.exec(open)![0]).not.toContain(' hidden=""');
     // The content is in the document either way: opening makes no request.
     expect(closed).toContain("Serve at 17 °C");
+  });
+
+  it("closed, nothing in the panel can be reached: it is inert as well as hidden", () => {
+    expect(/<div id="[^"]+"[^>]*>/.exec(closed)![0]).toContain(' inert=""');
+    expect(/<div id="[^"]+"[^>]*>/.exec(open)![0]).not.toContain("inert");
+  });
+
+  it("reduced motion: the same element as the server drew, moved without a duration", () => {
+    // One element whatever the browser prefers (the server cannot know): nothing to mismatch when it comes to life,
+    // and an opened panel is never left with the closed panel's height and opacity.
+    expect(disclosureTransition(true)).toEqual({ duration: 0 });
+    expect(disclosureTransition(false)).toBe(spring.glide);
+    expect(open).not.toMatch(/height:\s*0|opacity:\s*0/);
   });
 
   it("the button is the heading's content, and a link beside it is its sibling, never inside it", () => {
@@ -87,9 +101,12 @@ describe("Range", () => {
     const field = /<input type="text"[^>]*>/.exec(html)![0];
     expect(field).toContain('inputMode="numeric"');
     expect(field).toContain('value="6"');
-    // Every control carries the group's label as its name.
+    // The group and the slider carry the label; the number field has a name of its own.
     const label = /aria-labelledby="([^"]+)"/.exec(html)![1]!;
-    expect(html.split(`aria-labelledby="${label}"`)).toHaveLength(4);
+    expect(html.split(`aria-labelledby="${label}"`)).toHaveLength(3);
+    expect(slider).toContain(`aria-labelledby="${label}"`);
+    expect(field).toContain('aria-label="People (1–500)"');
+    expect(field).not.toContain("aria-labelledby");
     expect(html).toContain(`<span id="${label}"`);
   });
 

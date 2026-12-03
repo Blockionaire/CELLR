@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { useId, useState, type ReactNode } from "react";
+import { motion, type Transition } from "motion/react";
+import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "./cn";
 import { spring } from "./motion";
 
@@ -32,13 +32,36 @@ export interface DisclosureProps {
   panelClassName?: string | undefined;
 }
 
+const REDUCED = "(prefers-reduced-motion: reduce)";
+/**
+ * Whether the person asked for less motion, safe for a page the server drew first: the server and the first draw in
+ * the browser both say "no" (so the two match), and the browser's real answer follows at once (the pattern of
+ * features/cellar/cellar-3d-view.tsx).
+ */
+const useReducedMotion = () =>
+  useSyncExternalStore(
+    (notify) => {
+      const list = window.matchMedia(REDUCED);
+      list.addEventListener("change", notify);
+      return () => list.removeEventListener("change", notify);
+    },
+    () => window.matchMedia(REDUCED).matches,
+    () => false,
+  );
+
+/** How the panel moves: a glide, or with reduced motion no movement at all (the state simply changes). */
+export const disclosureTransition = (reduced: boolean): Transition =>
+  reduced ? { duration: 0 } : spring.glide;
+
 /**
  * SHOW MORE, IN PLACE. A real button (`aria-expanded`, `aria-controls`) that opens a panel below it; the content
  * pushes what follows down and nothing else moves. Several on a screen are independent of each other.
  *
- * Closed, the panel is `hidden`. Opening and closing glide (height and opacity); with reduced motion the state
- * simply changes. The app-wide `MotionConfig reducedMotion="user"` only drops transforms, and a height is not one,
- * so reduced motion has its own branch here: no animated element at all.
+ * Closed, the panel is `hidden` and `inert`: nothing in it can be focused or read, also while it glides shut (it is
+ * `inert` from the moment it closes, `hidden` once the glide has ended). Opening and closing glide (height and
+ * opacity); with reduced motion the state simply changes. The app-wide `MotionConfig reducedMotion="user"` only
+ * drops transforms, and a height is not one, so reduced motion is handled here: the same element (what the server
+ * drew is what every browser brings to life, whatever it prefers), moved without a duration.
  */
 export function Disclosure({
   summary,
@@ -93,23 +116,18 @@ export function Disclosure({
       ) : (
         head
       )}
-      {reduced ? (
-        <div id={panelId} hidden={!open} className={panelClassName}>
-          {children}
-        </div>
-      ) : (
-        <motion.div
-          id={panelId}
-          hidden={!open && !closing}
-          initial={false}
-          animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
-          transition={spring.glide}
-          onAnimationComplete={() => setClosing(false)}
-          className={cn("overflow-hidden", panelClassName)}
-        >
-          {children}
-        </motion.div>
-      )}
+      <motion.div
+        id={panelId}
+        hidden={!open && !closing}
+        inert={!open}
+        initial={false}
+        animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
+        transition={disclosureTransition(reduced)}
+        onAnimationComplete={() => setClosing(false)}
+        className={cn("overflow-hidden", panelClassName)}
+      >
+        {children}
+      </motion.div>
     </div>
   );
 }

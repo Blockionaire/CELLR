@@ -9,7 +9,12 @@ type SommelierT = ReturnType<typeof useTranslations<"sommelier">>;
  * The sentence for a plain answer. A question about the cellar gets its counted numbers; one naming a few wines
  * gets where each bottle is (place, shelf, position, and how many have no place yet), all from the counted facts.
  */
-export function plainSentence(a: SommelierAnswer, t: SommelierT): string {
+export function plainSentence(
+  a: SommelierAnswer,
+  t: SommelierT,
+  /** The interactive drawing's wording of a stock answer (see `stockLines`). */
+  stock: { possibly?: boolean } = {},
+): string {
   // An answer of the engines: its outcome in one line (what is sent back as the conversation so far).
   if (a.plan) {
     if (a.plan.kind === "clarify") return t("plan.outcome.clarify");
@@ -18,7 +23,7 @@ export function plainSentence(a: SommelierAnswer, t: SommelierT): string {
     return t("plan.buy.title");
   }
   // One wine's bottles (or which wine is meant): the app's own counted lines, one per line. No model writes them.
-  if (a.stock) return stockLines(a.stock, a.bottles, t).join("\n");
+  if (a.stock) return stockLines(a.stock, a.bottles, t, stock).join("\n");
   if (a.basic === "facts" && a.facts) {
     const located = a.facts.located ?? [];
     if (located.length > 0)

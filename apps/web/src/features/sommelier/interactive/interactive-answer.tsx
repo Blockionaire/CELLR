@@ -8,6 +8,7 @@ import {
   type SommelierAnswer,
   type SommelierBottle,
 } from "@cellr/domain";
+import { drinkAdvice } from "../annotation-lines";
 import { stockWineName } from "../stock-lines";
 import { AnswerActions } from "./answer-actions";
 import { DrinkTimeline } from "./drink-timeline";
@@ -102,20 +103,37 @@ export function InteractiveCard({
     stock !== null && stock.need !== null && turn.newest,
   );
   const [said, announce] = useAnnouncer();
+  const t = useTranslations("sommelier");
   if (!wine) return legacy;
   const name = stockWineName(bottle);
-  const window = (
-    <DrinkTimeline
-      key="window"
-      drink={wine.drink}
-      // The same year on the server and in the browser (but for the first seconds of a new year).
-      thisYear={new Date().getUTCFullYear()}
-      wineName={name}
-      emphasis={emphasis === "keeping"}
-    />
-  );
+  // Nothing today's card says is lost: the phase's advice sentence ("Kan nu open, wordt nog beter") stays, in the
+  // same words. A wine with a phase but no years gets that sentence alone: never "no window known" beside a pill
+  // that states its phase.
+  const advice = drinkAdvice(wine.drink, t);
+  const adviceLine = advice ? (
+    <p key="advice" className="text-ink" data-testid="interactive-advice">
+      {advice}
+    </p>
+  ) : null;
+  const window =
+    advice !== null && wine.drink.from === null && wine.drink.until === null ? null : (
+      <DrinkTimeline
+        key="window"
+        drink={wine.drink}
+        // The same year on the server and in the browser (but for the first seconds of a new year).
+        thisYear={new Date().getUTCFullYear()}
+        wineName={name}
+        emphasis={emphasis === "keeping"}
+      />
+    );
   const serving = wine.serving ? (
     <ServingCard key="serving" serving={wine.serving} emphasis={emphasis === "serving"} />
+  ) : // Asked how to serve a wine the app's facts say too little about: said, as the card always said it (only when
+  // the answer carries the app's facts for this wine: part `annotate`).
+  emphasis === "serving" && answer.annotations?.some((a) => a.vintageId === wine.vintageId) ? (
+    <p key="serving" className="text-ink-2" data-testid="interactive-serving-unknown">
+      {t("annotate.serve.unknown")}
+    </p>
   ) : null;
   return (
     <MiniWineCard
@@ -124,7 +142,7 @@ export function InteractiveCard({
       first={first}
       defaultOpen={stock !== null && turn.newest}
     >
-      {emphasis === "serving" ? [serving, window] : [window, serving]}
+      {emphasis === "serving" ? [serving, adviceLine, window] : [adviceLine, window, serving]}
       <QuantityPlanner
         id={plannerId}
         stock={wine.stock}

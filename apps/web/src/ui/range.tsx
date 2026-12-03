@@ -5,8 +5,13 @@ import { cn } from "./cn";
 import { MinusIcon, PlusIcon } from "./icons";
 
 export interface RangeProps {
-  /** What is being chosen ("People"): the visible label, and the name of the slider and the number field. */
+  /** What is being chosen ("People"): the visible label, and the name of the group and of the slider. */
   label: string;
+  /**
+   * The number field's own name ("Number of people"), so the slider and the field are told apart by name. Left out:
+   * the label with the range that can be typed ("People (1–500)").
+   */
+  inputLabel?: string | undefined;
   value: number;
   onChange: (value: number) => void;
   min: number;
@@ -58,6 +63,7 @@ export const sliderMaxFor = (value: number, max: number, inputMax = max) =>
  */
 export function Range({
   label,
+  inputLabel,
   value,
   onChange,
   min,
@@ -133,7 +139,7 @@ export function Range({
         <input
           type="text"
           inputMode={decimalsOf(step) > 0 ? "decimal" : "numeric"}
-          aria-labelledby={`${id}-label`}
+          aria-label={inputLabel ?? `${label} (${written(min)}–${written(top)})`}
           value={draft ?? written(value)}
           disabled={disabled}
           onChange={(e) => setDraft(e.target.value)}

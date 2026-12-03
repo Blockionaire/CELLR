@@ -302,6 +302,100 @@ describe("the plain drawing of an answer with cards", () => {
   });
 });
 
+describe("nothing today's card says is lost", () => {
+  const draw = (
+    items: CellarItem[],
+    over: Partial<SommelierAnswer> = {},
+    emphasis: "serving" | "keeping" | null = null,
+  ) =>
+    render(
+      <Answer
+        answer={{
+          ...ADVICE,
+          bottles: items.map(toSommelierBottle),
+          annotations: annotations(items),
+          interactive: partOf(items, true),
+          ...over,
+        }}
+        emphasis={emphasis}
+        interactive={TURN}
+      />,
+    );
+  const noYears = wine(5, {
+    drink: { ...wine(0).drink, source: "estimate", reliable: false, from: null, until: null },
+  });
+  const unknown = wine(6, {
+    drink: { ...wine(0).drink, phase: "unknown", from: null, until: null },
+  });
+
+  it("the phase's advice sentence stays, in the card's own words", () => {
+    const said = text(draw([TIGNANELLO, BAROLO]));
+    expect(drinkAnnotation(TIGNANELLO.drink).advice).toBe("drink-now");
+    expect(said).toContain("Nu op zijn best");
+    expect(said).toContain(t.nl(`annotate.drink.${drinkAnnotation(BAROLO.drink).advice}` as never));
+    expect(draw([TIGNANELLO, BAROLO]).match(/data-testid="interactive-advice"/g)).toHaveLength(2);
+    expect(
+      text(
+        render(
+          <Answer
+            answer={{ ...ADVICE, interactive: partOf([TIGNANELLO, BAROLO], false) }}
+            interactive={TURN}
+          />,
+          "en",
+        ),
+      ),
+    ).toContain("At its best now");
+  });
+
+  it("a phase without years: its advice sentence, never 'no window known' beside it", () => {
+    expect(drinkAnnotation(noYears.drink)).toMatchObject({ from: null, until: null });
+    expect(drinkAnnotation(noYears.drink).advice).not.toBe("unknown");
+    const html = draw([noYears]);
+    expect(html).toContain('data-testid="interactive-advice"');
+    expect(html).not.toContain('data-testid="interactive-window"');
+    expect(text(html)).not.toContain("nog geen drinkvenster bekend");
+  });
+
+  it("nothing known about when to drink it: said once, and no advice is made up", () => {
+    const html = draw([unknown]);
+    expect(html).not.toContain('data-testid="interactive-advice"');
+    expect(text(html)).toContain("Voor deze wijn is nog geen drinkvenster bekend");
+  });
+
+  it("asked how to serve a wine with too little known: the card's own sentence says so", () => {
+    const bare = annotations([TIGNANELLO]).map((a) => ({ ...a, serving: null }));
+    const none = {
+      annotations: bare,
+      interactive: interactiveFor([TIGNANELLO], { annotations: bare, now: NOW })!,
+    };
+    const line = "Te weinig bekend over deze wijn om te zeggen hoe je hem serveert";
+    const asked = draw([TIGNANELLO], none, "serving");
+    expect(text(asked)).toContain(line);
+    expect(asked).not.toContain('data-testid="interactive-serving"');
+    // Exactly when today's card says it: not for another question, and not without the app's facts (`annotate`).
+    expect(text(draw([TIGNANELLO], none))).not.toContain(line);
+    expect(text(draw([TIGNANELLO], none, "keeping"))).not.toContain(line);
+    const unannotated: SommelierAnswer = { ...ADVICE, interactive: none.interactive };
+    expect(
+      text(render(<Answer answer={unannotated} emphasis="serving" interactive={TURN} />)),
+    ).not.toContain(line);
+    expect(text(draw([TIGNANELLO], {}, "serving"))).not.toContain(line);
+  });
+
+  it("a stock answer that may not be short says so once, in its lines and beside them", () => {
+    const answer: SommelierAnswer = { ...STOCK, interactive: partOf([TIGNANELLO], false) };
+    const said = text(render(<Answer answer={answer} interactive={TURN} />));
+    expect(said).toContain(
+      "Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen tegenover 3 nodig.",
+    );
+    expect(said).not.toContain("1 fles te weinig: 2 vrij om te openen");
+    // The switch off: the lines of the stock answer as they were.
+    const off = text(render(<Answer answer={answer} />));
+    expect(off).toContain("1 fles te weinig: 2 vrij om te openen tegenover 3 nodig.");
+    expect(off).not.toContain("Mogelijk");
+  });
+});
+
 describe("the plain drawing of a stock answer", () => {
   const answer: SommelierAnswer = { ...STOCK, interactive: partOf([TIGNANELLO], false) };
 

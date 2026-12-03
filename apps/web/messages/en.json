@@ -737,6 +737,7 @@
         "stated": "{glasses, plural, one {# glass} other {# glasses}} each, as you said, {perBottle} glasses per 75 cl bottle"
       },
       "short": "{short, plural, one {# bottle} other {# bottles}} short: {free} free to open against {needed} needed.",
+      "possiblyShort": "Possibly {short, plural, one {# bottle} other {# bottles}} short: {free} to {most} free to open against {needed} needed.",
       "exact": "Exactly enough: {free} free to open, {needed} needed.",
       "more": "More than enough: {free} free to open, {needed} needed ({spare} to spare).",
       "which": "{count, plural, =0 {Which wine do you mean? Name it and I will count its bottles.} other {Which wine do you mean: {names}? Or name another one.}}",
