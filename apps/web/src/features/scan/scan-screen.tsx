@@ -604,7 +604,8 @@ export function ScanScreen({
     if (!bulkNow.current.queue.finish(itemId, outcome, added)) return;
     // The last photo of a batch goes straight to the batch's last screen, which says what was added: a toast there
     // would cover its buttons for a few seconds.
-    const last = !bulkNow.current.queue.nextToReview(itemId) && overview(bulkNow.current.queue.items).finished;
+    const last =
+      !bulkNow.current.queue.nextToReview(itemId) && overview(bulkNow.current.queue.items).finished;
     if (!said && !last) toast.show(outcome);
     navigator.vibrate?.(14);
     onward(itemId);
