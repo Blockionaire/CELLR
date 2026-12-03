@@ -94,6 +94,19 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
     await toWorkspace(page);
     await expect(page.getByTestId("batch-reader")).toHaveCount(0);
     await expect.poll(async () => (await storedBatch(page))?.items.length).toBe(2);
+    // (the first tab's own last save, of where it is now, may still be on its way: wait until it has landed)
+    let seen = -1;
+    await expect
+      .poll(
+        async () => {
+          const rev = (await revision(page))?.rev ?? 0;
+          const settled = rev > 0 && rev === seen;
+          seen = rev;
+          return settled;
+        },
+        { intervals: [1000] },
+      )
+      .toBe(true);
     const first = (await revision(page))!;
     expect(first.rev).toBeGreaterThan(0);
     expect(first.tabId).toBeTruthy();
