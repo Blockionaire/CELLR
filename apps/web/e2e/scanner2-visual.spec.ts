@@ -333,7 +333,7 @@ test("the states in between, in both themes", async ({ browser, request }) => {
       await invite.scrollIntoViewIfNeeded();
       await page.evaluate(() => window.scrollBy(0, -120));
       await snap(page, `photo-invite-card-${tag}`);
-      await invite.getByRole("button", { name: "Take bottle photos" }).click();
+      await invite.getByRole("button", { name: "Add photos" }).click();
       await expect(page.getByTestId("scan-photo-sheet")).toBeVisible();
       await page.waitForTimeout(500);
       await snap(page, `photo-sheet-${tag}`);

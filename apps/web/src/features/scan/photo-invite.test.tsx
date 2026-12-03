@@ -60,37 +60,36 @@ describe("when the invitation is there", () => {
     expect(html).toContain('data-variant="card"');
     expect(html).toContain('data-state="ask"');
     expect(html).toContain("Make your bottle visible in CELLR");
-    expect(html).toContain("One photo of the whole bottle is enough.");
-    expect(html).toContain("Take bottle photos");
-    expect(html).toContain("Maybe later");
+    expect(html).toContain("Add photos");
+    expect(html).toContain('aria-label="Maybe later"');
     // a new wine has no status yet: no points are promised
     expect(html).not.toContain("points");
   });
 
-  it("says before anything is tapped that it is optional, and that the front is enough", () => {
+  it("says in one line that it is optional and what one photo becomes; the rest is in the sheet", () => {
     const html = draw(<ScanPhotoInvite {...invite()} />);
-    expect(html).toContain("Optional");
-    expect(html).toContain('data-testid="scan-photo-places"');
-    expect(html).toContain("The front is enough.");
+    expect(html).toContain("Optional. One photo creates its digital CELLR bottle.");
+    // compact: the framed bottle, not the wide drawing or a second paragraph
+    expect(html).not.toContain("One photo of the whole bottle is enough.");
     // the way out is a real button beside the way in: one tap, no sheet
     const card = html.slice(0, html.indexOf("<dialog"));
     expect(card.match(/<button/g)).toHaveLength(2);
     const dutch = draw(<ScanPhotoInvite {...invite()} />, { locale: "nl" });
-    expect(dutch).toContain("Mag, hoeft niet");
-    expect(dutch).toContain("De voorkant is genoeg.");
+    expect(dutch).toContain("Optioneel. Eén foto maakt de digitale CELLR-fles.");
+    expect(dutch).toContain('aria-label="Misschien later"');
   });
 
   it("once photos are kept, the card shows them instead of the explanation", () => {
     const html = draw(<ScanPhotoInvite {...invite({ kept: [photo("a", "front")] })} />);
-    expect(html).not.toContain("Optional");
-    expect(html).not.toContain('data-testid="scan-photo-places"');
+    expect(html).not.toContain("Optional.");
+    expect(html).toContain('data-testid="scan-photo-kept"');
   });
 
   it("is there for a wine of theirs that still needs photos, with the reward still to be earned", () => {
     const html = draw(<ScanPhotoInvite {...invite({ wine: { id: WINE } })} />, {
       status: "eligible",
     });
-    expect(html).toContain("Take bottle photos");
+    expect(html).toContain("Add photos");
     expect(html).toContain("+10 points");
   });
 
@@ -136,14 +135,14 @@ describe("when the invitation is there", () => {
 });
 
 describe("the compact invitation", () => {
-  it("is one row: a line, one action and a labelled way to skip; no drawing, no second paragraph", () => {
+  it("is the same compact block in its own words: one action and a labelled way to skip", () => {
     const html = draw(<ScanPhotoInvite {...invite()} variant="compact" />);
     expect(html).toContain('data-variant="compact"');
     expect(html).toContain("Make this bottle visible in CELLR");
     expect(html).toContain("Add photos");
     expect(html).toContain('aria-label="Skip bottle photos"');
+    expect(html).toContain("Optional. One photo creates its digital CELLR bottle.");
     expect(html).not.toContain("One photo of the whole bottle is enough.");
-    expect(html).not.toContain("bg-hero");
     // the row's own controls: "Add photos" and the skip (the closed sheet's close button is not part of the row)
     const row = html.slice(0, html.indexOf("<dialog"));
     expect(row.match(/<button/g)).toHaveLength(2);

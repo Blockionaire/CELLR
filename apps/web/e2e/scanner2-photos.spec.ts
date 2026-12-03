@@ -325,7 +325,7 @@ test.describe("bottle photos, as the server keeps them", () => {
 });
 
 test.describe("the invitation on the review", () => {
-  test("it sits directly under the wine it is about, above the bottles' fields, and its picker offers the camera and the library", async ({
+  test("for a new wine it sits above the wine's fields, on the first screen, and its picker offers the camera and the library", async ({
     page,
     request,
   }) => {
@@ -351,16 +351,18 @@ test.describe("the invitation on the review", () => {
     await expect(invite).toBeVisible();
     const wine = (await page.getByTestId("scan-review-wine").boundingBox())!;
     const box = (await invite.boundingBox())!;
-    const vintage = (await page.getByLabel("Vintage").boundingBox())!;
-    // under the wine, and nothing of the bottles' form in between
-    expect(box.y).toBeGreaterThanOrEqual(wine.y + wine.height - 1);
-    expect(box.y - (wine.y + wine.height)).toBeLessThanOrEqual(32);
-    expect(box.y + box.height).toBeLessThanOrEqual(vintage.y);
+    const add = (await page.getByRole("button", { name: "Add 1 bottle" }).boundingBox())!;
+    // a new wine: right above the wine's fields (under the heading that says what was read), compact, and on the
+    // first screen above "Add", never below the form
+    expect(box.y + box.height).toBeLessThanOrEqual(wine.y + 1);
+    expect(wine.y - (box.y + box.height)).toBeLessThanOrEqual(32);
+    expect(box.height).toBeLessThanOrEqual(128);
+    expect(box.y + box.height).toBeLessThanOrEqual(add.y);
     await page.screenshot({
       path: `test-results/shots/scanner2-invite-place-${test.info().project.name}.png`,
       fullPage: true,
     });
-    await invite.getByRole("button", { name: "Take bottle photos" }).click();
+    await invite.getByRole("button", { name: "Add photos" }).click();
     const sheet = page.getByTestId("scan-photo-sheet");
     await expect(sheet.getByRole("button", { name: "Choose from library" })).toBeVisible();
     // the camera is offered where the pointer is a finger (the phone project), not to a mouse

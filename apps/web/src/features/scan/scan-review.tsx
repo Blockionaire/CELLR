@@ -195,6 +195,8 @@ export function ScanReview({
   }, [kept]);
   useEffect(() => () => keptNow.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
   const wineSection = useRef<HTMLElement>(null);
+  // The invitation moves with the kind of wine (see below): "shown" is still reported once per review.
+  const inviteSeen = useRef(false);
 
   const producers = [...new Set(wines.map((w) => w.producer))];
   const unsure = facts ? Object.values(facts.confidence).includes("low") : false;
@@ -324,6 +326,31 @@ export function ScanReview({
             ? { title: t("chooseTitle"), body: t("chooseBody") }
             : { title: t("newTitle"), body: t("newBody") };
 
+  // The invitation to picture the bottle, right under what says which wine this is, so it is on the first screen and
+  // seen before "Add": under the wine found (inside its card), and for a new wine under the heading, BEFORE the long
+  // form of fields. It is never a step: "Add" stays in reach whatever is done with it.
+  const invite = (
+    <ScanPhotoInvite
+      wine={pick?.kind === "wine" ? { id: pick.wine.id } : pick?.kind === "new" ? "new" : null}
+      hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
+      open={photoInvite}
+      variant={inBatch ? "compact" : "card"}
+      kept={kept}
+      onKeep={(photos) => {
+        // previews no longer kept are let go
+        kept.filter((p) => !photos.includes(p)).forEach((p) => URL.revokeObjectURL(p.url));
+        setKept(photos);
+      }}
+      onStep={(step, photos) => {
+        if (step === "shown") {
+          if (inviteSeen.current) return;
+          inviteSeen.current = true;
+        }
+        onInviteStep(step, pick?.kind === "wine" ? "existing" : "new", photos);
+      }}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-5" data-testid="scan-review">
       {batch && (
@@ -383,6 +410,8 @@ export function ScanReview({
           )}
         </div>
       </div>
+
+      {pick?.kind !== "wine" && invite}
 
       <section
         ref={wineSection}
@@ -450,6 +479,8 @@ export function ScanReview({
                 why={whyOf(pick.wine.id)}
               />
             )}
+
+            {pick?.kind === "wine" && invite}
 
             {pick?.kind === "wine" && (
               <WineSources origins={existingWineOrigins(pick.wine, facts, path)} />
@@ -536,24 +567,6 @@ export function ScanReview({
           </>
         )}
       </section>
-
-      {/* The invitation to picture the bottle sits right under the wine it is about, where it is seen; it is never a
-          step: "Add" stays in reach below whatever is done with it. */}
-      <ScanPhotoInvite
-        wine={pick?.kind === "wine" ? { id: pick.wine.id } : pick?.kind === "new" ? "new" : null}
-        hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
-        open={photoInvite}
-        variant={inBatch ? "compact" : "card"}
-        kept={kept}
-        onKeep={(photos) => {
-          // previews no longer kept are let go
-          kept.filter((p) => !photos.includes(p)).forEach((p) => URL.revokeObjectURL(p.url));
-          setKept(photos);
-        }}
-        onStep={(step, photos) =>
-          onInviteStep(step, pick?.kind === "wine" ? "existing" : "new", photos)
-        }
-      />
 
       <BottleDetails
         wine={pick?.kind === "wine" ? pick.wine : null}

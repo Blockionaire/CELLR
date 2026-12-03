@@ -25,11 +25,10 @@ import { track } from "@/lib/analytics";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { UnreadablePhotoError } from "@/lib/photo";
 import { Button } from "@/ui/button";
-import { cn } from "@/ui/cn";
 import { CloseIcon } from "@/ui/icons";
 import { spring } from "@/ui/motion";
 import { Sheet } from "@/ui/sheet";
-import { BottleOutline, PhotoToCellar } from "./bottle-guide";
+import { BottleOutline, FramedBottle } from "./bottle-guide";
 import { inRoleOrder, sendable } from "./photo-slots";
 
 /**
@@ -82,13 +81,15 @@ const SLOT_LABEL = { front: "slotFront", back: "slotBack", extra: "slotExtra" } 
  * status `published`), one they sent photos of (`submitted`), or one they were rewarded for (`contributionView`);
  * and for an existing wine only once that status is known, so it never appears and disappears.
  *
- * `variant`: "card" (the default) is the full invitation, with the drawing of what a bottle photo is for. "compact"
- * is one quiet row for a review that comes round many times (a bulk scan's items): a small bottle, one line, "Add
- * photos" and a small button to skip. Both open the same sheet, keep the same photos and report the same steps.
- * Skipping is one tap in either; it only reports the step ("later"): whoever renders this decides what `open` is next.
+ * Until it is answered it is one compact block in either variant (about 100 px: it has to be seen on the review's
+ * first screen, above the "Add" bar): the bottle in its frame, a title, one line on what a photo becomes, "Add
+ * photos" and a button to skip. Skipping is one tap; it only reports the step ("later"): whoever renders this decides
+ * what `open` is next. The fuller explanation, the three places, the framing guide and the checks are in the sheet.
  *
- * The card says three things before anything is tapped: that it is optional (the line above the title), what the
- * photo becomes (the drawing), and how little is asked (the three places as small outlines: the front is enough).
+ * `variant` decides the wording, and what is shown once photos are kept: "card" (the default) shows the photos with
+ * their places; "compact" stays one quiet row, for a review that comes round many times (a bulk scan's items). Both
+ * open the same sheet, keep the same photos and report the same steps.
+ *
  * Points are shown only when the status says they are still to be earned; nothing is promised for a wine that does
  * not exist yet.
  */
@@ -158,6 +159,54 @@ export function ScanPhotoInvite({
     "data-state": has ? "kept" : "ask",
   } as const;
 
+  // Not answered yet: one compact block for both variants, small enough to sit on the review's first screen above the
+  // "Add" bar. The drawing says what is asked (the whole bottle in the frame), the line what it becomes; everything
+  // else (the three places, the framing guide, the checks) is in the sheet.
+  if (!has)
+    return (
+      <motion.section
+        {...common}
+        // arrives once, quietly; under reduced motion the app-wide MotionConfig leaves only the fade
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={spring.glide}
+        className="flex items-stretch gap-3 rounded-card bg-raised/60 p-1.5 ring-1 ring-hairline"
+      >
+        <span
+          aria-hidden="true"
+          className="grid w-12 shrink-0 place-items-center rounded-[16px] bg-hero"
+        >
+          <FramedBottle className="h-14" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-start gap-1">
+            <h3
+              id={heading}
+              className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1 text-small font-medium text-ink text-pretty"
+            >
+              {t(variant === "compact" ? "compactTitle" : "title")}
+              {wine !== "new" && view.reward !== null && <RewardPill points={view.reward} />}
+            </h3>
+            <button
+              type="button"
+              aria-label={t(variant === "compact" ? "compactDismiss" : "later")}
+              onClick={skip}
+              className="grid size-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors duration-150 hover:text-ink"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2 pb-0.5 pr-1.5">
+            <p className="min-w-0 flex-1 text-caption text-ink-2 text-pretty">{t("pitch")}</p>
+            <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={choose}>
+              {t("compactAdd")}
+            </Button>
+          </div>
+        </div>
+        {keepSheet}
+      </motion.section>
+    );
+
   if (variant === "compact")
     return (
       <section
@@ -165,21 +214,20 @@ export function ScanPhotoInvite({
         className="flex items-center gap-2 rounded-card bg-raised/60 py-1 pl-3 pr-1 ring-1 ring-hairline"
       >
         <span aria-hidden="true" className="grid h-9 w-5 shrink-0 place-items-center">
-          <BottleOutline className={cn("h-9", has ? "text-accent-fg" : "text-ink-3")} />
+          <BottleOutline className="h-9 text-accent-fg" />
         </span>
         <h3
           id={heading}
           className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-ink text-pretty"
         >
-          {has ? t("compactKept", { count: kept.length }) : t("compactTitle")}
-          {wine !== "new" && view.reward !== null && !has && <RewardPill points={view.reward} />}
+          {t("compactKept", { count: kept.length })}
         </h3>
         <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={choose}>
-          {has ? t("compactChange") : t("compactAdd")}
+          {t("compactChange")}
         </Button>
         <button
           type="button"
-          aria-label={has ? t("compactRemove") : t("compactDismiss")}
+          aria-label={t("compactRemove")}
           onClick={skip}
           className="grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition-colors duration-150 hover:text-ink"
         >
@@ -192,70 +240,43 @@ export function ScanPhotoInvite({
   return (
     <motion.section
       {...common}
-      // arrives once, quietly; under reduced motion the app-wide MotionConfig leaves only the fade
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={spring.glide}
       className="flex flex-col gap-3 rounded-card bg-raised/60 p-4 ring-1 ring-hairline"
     >
-      {!has && <PhotoToCellar />}
       <div>
-        {!has && (
-          <p className="mb-1 text-caption font-semibold uppercase tracking-wide text-ink-3">
-            {t("eyebrow")}
-          </p>
-        )}
-        <h3
-          id={heading}
-          className="flex flex-wrap items-center gap-2 font-display text-title text-ink text-balance"
-        >
+        <h3 id={heading} className="font-display text-title text-ink text-balance">
           {t("title")}
-          {wine !== "new" && view.reward !== null && !has && <RewardPill points={view.reward} />}
         </h3>
         <p className="mt-1 text-small text-ink-2 text-pretty">
-          {has ? t("keptBody", { count: kept.length }) : t("body")}
+          {t("keptBody", { count: kept.length })}
         </p>
       </div>
-      {!has && (
-        // the three places, before the sheet is opened: the front is the one that is needed
-        <div className="flex items-center gap-3" data-testid="scan-photo-places">
-          <span aria-hidden="true" className="flex shrink-0 items-end gap-1.5">
-            <BottleOutline role="front" className="h-9 text-accent-fg" />
-            <BottleOutline role="back" className="h-9 text-ink-3" />
-            <BottleOutline role="extra" className="h-9 text-ink-3" />
-          </span>
-          <p className="text-caption text-ink-2 text-pretty">{t("places")}</p>
-        </div>
-      )}
-      {has && (
-        <ul className="grid grid-cols-3 gap-2" data-testid="scan-photo-kept">
-          {inRoleOrder(kept).map((p) => {
-            const slot = tp(SLOT_LABEL[p.role]);
-            return (
-              <li key={p.url} data-slot={p.role}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, not sent yet */}
-                <img
-                  src={p.url}
-                  alt={t("previewAlt", { slot })}
-                  className="aspect-[3/4] w-full rounded-[14px] bg-raised object-cover ring-1 ring-hairline"
-                />
-                <p
-                  aria-hidden="true"
-                  className="mt-1 text-center text-caption font-medium text-ink"
-                >
-                  {slot}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ul className="grid grid-cols-3 gap-2" data-testid="scan-photo-kept">
+        {inRoleOrder(kept).map((p) => {
+          const slot = tp(SLOT_LABEL[p.role]);
+          return (
+            <li key={p.url} data-slot={p.role}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, not sent yet */}
+              <img
+                src={p.url}
+                alt={t("previewAlt", { slot })}
+                className="aspect-[3/4] w-full rounded-[14px] bg-raised object-cover ring-1 ring-hairline"
+              />
+              <p aria-hidden="true" className="mt-1 text-center text-caption font-medium text-ink">
+                {slot}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" className="h-11" onClick={choose}>
-          {has ? t("change") : t("take")}
+          {t("change")}
         </Button>
         <Button size="sm" variant="ghost" className="h-11" onClick={skip}>
-          {has ? t("removeAll") : t("later")}
+          {t("removeAll")}
         </Button>
       </div>
       {keepSheet}
@@ -310,7 +331,9 @@ function KeepPhotosBody({
 
   return (
     <div className="flex flex-col gap-4" data-testid="scan-photo-sheet">
-      <p className="text-body text-ink-2 text-pretty">{t("sheetBody")}</p>
+      {/* what the photo is for, in full: the invitation itself has room for one line only */}
+      <p className="text-body text-ink text-pretty">{t("body")}</p>
+      <p className="text-small text-ink-2 text-pretty">{t("sheetBody")}</p>
       <PhotoPicker
         picked={picked}
         onPicked={(next) => {

@@ -3000,7 +3000,7 @@
   "scanPhotoInvite": {
     "title": "Maak jouw wijnfles zichtbaar in CELLR",
     "body": "Eén foto van de hele fles is genoeg. CELLR maakt er een 2D-afbeelding van deze wijn mee, zodat je digitale kelder op je echte lijkt.",
-    "take": "Maak flesfoto's",
+    "pitch": "Optioneel. Eén foto maakt de digitale CELLR-fles.",
     "later": "Misschien later",
     "keptBody": "{count, plural, one {Je foto wordt} other {Je # foto's worden}} verstuurd zodra de fles is toegevoegd. Toevoegen wacht er niet op.",
     "change": "Foto's wijzigen",
@@ -3021,9 +3021,7 @@
     "failed": "Je flesfoto's zijn niet verstuurd. De fles is wel toegevoegd.",
     "retry": "Opnieuw proberen",
     "retryFor": "Flesfoto's voor {wine} zijn niet verstuurd.",
-    "dismiss": "Laat maar",
-    "eyebrow": "Mag, hoeft niet",
-    "places": "De voorkant is genoeg. Een foto van de achterkant en een extra foto zijn welkom."
+    "dismiss": "Laat maar"
   },
   "quickAdd": {
     "add": "Fles toevoegen",

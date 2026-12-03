@@ -208,7 +208,9 @@ export function ScanScreen({
       return;
     }
     const wine = `${result.wine.producer} ${result.wine.name}`;
-    if (outcome.state === "sent") toast.show(t("photoSentFor", { wine }));
+    // (not on the batch's last screen: its "bottle photos sent" line counts it, and a toast there covers the ways on)
+    if (outcome.state === "sent" && now.name !== "complete")
+      toast.show(t("photoSentFor", { wine }));
     if (outcome.state === "failed")
       setPhotoRetries((list) => [
         ...list,
@@ -558,12 +560,13 @@ export function ScanScreen({
     }
     track("bulk_scan_added", { bottles, failed });
     navigator.vibrate?.(failed > 0 ? [10, 60, 10] : 14);
+    // The batch's last screen says what was added itself; a toast there would land on its buttons.
+    if (overview(now().queue.items).finished) return complete();
     toast.show(
       failed > 0
         ? t("bulk.addedSome", { count: bottles, failed })
         : t("bulk.addedAll", { count: bottles }),
     );
-    if (overview(now().queue.items).finished) complete();
   }
 
   function newBatch() {
@@ -599,7 +602,10 @@ export function ScanScreen({
     // Once only: a second save of the same photo (a double tap) changes nothing.
     // (the batch as it is now, not as it was when "Add" was tapped: it may have been replaced meanwhile)
     if (!bulkNow.current.queue.finish(itemId, outcome, added)) return;
-    if (!said) toast.show(outcome);
+    // The last photo of a batch goes straight to the batch's last screen, which says what was added: a toast there
+    // would cover its buttons for a few seconds.
+    const last = !bulk.queue.nextToReview(itemId) && overview(bulk.queue.items).finished;
+    if (!said && !last) toast.show(outcome);
     navigator.vibrate?.(14);
     onward(itemId);
   }

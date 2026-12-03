@@ -113,7 +113,7 @@ const previews = (page: Page) => sheetOf(page).getByTestId("bottle-photo-preview
 
 /** Opens the invitation's sheet. */
 async function openSheet(page: Page) {
-  await invite(page).getByRole("button", { name: "Take bottle photos" }).click();
+  await invite(page).getByRole("button", { name: "Add photos" }).click();
   await expect(sheetOf(page)).toBeVisible();
   return sheetOf(page);
 }
@@ -161,7 +161,7 @@ test.describe("the invitation on the scan's review", () => {
         invite(page).getByRole("heading", { name: "Make your bottle visible in CELLR" }),
       ).toBeVisible();
       await expect(invite(page)).toContainText(
-        "One photo of the whole bottle is enough. CELLR uses it to make a 2D picture of this wine",
+        "Optional. One photo creates its digital CELLR bottle.",
       );
       let uploads = 0;
       page.on("request", (r) => {

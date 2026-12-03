@@ -4,7 +4,7 @@ import { scanAccessUnknown, type ScanAccess } from "@cellr/domain";
 import { originFromParams, spotFromParams } from "@/features/cellar/add-spot";
 import { ScanScreen } from "@/features/scan/scan-screen";
 import { getPageContext } from "@/server/context";
-import { getFeatures } from "@/server/env";
+import { getFeatures, getScanGate } from "@/server/env";
 import { getPageMe } from "@/server/me";
 import { servicesFor } from "@/server/services";
 
@@ -27,11 +27,15 @@ export default async function ScanPage({ searchParams }: Props) {
       : undefined;
   // What this household may do with the scanner (Scanner 2.0). The screen only shows it; the server decides again
   // when a batch is started. Not known (signed out mid-request, the answer failing): single scanning only.
-  const access: ScanAccess = ctx
-    ? await servicesFor(ctx)
-        .scanSessions.access()
-        .catch(() => scanAccessUnknown("premium"))
-    : scanAccessUnknown("premium");
+  // While Bulk Scan is open to everyone (the default) nothing on the screen depends on the household's plan, so the
+  // scanner does not wait for the database to open: the camera's first paint has no extra round trip in front of it.
+  const access: ScanAccess = !ctx
+    ? scanAccessUnknown("premium")
+    : getScanGate().policy === "open" && me?.activeHouseholdId
+      ? scanAccessUnknown("open")
+      : await servicesFor(ctx)
+          .scanSessions.access()
+          .catch(() => scanAccessUnknown("premium"));
   return (
     <ScanScreen
       currency={currency}

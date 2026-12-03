@@ -3000,7 +3000,7 @@
   "scanPhotoInvite": {
     "title": "Make your bottle visible in CELLR",
     "body": "One photo of the whole bottle is enough. CELLR uses it to make a 2D picture of this wine, so your digital cellar looks like your real one.",
-    "take": "Take bottle photos",
+    "pitch": "Optional. One photo creates its digital CELLR bottle.",
     "later": "Maybe later",
     "keptBody": "{count, plural, one {Your photo is} other {Your # photos are}} sent once the bottle is added. Adding never waits for it.",
     "change": "Change photos",
@@ -3021,9 +3021,7 @@
     "failed": "Your bottle photos weren’t sent. The bottle is added.",
     "retry": "Try again",
     "retryFor": "Bottle photos for {wine} weren’t sent.",
-    "dismiss": "Never mind",
-    "eyebrow": "Optional",
-    "places": "The front is enough. A photo of the back and an extra view are welcome."
+    "dismiss": "Never mind"
   },
   "quickAdd": {
     "add": "Add bottle",
