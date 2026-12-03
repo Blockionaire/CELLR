@@ -10,6 +10,7 @@ import type { AnswerCheck } from "./sommelier-check";
 import type { BottleAnnotation } from "./sommelier-annotate";
 import type { QuantityAdvice } from "./sommelier-quantities";
 import type { StockAdvice } from "./sommelier-stock";
+import type { InteractiveAnswer } from "./sommelier-interactive";
 import type { ServingCheck } from "./sommelier-serving-claims";
 import type { MenuAdvice } from "./sommelier-menu";
 
@@ -199,6 +200,12 @@ export interface SommelierAnswer {
    * the candidates the person is asked to choose between (the cards). Any mode of V1, parts on or off.
    */
   stock?: StockAdvice | null;
+  /**
+   * Switch `sommelier_interactive` (general chat only): the app's own counted facts for the answer's wines (its
+   * cards, or a stock answer's one wine), for the interactive screen. Built in code (sommelier-interactive.ts), never
+   * by the model; absent with the switch off, and from plans, questions asked back and other answers of fact.
+   */
+  interactive?: InteractiveAnswer;
 }
 
 export const toSommelierBottle = (item: CellarItem): SommelierBottle => ({

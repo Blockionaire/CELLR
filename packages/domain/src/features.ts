@@ -25,6 +25,12 @@ export const FEATURES = [
   "catalog_ratings",
   /** CELLR community reviews: publishing a tasting as a public review, reading, reporting. Needs catalog_ratings. */
   "community_reviews",
+  /**
+   * Sommelier Interactive UX: an answer in the general chat carries the app's own counted facts for its wines
+   * (`answer.interactive`) and the screen draws them with interactive components. Needs nothing else: it switches no
+   * Sommelier part on, changes no prompt and makes no model call.
+   */
+  "sommelier_interactive",
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export type FeatureFlags = Readonly<Record<Feature, boolean>>;
@@ -40,6 +46,7 @@ export const NAMED_ONLY: ReadonlySet<Feature> = new Set<Feature>([
   "sommelier_experiences",
   "catalog_ratings",
   "community_reviews",
+  "sommelier_interactive",
 ]);
 /** Switches that do nothing without another one. */
 const REQUIRES: Partial<Record<Feature, Feature>> = {
