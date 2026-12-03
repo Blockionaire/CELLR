@@ -352,7 +352,20 @@ export function ScanReview({
   );
 
   return (
-    <div className="flex flex-col gap-5" data-testid="scan-review">
+    <div
+      className="flex flex-col gap-5"
+      data-testid="scan-review"
+      // A field that takes the focus (a tap just above the bar, "next" on the keyboard) is moved clear of the fixed
+      // "Add" bar. A browser only scrolls a focused field into the screen, and under the bar counts as on it.
+      onFocus={(e) => {
+        const field = e.target as HTMLElement;
+        if (!field.matches("input:not([type=file]), select, textarea")) return;
+        const bar = e.currentTarget.querySelector<HTMLElement>('[data-testid="add-actions"]');
+        if (!bar || getComputedStyle(bar).position !== "fixed") return;
+        const over = field.getBoundingClientRect().bottom + 12 - bar.getBoundingClientRect().top;
+        if (over > 0) window.scrollBy({ top: over });
+      }}
+    >
       {batch && (
         // Where this photo is in its batch, and the way back, before anything else.
         <div className="flex items-center justify-between gap-3" data-testid="batch-position">
