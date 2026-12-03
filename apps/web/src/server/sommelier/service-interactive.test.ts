@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   drinkAnnotation,
   InteractiveAnswerSchema,
+  KEPT_ANSWER_BYTES_MAX,
+  keptAnswerBytes,
   parseSommelierParts,
   SOMMELIER_PARTS,
   whereAnnotation,
@@ -89,6 +91,8 @@ const CELLAR = [TIGNANELLO, BAROLO, CHABLIS];
 const ref = (i: CellarItem) => i.vintageId.replace(/-/g, "").slice(0, 6);
 
 interface Options {
+  /** Another cellar than the three wines above. */
+  cellar?: CellarItem[];
   parts?: string;
   interactive?: boolean;
   model?: "down" | "none";
@@ -128,7 +132,8 @@ async function ask(request: AskSommelier, options: Options = {}) {
   const service = createSommelierService({
     cellar: async () => {
       reads.cellar++;
-      return { items: CELLAR, bottleCount: CELLAR.reduce((s, i) => s + i.count, 0) };
+      const items = options.cellar ?? CELLAR;
+      return { items, bottleCount: items.reduce((s, i) => s + i.count, 0) };
     },
     storage: async () => {
       reads.storage++;
@@ -437,6 +442,46 @@ describe("which answers carry the part", () => {
     const planned = await on(ADVICE, { model: "none", parts: "fallback", fallback });
     expect(planned.answer.plan).toBeDefined();
     expect("interactive" in planned.answer).toBe(false);
+  });
+});
+
+describe("the part never makes an answer too large to keep", () => {
+  // The reviewer's worst case: eight courses, eight wines, each in twelve places with long names, `annotate` on.
+  const places = (n: number) =>
+    Array.from({ length: 12 }, (_, i) => `${"é".repeat(116)} ${n}.${i}`.slice(0, 120));
+  const cellar = (long: boolean) =>
+    Array.from({ length: 8 }, (_, i) =>
+      wine(20 + i, { count: 12, places: long ? places(i) : ["Fridge"] }),
+    );
+  const menu = (items: CellarItem[]) => ({
+    interactive: true,
+    parts: "annotate,menu",
+    cellar: items,
+    refs: items.map(ref),
+    text: "A wine for each course. ".repeat(40),
+    courses: items.map((item, i) => ({
+      course: i + 1,
+      ref: ref(item),
+      why: `Course ${i + 1}: ${"its fruit and structure carry the dish. ".repeat(140)}`,
+    })),
+  });
+  const QUESTION = one(
+    "Dinner for 8 people: oysters, then soup, then turbot, then risotto, then duck, then venison, then cheese, then chocolate tart. Which wines?",
+  );
+
+  it("the worst case is kept: the part is left off, the answer is whole", async () => {
+    const items = cellar(true);
+    const { answer } = await ask(QUESTION, menu(items));
+    const without = await ask(QUESTION, { ...menu(items), interactive: false });
+    expect(answer).not.toHaveProperty("interactive");
+    expect(answer).toEqual(without.answer);
+    expect(answer.bottles).toHaveLength(8);
+    expect(answer.annotations).toHaveLength(8);
+    expect(keptAnswerBytes(answer)).toBeLessThanOrEqual(KEPT_ANSWER_BYTES_MAX);
+    // Not for another reason: the same menu from a cellar with short place names carries its part.
+    const short = await ask(QUESTION, menu(cellar(false)));
+    expect(short.answer.interactive?.wines).toHaveLength(8);
+    expect(keptAnswerBytes(short.answer)).toBeLessThanOrEqual(KEPT_ANSWER_BYTES_MAX);
   });
 });
 

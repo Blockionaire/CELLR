@@ -634,7 +634,7 @@ const components = [
       {
         name: "sommelier_interactive",
         kind: "feature",
-        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer whose part does not pass the schema is handed back without the part.",
+        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer whose part does not pass the schema is handed back without the part, and a part that would make the answer larger than the kept conversation accepts (migration 0046's check) is left off.",
       },
       {
         name: "CELLR_SOMMELIER",
@@ -3272,7 +3272,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.20.0",
+  version: "1.20.1",
   reviewedOn: "2026-12-03",
   repository: "Blockionaire/CELLR",
   components,

@@ -60,7 +60,8 @@ const BottleArtRefSchema: z.ZodType<BottleArtRef> = z.object({
 
 export const InteractiveWineSchema: z.ZodType<InteractiveWine> = z
   .object({
-    vintageId: z.string().min(1).max(64),
+    // The id becomes part of a link to the wine's page: only ever an id.
+    vintageId: z.uuid(),
     art: BottleArtRefSchema.nullable(),
     stock: WineStockSchema,
     drink: AnnotationDrinkSchema,
@@ -68,7 +69,15 @@ export const InteractiveWineSchema: z.ZodType<InteractiveWine> = z
     serving: AnnotationServingSchema,
   })
   // The stock is this wine's own: a count kept under another wine's id is not drawn.
-  .refine((w) => w.stock.vintageId === w.vintageId, "stock of another wine");
+  .refine((w) => w.stock.vintageId === w.vintageId, "stock of another wine")
+  // A count that cannot be one (more free or reserved than there are bottles) is not drawn.
+  .refine(
+    ({ stock }) =>
+      stock.free <= stock.bottles &&
+      stock.reserved <= stock.bottles &&
+      stock.free + stock.reserved <= stock.bottles,
+    "stock that does not add up",
+  );
 
 export const InteractiveAnswerSchema: z.ZodType<InteractiveAnswer> = z.object({
   v: z.literal(1),
@@ -124,6 +133,51 @@ export function interactiveFor(
     }));
   if (wines.length === 0 || Number.isNaN(ctx.now.getTime())) return null;
   return readInteractive({ v: 1, countedAt: ctx.now.toISOString(), wines });
+}
+
+// ---- The size of a kept answer -------------------------------------------------------------------------------
+
+/**
+ * The most bytes a kept answer may be: the database's own check on `sommelier_messages.answer`
+ * (`octet_length(answer::text) <= 65536`, migration 0046). An answer over it is not kept, and a question whose answer
+ * was not kept is asked of the model again on a retry: so the `interactive` part is left off an answer it would push
+ * over (`withInteractiveIfKept`).
+ */
+export const KEPT_ANSWER_BYTES_MAX = 65_536;
+
+const utf8 = new TextEncoder();
+
+/**
+ * The bytes of a value as the database measures a kept answer: the text form of `jsonb`, which is JSON with one
+ * space after every colon and comma. (Keys with no value are not there, as in JSON.)
+ */
+export function keptAnswerBytes(value: unknown): number {
+  const json = JSON.stringify(value);
+  if (json === undefined) return 0;
+  return utf8.encode(json).length + separators(value);
+}
+function separators(value: unknown): number {
+  if (value === null || typeof value !== "object") return 0;
+  if (Array.isArray(value))
+    return Math.max(0, value.length - 1) + value.reduce<number>((n, v) => n + separators(v), 0);
+  const kept = Object.values(value).filter((v) => v !== undefined && typeof v !== "function");
+  // One space after each key's colon, one after each comma between the pairs.
+  return (
+    kept.length + Math.max(0, kept.length - 1) + kept.reduce<number>((n, v) => n + separators(v), 0)
+  );
+}
+
+/**
+ * The answer with its `interactive` part, unless that makes it too large to keep: then the answer as it was. The
+ * answer itself is never changed for the part's sake.
+ */
+export function withInteractiveIfKept<T extends object>(
+  answer: T,
+  interactive: InteractiveAnswer | null,
+): T & { interactive?: InteractiveAnswer } {
+  if (!interactive) return answer;
+  const whole = { ...answer, interactive };
+  return keptAnswerBytes(whole) <= KEPT_ANSWER_BYTES_MAX ? whole : answer;
 }
 
 // ---- The drinking-window timeline's data rule ------------------------------------------------------------------

@@ -13,6 +13,7 @@ import {
   guestsBlock,
   guestsIn,
   interactiveFor,
+  withInteractiveIfKept,
   quantityFor,
   reconcileServingClaims,
   servingCheckOf,
@@ -261,7 +262,8 @@ export function createSommelierService(deps: SommelierDeps) {
         about.flatMap((id) => byId.get(id) ?? []),
         { annotations: on("annotate") ? (answer.annotations ?? null) : null, now: clock() },
       );
-      return interactive ? { ...answer, interactive } : answer;
+      // Never at the cost of the answer being kept: a part that would make it too large to keep is left off.
+      return withInteractiveIfKept(answer, interactive);
     } catch {
       return answer;
     }

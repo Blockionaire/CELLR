@@ -648,27 +648,38 @@ export function pourNeed(messages: readonly ChatMessage[]): PourNeed | null {
  * The same need from numbers instead of words (the interactive planner's sliders): `glassesEach` null is the app's
  * rule for the gathering (basis "rule"), rounded to the half glass it is shown as; a number is the person's own
  * (basis "stated"). The bottles follow from the glasses shown, rounded up, never fewer than one. The one place this
- * is worked out: `pourNeed` reads the words and calls this. The caller keeps `guests` within 1–500 (a number outside
- * it is held to the nearest end, and to a whole number).
+ * is worked out: `pourNeed` reads the words and calls this.
+ *
+ * Always a need, whatever it is handed: `guests` is held to 1–500 and to a whole number, `glassesEach` to ½–12 (the
+ * range the words are read in, so the text path is unchanged); a `guests` that is no number counts as one person,
+ * and a `glassesEach` that is no number as not stated (the rule).
  */
 export function pourNeedFor(input: {
   guests: number;
   glassesEach: number | null;
   gathering: Gathering;
 }): PourNeed {
-  const guests = Math.min(GUESTS_MAX, Math.max(GUESTS_MIN, Math.round(input.guests)));
+  const guests = Number.isFinite(input.guests)
+    ? Math.min(GUESTS_MAX, Math.max(GUESTS_MIN, Math.round(input.guests)))
+    : GUESTS_MIN;
+  const stated =
+    input.glassesEach !== null && Number.isFinite(input.glassesEach)
+      ? Math.min(GLASSES_EACH_MAX, Math.max(GLASSES_EACH_MIN, input.glassesEach))
+      : null;
   const glassesEach =
-    input.glassesEach ??
-    Math.round(BOTTLES_PER_PERSON[input.gathering] * GLASSES_PER_BOTTLE * 2) / 2;
+    stated ?? Math.round(BOTTLES_PER_PERSON[input.gathering] * GLASSES_PER_BOTTLE * 2) / 2;
   return {
     guests,
     gathering: input.gathering,
     glassesEach,
-    basis: input.glassesEach !== null ? "stated" : "rule",
+    basis: stated !== null ? "stated" : "rule",
     glassesPerBottle: GLASSES_PER_BOTTLE,
     bottles: Math.max(1, up((guests * glassesEach) / GLASSES_PER_BOTTLE)),
   };
 }
+/** Glasses per person a need is counted with: the range the words are read in (`glassesEachIn`). */
+export const GLASSES_EACH_MIN = 0.5;
+export const GLASSES_EACH_MAX = 12;
 
 /**
  * Need against what is free to open of one wine, in 75 cl bottles (short and spare may be halves). With a reserved
@@ -699,6 +710,27 @@ export function mayStillSuffice(wine: WineStock, need: PourNeed): boolean {
     wine.standardFreeMax !== undefined &&
     wine.standardFreeMax >= need.bottles - 1e-9
   );
+}
+
+/** What a need against a wine's free bottles comes to, as the screen words it. */
+export type StockOutcome = "short" | "possiblyShort" | "exact" | "more";
+
+/**
+ * THE ONE CHOICE of how a need against a wine's stock is worded, for every place that says it (the stock answer's
+ * lines and the interactive planner): short, possibly short (short by the cautious count, but the size of a reserved
+ * bottle is not recorded and with the most that may be free it would do), exactly enough, or more than enough; with
+ * the cautious numbers (`short`, `spare`, in 75 cl bottles) that `stockVerdict` counts.
+ */
+export function stockOutcome(
+  wine: WineStock,
+  need: PourNeed,
+): { outcome: StockOutcome; short: number; spare: number } {
+  const { verdict, short, spare } = stockVerdict(wine, need);
+  return {
+    outcome: verdict === "short" && mayStillSuffice(wine, need) ? "possiblyShort" : verdict,
+    short,
+    spare,
+  };
 }
 
 /** The whole advice: the wine's stock, what is needed, and whether it is enough. */

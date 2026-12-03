@@ -5,6 +5,7 @@ import type { ChatMessage } from "./sommelier";
 import { matrixQuestions } from "./sommelier-stock.fixtures";
 import {
   mayStillSuffice,
+  stockOutcome,
   pourNeed,
   pourNeedFor,
   stockAdvice,
@@ -246,6 +247,29 @@ describe("the numeric need on its own", () => {
     expect(pourNeedFor({ guests: 9999, glassesEach: 3, gathering: "dinner" }).guests).toBe(500);
     expect(pourNeedFor({ guests: 6.4, glassesEach: 3, gathering: "dinner" }).guests).toBe(6);
   });
+
+  it("holds glasses to ½–12, the range the words are read in", () => {
+    const glasses = (glassesEach: number) =>
+      pourNeedFor({ guests: 6, glassesEach, gathering: "dinner" });
+    expect(glasses(0)).toMatchObject({ glassesEach: 0.5, basis: "stated", bottles: 1 });
+    expect(glasses(-3).glassesEach).toBe(0.5);
+    expect(glasses(40)).toMatchObject({ glassesEach: 12, bottles: 12 });
+    expect(glasses(0.5).glassesEach).toBe(0.5);
+    expect(glasses(12).glassesEach).toBe(12);
+    expect(glasses(1.5).glassesEach).toBe(1.5);
+  });
+
+  it("what is no number is never counted with: one person, and the rule for the glasses", () => {
+    const rule = pourNeedFor({ guests: 6, glassesEach: null, gathering: "dinner" });
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      expect(pourNeedFor({ guests: 6, glassesEach: bad, gathering: "dinner" })).toEqual(rule);
+      const one = pourNeedFor({ guests: bad, glassesEach: 2, gathering: "dinner" });
+      expect(one).toMatchObject({ guests: 1, glassesEach: 2, bottles: 1 });
+    }
+    const nothing = pourNeedFor({ guests: NaN, glassesEach: NaN, gathering: "reception" });
+    expect(Number.isFinite(nothing.bottles) && Number.isFinite(nothing.glassesEach)).toBe(true);
+    expect(nothing).toMatchObject({ guests: 1, basis: "rule" });
+  });
 });
 
 describe("possibly short: the reserved size is unknown and the most that may be free would do", () => {
@@ -262,6 +286,29 @@ describe("possibly short: the reserved size is unknown and the most that may be 
     expect(mayStillSuffice(unknown, need(8))).toBe(false);
     // Enough already by the cautious count: nothing to hedge.
     expect(mayStillSuffice(unknown, need(4))).toBe(false);
+  });
+
+  it("one choice for every place that words it: stockOutcome", () => {
+    const unknown = stockOf("reserved size not recorded");
+    expect(stockOutcome(unknown, need(6))).toEqual({
+      outcome: "possiblyShort",
+      short: 1,
+      spare: 0,
+    });
+    expect(stockOutcome(unknown, need(8))).toEqual({ outcome: "short", short: 2, spare: 0 });
+    expect(stockOutcome(unknown, need(4)).outcome).toBe("exact");
+    expect(stockOutcome(unknown, need(2))).toEqual({ outcome: "more", short: 0, spare: 1 });
+    // Everywhere else it is the verdict, with the verdict's numbers.
+    for (const [name, item] of TEST_STOCKS)
+      for (let guests = 1; guests <= 30; guests++) {
+        const stock = wineStock(item);
+        const { verdict, short, spare } = stockVerdict(stock, need(guests));
+        const out = stockOutcome(stock, need(guests));
+        expect([out.short, out.spare], name).toEqual([short, spare]);
+        expect(out.outcome, name).toBe(
+          mayStillSuffice(stock, need(guests)) ? "possiblyShort" : verdict,
+        );
+      }
   });
 
   it("never when what is free is exact", () => {

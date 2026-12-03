@@ -88,7 +88,12 @@ type InteractiveWine = {
   or replayed (the repository's `current` and `findExchange`, the chat service's replay, the privileged recorder),
   so a turn is never dropped, a retry is never asked or charged again because of this part, and unchecked data never
   reaches the screen. The renderer checks the part once more before drawing.
-- Size: 8 wines stay far under the 64 KB limit of a kept answer.
+- Size: a kept answer may be at most 65 536 bytes of `jsonb` text (the database's check, migration 0046;
+  `KEPT_ANSWER_BYTES_MAX`). Eight wines of an ordinary cellar stay far under it, but a worst case does not (eight
+  wines, each in twelve places with the longest names, annotated: the places are in the cards, the annotations and
+  the part). So the builder measures the answer with the part as the database will (`keptAnswerBytes`) and leaves
+  the part off when it would not fit (`withInteractiveIfKept`): the answer is always kept, and the screen draws it
+  as before.
 
 ### 3.3 Calculations in the browser
 
@@ -100,6 +105,11 @@ The planner calls the domain's own pure functions; no formula is written in a co
   and does not move.
 - `stockVerdict(stock: WineStock, need: PourNeed)`: the verdict block of `stockAdvice`, extracted; `stockAdvice`
   calls it, with identical behaviour. The planner calls it with the part's `stock`.
+- `stockOutcome(stock, need)` is the one choice of how a verdict is worded (`short`, `possiblyShort`, `exact`,
+  `more`, with the cautious `short` and `spare`): the stock answer's lines, when drawn interactively, and the
+  planner both use it, so one verdict has one wording on the screen. With the switch off the lines are unchanged.
+- `pourNeedFor` always returns a need: people are held to 1–500, glasses to ½–12 (the range the words are read in),
+  a value that is no number counts as one person, or as "not stated" for the glasses.
 - Tests prove that for the inputs behind every stock and need case in the existing tests the text path and the
   numeric path give deep-equal results, and that over a matrix (people 1–30, glasses 0.5–12, every gathering, stocks
   with halves, magnums and reserved bottles of known and unknown size) `stockVerdict` equals what `stockAdvice`
@@ -181,7 +191,11 @@ sets `aria-live="off"`, and one debounced status per answer announces only the v
   editable number: people 1–500 (the slider's range grows with a typed value), glasses per person 0.5–12 in steps
   of 0.5.
 - **Verdict words:** "Te weinig: 1 fles", "Precies genoeg", "Genoeg, 2 over". When the reserved size is unknown and
-  the maximum would suffice: the cautious "Mogelijk 1 fles te weinig".
+  the maximum would suffice: the cautious "Mogelijk 1 fles te weinig" (`stockOutcome`), and the answer's own line
+  above it then reads "Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen tegenover 3 nodig."
+- **Nothing lost:** the card's advice sentence ("Kan nu open, wordt nog beter") stays in the drawing; a wine with a
+  phase but no years shows that sentence and no "no window known"; a serving question about a wine with too little
+  known still gets the existing "Te weinig bekend…" sentence.
 - **Formats:** the 75 cl line is shown only when formats differ.
 - **Changed values:** "Aangepast · je vraag: N personen" with "Herstel", which restores the answer's own numbers.
 - **States:** no wine in context → the existing question back, no planner; stock 0 → "Geen flessen vrij" with the

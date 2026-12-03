@@ -13,6 +13,9 @@ import {
   TIMELINE_REACH_MAX,
   windowPosition,
   withoutInvalidInteractive,
+  keptAnswerBytes,
+  KEPT_ANSWER_BYTES_MAX,
+  withInteractiveIfKept,
 } from "./sommelier-interactive";
 import { wineStock } from "./sommelier-stock";
 
@@ -20,7 +23,7 @@ const NOW = new Date("2026-12-03T10:15:00.000Z");
 const ART = "0a1b2c3d-0000-4000-8000-00000000a471";
 
 const wine = (n: number, over: Partial<CellarItem> = {}): CellarItem => ({
-  vintageId: `v${n}`,
+  vintageId: `7000000${n % 10}-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`,
   wineId: `w${n}`,
   producer: `Producer ${n}`,
   wineName: `Wine ${n}`,
@@ -84,7 +87,7 @@ describe("the part is built in code, one source per fact", () => {
       countedAt: "2026-12-03T10:15:00.000Z",
       wines: [
         {
-          vintageId: "v1",
+          vintageId: tignanello.vintageId,
           art: { id: ART, width: 600, height: 1800, shared: true },
           stock: wineStock(tignanello),
           drink: drinkAnnotation(tignanello.drink),
@@ -92,7 +95,7 @@ describe("the part is built in code, one source per fact", () => {
           serving: null,
         },
         {
-          vintageId: "v2",
+          vintageId: chablis.vintageId,
           art: null,
           stock: wineStock(chablis),
           drink: drinkAnnotation(chablis.drink),
@@ -186,7 +189,9 @@ describe("a kept part is checked whole", () => {
       "another wine's stock",
       {
         ...part,
-        wines: [{ ...part.wines[0], stock: { ...part.wines[0]!.stock, vintageId: "v9" } }],
+        wines: [
+          { ...part.wines[0], stock: { ...part.wines[0]!.stock, vintageId: wine(9).vintageId } },
+        ],
       },
     ],
     [
@@ -205,6 +210,51 @@ describe("a kept part is checked whole", () => {
       { ...part, wines: [{ ...part.wines[0], art: { id: "../x", width: 1, height: 1 } }] },
     ],
     ["a wine without its stock", { ...part, wines: [{ ...part.wines[0], stock: undefined }] }],
+    [
+      "a wine id that is not an id",
+      {
+        ...part,
+        wines: [
+          {
+            ...part.wines[0],
+            vintageId: "v1",
+            stock: { ...part.wines[0]!.stock, vintageId: "v1" },
+          },
+        ],
+      },
+    ],
+    [
+      "a wine id that is a path",
+      {
+        ...part,
+        wines: [
+          {
+            ...part.wines[0],
+            vintageId: "../admin",
+            stock: { ...part.wines[0]!.stock, vintageId: "../admin" },
+          },
+        ],
+      },
+    ],
+    [
+      "more free than there are bottles",
+      { ...part, wines: [{ ...part.wines[0], stock: { ...part.wines[0]!.stock, free: 4 } }] },
+    ],
+    [
+      "more reserved than there are bottles",
+      { ...part, wines: [{ ...part.wines[0], stock: { ...part.wines[0]!.stock, reserved: 4 } }] },
+    ],
+    [
+      "free and reserved together more than the bottles",
+      {
+        ...part,
+        wines: [{ ...part.wines[0], stock: { ...part.wines[0]!.stock, free: 2, reserved: 2 } }],
+      },
+    ],
+    [
+      "half a bottle",
+      { ...part, wines: [{ ...part.wines[0], stock: { ...part.wines[0]!.stock, bottles: 2.5 } }] },
+    ],
   ];
 
   it("reads a sound part and nothing else", () => {
@@ -251,6 +301,79 @@ describe("a kept part is checked whole", () => {
 
   it("isStoredAnswer is as it was for an answer with a sound part", () => {
     expect(isStoredAnswer({ ...answer, interactive: part })).toBe(true);
+  });
+});
+
+describe("the part never costs the answer its place in the kept conversation", () => {
+  it("measures an answer as the database does: jsonb's text, a space after every colon and comma", () => {
+    // What `select ('…'::jsonb)::text` gives for these values.
+    const cases: Array<[unknown, string]> = [
+      [{}, "{}"],
+      [[], "[]"],
+      [{ a: 1 }, '{"a": 1}'],
+      [{ a: 1, b: [1, 2, 3] }, '{"a": 1, "b": [1, 2, 3]}'],
+      [{ a: { b: null, c: "x, y: z" } }, '{"a": {"b": null, "c": "x, y: z"}}'],
+      [{ a: "Château", b: [true, false] }, '{"a": "Château", "b": [true, false]}'],
+      [{ a: 'say "hi"\n' }, '{"a": "say \\"hi\\"\\n"}'],
+      [{ a: 1, gone: undefined }, '{"a": 1}'],
+      [[{ a: 1.5 }, { b: [] }], '[{"a": 1.5}, {"b": []}]'],
+    ];
+    for (const [value, text] of cases)
+      expect(keptAnswerBytes(value), text).toBe(new TextEncoder().encode(text).length);
+  });
+
+  it("the limit is the database's own check (migration 0046)", () => {
+    expect(KEPT_ANSWER_BYTES_MAX).toBe(65_536);
+  });
+
+  // The reviewer's worst case: eight wines, each in twelve places with the longest names, annotated.
+  const long = (n: number) =>
+    Array.from({ length: 12 }, (_, i) => `${"é".repeat(118)}${n}${i % 10}`);
+  const big = Array.from({ length: 8 }, (_, i) => wine(i + 1, { places: long(i + 1) }));
+  const annotations = big.map((b) => annotationOf(b));
+  const part = interactiveFor(big, { annotations, now: NOW })!;
+  const answer = (text: string) => ({
+    source: "ai" as const,
+    text,
+    basic: null,
+    bottles: big.map((b) => ({ vintageId: b.vintageId, places: b.places })),
+    annotations,
+    reason: null,
+  });
+
+  it("an answer the part would push over the limit goes without it, and is itself untouched", () => {
+    const menu = answer("x".repeat(4_000));
+    expect(keptAnswerBytes(menu)).toBeLessThanOrEqual(KEPT_ANSWER_BYTES_MAX);
+    expect(keptAnswerBytes({ ...menu, interactive: part })).toBeGreaterThan(KEPT_ANSWER_BYTES_MAX);
+    expect(withInteractiveIfKept(menu, part)).toBe(menu);
+  });
+
+  it("an ordinary answer keeps its part; exactly at the limit still does, one byte over does not", () => {
+    const small = interactiveFor([wine(1), wine(2)], { annotations: null, now: NOW })!;
+    const plain = { source: "ai", text: "The Tignanello.", bottles: [] };
+    expect(withInteractiveIfKept(plain, small)).toEqual({ ...plain, interactive: small });
+    const room =
+      KEPT_ANSWER_BYTES_MAX - keptAnswerBytes({ ...plain, text: "", interactive: small });
+    const at = { ...plain, text: "x".repeat(room) };
+    expect(keptAnswerBytes({ ...at, interactive: small })).toBe(KEPT_ANSWER_BYTES_MAX);
+    expect(withInteractiveIfKept(at, small)).toHaveProperty("interactive");
+    const over = { ...plain, text: "x".repeat(room + 1) };
+    expect(withInteractiveIfKept(over, small)).toBe(over);
+    expect(withInteractiveIfKept(plain, null)).toBe(plain);
+  });
+
+  it("eight wines of an ordinary cellar stay far under the limit", () => {
+    const eight = Array.from({ length: 8 }, (_, i) => wine(i + 1));
+    const whole = {
+      ...answer("x".repeat(2_000)),
+      bottles: eight,
+      annotations: eight.map((b) => annotationOf(b)),
+      interactive: interactiveFor(eight, {
+        annotations: eight.map((b) => annotationOf(b)),
+        now: NOW,
+      }),
+    };
+    expect(keptAnswerBytes(whole)).toBeLessThan(KEPT_ANSWER_BYTES_MAX / 3);
   });
 });
 
