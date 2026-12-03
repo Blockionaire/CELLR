@@ -8,7 +8,8 @@ import net from "node:net";
 
 const PORT = Number(process.env.WEBKIT_CSP_PROXY_PORT || 3190);
 const HEALTH = "/__webkit-csp-proxy";
-const strip = (value) => value.replace(/\s*upgrade-insecure-requests\s*;?/g, "").replace(/;\s*$/, "");
+const strip = (value) =>
+  value.replace(/\s*upgrade-insecure-requests\s*;?/g, "").replace(/;\s*$/, "");
 
 const server = http.createServer((req, res) => {
   if (!/^http:\/\//i.test(req.url ?? "")) {
@@ -54,7 +55,8 @@ const server = http.createServer((req, res) => {
 // CONNECT (https, or a WebSocket through a tunnel): passed through blindly, to localhost only.
 server.on("connect", (req, socket, head) => {
   const [host, port] = (req.url ?? "").split(":");
-  if (!["localhost", "127.0.0.1"].includes(host ?? "")) return socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+  if (!["localhost", "127.0.0.1"].includes(host ?? ""))
+    return socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
   const upstream = net.connect(Number(port), "localhost", () => {
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length) upstream.write(head);
@@ -66,4 +68,5 @@ server.on("connect", (req, socket, head) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => console.log(`webkit-csp-proxy on http://127.0.0.1:${PORT}`));
-for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => server.close(() => process.exit(0)));
+for (const signal of ["SIGTERM", "SIGINT"])
+  process.on(signal, () => server.close(() => process.exit(0)));

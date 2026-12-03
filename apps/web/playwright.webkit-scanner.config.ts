@@ -18,14 +18,17 @@ const PROXY_PORT = 3190;
 
 export default {
   ...base,
-  testMatch: [/[\\/]e2e[\\/]scanner2(-(placement|recovery|quantities|profiles|photos|security))?\.spec\.ts$/],
+  testMatch: [
+    /[\\/]e2e[\\/]scanner2(-(placement|recovery|quantities|profiles|photos|security))?\.spec\.ts$/,
+  ],
   projects: [
     {
-      name: "webkit-phone",
+      name: process.env.WEBKIT_PROJECT || "webkit-phone",
       use: {
         ...devices["iPhone 13"],
         browserName: "webkit" as const,
         launchOptions: { proxy: { server: `http://127.0.0.1:${PROXY_PORT}` } },
+        ...(process.env.WEBKIT_SW === "block" ? { serviceWorkers: "block" as const } : {}),
       },
     },
   ],
