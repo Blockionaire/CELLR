@@ -3261,8 +3261,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.18.0",
-  reviewedOn: "2026-12-02",
+  version: "1.19.0",
+  reviewedOn: "2026-12-03",
   repository: "Blockionaire/CELLR",
   components,
   edges,

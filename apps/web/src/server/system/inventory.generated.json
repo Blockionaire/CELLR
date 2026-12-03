@@ -809,7 +809,6 @@
     { "from": "features/scan/", "to": "lib/analytics.ts" },
     { "from": "features/scan/", "to": "lib/api.ts" },
     { "from": "features/scan/", "to": "lib/photo.ts" },
-    { "from": "features/scan/", "to": "ui/bottle-glyph.tsx" },
     { "from": "features/scan/", "to": "ui/button.tsx" },
     { "from": "features/scan/", "to": "ui/cn.ts" },
     { "from": "features/scan/", "to": "ui/file-button.tsx" },
