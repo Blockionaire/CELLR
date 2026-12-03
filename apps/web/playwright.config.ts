@@ -26,6 +26,11 @@ const PREVIEW_PORT = 3102;
 // off, as it stays in production until milestone 2, and so is the scan resolver. The FEATURES server above has the
 // community switched on, so only this one shows what a person sees in milestone 1 (e2e/milestone1.spec.ts).
 const MILESTONE1_PORT = 3103;
+// A fifth copy with only the Sommelier's interactive answers switched on (feature `sommelier_interactive`), over the
+// V1+ parts production runs (annotate, quantities). No existing server gets the switch: it adds to what a sommelier
+// answer draws, and every existing sommelier spec keeps proving the screen as it is without it
+// (e2e/sommelier-interactive.spec.ts points here, and at the default server for "off").
+const INTERACTIVE_PORT = 3104;
 const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
@@ -190,6 +195,17 @@ export default defineConfig({
         // only other spec is e2e/milestone1.spec.ts (ratings, sources, wine search). The default server and the two
         // others keep the policy unset ("open"), as production does until the owner decides otherwise.
         CELLR_BULK_SCAN: "premium",
+      },
+    },
+    {
+      command: `pnpm exec next start -p ${INTERACTIVE_PORT}`,
+      url: `http://localhost:${INTERACTIVE_PORT}/manifest.webmanifest`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        ...APP_ENV,
+        CELLR_FEATURES: "sommelier_interactive",
+        CELLR_SOMMELIER: "annotate,quantities",
       },
     },
   ],

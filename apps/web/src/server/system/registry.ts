@@ -79,6 +79,11 @@ const components = [
         kind: "env",
         note: "The cellar's 3D view uses the new storage renderer only when this is on.",
       },
+      {
+        name: "sommelier_interactive",
+        kind: "feature",
+        note: "The Sommelier chat draws an answer's `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Tonight never draws it.",
+      },
     ],
   },
   {
@@ -595,6 +600,7 @@ const components = [
       "Structured answer",
       "AI usage records",
       "One `sommelier_answer` log line per answer while a V1+ part is on (codes, counts, timings; parts/answer-log.ts)",
+      "With sommelier_interactive, in chat: the answer's `interactive` part, built from the cellar already read (no model, no extra table)",
     ],
     sources: [
       W + "server/sommelier/service.ts",
@@ -624,6 +630,11 @@ const components = [
         name: "sommelier_experiences",
         kind: "feature",
         note: "Menus, wine-to-food, comparing, serving, quantities. Needs sommelier_engine. Read nowhere on main: inert, kept until #95 is closed; V1+ builds these as CELLR_SOMMELIER parts instead.",
+      },
+      {
+        name: "sommelier_interactive",
+        kind: "feature",
+        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer whose part does not pass the schema is handed back without the part.",
       },
       {
         name: "CELLR_SOMMELIER",
@@ -3261,7 +3272,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.19.0",
+  version: "1.20.0",
   reviewedOn: "2026-12-03",
   repository: "Blockionaire/CELLR",
   components,
