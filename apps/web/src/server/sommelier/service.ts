@@ -12,6 +12,7 @@ import {
   annotationEmphasis,
   guestsBlock,
   guestsIn,
+  interactiveFor,
   quantityFor,
   reconcileServingClaims,
   servingCheckOf,
@@ -122,6 +123,12 @@ export interface SommelierDeps {
    */
   parts?: SommelierParts;
   /**
+   * Switch `sommelier_interactive` (CELLR_FEATURES): an answer in the general chat carries the app's own counted
+   * facts for its wines (`answer.interactive`), for the interactive screen. Independent of every V1+ part: it reads
+   * nothing more, asks no model and changes no request to one. Absent or false: answers exactly as before.
+   */
+  interactive?: boolean;
+  /**
    * V1+ part `annotate`: the household's own researched profiles of these vintages (what is known about the exact
    * wine: its serving temperature, its decanting time). Read only when the part is on, and only for the few wines
    * an answer shows. Absent, or failing: the rules of thumb for the wine's style, worded as such.
@@ -219,6 +226,48 @@ export function createSommelierService(deps: SommelierDeps) {
    * not for the engines' own plan. A part that fails adds nothing: the answer is never lost to it.
    */
   async function finish(
+    answer: SommelierAnswer,
+    request: AskSommelier,
+    seen: Seen,
+  ): Promise<SommelierAnswer> {
+    return withInteractive(await withParts(answer, request, seen), request, seen);
+  }
+
+  /**
+   * Switch `sommelier_interactive`: the app's own counted facts for the answer's wines, for the interactive screen
+   * (sommelier-interactive.ts). After the V1+ parts and outside their early return, because a stock answer is an
+   * answer of fact and gets it too. For the general chat only (never Tonight), and only for:
+   *  - a stock answer about one clear wine (`stock.wine`): that wine;
+   *  - an answer with cards that is not an answer of fact or the engines' plan: its cards (at most eight).
+   * A question asked back, any other answer of fact and a plan get none. The serving facts are those of the
+   * annotations the answer already carries (part `annotate`), never computed again; without them, none. Nothing is
+   * read, asked or logged for it, and when it cannot be built the answer goes without it.
+   */
+  function withInteractive(
+    answer: SommelierAnswer,
+    request: AskSommelier,
+    seen: Seen,
+  ): SommelierAnswer {
+    if (deps.interactive !== true || request.mode === "tonight") return answer;
+    if (seen.engines || answer.plan) return answer;
+    try {
+      const byId = new Map(seen.items.map((i) => [i.vintageId, i]));
+      const about = answer.stock?.wine
+        ? [answer.stock.wine.vintageId]
+        : seen.facts || answer.stock
+          ? []
+          : answer.bottles.map((b) => b.vintageId);
+      const interactive = interactiveFor(
+        about.flatMap((id) => byId.get(id) ?? []),
+        { annotations: on("annotate") ? (answer.annotations ?? null) : null, now: clock() },
+      );
+      return interactive ? { ...answer, interactive } : answer;
+    } catch {
+      return answer;
+    }
+  }
+
+  async function withParts(
     answer: SommelierAnswer,
     request: AskSommelier,
     seen: Seen,
