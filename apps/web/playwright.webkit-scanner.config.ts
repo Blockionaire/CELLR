@@ -23,12 +23,15 @@ export default {
   ],
   projects: [
     {
-      name: process.env.WEBKIT_PROJECT || "webkit-phone",
+      // the specs branch on the project being "phone" (touch layout, camera button)
+      name: "phone",
       use: {
         ...devices["iPhone 13"],
         browserName: "webkit" as const,
         launchOptions: { proxy: { server: `http://127.0.0.1:${PROXY_PORT}` } },
-        ...(process.env.WEBKIT_SW === "block" ? { serviceWorkers: "block" as const } : {}),
+        // Playwright's WebKit does not hand requests of a page under a service worker to page.route, which the
+        // fault-injection tests depend on. Blocked here: this run says nothing about the service worker.
+        serviceWorkers: "block" as const,
       },
     },
   ],
