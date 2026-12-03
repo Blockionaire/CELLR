@@ -5,6 +5,10 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 
 > ## Current state (2026-11-18): all 46 migrations applied and recorded (0001–0046)
 >
+> **Update 2026-12-03:** production holds 0001–0055 and **0060–0061** (Scanner 2.0, applied by §2 on 2026-12-03;
+> [`sprints/scanner-2/CLOSURE.md`](sprints/scanner-2/CLOSURE.md)). A new migration's version must be later than
+> `20261211000061`. The state below is as of 2026-11-18.
+>
 > **Verified read-only on 2026-11-18** (Supabase MCP, `SELECT` only; nothing was written):
 >
 > - **History:** `supabase_migrations.schema_migrations` holds **exactly the 46 files of `supabase/migrations`**,
