@@ -34,6 +34,7 @@ export type Database = {
           points: number;
           reason: string;
           ref_id: string;
+          submission_id: string | null;
           user_id: string;
         };
         ComputedFields: never;
@@ -43,6 +44,7 @@ export type Database = {
           points: number;
           reason: string;
           ref_id: string;
+          submission_id?: string | null;
           user_id: string;
         };
         Update: {
@@ -51,9 +53,18 @@ export type Database = {
           points?: number;
           reason?: string;
           ref_id?: string;
+          submission_id?: string | null;
           user_id?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "account_points_submission_id_fkey";
+            columns: ["submission_id"];
+            isOneToOne: false;
+            referencedRelation: "bottle_photo_submissions";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       ai_budget_holds: {
         Row: {
@@ -359,30 +370,36 @@ export type Database = {
       };
       bottle_photo_images: {
         Row: {
+          content_sha256: string | null;
           created_at: string;
           height: number;
           id: string;
           photo_path: string;
           position: number;
+          role: string | null;
           submission_id: string;
           width: number;
         };
         ComputedFields: never;
         Insert: {
+          content_sha256?: string | null;
           created_at?: string;
           height: number;
           id?: string;
           photo_path: string;
           position: number;
+          role?: string | null;
           submission_id: string;
           width: number;
         };
         Update: {
+          content_sha256?: string | null;
           created_at?: string;
           height?: number;
           id?: string;
           photo_path?: string;
           position?: number;
+          role?: string | null;
           submission_id?: string;
           width?: number;
         };
@@ -407,6 +424,7 @@ export type Database = {
           household_id: string | null;
           id: string;
           photo_path: string;
+          photos_purged_at: string | null;
           producer_text: string;
           reviewed_at: string | null;
           reviewed_by: string | null;
@@ -432,6 +450,7 @@ export type Database = {
           household_id?: string | null;
           id?: string;
           photo_path: string;
+          photos_purged_at?: string | null;
           producer_text: string;
           reviewed_at?: string | null;
           reviewed_by?: string | null;
@@ -456,6 +475,7 @@ export type Database = {
           household_id?: string | null;
           id?: string;
           photo_path?: string;
+          photos_purged_at?: string | null;
           producer_text?: string;
           reviewed_at?: string | null;
           reviewed_by?: string | null;
@@ -3226,6 +3246,16 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      add_bottles_once: {
+        Args: {
+          p_household: string;
+          p_key: string;
+          p_request_hash: string;
+          p_rows: Json;
+          p_summary: Json;
+        };
+        Returns: Json;
+      };
       admin_activity_series: { Args: { p_days: number; p_now?: string }; Returns: Json };
       admin_add_bottle_art: {
         Args: {
@@ -3510,6 +3540,18 @@ export type Database = {
         Args: { p_image_id: string; p_vintage_id: string };
         Returns: string;
       };
+      bottle_add_lookup: { Args: { p_household: string; p_key: string }; Returns: Json };
+      bottle_adds_known: { Args: { p_household: string; p_keys: string[] }; Returns: Json };
+      bottle_photo_active: {
+        Args: { p_wine_ids: string[] };
+        Returns: {
+          points: number;
+          sent_at: string;
+          submission_id: string;
+          wine_id: string;
+          withdrawable: boolean;
+        }[];
+      };
       bottle_photo_invite: {
         Args: { p_household_id: string };
         Returns: {
@@ -3522,6 +3564,10 @@ export type Database = {
         }[];
       };
       bottle_photo_paths_of: { Args: { p_user: string }; Returns: string[] };
+      bottle_photo_retention_report: {
+        Args: { p_published_days: number; p_rejected_days: number };
+        Returns: Json;
+      };
       bottle_photo_status: {
         Args: { p_wine_ids: string[] };
         Returns: {
@@ -3848,6 +3894,7 @@ export type Database = {
         };
         Returns: boolean;
       };
+      purge_bottle_photo_raws: { Args: { p_limit: number }; Returns: Json };
       recall_confirmed_scan: {
         Args: { p_fingerprint: string; p_household_id: string };
         Returns: {
@@ -3888,6 +3935,37 @@ export type Database = {
         };
         Returns: string;
       };
+      scan_plan_of: { Args: { p_household: string }; Returns: Json };
+      scan_plan_set: { Args: { p_household: string; p_plan: string }; Returns: string };
+      scan_session_complete: {
+        Args: { p_household: string; p_session: string; p_summary: Json; p_user: string };
+        Returns: Json;
+      };
+      scan_session_items: {
+        Args: { p_household: string; p_session: string; p_user: string };
+        Returns: Json;
+      };
+      scan_session_note: {
+        Args: { p_household: string; p_item: string; p_session: string; p_user: string };
+        Returns: string;
+      };
+      scan_session_record: {
+        Args: {
+          p_household: string;
+          p_image?: string;
+          p_item: string;
+          p_kind: string;
+          p_result?: Json;
+          p_session: string;
+          p_user: string;
+        };
+        Returns: boolean;
+      };
+      scan_session_start: {
+        Args: { p_household: string; p_intro_allowance: number; p_policy: string; p_user: string };
+        Returns: Json;
+      };
+      scan_sessions_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       send_friend_request: { Args: { p_user: string }; Returns: string };
       shared_wine_profile: {
         Args: { p_language: string; p_vintage_id: string };
@@ -3975,6 +4053,7 @@ export type Database = {
       };
       wine_origin_notices: { Args: { p_household_id: string; p_wine_id: string }; Returns: Json };
       wine_source_notices: { Args: { p_household_id: string; p_wine_id: string }; Returns: Json };
+      withdraw_bottle_photos: { Args: { p_submission_id: string }; Returns: Json };
     };
     Enums: {
       bottle_status: "in_cellar" | "opened" | "gifted" | "removed";

@@ -182,7 +182,15 @@ export default defineConfig({
       url: `http://localhost:${MILESTONE1_PORT}/manifest.webmanifest`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: { ...APP_ENV, CELLR_FEATURES: "catalog_ratings,sources_panel,wine_search" },
+      env: {
+        ...APP_ENV,
+        CELLR_FEATURES: "catalog_ratings,sources_panel,wine_search",
+        // Scanner 2.0: this is also the one server where Bulk Scan needs Premium (no intro batches), so the gate can
+        // be shown end to end (e2e/scanner2.spec.ts). Chosen because nothing else that runs here scans a batch: its
+        // only other spec is e2e/milestone1.spec.ts (ratings, sources, wine search). The default server and the two
+        // others keep the policy unset ("open"), as production does until the owner decides otherwise.
+        CELLR_BULK_SCAN: "premium",
+      },
     },
   ],
 });

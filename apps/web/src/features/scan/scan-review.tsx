@@ -39,6 +39,7 @@ import { useAddWish } from "@/features/wishlist/hooks";
 import { track } from "@/lib/analytics";
 import { api, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
+import { cn } from "@/ui/cn";
 import { CheckIcon, SearchIcon } from "@/ui/icons";
 import type { PickedPhoto } from "@/features/cellar/bottle-photo";
 import { ScanPhotoInvite, type InviteStep } from "./photo-invite";
@@ -70,6 +71,10 @@ export function ScanReview({
   currency,
   mode,
   inBatch,
+  initialQuantity = 1,
+  minQuantity = 1,
+  onQuantityChange,
+  addKey,
   preferredPlaceId,
   spot,
   onSpotChange,
@@ -91,6 +96,13 @@ export function ScanReview({
   mode: ScanMode;
   /** The photo is one of a batch (several bottles in a row). */
   inBatch: boolean;
+  /** How many bottles to start with (a photo of a batch keeps its own number; a single scan starts at one). */
+  initialQuantity?: number | undefined;
+  /** The fewest bottles this add can be (a batch photo other photos were merged into). */
+  minQuantity?: number | undefined;
+  onQuantityChange?: ((quantity: number) => void) | undefined;
+  /** The idempotency key of this add (a photo of a batch has its own): a repeated save adds nothing twice. */
+  addKey?: string | undefined;
   preferredPlaceId: string | null | undefined;
   spot: PreferredSpot | null;
   onSpotChange: (spot: PreferredSpot | null) => void;
@@ -104,8 +116,21 @@ export function ScanReview({
   /** Saved to the wishlist instead: nothing was added. */
   onWished: (wine: WineSummary) => void;
   onAgain: () => void;
-  /** A photo of a batch: back to the batch, or leave this photo out (nothing is added). */
-  batch?: { onBack: () => void; onSkip: () => void } | undefined;
+  /**
+   * A photo of a batch: back to the batch, or leave this photo out (nothing is added). `index` of `total`: where
+   * this photo is among the ones still to review; `more`: another one follows it, so adding goes straight on.
+   * `note`: a line about this photo in its batch (the same wine as an earlier photo).
+   */
+  batch?:
+    | {
+        onBack: () => void;
+        onSkip: () => void;
+        n: number;
+        left: number;
+        more: boolean;
+        note?: string | undefined;
+      }
+    | undefined;
   /** This scan flow has not answered the invitation to send bottle photos yet. */
   photoInvite: boolean;
   onInviteStep: (step: InviteStep, wine: "existing" | "new", photos: number) => void;
@@ -170,6 +195,8 @@ export function ScanReview({
   }, [kept]);
   useEffect(() => () => keptNow.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
   const wineSection = useRef<HTMLElement>(null);
+  // The invitation moves with the kind of wine (see below): "shown" is still reported once per review.
+  const inviteSeen = useRef(false);
 
   const producers = [...new Set(wines.map((w) => w.producer))];
   const unsure = facts ? Object.values(facts.confidence).includes("low") : false;
@@ -299,18 +326,82 @@ export function ScanReview({
             ? { title: t("chooseTitle"), body: t("chooseBody") }
             : { title: t("newTitle"), body: t("newBody") };
 
+  // The invitation to picture the bottle, right under what says which wine this is, so it is on the first screen and
+  // seen before "Add": under the wine found (inside its card), and for a new wine under the heading, BEFORE the long
+  // form of fields. It is never a step: "Add" stays in reach whatever is done with it.
+  const invite = (
+    <ScanPhotoInvite
+      wine={pick?.kind === "wine" ? { id: pick.wine.id } : pick?.kind === "new" ? "new" : null}
+      hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
+      open={photoInvite}
+      variant={inBatch ? "compact" : "card"}
+      kept={kept}
+      onKeep={(photos) => {
+        // previews no longer kept are let go
+        kept.filter((p) => !photos.includes(p)).forEach((p) => URL.revokeObjectURL(p.url));
+        setKept(photos);
+      }}
+      onStep={(step, photos) => {
+        if (step === "shown") {
+          if (inviteSeen.current) return;
+          inviteSeen.current = true;
+        }
+        onInviteStep(step, pick?.kind === "wine" ? "existing" : "new", photos);
+      }}
+    />
+  );
+
   return (
-    <div className="flex flex-col gap-5" data-testid="scan-review">
-      <div className="rounded-[28px] bg-hero p-3 shadow-raised">
+    <div
+      className="flex flex-col gap-5"
+      data-testid="scan-review"
+      // A field that takes the focus (a tap just above the bar, "next" on the keyboard) is moved clear of the fixed
+      // "Add" bar. A browser only scrolls a focused field into the screen, and under the bar counts as on it.
+      onFocus={(e) => {
+        const field = e.target as HTMLElement;
+        if (!field.matches("input:not([type=file]), select, textarea")) return;
+        const bar = e.currentTarget.querySelector<HTMLElement>('[data-testid="add-actions"]');
+        if (!bar || getComputedStyle(bar).position !== "fixed") return;
+        const over = field.getBoundingClientRect().bottom + 12 - bar.getBoundingClientRect().top;
+        if (over > 0) window.scrollBy({ top: over });
+      }}
+    >
+      {batch && (
+        // Where this photo is in its batch, and the way back, before anything else.
+        <div className="flex items-center justify-between gap-3" data-testid="batch-position">
+          <button
+            type="button"
+            onClick={batch.onBack}
+            className="-ml-2 flex min-h-11 items-center gap-1 rounded-full px-2 text-small font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+          >
+            <ChevronLeft />
+            {t("series.back")}
+          </button>
+          <p className="text-small text-ink-2 tnum" aria-live="polite">
+            {t("bulk.position", { n: batch.n, left: batch.left })}
+          </p>
+        </div>
+      )}
+      {/* The photo, the verdict and the wine arrive one after another (each on its own: the bar fixed to the screen
+          further down must never sit inside something that is being moved). From photo to photo of a batch this is
+          what says "the next one". In a batch the photo is lower: the wine and "Confirm" share the first screen. */}
+      <div className="reveal rounded-[28px] bg-hero p-3 shadow-raised">
         <LabelImage
           image={result.image}
           size="photo"
           alt={t("photoAlt")}
-          className="h-40 w-full rounded-[16px] object-contain md:h-52"
+          className={cn(
+            "w-full rounded-[16px] object-contain",
+            batch ? "h-28 md:h-44" : "h-40 md:h-52",
+          )}
         />
       </div>
 
-      <div role={outcome === "unread" ? "status" : undefined} className="flex items-start gap-3">
+      <div
+        role={outcome === "unread" ? "status" : undefined}
+        className="reveal flex items-start gap-3"
+        style={{ ["--i" as string]: 1 }}
+      >
         {outcome === "found" && match && reliable && (
           <span
             aria-hidden="true"
@@ -325,15 +416,24 @@ export function ScanReview({
           {unsure && outcome !== "unread" && (
             <p className="mt-2 text-small text-ink">{t("hardToRead")}</p>
           )}
+          {batch?.note && (
+            <p className="mt-2 text-small text-ink" data-testid="batch-note">
+              {batch.note}
+            </p>
+          )}
         </div>
       </div>
+
+      {/* (also while searching for another wine: photos already kept must stay in sight and removable) */}
+      {(pick?.kind !== "wine" || searching) && invite}
 
       <section
         ref={wineSection}
         tabIndex={-1}
         aria-labelledby="scan-review-wine"
         data-testid="scan-review-wine"
-        className="flex scroll-mt-24 flex-col gap-4 rounded-card bg-surface p-4 shadow-raised outline-none ring-1 ring-hairline"
+        className="reveal flex scroll-mt-24 flex-col gap-4 rounded-card bg-surface p-4 shadow-raised outline-none ring-1 ring-hairline"
+        style={{ ["--i" as string]: 2 }}
       >
         <h3
           id="scan-review-wine"
@@ -393,6 +493,8 @@ export function ScanReview({
                 why={whyOf(pick.wine.id)}
               />
             )}
+
+            {pick?.kind === "wine" && invite}
 
             {pick?.kind === "wine" && (
               <WineSources origins={existingWineOrigins(pick.wine, facts, path)} />
@@ -488,8 +590,18 @@ export function ScanReview({
         onSpotChange={onSpotChange}
         savedHref={savedHref}
         savedLabel={savedLabel}
-        initialQuantity={mode === "same" && !inBatch ? 2 : 1}
-        quantityHint={mode === "same" && !inBatch ? t("modes.sameQuantity") : undefined}
+        initialQuantity={initialQuantity}
+        minQuantity={minQuantity}
+        // every scanned wine, also one of a batch, can be given its exact spot in a rack
+        spotChoice
+        onQuantityChange={onQuantityChange}
+        stickySubmit
+        idempotencyKey={addKey}
+        // a wine of a batch gets its AI profile when it is asked for, not twenty at once
+        autoProfile={!inBatch}
+        submitLabel={
+          batch ? () => t(batch.more ? "bulk.confirmNext" : "bulk.confirmLast") : undefined
+        }
         initialYear={facts?.nonVintage ? null : (facts?.year ?? undefined)}
         imageId={result.image.id}
         labels={labels}
@@ -509,24 +621,6 @@ export function ScanReview({
             {tWish("saveFromScan")}
           </Button>
         }
-        beforeSubmit={
-          <ScanPhotoInvite
-            wine={
-              pick?.kind === "wine" ? { id: pick.wine.id } : pick?.kind === "new" ? "new" : null
-            }
-            hasArt={!!(match && pick?.kind === "wine" && pick.wine.id === match.id && result.art)}
-            open={photoInvite}
-            kept={kept}
-            onKeep={(photos) => {
-              // previews no longer kept are let go
-              kept.filter((p) => !photos.includes(p)).forEach((p) => URL.revokeObjectURL(p.url));
-              setKept(photos);
-            }}
-            onStep={(step, photos) =>
-              onInviteStep(step, pick?.kind === "wine" ? "existing" : "new", photos)
-            }
-          />
-        }
         onDone={(added, placeId) => {
           report("added");
           onDone(
@@ -538,19 +632,16 @@ export function ScanReview({
       />
 
       {batch ? (
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="ghost" size="lg" block onClick={batch.onBack}>
-            {t("series.back")}
-          </Button>
-          <Button variant="ghost" size="lg" block onClick={batch.onSkip}>
-            {t("series.skipPhoto")}
-          </Button>
-        </div>
+        <Button variant="ghost" size="lg" block onClick={batch.onSkip}>
+          {t("series.skipPhoto")}
+        </Button>
       ) : (
         <Button variant="ghost" size="lg" block onClick={onAgain}>
           {t("tryAnother")}
         </Button>
       )}
+      {/* Room for the "Add" bar fixed above the tab bar on a phone: the last control is never under it. */}
+      <div aria-hidden="true" className="h-28 lg:hidden" />
     </div>
   );
 }
@@ -606,6 +697,24 @@ function Candidate({
         </p>
       )}
     </div>
+  );
+}
+
+function ChevronLeft() {
+  return (
+    <svg
+      width={18}
+      height={18}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m15 6-6 6 6 6" />
+    </svg>
   );
 }
 

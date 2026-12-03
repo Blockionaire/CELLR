@@ -118,10 +118,21 @@ async function profileInBackground(
 }
 
 /** Adding bottles refreshes everything that shows counts or free space. */
-export function useAddBottles() {
+export function useAddBottles({
+  profile = true,
+  offline = "wait",
+}: {
+  profile?: boolean;
+  /**
+   * Without a connection: "wait" (the default, as always: the add goes when the connection is back) or "fail" at once
+   * (a batch adding several wines in a row must not stand still on the first; the person sends it again).
+   */
+  offline?: "wait" | "fail";
+} = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
   return useMutation({
+    ...(offline === "fail" ? { networkMode: "always" as const } : {}),
     mutationFn: (input: AddBottles) => api.post<AddBottlesResult>("/bottles", input),
     onSuccess: async (result) => {
       track("bottle_added", {
@@ -139,7 +150,9 @@ export function useAddBottles() {
       ]);
       // Every wine gets its AI profile (style, grapes, alcohol, value…) the moment it is added, without a tap.
       // Quiet on purpose: if the AI is off or busy, the wine page still offers the button.
-      void profileInBackground(queryClient, result.vintageId, () => router.refresh());
+      // Not for a wine of a batch (Scanner 2.0): twenty wines confirmed in a row would be twenty paid profiles nobody
+      // asked for at that moment. The wine page offers it, as for any wine whose profile was not written.
+      if (profile) void profileInBackground(queryClient, result.vintageId, () => router.refresh());
     },
   });
 }

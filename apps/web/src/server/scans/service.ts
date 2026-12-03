@@ -16,6 +16,7 @@ import {
   type LabelFacts,
   type RecordSuggestion,
   type ResolveOutcome,
+  type ScanAnswerPath,
   type ScanResult,
   type TextRecognition,
   type WineSummary,
@@ -209,6 +210,12 @@ export function createScanService(deps: ScanDeps) {
       side?: ImageSide;
       /** What the phone's own OCR read on the label (Sprint S); absent when it did not try. */
       labelText?: LabelText | null;
+      /**
+       * Told which step answers this photo, once: `text` or `cache` when no model is needed, `model` when the paid
+       * call was made (also when it then failed: it was made). Never told anything when no step answers, or when
+       * the platform budget stopped the call before it was sent. For a batch's bookkeeping (server/scan-sessions).
+       */
+      onPath?: (path: ScanAnswerPath) => void;
     }): Promise<ScanResult> {
       const upload: UploadInput = {
         side: input.side ?? "front",
@@ -250,6 +257,7 @@ export function createScanService(deps: ScanDeps) {
 
       const { image, photo } = await deps.images.save(prepared, cacheResult, text.measure);
       if (text.match) {
+        input.onPath?.("text");
         const { wine, facts } = text.match;
         // The catalogue wine is proposed for learning like any other match (source: the label text); a household's
         // own wine (linked to it) proposes nothing to learn about the catalogue.
@@ -277,7 +285,8 @@ export function createScanService(deps: ScanDeps) {
           art: await artOf(wine.id),
         };
       }
-      if (remembered)
+      if (remembered) {
+        input.onPath?.("cache");
         return {
           image,
           outcome: "found",
@@ -289,6 +298,7 @@ export function createScanService(deps: ScanDeps) {
           remembered: true,
           art: await artOf(remembered.wine.id),
         };
+      }
       const unread = (reason: NonNullable<ScanResult["reason"]>): ScanResult => ({
         image,
         outcome: "unread",
@@ -306,7 +316,7 @@ export function createScanService(deps: ScanDeps) {
         throw error;
       }
 
-      const result = await deps.llm.generateObject({
+      const sent = deps.llm.generateObject({
         task: "label_extraction",
         model: "vision",
         system: LABEL_EXTRACTION_SYSTEM,
@@ -318,6 +328,12 @@ export function createScanService(deps: ScanDeps) {
         maxOutputTokens: 800,
         timeoutMs: 40_000,
       });
+      const result = await sent.catch((error: unknown) => {
+        input.onPath?.("model"); // it was sent, whatever became of it
+        throw error;
+      });
+      // A call the platform budget stopped was never sent: nothing was paid, so nothing is said.
+      if (result.ok || result.kind !== "budget") input.onPath?.("model");
       await deps
         .recordUsage({
           householdId,

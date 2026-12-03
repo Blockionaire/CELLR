@@ -166,6 +166,46 @@ export function createInsightsService(deps: InsightsDeps) {
     },
 
     /**
+     * The profile of a vintage from what already exists, and nothing else: the household's own stored profile, or
+     * the shared profile of this exact wine and vintage in the person's language, which is then kept for the
+     * household exactly as `generate` would keep it. NEVER asks the model, never spends from the insights budget
+     * and never takes a research claim: when nothing can be reused the answer simply has no profile (`insight`
+     * null), and the caller decides whether to pay for one with `generate`.
+     *
+     * For a batch of wines added at once (Bulk Scan): every wine is first asked here, for free, and only what is
+     * still missing is researched. A stored profile is given back as it is, also an older one that `generate`
+     * would fill in or research again: upgrading is the wine page's explicit "write it again", not a batch's job.
+     */
+    async reuse(vintageId: string): Promise<VintageInsightView> {
+      const { id, currency } = await deps.household();
+      const detail = await deps.vintage(vintageId);
+      const found = await deps.repo.getInsight(id, vintageId);
+      // Not switched on (the database step was not taken), or a profile is already there: nothing to look up.
+      if (found === null || found.row?.output) return view(id, currency, vintageId);
+
+      const language = profileLanguage(await deps.locale());
+      const shared = await deps.repo.getShared(vintageId, language).catch(() => null);
+      const profile = shared?.profile
+        ? reusableInsight(shared.profile.output, {
+            year: detail.year,
+            countryCode: detail.wine.countryCode,
+          })
+        : null;
+      if (shared?.profile && profile) {
+        // A save that cannot be made is not an error here: the wine simply has no profile yet, as before.
+        await deps.repo
+          .saveInsight(id, vintageId, {
+            output: { ...profile, value: null },
+            model: shared.profile.model,
+            generatedAt: shared.profile.generatedAt,
+            cacheResult: "hit",
+          })
+          .catch(() => false);
+      }
+      return view(id, currency, vintageId);
+    },
+
+    /**
      * Asks the AI for a profile of the wine, checks it in code, and keeps it. There is no plain fallback for
      * this (it is the AI's knowledge or nothing), so a failure is an error the screen words kindly; nothing
      * is stored and nothing is lost.

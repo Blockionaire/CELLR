@@ -10,7 +10,8 @@ import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
 import { DomainError, hasSommelierPart, type ProfileLanguage } from "@cellr/domain";
-import { createCellarRepository } from "@/server/cellar/repository";
+import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
+import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
 import { createHouseholdRepository } from "@/server/households/repository";
@@ -34,7 +35,7 @@ import {
 } from "@/server/privileged/bottle-library";
 import { createHouseholdService } from "@/server/households/service";
 import { createRateLimitRepository } from "@/server/ratelimit/repository";
-import { createRateLimiter, LIMITS } from "@/server/ratelimit/service";
+import { createRateLimiter, LIMITS, scanLimitOf } from "@/server/ratelimit/service";
 import { noteScanRead } from "@/server/privileged/catalog-reads";
 import {
   claimSharedProfileResearch,
@@ -67,7 +68,18 @@ import {
   isAdviceOpen,
   getPushEnv,
   getSmartCellarAccess,
+  getScanGate,
 } from "@/server/env";
+import {
+  completeScanSession,
+  itemsOfScanSession,
+  noteScanSession,
+  recordScanSession,
+  scanPlanOf,
+  startScanSession,
+} from "@/server/privileged/scan-sessions";
+import { createScanSessionRepository } from "@/server/scan-sessions/repository";
+import { createScanSessionService } from "@/server/scan-sessions/service";
 import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
@@ -105,6 +117,8 @@ export function servicesFor(ctx: RequestContext) {
   });
   const cellar = createCellarService(cellars, {
     userId: ctx.userId,
+    // an "add" that carries a key is done once (Scanner 2.0); without the database step: as before
+    addOnce: createBottleAddOnce(ctx.db),
     bottleArt: (wineIds) => library.art(wineIds),
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),
@@ -152,6 +166,24 @@ export function servicesFor(ctx: RequestContext) {
     },
   });
   const scanRepo = createScanRepository(ctx.db);
+  // Batches on the server and the plan behind them (Scanner 2.0). Plans and sessions are written with the service
+  // role, always for this request's verified person in their active household; nothing here takes an id from the
+  // client except the session's own, which the database checks against both.
+  const scanSessions = createScanSessionService({
+    repo: createScanSessionRepository({
+      scanPlanOf,
+      startScanSession,
+      noteScanSession,
+      recordScanSession,
+      itemsOfScanSession,
+      completeScanSession,
+    }),
+    gate: getScanGate(),
+    userId: ctx.userId,
+    householdId: async () => (await household()).id,
+  });
+  // The scan budget follows the household's plan; with the default allowance it is LIMITS.scans, and no plan is read.
+  const spendScan = async () => limiter.enforce(scanLimitOf(await scanSessions.allowance()));
   const features = getFeatures();
   // Everything it reads, it reads as the signed-in person (row-level security and the search's own membership check).
   const wineResolver = createWineResolver({
@@ -246,6 +278,13 @@ export function servicesFor(ctx: RequestContext) {
     households,
     cellar,
     images,
+    scanSessions,
+    // Which adds of a batch already went through (asked when a batch is picked up again): reads only, as this person.
+    addLookup: createAddLookup({
+      keys: createKnownAddKeys(ctx.db),
+      repo: cellars,
+      householdId: async () => (await household()).id,
+    }),
     scans: createScanService({
       images,
       recall: scanRepo.recall,
@@ -264,7 +303,7 @@ export function servicesFor(ctx: RequestContext) {
         : {}),
       householdId: async () => (await household()).id,
       llm: getLlmProvider(),
-      spendScan: () => limiter.enforce(LIMITS.scans),
+      spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),
@@ -392,7 +431,7 @@ export function servicesFor(ctx: RequestContext) {
           }
         : {}),
       llm: getLlmProvider(),
-      spendScan: () => limiter.enforce(LIMITS.scans),
+      spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),
