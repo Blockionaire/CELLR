@@ -179,3 +179,26 @@ criterion below was verified on a phone, in Safari, against hosted Supabase or w
 | 12  | Device checklist; exact preview URL; prerequisites; account instructions; fallback not presented as validation                                                        | Met     | `DEVICE-ACCEPTANCE.md`                                           | The preview that exists today is in fallback mode; the full test needs the owner's staging steps       |
 | 13  | Migration names, order, compatibility; deploy, migrate, configure, verify, rollback                                                                                   | Met     | `RELEASE.md`                                                     | Collision with #130–#132 to be settled by the owner                                                    |
 | 14  | Register, report, pull request updated; GO / NO-GO; disclosures                                                                                                       | Met     | `REPORT-A1.md` §1, §11, §12                                      |                                                                                                        |
+
+## Mega Sprint A.2 (release readiness)
+
+| Asked                                                             | State                   | Evidence or limitation                                                            |
+| ----------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- |
+| Preflight of `main`, the pull request, CI, environments, #130–132 | Done                    | `RELEASE.md` §7, §8. Vercel settings not readable                                 |
+| 0060 edited only if never applied                                 | Established             | Neither hosted database has it                                                    |
+| Wines beyond five profiles enrichable later                       | Met                     | Completion screen and the wine's page                                             |
+| Compact photo invitation under the wine, first screen             | Met, with one exception | New wine: every size tested. Wine found on a 667 px phone: below the first screen |
+| Skip in one tap, never blocking, no repeat prompts                | Met                     | `scan-photo-invite.spec.ts`, `scanner2-photos.spec.ts`                            |
+| No upload for an unconfirmed wine, no paid generation             | Met                     | Photos leave only after the add; third review confirmed                           |
+| Completion messages not over primary actions                      | Met                     | No message on the completion screen                                               |
+| Photo reminder on completion                                      | Not built               | Judged not simple enough; `REPORT-A2.md` §5                                       |
+| Compatibility plan for #130–#132                                  | Done                    | `RELEASE.md` §8; nothing changed on those branches                                |
+| Final independent review, critical/high closed, medium resolved   | Met                     | `REPORT-A2.md` §6                                                                 |
+| Staging environment complete and verified                         | **Not met**             | Blocked on the owner's steps, `RELEASE.md` §9                                     |
+| Migrations on staging, Bulk session id shown                      | **Not met**             | As above                                                                          |
+| Full automated QA on the final head                               | See pull request        | Full CI by hand on the head commit                                                |
+| WebKit                                                            | Partly                  | Scanner suite on Linux WebKit, service worker blocked; Safari itself not          |
+| Performance preserved, delay investigated                         | Partly                  | One round trip removed; no new measurement; cause not established                 |
+| Updated screenshots and a recording                               | Done                    | `shots/after/`                                                                    |
+| Device acceptance package                                         | Done, not performed     | `DEVICE-ACCEPTANCE.md`; no staging address exists yet                             |
+| Merge gate, production gates, rollback, monitoring                | Done                    | `RELEASE.md` §10–§12                                                              |

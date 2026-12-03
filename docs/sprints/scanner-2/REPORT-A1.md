@@ -1,5 +1,8 @@
 # Mega Sprint A.1 — Scanner 2.0: final hardening, report
 
+> **Continued in [`REPORT-A2.md`](REPORT-A2.md)** (Mega Sprint A.2, release readiness): the environments as read on
+> 2026-12-03, the final photo invitation, the third review, the first WebKit run, and the release gates.
+
 Continues [`REPORT.md`](REPORT.md) (Mega Sprint A) on the same pull request (#182). Where the two disagree, this one
 is the later word. Everything stated as verified was run in a cloud container: desktop Chromium emulating phone and
 desktop sizes, the local no-Docker stack, a programmed model. **Nothing was run on a physical phone, in Safari or
