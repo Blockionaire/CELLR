@@ -17,6 +17,8 @@ export type Turn =
       answer: SommelierAnswer;
       id?: string | undefined;
       rating?: SommelierRating | null;
+      /** Brought back from the kept conversation (not answered in this visit): its numbers are of an earlier count. */
+      restored?: true;
     }
   | { role: "error"; message: string; retry: string; questionId?: string | undefined };
 
@@ -42,7 +44,7 @@ export const chatStateFrom = (view: SommelierConversationView): ChatState => ({
   turns: (view.conversation?.messages ?? []).map((m): Turn =>
     m.role === "user"
       ? { role: "user", id: m.id, text: m.text }
-      : { role: "sommelier", id: m.id, answer: m.answer, rating: m.rating },
+      : { role: "sommelier", id: m.id, answer: m.answer, rating: m.rating, restored: true },
   ),
 });
 

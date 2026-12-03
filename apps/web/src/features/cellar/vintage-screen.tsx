@@ -61,6 +61,19 @@ const TILE_VALUE =
   "max-w-full truncate underline decoration-hairline decoration-2 underline-offset-[6px]";
 
 /**
+ * What "where is it?" opens on when the page was asked to open it (`?where=1`): the places as the page knows them,
+ * or null (the sheet stays shut) when it was not asked or no bottle of this vintage has a place to show.
+ */
+export function initialWhereAt(
+  asked: boolean,
+  bottles: Parameters<typeof whereSummary>[0],
+): WhereSummary | null {
+  if (!asked) return null;
+  const located = whereSummary(bottles);
+  return located.spots.length > 0 ? located : null;
+}
+
+/**
  * One vintage of one wine, as a page with a hero: the bottle on its stage with how ready it is and how many you
  * own, then the title, a strip of the numbers that matter, when to drink it, what is known about the wine, the
  * bottles and where they are, what it is worth and cost, its photos, and its history. The things you do with a
@@ -71,6 +84,7 @@ export function VintageScreen({
   currency,
   initialRate,
   initialPick = false,
+  initialWhere = false,
   sourcesPanel = false,
   ratings = { external: false, community: false },
 }: {
@@ -80,6 +94,11 @@ export function VintageScreen({
   initialRate?: string | undefined;
   /** Came here to take a bottle out (Tonight's "take this bottle"): the open sheet is up, easiest bottle first. */
   initialPick?: boolean;
+  /**
+   * Came here to see where it lies (the Sommelier's place line, `?where=1`): "where is it?" is up, exactly as the
+   * tile on this page opens it. Ignored when no bottle has a place to show, and when a bottle is being taken out.
+   */
+  initialWhere?: boolean;
   /** The `sources_panel` feature: "Bronnen & betrouwbaarheid", folded, low on the page. */
   sourcesPanel?: boolean | undefined;
   /** `catalog_ratings` / `community_reviews`: the ratings block and publishing a review. */
@@ -101,7 +120,9 @@ export function VintageScreen({
   );
   const [extrasFor, setExtrasFor] = useState<BottleView | null>(null);
   // "Where is it?": what the page knew when it was opened, so a bottle moved since then is noticed (and said).
-  const [whereAt, setWhereAt] = useState<WhereSummary | null>(null);
+  const [whereAt, setWhereAt] = useState<WhereSummary | null>(() =>
+    initialWhereAt(initialWhere && !initialPick, initial.bottles),
+  );
   // The drinking window and the value, each on a screen of its own (from their tiles).
   const [glance, setGlance] = useState<"drink" | "value" | null>(null);
   const tGlance = useTranslations("drinkDetail");

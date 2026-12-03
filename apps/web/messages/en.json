@@ -748,6 +748,77 @@
       "sizesUnknown": "Sizes: {sizes}; equal to {standard, plural, one {# bottle} other {# bottles}} of 75 cl. {reserved} reserved (size not recorded): {least} to {most} bottles of 75 cl free to open; I count cautiously with {least}.",
       "reservedSizes": " Reserved: {sizes}.",
       "closeShort": "You could add a similar wine to make up the difference."
+    },
+    "interactive": {
+      "card": {
+        "stock": "{bottles, plural, one {# bottle} other {# bottles}} · {free} free",
+        "where": "In {places}",
+        "whereShow": "see where it lies",
+        "unplaced": "{count, plural, one {# bottle} other {# bottles}} without a place",
+        "noPlace": "No place yet",
+        "view": "View wine",
+        "counted": "Counted {when}",
+        "facts": "Counted in your cellar"
+      },
+      "serve": {
+        "title": "Serving",
+        "temperature": "Temperature",
+        "chill": "Chilling",
+        "decant": "Decanting",
+        "glass": "Glass",
+        "basis": {
+          "profile": "from the wine's profile",
+          "style": "rule of thumb",
+          "colour": "rule of thumb for the colour"
+        }
+      },
+      "window": {
+        "title": "Drinking window",
+        "estimated": "Estimated ±{from}–{until}",
+        "estimatedFrom": "Estimated from ±{from}",
+        "estimatedUntil": "Estimated until ±{until}",
+        "own": "{from}–{until}",
+        "basis": {
+          "own": "your own drinking window",
+          "profile": "AI estimate from the profile",
+          "style": "rule of thumb for the style"
+        },
+        "position": {
+          "before": "{year}: before the indicative window",
+          "within": "{year}: within the indicative window",
+          "after": "{year}: after the indicative window"
+        },
+        "now": "now",
+        "year": "Year",
+        "unknown": "No drinking window is known for this wine yet"
+      },
+      "planner": {
+        "title": "Enough for your guests?",
+        "verdict": {
+          "short": "Not enough: {short, plural, one {# bottle} other {# bottles}} short",
+          "maybeShort": "Possibly {short, plural, one {# bottle} other {# bottles}} short",
+          "exact": "Exactly enough",
+          "more": "Enough, {spare} to spare"
+        },
+        "need": "For {guests, plural, one {# person} other {# people}}, {glasses, number} each: {bottles, plural, one {# bottle} other {# bottles}} of 75 cl needed",
+        "needRule": "For {guests, plural, one {# person} other {# people}}, about {glasses, number} each (rule of thumb): {bottles, plural, one {# bottle} other {# bottles}} of 75 cl needed",
+        "free": "{free, plural, one {# bottle} other {# bottles}} free to open",
+        "freeStandard": "equal to {standard} × 75 cl",
+        "freeRange": "equal to {least} to {most} × 75 cl (the size of the reserved bottle is not known)",
+        "noneFree": "No bottles free",
+        "people": "People",
+        "glasses": "Glasses each",
+        "fewer": "Fewer",
+        "more": "More",
+        "changed": "Changed · your question: {guests, plural, one {# person} other {# people}}",
+        "reset": "Reset"
+      },
+      "actions": {
+        "label": "More about this wine",
+        "enough": "Do I have enough?",
+        "why": "Why this wine?",
+        "whyQuestion": "Why do you recommend the {wine}?"
+      }
     }
   },
   "profile": {
