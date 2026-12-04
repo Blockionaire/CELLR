@@ -791,28 +791,35 @@
         },
         "now": "now",
         "year": "Year",
-        "unknown": "No drinking window is known for this wine yet"
+        "unknown": "No drinking window is known for this wine yet",
+        "earlier": "a year earlier",
+        "later": "a year later",
+        "toNow": "Now"
       },
       "planner": {
         "title": "Enough for your guests?",
         "verdict": {
-          "short": "Not enough: {short, plural, one {# bottle} other {# bottles}} short",
-          "maybeShort": "Possibly {short, plural, one {# bottle} other {# bottles}} short",
-          "exact": "Exactly enough",
-          "more": "Enough, {spare} to spare"
+          "short": "{short, plural, one {# bottle} other {# bottles}} short",
+          "possiblyShort": "Possibly {short, plural, one {# bottle} other {# bottles}} short",
+          "exact": "Just enough",
+          "more": "Enough, {spare, number} to spare"
         },
-        "need": "For {guests, plural, one {# person} other {# people}}, {glasses, number} each: {bottles, plural, one {# bottle} other {# bottles}} of 75 cl needed",
-        "needRule": "For {guests, plural, one {# person} other {# people}}, about {glasses, number} each (rule of thumb): {bottles, plural, one {# bottle} other {# bottles}} of 75 cl needed",
-        "free": "{free, plural, one {# bottle} other {# bottles}} free to open",
-        "freeStandard": "equal to {standard} × 75 cl",
-        "freeRange": "equal to {least} to {most} × 75 cl (the size of the reserved bottle is not known)",
+        "need": "{bottles, plural, one {# bottle} other {# bottles}} of 75 cl needed ({perBottle} glasses per bottle)",
+        "free": "{free, number} free to open",
+        "freeStandard": "equal to {standard, number} × 75 cl free",
         "noneFree": "No bottles free",
         "people": "People",
         "glasses": "Glasses each",
         "fewer": "Fewer",
         "more": "More",
         "changed": "Changed · your question: {guests, plural, one {# person} other {# people}}",
-        "reset": "Reset"
+        "reset": "Reset",
+        "glassesRule": "Glasses each · rule of thumb",
+        "peopleValue": "{guests, plural, one {# person} other {# people}}",
+        "glassesValue": "{glasses, plural, one {# glass} other {# glasses}} each",
+        "start": "No number named yet: started at {guests, plural, one {# person} other {# people}}",
+        "outOfRange": "{label}: {min, number} to {max, number}. {typed, number} is outside that; I keep {held, number}.",
+        "changedStart": "Changed"
       },
       "actions": {
         "label": "More about this wine",

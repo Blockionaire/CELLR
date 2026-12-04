@@ -24,7 +24,7 @@ const { countedWhen, interactivePart } = await import("./interactive-answer");
 const { whyQuestion, AnswerActions } = await import("./answer-actions");
 const { positionWords, windowWords, DrinkTimeline } = await import("./drink-timeline");
 const { stockLine } = await import("./mini-wine-card");
-const { freeWords, needWords, plannerValues, QuantityPlanner, verdictWords } =
+const { formatsWords, freeWords, needWords, plannerValues, QuantityPlanner, verdictWords } =
   await import("./quantity-planner");
 const { servingBasis, servingCells, ServingCard } = await import("./serving-card");
 
@@ -408,13 +408,14 @@ describe("the plain drawing of a stock answer", () => {
     const said = text(planner);
     // 2 to 3 free (the reserved bottle's size is not recorded), 3 needed: possibly short, said as such.
     expect(said).toContain("Mogelijk 1 fles te weinig");
+    expect(said).toContain("3 flessen van 75 cl nodig (6 glazen per fles)");
+    expect(said).toContain("2 vrij om te openen");
+    // The range is the stock answer's own line, word for word.
     expect(said).toContain(
-      "Voor 6 personen, ongeveer 3 per persoon (vuistregel): 3 flessen van 75 cl nodig",
+      "1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
     );
-    expect(said).toContain(
-      "2 flessen vrij om te openen · omgerekend 2 tot 3 × 75 cl (formaat van de gereserveerde fles onbekend)",
-    );
-    expect(said.indexOf("Mogelijk")).toBeLessThan(said.indexOf("Voor 6 personen"));
+    expect(said.indexOf("Mogelijk")).toBeLessThan(said.indexOf("Personen"));
+    expect(said.indexOf("Personen")).toBeLessThan(said.indexOf("3 flessen van 75 cl nodig"));
     // The answer's own counted lines are still the answer.
     expect(text(html)).toContain("Antinori Tignanello 2018: 3 flessen in je kelder");
   });
@@ -466,33 +467,30 @@ describe("the quantity planner's words are the domain's numbers", () => {
     expect(verdictWords(unknown, need(8), t.nl)).toBe("Te weinig: 2 flessen");
     expect(verdictWords(unknown, need(4), t.nl)).toBe("Precies genoeg");
     expect(verdictWords(six, need(6), t.en)).toBe("Enough, 1 to spare");
-    expect(verdictWords(six, need(10), t.en)).toBe("Not enough: 1 bottle short");
+    expect(verdictWords(six, need(10), t.en)).toBe("1 bottle short");
     expect(verdictWords(unknown, need(6), t.en)).toBe("Possibly 1 bottle short");
-    expect(verdictWords(six, need(8), t.en)).toBe("Exactly enough");
+    expect(verdictWords(six, need(8), t.en)).toBe("Just enough");
   });
 
   it("the 75 cl line only when the sizes differ; none free is said", () => {
-    expect(freeWords(stockOf(wine(3, { count: 6 })), t.nl)).toBe("6 flessen vrij om te openen");
-    expect(freeWords(stockOf(wine(4, { count: 1 })), t.nl)).toBe("1 fles vrij om te openen");
-    expect(freeWords(stockOf(wine(5, { count: 3, formats: [{ ml: 375, count: 3 }] })), t.nl)).toBe(
-      "3 flessen vrij om te openen · omgerekend 1.5 × 75 cl",
+    expect(freeWords(stockOf(wine(3, { count: 6 })), t.nl)).toBe("6 vrij om te openen");
+    expect(freeWords(stockOf(wine(4, { count: 1 })), t.nl)).toBe("1 vrij om te openen");
+    const halves = stockOf(wine(5, { count: 3, formats: [{ ml: 375, count: 3 }] }));
+    expect(freeWords(halves, t.nl)).toBe("3 vrij om te openen");
+    expect(formatsWords(halves, t.nl)).toBe(
+      "3 halve flessen (37,5 cl) · omgerekend 1,5 × 75 cl vrij",
     );
+    expect(formatsWords(stockOf(wine(3, { count: 6 })), t.nl)).toBeNull();
     expect(freeWords(stockOf(wine(6, { count: 0 })), t.nl)).toBe("Geen flessen vrij");
     expect(
       freeWords(stockOf(wine(7, { count: 2, reserved: { count: 2, title: "x", on: null } })), t.en),
     ).toBe("No bottles free");
   });
 
-  it("the need says which numbers it is counted with, and that a rule of thumb is one", () => {
-    expect(needWords(need(6), t.nl)).toBe(
-      "Voor 6 personen, ongeveer 3 per persoon (vuistregel): 3 flessen van 75 cl nodig",
-    );
-    expect(needWords(need(1, 2), t.nl)).toBe(
-      "Voor 1 persoon, 2 per persoon: 1 fles van 75 cl nodig",
-    );
-    expect(needWords(need(10, 1.5), t.en)).toBe(
-      "For 10 people, 1.5 each: 3 bottles of 75 cl needed",
-    );
+  it("the need in 75 cl bottles, with the glasses a bottle pours", () => {
+    expect(needWords(need(6), t.nl)).toBe("3 flessen van 75 cl nodig (6 glazen per fles)");
+    expect(needWords(need(1, 2), t.nl)).toBe("1 fles van 75 cl nodig (6 glazen per fles)");
+    expect(needWords(need(10, 1.5), t.en)).toBe("3 bottles of 75 cl needed (6 glasses per bottle)");
   });
 
   it("a need goes through its three numbers and comes back the same", () => {
@@ -500,16 +498,17 @@ describe("the quantity planner's words are the domain's numbers", () => {
       expect(pourNeedFor(plannerValues(n))).toEqual(n);
   });
 
-  it("closed, or with no need: no verdict is drawn, and never a number that was not counted", () => {
+  it("closed: nothing is drawn; no people named: it starts at a few, said to be a start", () => {
     const stock = stockOf(wine(3, { count: 6 }));
     const closed = render(
       <QuantityPlanner stock={stock} asked={need(6)} wineName="x" open={false} />,
     );
     expect(/<section[^>]*>/.exec(closed)![0]).toContain(' hidden=""');
     const none = render(<QuantityPlanner stock={stock} asked={null} wineName="x" open />);
-    expect(none).not.toContain("interactive-verdict");
-    expect(none).not.toContain("interactive-need");
-    expect(text(none)).toContain("6 flessen vrij om te openen");
+    expect(closed).not.toContain("interactive-verdict");
+    expect(text(none)).toContain("Nog geen aantal genoemd: begonnen bij 4 personen");
+    expect(text(none)).toContain("Genoeg, 4 over");
+    expect(text(none)).toContain("6 vrij om te openen");
     expect(/<section[^>]*>/.exec(none)![0]).toContain('aria-live="off"');
   });
 });
