@@ -86,7 +86,8 @@ export function recognizeRecordText(
   // A CELLR wine of a printed producer or name: CELLR's own wines come first, through the model and the resolver.
   if (cellar.candidates.length > 0) return none("cellar-wine");
 
-  // fail closed: only records of a source shown to people, with an id and a provider, are considered
+  // only records with an id and a provider are considered; which sources are shown to people is decided by the
+  // database function (`find_records_by_label_text`), whose rows all come from public, rights-verified sources
   const shown = records.filter(
     (r) => r.kind === "record" && r.recordId && r.provider && r.provider.scope === "public",
   );

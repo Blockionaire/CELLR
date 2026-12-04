@@ -1242,7 +1242,7 @@ const components = [
         severity: "medium",
         title: "The hardening holds in the database only once migration 0062 is applied",
         detail:
-          "The app checks the text rule itself, but the account age, the daily publish cap, the table check and the wine's name in the moderation queue live in 20261212000062. The app works without it (the community stays closed by 20261202000054); whether a deployment's database holds it is not visible from the repository. It must be applied before the community opens (docs/sprints/ratings/ACTIVATION.md A2, C7).",
+          "The app checks the text rule itself, but the account age, the daily publish cap and the table check live in 20261212000062 (its moderation queue builds on 20261201000053, which already names the wine; a rollback of the queue uses 0053's definition). The app works without it (the community stays closed by 20261202000054); whether a deployment's database holds it is not visible from the repository. It must be applied before the community opens (docs/sprints/ratings/ACTIVATION.md A2, C7).",
       },
     ],
   },

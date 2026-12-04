@@ -96,6 +96,21 @@ describe("rematchScan: a batch photo matched again against the wines as they are
     expect(again.resolution).toBeUndefined();
   });
 
+  it("a record proposal and the household's wine of another colour (same producer and name): a choice, never found", () => {
+    const r = result({
+      textRecord: true,
+      facts: facts({ type: null, countryCode: null }),
+      resolution: { status: "not_found", reasons: {}, records: [record] },
+    });
+    const again = rematchScan(r, [wine("own-white", { type: "white" })]);
+    expect(again.outcome).toBe("choose");
+    expect(again.matches.map((m) => m.wine.id)).toEqual(["own-white"]);
+    expect(again.resolution).toEqual({ status: "ambiguous", reasons: {}, records: [record] });
+    // the record's colour and country were used to compare only: what was read stays unread
+    expect(again.facts?.type).toBeNull();
+    expect(again.facts?.countryCode).toBeNull();
+  });
+
   it("an own wine that is only similar makes it a choice; the record stays offered beside it", () => {
     const r = result({ resolution: { status: "not_found", reasons: {}, records: [record] } });
     const again = rematchScan(r, [wine("reserve", { name: "Viña Lejana Reserva" })]);

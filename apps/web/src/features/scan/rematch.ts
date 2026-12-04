@@ -24,7 +24,18 @@ export function rematchScan(
   // candidates plus the household's own wines as they are now (a wine added from an earlier photo of this batch),
   // never against the whole catalogue; and only when that changes something is its "why" let go.
   if (result.resolution) {
-    const facts = result.facts;
+    // A proposal from a source's record (`textRecord`) reads no colour or country of its own (the record's are not
+    // claimed as read). Matched as it is, the household's white of the same producer and name would be "found" for a
+    // red record. So the comparison, and only the comparison, takes the offered record's colour and country where the
+    // reading has none: a near twin then stays a choice. What was read is not changed.
+    const offered = result.textRecord ? result.resolution.records?.[0]?.hit : undefined;
+    const facts = offered
+      ? {
+          ...result.facts,
+          type: result.facts.type ?? offered.type,
+          countryCode: result.facts.countryCode ?? offered.countryCode,
+        }
+      : result.facts;
     const own = list.filter((w) => !w.catalog);
     const known = new Set(result.matches.map((m) => m.wine.id));
     if (own.every((w) => known.has(w.id) || scoreWine(facts, w) < MATCH.maybe)) return result;
