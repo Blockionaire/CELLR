@@ -255,19 +255,18 @@ export function createCellarRepository(db: Db): CellarRepository {
 
   return {
     async getActiveHousehold(userId): Promise<ActiveHousehold | null> {
+      // The profile and its active household in one round trip (every signed-in route asks this first). RLS only
+      // shows households the caller belongs to, so a stale profile pointer embeds nothing and falls through below.
       const profile = await db
         .from("profiles")
-        .select("active_household_id")
+        .select(
+          "active_household_id, active:households!profiles_active_household_id_fkey(id, currency)",
+        )
         .eq("id", userId)
         .maybeSingle();
       if (profile.error) throw mapDbError(profile.error);
-      // RLS only shows households the caller belongs to, so a stale profile pointer finds nothing.
-      const wanted = profile.data?.active_household_id ?? null;
-      if (wanted) {
-        const h = await db.from("households").select("id, currency").eq("id", wanted).maybeSingle();
-        if (h.error) throw mapDbError(h.error);
-        if (h.data) return h.data;
-      }
+      const active = profile.data?.active ?? null;
+      if (active) return { id: active.id, currency: active.currency };
       const first = await db
         .from("households")
         .select("id, currency")

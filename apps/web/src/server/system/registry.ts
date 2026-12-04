@@ -412,11 +412,23 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
-    sources: [W + "server/scans/", W + "server/ai/prompts/label-extraction.ts"],
+    sources: [
+      W + "server/scans/",
+      W + "server/ai/prompts/label-extraction.ts",
+      D + "record-text.ts",
+      M + "20261213000063_scan_record_text.sql",
+    ],
     routes: ["/api/v1/scans"],
+    gates: [
+      {
+        name: "scan_record_text",
+        kind: "feature",
+        note: "Named only (never under `all`) and needs scan_resolver. Without it a label that names no CELLR wine is read by the vision model, as before.",
+      },
+    ],
   },
   {
     id: "svc-scan-sessions",
@@ -560,10 +572,12 @@ const components = [
     status: "gated",
     summary: "External rating aggregates, CELLR reviews, the CELLR score",
     responsibility:
-      "Reads a wine's or record's external rating aggregates and its published community reviews, and lets a person publish, remove or report a review; every rule (identity, rights, opt-in, one per person) is decided in the database.",
+      "Reads a wine's or record's external rating aggregates and its published community reviews, and lets a person publish, remove or report a review; every rule (identity, rights, opt-in, one per person, text, account age) is decided in the database. The CELLR score's two weights are server configuration, sent with the ratings so the screen scores and explains with them.",
     inputs: ["Wine or record id", "A tasting to publish"],
     outputs: ["Ratings per vintage", "Reviews"],
     sources: [W + "server/ratings/"],
+    // the CELLR score's weights (an integer each, defaults 5 and 50; invalid: the default), read by server/env.ts
+    env: ["CELLR_COMMUNITY_WEIGHT", "CELLR_EXTERNAL_WEIGHT_CAP"],
     routes: [
       "/api/v1/wines/[id]/ratings",
       "/api/v1/catalog/records/[id]/ratings",
@@ -1025,7 +1039,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and a few low-volume info lines an owner watches, ids and codes only). Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1219,15 +1233,28 @@ const components = [
     status: "implemented",
     summary: "Published reviews, reports, moderation log",
     responsibility:
-      "Public reviews people chose to publish from their own tastings, reports on them and every moderation decision; read only through gated functions. Closed in the database (no new review or report by a person) until the owner opens it, logged.",
+      "Public reviews people chose to publish from their own tastings, reports on them and every moderation decision; read only through gated functions. Closed in the database (no new review or report by a person) until the owner opens it, logged. A review's text holds no link or address (one rule with the app's, also a table check); publishing and reporting need an account at least a day old that is confirmed or has signed in (in practice an account-age rule).",
     inputs: [],
     outputs: [],
-    sources: [M + "20261130000052_community_reviews.sql", M + "20261202000054_community_gate.sql"],
+    sources: [
+      M + "20261130000052_community_reviews.sql",
+      M + "20261202000054_community_gate.sql",
+      M + "20261212000062_community_hardening.sql",
+    ],
     tables: [
       "community_review_moderation_log",
       "community_review_reports",
       "community_reviews",
       "community_settings_log",
+    ],
+    risks: [
+      {
+        id: "R-COM-1",
+        severity: "medium",
+        title: "The hardening holds in the database only once migration 0062 is applied",
+        detail:
+          "The app checks the text rule itself, but the account age, the daily publish cap and the table check live in 20261212000062 (its moderation queue builds on 20261201000053, which already names the wine; a rollback of the queue uses 0053's definition). The app works without it (the community stays closed by 20261202000054); whether a deployment's database holds it is not visible from the repository. It must be applied before the community opens (docs/sprints/ratings/ACTIVATION.md A2, C7).",
+      },
     ],
   },
   {
@@ -2050,6 +2077,13 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "svc-scans",
+    "data-providers",
+    "data-read",
+    "label text → records of sources shown to people (scan_record_text)",
+    web("server/scans/repository.ts", '.rpc("find_records_by_label_text"'),
+  ),
+  edge(
+    "svc-scans",
     "domain-rules",
     "request",
     "label text and matching",
@@ -2195,6 +2229,13 @@ const edges: SystemEdge[] = [
     "data-write",
     "review moderation (admin, service role)",
     web("server/privileged/reviews-admin.ts", '"admin_moderate_community_review"'),
+  ),
+  edge(
+    "data-community",
+    "supabase-auth",
+    "control",
+    "publishing and reporting read the account's age and confirmation (auth.users)",
+    ev(M + "20261212000062_community_hardening.sql", "from auth.users u where u.id = p_user"),
   ),
 
   // Sommelier

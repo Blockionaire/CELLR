@@ -17,6 +17,12 @@ import { BottleDetails } from "./bottle-details";
 import { ChooseWine } from "./choose-wine";
 import { useForgetWish } from "@/features/wishlist/hooks";
 import { useWines } from "./hooks";
+import {
+  creditOfHit,
+  creditOfRecordPage,
+  RecordCredit,
+  type RecordCreditSource,
+} from "@/features/wine-search/record-credit";
 import { RatingsPanel } from "@/features/wine-ratings/ratings-panel";
 import { draftOfRecord, draftOfRecordPage, NewWineForm, type NewWineDraft } from "./new-wine-form";
 
@@ -65,9 +71,13 @@ export function AddBottleFlow({
   const [wine, setWine] = useState<WineSummary | null>(initialWine ?? null);
   // A record of an external source that was chosen: its details start the "new wine" form, where the person
   // checks them. It is never used as a CELLR wine, and nothing about the record is kept.
-  const [fromRecord, setFromRecord] = useState<{ draft: NewWineDraft; provider: string } | null>(
+  // Its source's credit goes with it: the form shows it verbatim, as everywhere a record is shown.
+  const [fromRecord, setFromRecord] = useState<{
+    draft: NewWineDraft;
+    credit: RecordCreditSource | null;
+  } | null>(
     initialRecord
-      ? { draft: draftOfRecordPage(initialRecord), provider: initialRecord.provider.name }
+      ? { draft: draftOfRecordPage(initialRecord), credit: creditOfRecordPage(initialRecord) }
       : null,
   );
   const [result, setResult] = useState<AddBottlesResult | null>(null);
@@ -103,7 +113,7 @@ export function AddBottleFlow({
   }
 
   function startFromRecord(hit: CatalogSearchHit) {
-    setFromRecord({ draft: draftOfRecord(hit), provider: hit.provider?.name ?? "" });
+    setFromRecord({ draft: draftOfRecord(hit), credit: creditOfHit(hit) });
     setStep("new");
   }
 
@@ -153,7 +163,12 @@ export function AddBottleFlow({
             key={fromRecord ? "record" : "typed"}
             initialName={query.trim()}
             draft={fromRecord?.draft}
-            notice={fromRecord ? t("recordNotice", { provider: fromRecord.provider }) : undefined}
+            notice={
+              fromRecord
+                ? t("recordNotice", { provider: fromRecord.credit?.name ?? "" })
+                : undefined
+            }
+            credit={fromRecord?.credit ? <RecordCredit source={fromRecord.credit} /> : undefined}
             producers={[...new Set((wines.data ?? []).map((w) => w.producer))]}
             onCreated={pick}
           />
