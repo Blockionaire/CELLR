@@ -10,6 +10,47 @@ date, environment, device and iOS, counts, GO or NO-GO. No URLs, ids or user dat
 
 **Device, unless said otherwise:** iPhone, Safari, CELLR on the home screen. Record model, iOS and date once per session.
 
+## The combined owner test session (one sitting, about half a day)
+
+Everything that is left, in one session, in this order. Claude prepares and reads along; you do what needs your
+phone, your laptop's database password or a decision. The criteria are those of sections B and C, unchanged.
+
+**0. Laptop, about 20 minutes (route A, `docs/MIGRATIONS.md` §2).** Confirm a recent backup (Supabase → Database →
+Backups) of production. Then for **staging**, and then for **production**, from the merged `main`: `migration list`
+(only 0062 and 0063 pending), the dry run (must list exactly those two), the push, `compare.sh` (equivalent). Claude
+checked beforehand that both databases hold exactly 0001–0061, and runs the checks after: `verify-api-closed.sql`, the
+two new functions present, the community still closed, the switches unchanged. Then Claude makes X-Wines `public` on **staging** only (it is `pilot` there; the record route
+and the catalogue snapshot need a source shown to people).
+
+**1. Laptop, about 15 minutes: the route comparison on your real labels (no paid calls).** With the 30–50 photos of B1
+in `eval/scan/photos/` and a catalogue snapshot of staging (`C5-OWNER-CHECKLIST.md` §3): `pnpm scan:bench --catalog
+eval/scan/catalog.json`. It reports, for the **current** scanner (the label text against CELLR wines, otherwise the model) and the **new** one
+(database first): the share of photos recognised **without AI**, the model calls per 1,000 scans, the **estimated**
+cost of each and the local step timings. Measured counts and estimated costs stay apart. The paid run (`pnpm
+scan:eval`, real model calls) only with your explicit approval.
+
+**2. iPhone on staging, about 2–3 hours: the scanner, current against new (B2–B4).** Claude sets the staging deployment's switches per pass.
+Note the start and end time of each pass.
+
+- **Pass A, current:** no scanner switches (the scanner as production has it now). Every photo once (Single), then
+  one Bulk batch each of 5, 10 and 20.
+- **Pass B, new:** `scan_resolver,scan_record_text`. The same photos, the same batches.
+- For each scan, privately: the screen shown, the wine and year proposed, right or wrong (B3).
+- Claude reads per pass, from the staging measurements between your times (read-only): photo→proposal p50/p90/p95,
+  the route of each scan (remembered, label text, record, model), the share without AI, the model calls and their
+  **measured** cost, and the **estimated** saving next to it. `/admin/ai` → _Scan routes and speed_ shows the same.
+
+**3. Two phones or browsers on staging, about 45 minutes: community reviews and moderation (C2, C5–C8 as a
+rehearsal).** Claude opens the community on **staging only** (the switch on the staging deployment, then
+`admin_community_open(true, …)` there). You publish a review (R7), try a link, a bare domain and an e-mail address
+(R8), report it from a second account (R9), hide it as moderator in `/admin/reviews` and try to edit it as its author
+(R10), then rehearse the rollback (`admin_community_open(false, …)` first). Claude closes the staging community after.
+
+**4. Decisions, each on its own evidence.** C5a (`scan_resolver` in production) only if B3 holds for pass B and B4
+holds. C5b (`scan_record_text`) only after C5a ran cleanly on production (B7). C7 (community in production) only
+after step 3 passed, C3 and C4 are decided, and migration 0062 is in production. Claude asks for each GO separately,
+with the figures.
+
 ## A. Milestone 1: search and ratings live (C4, R1–R6)
 
 After C4 (`wine_search` on). Pass: every row as stated. A fail on R1–R4 is a stop rule (`ACTIVATION.md` phase D): the
