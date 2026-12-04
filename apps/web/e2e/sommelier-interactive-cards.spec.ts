@@ -162,11 +162,19 @@ test("an answer's wines are small cards that open in place: by tap and by keyboa
   // Collapsed: producer, wine, vintage, the counted bottles (with the reserved one), the phase; nothing else.
   await expect(header(tignanello)).toHaveAttribute("aria-expanded", "false");
   await expect(header(tignanello)).toContainText("Antinori");
-  await expect(header(tignanello)).toContainText("Tignanello 2018");
+  await expect(header(tignanello)).toContainText("Tignanello");
+  await expect(header(tignanello)).toContainText("2018");
   await expect(tignanello.getByTestId("interactive-stock")).toHaveText("6 flessen · 6 vrij");
   await expect(tignanello.getByTestId("interactive-reserved")).toHaveCount(0);
   await expect(header(tignanello)).toContainText("Op zijn best");
-  await expect(header(comtesse)).toContainText("3 flessen · 2 vrij · 1 gereserveerd");
+  await expect(comtesse.getByTestId("interactive-stock")).toHaveText("3 flessen · 2 vrij");
+  await expect(comtesse.getByTestId("interactive-reserved")).toHaveText("1 gereserveerd");
+  // The button is named by the wine; its figures and phase describe it.
+  await expect(header(tignanello)).toHaveAccessibleName("Antinori Tignanello 2018");
+  await expect(header(tignanello)).toHaveAccessibleDescription(/6 flessen · 6 vrij.*Op zijn best/);
+  await expect(header(comtesse)).toHaveAccessibleName(
+    `Château Pichon Longueville Comtesse de Lalande ${LONG} 2016`,
+  );
   await expect(header(loose)).toContainText("1 fles · 1 vrij");
   // The picture: the library's 2D picture where the wine has one, the drawn bottle on its stage otherwise.
   await expect(tignanello.locator('[data-art="true"] img')).toBeVisible();
@@ -176,13 +184,13 @@ test("an answer's wines are small cards that open in place: by tap and by keyboa
     await expect(card.getByTestId("interactive-serving")).toBeHidden();
     await expect(card.getByTestId("interactive-view")).toBeHidden();
   }
-  // "Take this bottle" is the first card's footer only, beside the header button.
+  // "Take this bottle" is the first card's footer, beside the header button; the others have it inside, when open.
   await expect(tignanello.getByTestId("interactive-take")).toBeVisible();
   await expect(tignanello.getByTestId("interactive-take")).toHaveAttribute(
     "href",
     `/cellar/${ids["Tignanello"]}?pick=1`,
   );
-  await expect(log.getByTestId("interactive-take")).toHaveCount(1);
+  await expect(log.locator('[data-testid="interactive-take"]:visible')).toHaveCount(1);
   expect(await header(tignanello).locator("a, button").count()).toBe(0);
 
   // The collapsed height at every width, and no sideways scroll.
@@ -211,6 +219,12 @@ test("an answer's wines are small cards that open in place: by tap and by keyboa
         COLLAPSED_MAX + 28,
       );
     expect((await header(tignanello).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // A wrapped figure starts its line where the first one does: its dot is clipped, never left dangling.
+    const stockBox = (await comtesse.getByTestId("interactive-stock").boundingBox())!;
+    const reservedBox = (await comtesse.getByTestId("interactive-reserved").boundingBox())!;
+    if (reservedBox.y > stockBox.y + 4)
+      expect(Math.abs(reservedBox.x - stockBox.x), `wrap at ${size.width}`).toBeLessThanOrEqual(1);
+    else expect(reservedBox.x).toBeGreaterThan(stockBox.x + stockBox.width);
     await expectNoSidewaysScroll(page);
     if (size.width !== 320) await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({ path: shot(`collapsed-nl-light-${size.width}`), fullPage: true });
@@ -231,6 +245,11 @@ test("an answer's wines are small cards that open in place: by tap and by keyboa
   await expect(header(comtesse)).toHaveAttribute("aria-expanded", "false");
   await press(header(comtesse));
   await expect(comtesse.getByTestId("interactive-view")).toBeVisible();
+  await expect(comtesse.getByTestId("interactive-take")).toBeVisible();
+  await expect(comtesse.getByTestId("interactive-take")).toHaveAttribute(
+    "href",
+    `/cellar/${ids[LONG]}?pick=1`,
+  );
   await expect(header(tignanello)).toHaveAttribute("aria-expanded", "true");
   await press(header(comtesse));
   await expect(header(comtesse)).toHaveAttribute("aria-expanded", "false");
@@ -342,18 +361,22 @@ test("with reduced motion the card simply opens and closes; its links lead to th
   await expect(cards).toHaveCount(3);
   const tignanello = cards.nth(0);
   const press = (l: Locator) => (isMobile ? l.tap() : l.click());
-  // With reduced motion the card simply opens and closes: open, its panel is there at once, whole and opaque
-  // (never left at the closed glide's height 0 or opacity 0).
+  // With reduced motion the card simply opens and closes: open, its panel is whole and opaque within a frame or
+  // two (never left at the closed glide's height 0 or opacity 0).
   await press(header(tignanello));
   await expect(tignanello.getByTestId("interactive-serving")).toBeVisible();
   const panel = page.locator(`[id="${await header(tignanello).getAttribute("aria-controls")}"]`);
-  expect(
-    await panel.evaluate((el) => ({
-      opacity: getComputedStyle(el).opacity,
-      whole: el.getBoundingClientRect().height >= el.scrollHeight - 1,
-      inert: (el as HTMLElement).inert,
-    })),
-  ).toEqual({ opacity: "1", whole: true, inert: false });
+  await expect
+    .poll(
+      () =>
+        panel.evaluate((el) => ({
+          opacity: getComputedStyle(el).opacity,
+          whole: el.getBoundingClientRect().height >= el.scrollHeight - 1,
+          inert: (el as HTMLElement).inert,
+        })),
+      { timeout: 1_000 },
+    )
+    .toEqual({ opacity: "1", whole: true, inert: false });
   expect((await panel.boundingBox())!.height).toBeGreaterThan(200);
   await press(header(tignanello));
   await expect(tignanello.getByTestId("interactive-serving")).toBeHidden();
@@ -372,7 +395,7 @@ test("with reduced motion the card simply opens and closes; its links lead to th
   await expect(page.getByTestId("where-sheet")).toBeVisible();
 });
 
-test("in English, and a stock answer's card: open at once, with no serving facts and the line that says so", async ({
+test("in English, and a stock answer's card: open at once, with no serving facts and no serving card", async ({
   page,
   request,
   isMobile,
@@ -391,7 +414,9 @@ test("in English, and a stock answer's card: open at once, with no serving facts
   await expect(cards).toHaveCount(3);
   const press = (l: Locator) => (isMobile ? l.tap() : l.click());
 
-  await expect(header(cards.nth(1))).toContainText("3 bottles · 2 free · 1 reserved");
+  await expect(cards.nth(1).getByTestId("interactive-stock")).toHaveText("3 bottles · 2 free");
+  await expect(cards.nth(1).getByTestId("interactive-reserved")).toHaveText("1 reserved");
+  await expect(header(cards.nth(0))).toHaveAccessibleName("Antinori Tignanello 2018");
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await settled(log);
@@ -423,7 +448,7 @@ test("in English, and a stock answer's card: open at once, with no serving facts
   expect(api).toEqual([]);
 
   // A stock question about the wine just shown: the app's own answer, whose card starts open. It carries no
-  // serving facts (they belong to an answer whose words were checked against them), and the card says so.
+  // serving facts (they belong to an answer whose words were checked against them), so no serving card.
   const m2 = marker();
   await program(m2, {
     content: {
@@ -444,9 +469,9 @@ test("in English, and a stock answer's card: open at once, with no serving facts
   const stock = cards.nth(4);
   await expect(header(stock)).toHaveAttribute("aria-expanded", "true");
   await expect(stock.getByTestId("interactive-serving")).toHaveCount(0);
-  await expect(stock.getByTestId("interactive-noserve")).toHaveText(
-    "No serving card with this answer",
-  );
+  // No serving facts: no serving card, and no line about it.
+  await expect(stock.getByTestId("interactive-noserve")).toHaveCount(0);
+  await expect(stock.getByRole("heading", { name: "Serving" })).toHaveCount(0);
   await expect(stock.getByTestId("interactive-where")).toBeVisible();
   await settled(stock);
   await expectNoSidewaysScroll(page);

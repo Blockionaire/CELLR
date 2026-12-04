@@ -23,8 +23,15 @@ export interface ServingCell {
   label: string;
   /** The fact, short enough for a cell of the fiche: "16–18 °C", "20 min", "60 min", "groot rodewijnglas". */
   value: string;
-  /** What the short value leaves out ("in de koelkast, vanaf kamertemperatuur"); null when it says it all. */
+  /**
+   * "ongeveer" before the value, where the cards' own lines hedge it (`sommelier.annotate.serve.*`): a temperature
+   * by rule of thumb, the minutes in the fridge, the minutes of air. Null when the value is stated plainly.
+   */
+  about: string | null;
+  /** What the short value leaves out ("in de koelkast vanaf kamertemperatuur"); null when it says it all. */
   note: string | null;
+  /** What this cell's fact rests on (see `servingCells`). */
+  basis: string;
 }
 
 export interface ServingStep {
@@ -34,25 +41,43 @@ export interface ServingStep {
 
 type Serving = ServingCardProps["serving"];
 
-/** "16–18 °C", or "17 °C" when the wine's own profile names one temperature. */
-const degrees = ({ tempC, basis }: Serving, t: SommelierT): string =>
-  tempC.min === tempC.max && basis === "profile"
-    ? `${tempC.min} °C`
-    : t("annotate.serve.temp", tempC);
+/** A temperature stated plainly: only one the wine's own profile names. */
+const plainDegrees = ({ tempC, basis }: Serving): string | null =>
+  basis !== "profile" ? null : tempC.min === tempC.max ? `${tempC.min} °C` : null;
+
+/**
+ * Where the temperature and the decanting come from, in words: the wine's own profile, the rule for its style, or
+ * for its colour only (nothing known about decanting). Only these two facts can rest on the profile.
+ */
+export const servingBasis = (serving: Serving, t: SommelierT): string =>
+  t(
+    `interactive.serve.basis.${serving.decant === null ? "colour" : serving.basis === "profile" ? "profile" : "style"}`,
+  );
 
 /**
  * The fiche's cells, in serving order: temperature, chilling, decanting, glass. Each value is a fixed wording of a
  * fact in `serving`; nothing is worked out here. Decanting is left out when nothing is known about it (a wine known
- * by its colour only). That a value is a rule of thumb is said by the basis written in every cell (`servingBasis`).
+ * by its colour only).
+ *
+ * Each cell says what it rests on, as the domain decides it (`servingAdvice`, packages/domain experiences/serving):
+ * the temperature and the decanting come from the wine's profile or from the rule (`basis`); the glass is always
+ * the rule's, and the minutes in the fridge are always a rough reckoning from the temperature, so those two cells
+ * always say "vuistregel". The hedges are the cards' own: "ongeveer" wherever their lines say it.
  */
 export function servingCells(serving: Serving, t: SommelierT): ServingCell[] {
-  const { fridgeMinutes, decant, glass } = serving;
+  const { fridgeMinutes, decant, glass, tempC } = serving;
+  const about = t("interactive.serve.about");
+  const rule = t("interactive.serve.basis.style");
+  const facts = servingBasis(serving, t);
+  const plain = plainDegrees(serving);
   const cells: Array<ServingCell | null> = [
     {
       id: "temperature",
       label: t("interactive.serve.temperature"),
-      value: degrees(serving, t),
+      value: plain ?? t("annotate.serve.temp", tempC),
+      about: plain !== null || serving.basis === "profile" ? null : about,
       note: null,
+      basis: facts,
     },
     {
       id: "chill",
@@ -61,7 +86,9 @@ export function servingCells(serving: Serving, t: SommelierT): ServingCell[] {
         fridgeMinutes > 0
           ? t("interactive.serve.minutes", { minutes: fridgeMinutes })
           : t("interactive.serve.notNeeded"),
+      about: fridgeMinutes > 0 ? about : null,
       note: fridgeMinutes > 0 ? t("interactive.serve.chillNote") : null,
+      basis: rule,
     },
     decant
       ? {
@@ -71,29 +98,28 @@ export function servingCells(serving: Serving, t: SommelierT): ServingCell[] {
             decant.kind === "air"
               ? t("interactive.serve.minutes", { minutes: decant.minutes })
               : t(`interactive.serve.decantValue.${decant.kind}`),
+          about: decant.kind === "air" ? about : null,
           note: decant.kind === "air" ? t("interactive.serve.airNote") : null,
+          basis: facts,
         }
       : null,
     {
       id: "glass",
       label: t("interactive.serve.glass"),
       value: t(`annotate.serve.glass.${glass}`),
+      about: null,
       note: null,
+      basis: rule,
     },
   ];
   return cells.filter((c): c is ServingCell => c !== null);
 }
 
-/** Where the facts come from, in words: the wine's own profile, the rule for its style, or for its colour only. */
-export const servingBasis = (serving: Serving, t: SommelierT): string =>
-  t(
-    `interactive.serve.basis.${serving.decant === null ? "colour" : serving.basis === "profile" ? "profile" : "style"}`,
-  );
-
 /**
  * What to do, in the order it is done: chill, decant, take the glass, pour at the temperature. The same facts as the
- * fiche and nothing else: a step exists only when its fact asks for something (no chilling, no decanting and
- * nothing known about decanting are not steps). The wordings are the cards' own (`sommelier.annotate.serve.*`).
+ * fiche and nothing else: a step exists only when its fact asks for something (no chilling, no decanting, a carafe
+ * that is optional and nothing known about decanting are not steps; the fiche says them). The wordings are the
+ * cards' own (`sommelier.annotate.serve.*`).
  */
 export function servingSteps(serving: Serving, t: SommelierT): ServingStep[] {
   const { fridgeMinutes, decant, glass, basis, tempC } = serving;
@@ -101,7 +127,7 @@ export function servingSteps(serving: Serving, t: SommelierT): ServingStep[] {
     fridgeMinutes > 0
       ? { id: "chill", text: t("annotate.serve.fridge", { minutes: fridgeMinutes }) }
       : null,
-    decant && decant.kind !== "no"
+    decant && (decant.kind === "air" || decant.kind === "sediment")
       ? {
           id: "decant",
           text: t(`annotate.serve.decant.${decant.kind}`, { minutes: decant.minutes }),
@@ -115,9 +141,8 @@ export function servingSteps(serving: Serving, t: SommelierT): ServingStep[] {
       id: "temperature",
       text: t("interactive.serve.step.temperature", {
         temperature:
-          tempC.min === tempC.max && basis === "profile"
-            ? `${tempC.min} °C`
-            : t(basis === "profile" ? "annotate.serve.temp" : "annotate.serve.tempAbout", tempC),
+          plainDegrees(serving) ??
+          t(basis === "profile" ? "annotate.serve.temp" : "annotate.serve.tempAbout", tempC),
       }),
     },
   ];
@@ -142,7 +167,6 @@ export function ServingCard({ serving, emphasis = false }: ServingCardProps) {
   const [done, setDone] = useState<ReadonlySet<ServingStep["id"]>>(new Set());
   const cells = servingCells(serving, t);
   const steps = servingSteps(serving, t);
-  const basis = servingBasis(serving, t);
   const toggle = (id: ServingStep["id"]) =>
     setDone((was) => {
       const next = new Set(was);
@@ -182,18 +206,22 @@ export function ServingCard({ serving, emphasis = false }: ServingCardProps) {
               {cell.label}
             </dt>
             <dd className="mt-0.5 min-w-0">
-              <span
-                data-value
-                className="block font-display text-title leading-snug text-ink first-letter:uppercase"
-              >
-                {cell.value}
+              <span className="block font-display text-title leading-snug text-ink">
+                {cell.about && (
+                  <span data-about className="font-sans text-small text-ink-2">
+                    {cell.about}{" "}
+                  </span>
+                )}
+                <span data-value className="inline-block first-letter:uppercase">
+                  {cell.value}
+                </span>
               </span>
               <span
                 data-basis
                 data-testid={i === 0 ? "interactive-serving-basis" : undefined}
                 className="block text-caption text-ink-2"
               >
-                {cell.note ? `${cell.note} · ${basis}` : basis}
+                {cell.note ? `${cell.note} · ${cell.basis}` : cell.basis}
               </span>
             </dd>
           </div>

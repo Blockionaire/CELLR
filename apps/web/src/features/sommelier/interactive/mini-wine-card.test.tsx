@@ -30,6 +30,20 @@ const text = (html: string) =>
     .trim();
 /** The header: the heading and the button in it. */
 const header = (html: string) => /<h3[^>]*>(<button[\s\S]*?<\/button>)<\/h3>/.exec(html)![1]!;
+/** What names the button and what describes it: the text of the elements its aria ids point at (not read: dots). */
+const aria = (html: string) => {
+  const button = header(html);
+  const named = /aria-labelledby="([^"]+)"/.exec(button)![1]!.split(" ");
+  const described = /aria-describedby="([^"]+)"/.exec(button)![1]!;
+  const own = (id: string) => new RegExp(`id="${id}"[^>]*>([^<]*)<`).exec(button)![1]!;
+  const from = button.lastIndexOf("<", button.indexOf(`id="${described}"`));
+  return {
+    name: named.map(own).join(" "),
+    description: text(
+      button.slice(from).replace(/<span aria-hidden="true"[^>]*>[^<]*<\/span>/g, ""),
+    ),
+  };
+};
 /** The panel's opening tag, by the id the button controls. */
 const panel = (html: string) => {
   const id = /aria-controls="([^"]+)"/.exec(header(html))![1]!;
@@ -55,11 +69,33 @@ describe("collapsed", () => {
 
   it("says producer, wine, vintage, the counted bottles with the reserved ones, and the phase", () => {
     expect(text(header(html))).toBe(
-      "Antinori Tignanello 2018 3 flessen · 2 vrij · 1 gereserveerd Op zijn best",
+      "Antinori · 2018 Tignanello · 3 flessen · 2 vrij · 1 gereserveerd Op zijn best",
     );
     expect(text(header(render(<MiniWineCard {...full} first />, "en")))).toBe(
-      "Antinori Tignanello 2018 3 bottles · 2 free · 1 reserved At its best",
+      "Antinori · 2018 Tignanello · 3 bottles · 2 free · 1 reserved At its best",
     );
+  });
+
+  it("the button is named by the wine alone; the figures and the phase describe it", () => {
+    expect(aria(html)).toEqual({
+      name: "Antinori Tignanello 2018",
+      description: "3 flessen · 2 vrij 1 gereserveerd Op zijn best",
+    });
+    expect(aria(render(<MiniWineCard {...full} first />, "en")).name).toBe(
+      "Antinori Tignanello 2018",
+    );
+  });
+
+  it("the vintage is outside the name's two lines, and a separator never starts a line", () => {
+    expect(header(html)).toMatch(/<span id="[^"]+" class="line-clamp-2[^"]*">Tignanello<\/span>/);
+    expect(header(html)).toMatch(/<span id="[^"]+" class="tnum shrink-0[^"]*">2018<\/span>/);
+    expect(header(html).indexOf(">2018<")).toBeLessThan(header(html).indexOf(">Tignanello<"));
+    // Every figure is one unwrappable piece that starts with its dot; the row is shifted so a line's first dot is
+    // clipped away.
+    expect(header(html)).toMatch(/overflow-hidden[^"]*"><span class="-ml-4 flex flex-wrap">/);
+    expect(
+      header(html).match(/<span class="whitespace-nowrap"><span aria-hidden="true"/g),
+    ).toHaveLength(2);
   });
 
   it("has nothing to press inside the button: no link and no second button", () => {
@@ -76,12 +112,23 @@ describe("collapsed", () => {
     }
   });
 
-  it("'take this bottle' is the first card's footer, beside the button and outside the panel", () => {
+  it("'take this bottle': the first card's footer outside the panel, the others' secondary button inside it", () => {
     const pick = `href="/cellar/${TIGNANELLO.vintageId}?pick=1"`;
-    expect(html.match(new RegExp(pick.replace("?", "\\?"), "g"))).toHaveLength(1);
-    expect(html.indexOf(pick)).toBeGreaterThan(html.lastIndexOf('data-testid="interactive-view"'));
+    const panelEnd = (h: string) => h.lastIndexOf("</div></div></div>");
+    expect(html.split(pick)).toHaveLength(2);
+    expect(html.indexOf(pick)).toBeGreaterThan(panelEnd(html));
+    expect(html).toMatch(
+      /class="[^"]*bg-accent[^"]*"[^>]*\?pick=1"|\?pick=1"[^>]*class="[^"]*bg-accent/,
+    );
     expect(header(html)).not.toContain("pick=1");
-    expect(render(<MiniWineCard {...full} first={false} />)).not.toContain("pick=1");
+    const other = render(<MiniWineCard {...full} first={false} />);
+    expect(other.split(pick)).toHaveLength(2);
+    // Inside the (hidden) panel, after the way to the wine, and not the primary button.
+    expect(other.indexOf(pick)).toBeGreaterThan(other.indexOf(panel(other)));
+    expect(other.indexOf(pick)).toBeGreaterThan(other.indexOf('data-testid="interactive-view"'));
+    expect(other.indexOf(pick)).toBeLessThan(panelEnd(other));
+    expect(header(other)).not.toContain("pick=1");
+    expect(other).not.toContain("bg-accent text-accent-ink");
   });
 
   it("is not a live region of its own", () => {
@@ -115,13 +162,12 @@ describe("open", () => {
     const said = text(html);
     expect(said).toContain("Rood · Tuscany, Italië");
     expect(said).toContain("het drinkvenster");
-    expect(said).toContain("Temperatuur 16–18 °C");
+    expect(said).toContain("Temperatuur ongeveer 16–18 °C");
     expect(said).toContain("Ligt in Wijnkast, Rek A");
     expect(said).toContain("1 fles zonder plek");
     expect(html).toContain(`href="/cellar/${TIGNANELLO.vintageId}?where=1"`);
     expect(html).toContain(`href="/cellar/${TIGNANELLO.vintageId}"`);
     expect(said).toContain("Bekijk wijn : Antinori Tignanello 2018");
-    expect(said).not.toContain("serveeradvies");
     // In the order: origin, the laid-out parts, the place, the wine.
     const at = (s: string) => html.indexOf(s);
     expect(at("interactive-origin")).toBeLessThan(at("laid-out"));
@@ -182,7 +228,7 @@ describe("what is missing is left out, never made up", () => {
 
   it("no reserved bottles: only the bottles and how many are free", () => {
     const html = render(<MiniWineCard {...cardOf(item({ count: 1 }))} first />);
-    expect(text(header(html))).toBe("Antinori Tignanello 2018 1 fles · 1 vrij Op zijn best");
+    expect(text(header(html))).toBe("Antinori · 2018 Tignanello · 1 fles · 1 vrij Op zijn best");
     expect(html).not.toContain("interactive-reserved");
     expect(html).not.toContain("gereserveerd");
   });
@@ -195,6 +241,7 @@ describe("what is missing is left out, never made up", () => {
       />,
     );
     expect(text(header(html))).toContain("2 flessen · 0 vrij · 2 gereserveerd");
+    expect(aria(html).description).toBe("2 flessen · 0 vrij 2 gereserveerd Op zijn best");
   });
 
   it("no window: no pill, and no year is written anywhere", () => {
@@ -217,31 +264,21 @@ describe("what is missing is left out, never made up", () => {
     );
     expect(unknown.wine.drink.phase).toBe("unknown");
     const html = render(<MiniWineCard {...unknown} first />);
-    expect(text(header(html))).toBe("Antinori Tignanello NV 3 flessen · 3 vrij");
+    expect(text(header(html))).toBe("Antinori · NV Tignanello · 3 flessen · 3 vrij");
     expect(html).not.toContain("rounded-full px-3 py-1");
     expect(text(html)).not.toMatch(/\b(19|20)\d\d\b/);
   });
 
-  it("no serving facts: no serving card, and one line that says so", () => {
+  it("no serving facts: no serving card and no line about it (the answer decides what is said)", () => {
     const none = cardOf(item());
     expect(none.wine.serving).toBeNull();
-    const html = render(<MiniWineCard {...none} first defaultOpen />);
-    expect(html).not.toContain("interactive-serving");
-    expect(text(html)).not.toContain("°C");
-    expect(text(html)).toContain("Geen serveerkaart bij dit antwoord");
-    expect(text(render(<MiniWineCard {...none} first />, "en"))).toContain(
-      "No serving card with this answer",
-    );
-    // Where the answer itself says the wine is too little known (a serving question), that sentence stands alone:
-    // the line is a later sibling of it, and hidden by its own rule.
-    const asked = render(
-      <MiniWineCard {...none} first defaultOpen>
-        <p data-testid="interactive-serving-unknown">Te weinig bekend</p>
-      </MiniWineCard>,
-    );
-    expect(asked).toMatch(
-      /data-testid="interactive-serving-unknown"[\s\S]*<p data-testid="interactive-noserve" class="[^"]*\[\[data-testid\$=serving-unknown\]~&amp;\]:hidden/,
-    );
+    for (const locale of ["nl", "en"] as const) {
+      const html = render(<MiniWineCard {...none} first defaultOpen />, locale);
+      expect(html).not.toContain("interactive-serving");
+      expect(html).not.toContain("interactive-noserve");
+      expect(text(html)).not.toContain("°C");
+      expect(text(html)).not.toMatch(/serveer|serving/i);
+    }
   });
 
   it("no place: 'no place yet' as words, with no link to 'where is it?'", () => {
@@ -274,7 +311,7 @@ describe("what is missing is left out, never made up", () => {
       />,
     );
     expect(text(header(html))).toBe(
-      "Antinori Tignanello 2018 5 flessen · 4 vrij · 1 gereserveerd Op zijn best",
+      "Antinori · 2018 Tignanello · 5 flessen · 4 vrij · 1 gereserveerd Op zijn best",
     );
     expect(text(html)).not.toContain("99");
     expect(text(html)).not.toContain("Elders");

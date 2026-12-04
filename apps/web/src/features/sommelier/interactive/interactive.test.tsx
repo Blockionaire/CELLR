@@ -216,11 +216,10 @@ describe("the plain drawing of an answer with cards", () => {
 
   it("keeps today's card for each wine: its name, the way to its page and 'take this bottle'", () => {
     expect(html.match(/data-testid="interactive-wine"/g)).toHaveLength(2);
-    for (const item of [TIGNANELLO, BAROLO])
+    for (const item of [TIGNANELLO, BAROLO]) {
       expect(html).toContain(`href="/cellar/${item.vintageId}"`);
-    // "Take this bottle" is the first card's footer only.
-    expect(html).toContain(`href="/cellar/${TIGNANELLO.vintageId}?pick=1"`);
-    expect(html).not.toContain(`href="/cellar/${BAROLO.vintageId}?pick=1"`);
+      expect(html).toContain(`href="/cellar/${item.vintageId}?pick=1"`);
+    }
     expect(said).toContain("Open de Tignanello, of de Barolo.");
     expect(said).toContain("Pak deze fles");
   });
@@ -252,10 +251,11 @@ describe("the plain drawing of an answer with cards", () => {
 
   it("how to serve it, from the answer's own annotation, with its basis", () => {
     expect(html.match(/data-testid="interactive-serving"/g)).toHaveLength(2);
-    expect(said).toContain("Temperatuur 16–18 °C vuistregel");
-    expect(said).toContain("Koelen 20 min in de koelkast, vanaf kamertemperatuur · vuistregel");
-    expect(said).toContain("Decanteren 60 min lucht geven · vuistregel");
-    expect(said).toContain("Glas groot rodewijnglas vuistregel");
+    expect(said).toContain("Temperatuur ongeveer 16–18 °C");
+    expect(said).toContain("Koelen ongeveer 20 min in de koelkast vanaf kamertemperatuur");
+    expect(said).toContain("Decanteren ongeveer 60 min");
+    expect(said).toContain("Glas groot rodewijnglas");
+    expect(said).toContain("vuistregel");
   });
 
   it("does not draw the cards' short facts a second time", () => {
@@ -286,7 +286,8 @@ describe("the plain drawing of an answer with cards", () => {
       "View wine",
       "Estimated ±2024–2032 · AI estimate from the profile",
       "Estimated ±2027–2040 · rule of thumb for the style",
-      "Temperature 16–18 °C rule of thumb",
+      "Temperature about 16–18 °C",
+      "rule of thumb",
     ])
       expect(english).toContain(line);
     for (const html of [english, said]) expect(html).not.toMatch(/interactive\.\w+\.\w+/);
@@ -370,6 +371,9 @@ describe("nothing today's card says is lost", () => {
     const line = "Te weinig bekend over deze wijn om te zeggen hoe je hem serveert";
     const asked = draw([TIGNANELLO], none, "serving");
     expect(text(asked)).toContain(line);
+    // One serving node per card: the sentence, said once, and no other line about serving beside it.
+    expect(text(asked).split(line)).toHaveLength(2);
+    expect(asked).not.toContain("serveerkaart");
     expect(asked).not.toContain('data-testid="interactive-serving"');
     // Exactly when today's card says it: not for another question, and not without the app's facts (`annotate`).
     expect(text(draw([TIGNANELLO], none))).not.toContain(line);
@@ -575,11 +579,13 @@ describe("the drinking window in words", () => {
 
 describe("the serving card's cells", () => {
   it("four cells in serving order, each a fixed wording of a fact", () => {
-    expect(servingCells(SERVING, t.nl).map((c) => [c.id, c.label, c.value, c.note])).toEqual([
-      ["temperature", "Temperatuur", "16–18 °C", null],
-      ["chill", "Koelen", "20 min", "in de koelkast, vanaf kamertemperatuur"],
-      ["decant", "Decanteren", "60 min", "lucht geven"],
-      ["glass", "Glas", "groot rodewijnglas", null],
+    expect(
+      servingCells(SERVING, t.nl).map((c) => [c.id, c.label, c.about, c.value, c.note]),
+    ).toEqual([
+      ["temperature", "Temperatuur", "ongeveer", "16–18 °C", null],
+      ["chill", "Koelen", "ongeveer", "20 min", "in de koelkast vanaf kamertemperatuur"],
+      ["decant", "Decanteren", "ongeveer", "60 min", "lucht geven"],
+      ["glass", "Glas", null, "groot rodewijnglas", null],
     ]);
     expect(servingBasis(SERVING, t.nl)).toBe("vuistregel");
   });

@@ -760,8 +760,7 @@
         "view": "View wine",
         "counted": "Counted {when}",
         "facts": "Counted in your cellar",
-        "reserved": "{count} reserved",
-        "noServing": "No serving card with this answer"
+        "reserved": "{count} reserved"
       },
       "serve": {
         "title": "Serving",
@@ -776,8 +775,9 @@
         },
         "steps": "Step by step",
         "minutes": "{minutes} min",
+        "about": "about",
         "notNeeded": "not needed",
-        "chillNote": "in the fridge, from room temperature",
+        "chillNote": "in the fridge from room temperature",
         "airNote": "to let it breathe",
         "decantValue": {
           "no": "not needed",

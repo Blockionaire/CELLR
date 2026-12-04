@@ -96,6 +96,24 @@ describe("Disclosure", () => {
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('id="planner-1"');
   });
+
+  it("part of the summary may name the button and the rest describe it; left out, the summary names it", () => {
+    const html = renderToStaticMarkup(
+      <Disclosure
+        summary={
+          <>
+            <span id="n">Tignanello</span> <span id="d">3 flessen</span>
+          </>
+        }
+        labelledBy="n"
+        describedBy="d"
+      >
+        y
+      </Disclosure>,
+    );
+    expect(html).toMatch(/<button[^>]*aria-labelledby="n" aria-describedby="d"/);
+    expect(closed).not.toMatch(/aria-labelledby|aria-describedby/);
+  });
 });
 
 describe("Range", () => {

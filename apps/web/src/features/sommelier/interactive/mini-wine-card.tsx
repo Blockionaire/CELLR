@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import {
   formatVintage,
   wineLabel,
@@ -59,7 +59,9 @@ const ROW =
  * The whole header is one real button inside the heading; it opens the rest in place: type and origin, the parts
  * `interactive-answer.tsx` lays out (drinking window, serving, planner, actions), where it lies as the link that
  * opens "where is it?" on the wine's page, and the way to that page. "Take this bottle" is a footer beside the
- * button on the answer's first card, never inside it. Each card keeps its own state, so several may be open.
+ * button on the answer's first card, and the secondary button inside the other cards' open panel; never inside the
+ * header button. The button is named by the wine (producer, wine, vintage); the figures and the phase describe it.
+ * Each card keeps its own state, so several may be open.
  *
  * Nothing is shown that is not in `bottle` or `wine`: a missing fact is a missing line, never a made-up value.
  */
@@ -67,10 +69,25 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
   const t = useTranslations("sommelier");
   const tTypes = useTranslations("wineTypes");
   const locale = useLocale();
+  const ids = useId();
   const { places, unplaced } = wine.where;
   const origin = placeLine(bottle.region, bottle.countryCode, locale);
   const reserved = reservedLine(wine, t);
   const label = wineLabel(bottle);
+  const take = (primary: boolean) => (
+    <Link
+      href={`/cellar/${wine.vintageId}?pick=1`}
+      data-testid="interactive-take"
+      className={buttonStyles({
+        variant: primary ? "primary" : "secondary",
+        size: "sm",
+        className: "h-11 w-full sm:w-auto",
+      })}
+    >
+      {t("takeThis")}
+      <ChevronRightIcon size={16} />
+    </Link>
+  );
   return (
     <article
       data-testid="interactive-wine"
@@ -88,36 +105,52 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
       <Disclosure
         heading="h3"
         defaultOpen={defaultOpen}
+        // The button is named by the wine alone; its figures and phase describe it.
+        labelledBy={`${ids}-producer ${ids}-name ${ids}-year`}
+        describedBy={`${ids}-facts`}
         buttonClassName="min-h-26 rounded-card py-3 pr-3.5 pl-[5.25rem]"
         panelClassName="break-words"
         summary={
           <span data-testid="interactive-summary" className="flex min-w-0 flex-col">
-            <span className="truncate text-caption font-medium uppercase tracking-[0.12em] text-bronze">
-              {bottle.producer}
-            </span>
-            <span className="line-clamp-2 font-display text-title leading-snug text-ink">
-              {bottle.wineName}{" "}
-              <span className="tnum font-sans text-small font-normal text-ink-2">
+            {/* The vintage sits beside the producer, outside the name's two lines: a long name never hides it. */}
+            <span className="flex min-w-0 items-baseline text-caption">
+              <span
+                id={`${ids}-producer`}
+                className="truncate font-medium uppercase tracking-[0.12em] text-bronze"
+              >
+                {bottle.producer}
+              </span>
+              <Separator />
+              <span id={`${ids}-year`} className="tnum shrink-0 text-ink-2">
                 {formatVintage(bottle.year)}
               </span>
-            </span>
-            <span className="tnum text-small text-ink-2">
-              <span data-testid="interactive-stock" className="whitespace-nowrap">
-                {stockLine(wine, t)}
+            </span>{" "}
+            <span
+              id={`${ids}-name`}
+              className="line-clamp-2 font-display text-title leading-snug text-ink"
+            >
+              {bottle.wineName}
+            </span>{" "}
+            <span id={`${ids}-facts`} className="flex min-w-0 flex-col">
+              {/* The figures wrap as wholes; a separator that would start a line is clipped away. */}
+              <span className="tnum block overflow-hidden text-small text-ink-2">
+                <span className="-ml-4 flex flex-wrap">
+                  <span className="whitespace-nowrap">
+                    <Separator />
+                    <span data-testid="interactive-stock">{stockLine(wine, t)}</span>
+                  </span>{" "}
+                  {reserved && (
+                    <span className="whitespace-nowrap">
+                      <Separator />
+                      <span data-testid="interactive-reserved" className="text-accent-fg">
+                        {reserved}
+                      </span>
+                    </span>
+                  )}
+                </span>
               </span>
-              {reserved && (
-                <>
-                  {" · "}
-                  <span
-                    data-testid="interactive-reserved"
-                    className="whitespace-nowrap text-accent-fg"
-                  >
-                    {reserved}
-                  </span>
-                </>
-              )}
+              <PhasePill phase={wine.drink.phase} className="mt-1.5 self-start" />
             </span>
-            <PhasePill phase={wine.drink.phase} className="mt-1.5 self-start" />
           </span>
         }
       >
@@ -130,16 +163,6 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
             {[tTypes(bottle.type), origin].filter(Boolean).join(" · ")}
           </p>
           {children}
-          {wine.serving === null && (
-            <p
-              data-testid="interactive-noserve"
-              // Said once: where the answer already says the wine is too little known to say how to serve it (a
-              // serving question), that sentence stands alone.
-              className="text-small text-ink-2 [[data-testid$=serving-unknown]~&]:hidden"
-            >
-              {t("interactive.card.noServing")}
-            </p>
-          )}
           <div className="flex min-w-0 flex-col">
             {places.length > 0 ? (
               <Link
@@ -176,25 +199,21 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
               </span>
               <ChevronRightIcon size={16} className="shrink-0" />
             </Link>
+            {/* The other cards' "take this bottle": in the open card, as the secondary button. */}
+            {!first && <p className="border-t border-hairline pt-3 pb-2.5">{take(false)}</p>}
           </div>
         </div>
       </Disclosure>
-      {first && (
-        <p className="border-t border-hairline px-3.5 py-2.5">
-          <Link
-            href={`/cellar/${wine.vintageId}?pick=1`}
-            data-testid="interactive-take"
-            className={buttonStyles({
-              variant: "primary",
-              size: "sm",
-              className: "h-11 w-full sm:w-auto",
-            })}
-          >
-            {t("takeThis")}
-            <ChevronRightIcon size={16} />
-          </Link>
-        </p>
-      )}
+      {first && <p className="px-3.5 pb-3">{take(true)}</p>}
     </article>
+  );
+}
+
+/** The dot between two figures; only a separator, so not read out. */
+function Separator() {
+  return (
+    <span aria-hidden="true" className="inline-block w-4 shrink-0 text-center">
+      ·
+    </span>
   );
 }

@@ -25,6 +25,12 @@ export interface DisclosureProps {
    * inside it (a link in a button cannot be reached or named).
    */
   aside?: ReactNode;
+  /**
+   * Ids of what names the button and what describes it, when only part of the summary is its name (a card whose
+   * name is the wine, with its figures beside it as the description). Left out, the whole summary is the name.
+   */
+  labelledBy?: string | undefined;
+  describedBy?: string | undefined;
   /** The panel's id, for a control elsewhere that opens it (`aria-controls`); made up when left out. */
   id?: string | undefined;
   className?: string | undefined;
@@ -71,6 +77,8 @@ export function Disclosure({
   onOpenChange,
   heading = null,
   aside,
+  labelledBy,
+  describedBy,
   id,
   className,
   buttonClassName,
@@ -94,6 +102,8 @@ export function Disclosure({
       type="button"
       aria-expanded={open}
       aria-controls={panelId}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       onClick={toggle}
       className={cn(
         "flex min-h-11 w-full min-w-0 items-center gap-3 rounded-control text-left",

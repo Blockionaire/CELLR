@@ -26,14 +26,20 @@ const render = (node: ReactElement, locale: "en" | "nl" = "nl") =>
 const text = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
+/** Each cell: its id, caption, value as read (with its hedge) and what it rests on. */
 const cellsOf = (html: string) =>
-  [
-    ...html.matchAll(
-      /data-cell="(\w+)"[\s\S]*?<dt[^>]*>([^<]*)<\/dt>[\s\S]*?data-value="true"[^>]*>([^<]*)<[\s\S]*?data-basis="true"[^>]*>([^<]*)</g,
-    ),
-  ].map((m) => m.slice(1, 5));
+  html
+    .split(/(?=<div data-cell=)/)
+    .slice(1)
+    .map((cell) => [
+      /data-cell="(\w+)"/.exec(cell)![1]!,
+      text(/<dt[^>]*>([^<]*)<\/dt>/.exec(cell)![1]!),
+      text(cell.slice(cell.indexOf("</dt>"), cell.indexOf("data-basis"))).replace(/ <span$/, ""),
+      text(/data-basis="true"[^>]*>([^<]*)</.exec(cell)![1]!),
+    ]);
 const stepsOf = (html: string) =>
   [
     ...html.matchAll(
@@ -44,23 +50,56 @@ const stepsOf = (html: string) =>
 const PROFILE: Serving = { ...SERVING, basis: "profile", tier: "wine" as Serving["tier"] };
 
 describe("the fiche", () => {
-  it("four cells in serving order, each with its caption, its value and what it rests on", () => {
+  it("four cells in serving order, each with its caption, its value (hedged as the cards hedge it) and its basis", () => {
     expect(cellsOf(render(<ServingCard serving={SERVING} />))).toEqual([
-      ["temperature", "Temperatuur", "16–18 °C", "vuistregel"],
-      ["chill", "Koelen", "20 min", "in de koelkast, vanaf kamertemperatuur · vuistregel"],
-      ["decant", "Decanteren", "60 min", "lucht geven · vuistregel"],
+      ["temperature", "Temperatuur", "ongeveer 16–18 °C", "vuistregel"],
+      ["chill", "Koelen", "ongeveer 20 min", "in de koelkast vanaf kamertemperatuur · vuistregel"],
+      ["decant", "Decanteren", "ongeveer 60 min", "lucht geven · vuistregel"],
       ["glass", "Glas", "groot rodewijnglas", "vuistregel"],
     ]);
     expect(cellsOf(render(<ServingCard serving={PROFILE} />, "en"))).toEqual([
-      ["temperature", "Temperature", "16–18 °C", "from the wine's profile".replace("'", "&#x27;")],
-      [
-        "chill",
-        "Chilling",
-        "20 min",
-        "in the fridge, from room temperature · from the wine&#x27;s profile",
-      ],
-      ["decant", "Decanting", "60 min", "to let it breathe · from the wine&#x27;s profile"],
-      ["glass", "Glass", "large red-wine glass", "from the wine&#x27;s profile"],
+      ["temperature", "Temperature", "16–18 °C", "from the wine's profile"],
+      ["chill", "Chilling", "about 20 min", "in the fridge from room temperature · rule of thumb"],
+      ["decant", "Decanting", "about 60 min", "to let it breathe · from the wine's profile"],
+      ["glass", "Glass", "large red-wine glass", "rule of thumb"],
+    ]);
+  });
+
+  it("only the temperature and the decanting can rest on the wine's profile; glass and fridge are the rule's", () => {
+    // packages/domain experiences/serving.ts (`servingAdvice`): `basis` covers the temperature and the decanting;
+    // the glass always comes from the rule for the type and structure, and the fridge minutes are always reckoned
+    // roughly from the temperature. So a profile never stands under the glass or the chilling.
+    for (const decant of [
+      { kind: "air", minutes: 45 },
+      { kind: "no", minutes: 0 },
+    ] as const) {
+      const basis = Object.fromEntries(
+        servingCells({ ...PROFILE, decant }, t.nl).map((c) => [c.id, c.basis]),
+      );
+      expect(basis).toEqual({
+        temperature: "uit het wijnprofiel",
+        chill: "vuistregel",
+        decant: "uit het wijnprofiel",
+        glass: "vuistregel",
+      });
+    }
+    expect(servingCells({ ...PROFILE, fridgeMinutes: 0 }, t.en)[1]).toMatchObject({
+      value: "not needed",
+      about: null,
+      basis: "rule of thumb",
+    });
+    // Stated by the profile: the temperature plainly; the minutes of air and in the fridge stay "about".
+    expect(servingCells(PROFILE, t.nl).map((c) => c.about)).toEqual([
+      null,
+      "ongeveer",
+      "ongeveer",
+      null,
+    ]);
+    expect(servingCells(SERVING, t.nl).map((c) => c.about)).toEqual([
+      "ongeveer",
+      "ongeveer",
+      "ongeveer",
+      null,
     ]);
   });
 
@@ -78,9 +117,9 @@ describe("the fiche", () => {
       };
       const values = cellsOf(render(<ServingCard serving={serving} />)).map((c) => c[2]);
       expect(values).toEqual([
-        `${min}–${max} °C`,
-        `${fridge} min`,
-        `${air} min`,
+        `ongeveer ${min}–${max} °C`,
+        `ongeveer ${fridge} min`,
+        `ongeveer ${air} min`,
         "groot rodewijnglas",
       ]);
       const said = text(render(<ServingCard serving={serving} />));
@@ -123,7 +162,11 @@ describe("the fiche", () => {
     const colour = { ...SERVING, decant: null };
     const html = render(<ServingCard serving={colour} />);
     expect(cellsOf(html).map((c) => c[0])).toEqual(["temperature", "chill", "glass"]);
-    expect(cellsOf(html).every((c) => c[3]!.endsWith("vuistregel voor de kleur"))).toBe(true);
+    expect(cellsOf(html).map((c) => c[3])).toEqual([
+      "vuistregel voor de kleur",
+      "in de koelkast vanaf kamertemperatuur · vuistregel",
+      "vuistregel",
+    ]);
     expect(stepsOf(html).map((s) => s[0])).toEqual(["chill", "glass", "temperature"]);
     expect(text(html)).not.toMatch(/decant/i);
     expect(text(render(<ServingCard serving={colour} />, "en"))).not.toMatch(/decant|carafe/i);
@@ -172,9 +215,12 @@ describe("the steps", () => {
     expect(
       servingSteps({ ...SERVING, decant: { kind: "sediment", minutes: 0 } }, t.nl)[1]!.text,
     ).toBe("kort voor het serveren voorzichtig van het depot decanteren");
+    // A carafe that is optional is said in the fiche, not given as a step to do.
     expect(
-      servingSteps({ ...SERVING, decant: { kind: "optional", minutes: 0 } }, t.en)[1]!.text,
-    ).toBe("a carafe is optional");
+      servingSteps({ ...SERVING, decant: { kind: "optional", minutes: 30 } }, t.en).map(
+        (s) => s.id,
+      ),
+    ).toEqual(["chill", "glass", "temperature"]);
   });
 
   it("the step's number is decoration; the list gives the order", () => {
