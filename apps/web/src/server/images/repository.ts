@@ -89,6 +89,10 @@ export function createImageRepository(db: Db): ImageRepository {
             ...(row.text.result === "hit" && row.text.wineId
               ? { text_wine_id: row.text.wineId, text_year: row.text.year ?? null }
               : {}),
+            // only written by a database that has the record lookup (20261213000063), so the column exists
+            ...(row.text.result === "record_hit" && row.text.recordId
+              ? { text_record_id: row.text.recordId, text_year: row.text.year ?? null }
+              : {}),
             ...(row.text.ocrMs != null ? { ocr_ms: row.text.ocrMs } : {}),
             ...(row.text.lookupMs != null ? { lookup_ms: row.text.lookupMs } : {}),
           }

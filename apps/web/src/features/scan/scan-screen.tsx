@@ -7,10 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   ERROR_MESSAGES,
   formatVintage,
-  MATCH,
   MAX_BOTTLES_PER_ADD,
-  matchLabel,
-  scoreWine,
   SCAN_BATCH_LIMIT,
   SCAN_ITEM_READINGS,
   type AddBottlesResult,
@@ -44,6 +41,7 @@ import { BulkComplete, BulkGateSheet, TrayPhotoSheet } from "./bulk-complete";
 import { AddReviewedSheet, BulkWorkspace } from "./bulk-workspace";
 import { Capture, FramingGuide } from "./capture";
 import { readLabel as readLabelPhoto, useScan } from "./hooks";
+import { rematchScan } from "./rematch";
 import { warmOcr } from "./ocr";
 import { type ScanMode } from "./modes";
 import {
@@ -379,38 +377,9 @@ export function ScanScreen({
    * A photo read a while ago is matched again against the wines as they are now: a wine added from an earlier
    * photo of this batch is then found, instead of being offered as a new wine a second time.
    */
-  const current = (result: ScanResult): ScanResult => {
+  const current = (result: ScanResult): ScanResult =>
     // Read from the cache, not this render: right after a wine is added, the list is fresher there.
-    const list = queryClient.getQueryData<WineSummary[]>(winesKey) ?? wines.data;
-    // A remembered photo already names the wine this household confirmed for it; a label-text match names the
-    // catalogue wine (or the household's own wine linked to it) the server checked against the household's wines.
-    if (
-      !result.facts ||
-      result.outcome === "unread" ||
-      result.remembered ||
-      result.fromText ||
-      !list
-    )
-      return result;
-    // The resolver's answer (WI-03) came from a bounded lookup on the server. It is matched again only against its
-    // own candidates plus the household's own wines as they are now (a wine added from an earlier photo of this
-    // batch), never against the whole catalogue; and only when that changes something is its "why" let go.
-    if (result.resolution) {
-      const own = list.filter((w) => !w.catalog);
-      const known = new Set(result.matches.map((m) => m.wine.id));
-      if (own.every((w) => known.has(w.id) || scoreWine(result.facts!, w) < MATCH.maybe))
-        return result;
-      const again = matchLabel(result.facts, [
-        ...result.matches.map((m) => m.wine),
-        ...own.filter((w) => !known.has(w.id)),
-      ]);
-      // matched again here: the server's status and reasons no longer describe this answer, so they are let go
-      const { resolution: _stale, ...rest } = result;
-      void _stale;
-      return { ...rest, ...again };
-    }
-    return { ...result, ...matchLabel(result.facts, list) };
-  };
+    rematchScan(result, queryClient.getQueryData<WineSummary[]>(winesKey) ?? wines.data);
 
   /** A batch photo to look at, on the same one-screen review as a single scan (matched again against the wines now). */
   function open(item: SeriesItem) {

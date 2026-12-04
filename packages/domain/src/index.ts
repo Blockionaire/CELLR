@@ -73,4 +73,5 @@ export * from "./sommelier-route";
 export * from "./sommelier-menu";
 export * from "./sommelier-plan";
 export * from "./record-suggestions";
+export * from "./record-text";
 export * from "./system-health";
