@@ -192,15 +192,23 @@ not complete**: C2–C4, the HTTP check and phase D follow, each with its own GO
 - **Why it was slow.** The SQL was not the cause. The same 30 searches through `private.catalog_search_impl` with a
   warm cache took at most 21 ms each. The time went to the route: sign-in, then the budget, the profile and the
   household one after another, then the search (four database round trips in a row from `fra1`), plus the browser's
-  network and cold starts. The fix halves the database round trips before the search: the budget and the household
+  network and cold starts. The fix (#190) halves the database round trips before the search: the budget and the household
   are read side by side, and the profile and its active household come in one query. It also makes the server time
   measurable on the Vercel Hobby plan. Vercel's observability queries need Observability Plus and runtime logs are
   kept for one hour, so the route now sends a `Server-Timing` header and one log line per search
   (`catalog_search_timing`: status and durations only).
-- **Measuring the rerun.** The stop rule measures the route's p95 as defined below: the server's time for the whole
-  request, sign-in included, now read from `catalog_search_timing`. The browser measurement (network included, so
-  stricter) is reported next to it. The source stays `off` until the owner has merged the fix and the HTTP check is
-  run again.
+- **Measuring the rerun.** The formal criterion is the route's p95 in Vercel's observability (server side), which the
+  Hobby plan does not offer; its equivalent is now read from `catalog_search_timing` (the server's time for the whole
+  request, sign-in included). The browser measurement (network included) is stricter, so the stricter of both is
+  applied, fixed before measuring: **GO only if the browser p95 and the server p95 are both at most 300 ms, cold
+  start included.**
+- **C3 rerun accepted (2026-12-04 10:18 UTC),** after #190 was merged and deployed; `verify-api-closed.sql` ok
+  before. Browser (`http-check.js`, n=30): p50 136 ms, **p95 286 ms**, max 816 ms (the cold start), 0 errors, 445
+  external hits, 0 without credit. Server (`catalog_search_timing`, n=30): p50 87 ms, **p95 220 ms**, max 345 ms (the
+  first request, cold); warm requests only: p95 172 ms. Both within 300 ms: X-Wines stays `public`.
+- **C4 done (2026-12-04 ~10:22 UTC):** `wine_search` added to `CELLR_FEATURES`, the production deployment of the same
+  commit redeployed. Phase D started; it closes 2026-12-07 ~10:30 UTC. Pending the owner: R1–R6 on a phone and the
+  HTTP check after C4 (`OWNER-ACCEPTANCE.md` A).
 
 **HTTP response time: a post-activation measurement.** The ladder measures SQL only, and before C3 the endpoint cannot
 return X-Wines results, so the full HTTP time of `/api/v1/catalog/search` (sign-in, the app server, the network) can only
@@ -345,7 +353,9 @@ R1–R6 are milestone 1, R7–R10 milestone 2.
 - **Watch 72 hours** (Claude reports, the owner decides), at fixed times (after 1 h, 4 h, then twice a day): the p95 of
   `/api/v1/catalog/search` in Vercel's observability for production; a `pg_stat_statements` snapshot of the people's
   search (`select calls, mean_exec_time, max_exec_time from pg_stat_statements where toplevel and query like
-'%public.catalog_search(%';` in the SQL editor); error rate (`/api/health`, Vercel logs); rate-limit hits;
+'WITH pgrst_source%' and query like '%p_household_id%' and query like '%p_query%';` in the SQL editor; PostgREST
+  sends the people's search as a `WITH pgrst_source` statement with named arguments, so a match on
+  `public.catalog_search(` misses it); error rate (`/api/health`, Vercel logs); rate-limit hits;
   `/admin/reviews` (milestone 2); reports through feedback.
 - **Stop rule:** the search route's p95 above 300 ms for 15 minutes; any report of a wrong wine or vintage identity; any
   external row shown without its credit; any sign of access by someone not signed in; spam or abuse the moderation
@@ -399,18 +409,18 @@ with the community still closed; a moderator available during the first 72 hours
 
 ## Release record (filled in at the close)
 
-| Field                                                                                                                                | Value                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Dataset version, both SHA-256 checksums                                                                                              |                                                                                                       |
-| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                                   |                                                                                                       |
-| Production backup time (B1), dump checksum                                                                                           |                                                                                                       |
-| Migration list after B2                                                                                                              |                                                                                                       |
-| Rights log row (B4): date, actor, evidence line                                                                                      |                                                                                                       |
-| Import runs (B6): ids, counts                                                                                                        |                                                                                                       |
-| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a)          | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log)                          |
-| HTTP check after C3 / C4: route p95, time window                                                                                     | C3 2026-12-04 ~09:00 UTC: browser p95 477 ms (n=30): stop rule, source off; rerun after the route fix |
-| Each C step: date, GO, phone acceptance (model, iOS, screenshots); C2–C4: the owner's bundled conditional GO of 2026-12-01 (Phase C) | C1 accepted and C2 done and accepted 2026-12-04; C3 rolled back 2026-12-04 (above)                    |
-| 72-hour watch: incidents, decisions                                                                                                  |                                                                                                       |
+| Field                                                                                                                                | Value                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dataset version, both SHA-256 checksums                                                                                              |                                                                                                                                                                                                                                                                           |
+| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                                   |                                                                                                                                                                                                                                                                           |
+| Production backup time (B1), dump checksum                                                                                           |                                                                                                                                                                                                                                                                           |
+| Migration list after B2                                                                                                              |                                                                                                                                                                                                                                                                           |
+| Rights log row (B4): date, actor, evidence line                                                                                      |                                                                                                                                                                                                                                                                           |
+| Import runs (B6): ids, counts                                                                                                        |                                                                                                                                                                                                                                                                           |
+| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a)          | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log)                                                                                                                                                                                              |
+| HTTP check after C3 / C4: route p95, time window                                                                                     | C3 2026-12-04 ~09:00 UTC: browser p95 477 ms (n=30): stop rule, source off. C3 rerun 2026-12-04 10:18 UTC (after #190), n=30 each, cold start included: browser p50 136 / p95 286 / max 816 ms, server p50 87 / p95 220 / max 345 ms: accepted. After C4: pending (owner) |
+| Each C step: date, GO, phone acceptance (model, iOS, screenshots); C2–C4: the owner's bundled conditional GO of 2026-12-01 (Phase C) | C1 accepted and C2 done and accepted 2026-12-04; C3 rolled back, then rerun and accepted 2026-12-04 10:18 UTC; C4 done 2026-12-04 ~10:22 UTC; R1–R6: pending (owner)                                                                                                      |
+| 72-hour watch: incidents, decisions                                                                                                  | Started 2026-12-04 after C4, closes 2026-12-07 ~10:30 UTC: in progress                                                                                                                                                                                                    |
 
 ## What is checked where
 
