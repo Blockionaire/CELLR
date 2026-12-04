@@ -63,6 +63,7 @@ import { createInsightsRepository } from "@/server/insights/repository";
 import { createInsightsService } from "@/server/insights/service";
 import {
   getFeatures,
+  getRatingWeights,
   getSommelierParts,
   getPlacementAccess,
   isAdviceOpen,
@@ -269,6 +270,7 @@ export function servicesFor(ctx: RequestContext) {
         ratings: getFeatures().catalog_ratings,
         community: getFeatures().community_reviews,
       },
+      weights: getRatingWeights(),
     }),
     catalogSearch: createCatalogSearchService({
       repo: createCatalogSearchRepository(ctx.db),
@@ -299,6 +301,16 @@ export function servicesFor(ctx: RequestContext) {
             resolve: wineResolver.resolve,
             // under the person's own row-level security: only a wine their household can see comes back
             wineById: (wineId: string) => cellars.getWine(wineId),
+          }
+        : {}),
+      // `scan_record_text` (needs `scan_resolver`): the printed text may name a record of a source shown to people,
+      // proposed as a new wine without the model. Read as the person; with no public source it finds nothing.
+      ...(features.scan_record_text
+        ? {
+            recordText: {
+              find: scanRepo.findRecordsByText,
+              ownWines: (householdId: string) => cellars.listOwnWines(householdId),
+            },
           }
         : {}),
       householdId: async () => (await household()).id,

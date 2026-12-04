@@ -6,13 +6,16 @@
   "description": "Measures how accurately the label reader reads your own photos. Run with `pnpm scan:eval` from the repository root.",
   "scripts": {
     "start": "tsx --conditions=react-server run.ts",
+    "bench": "tsx --conditions=react-server bench.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
     "@cellr/domain": "workspace:*",
+    "@tesseract.js-data/eng": "1.0.0",
     "sharp": "0.35.5",
+    "tesseract.js": "7.0.0",
     "tsx": "4.21.0"
   },
   "devDependencies": {

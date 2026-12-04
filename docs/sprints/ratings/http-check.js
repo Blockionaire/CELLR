@@ -2,7 +2,8 @@
 // paste into the DevTools console on the production site and press Enter. 30 read-only searches for known X-Wines
 // names and their prefixes, one after another (well under the 600 per hour search budget). It prints one JSON line:
 // n, errors, p50/p95/max in ms as the browser saw them (network included), external hits, and external hits without
-// a credit (must be 0: a stop-rule incident). The route's own server p95 is read from its `catalog_search_timing`
+// a credit (must be 0: a stop-rule incident), and `seq`: every time in the order sent, to match each request with its
+// log line (which ones were cold starts: ACTIVATION.md, the owner's decision of 2026-12-04). The route's own server p95 is read from its `catalog_search_timing`
 // log lines of the same minutes. Written without template literals so it survives being pasted from a chat.
 (async function () {
   var N = [
@@ -49,6 +50,9 @@
       return !(x.provider && x.provider.attribution);
     }).length;
   }
+  var seq = t.map(function (x) {
+    return Math.round(x);
+  });
   t.sort(function (a, c) {
     return a - c;
   });
@@ -63,6 +67,7 @@
     max: Math.round(t[t.length - 1]),
     ext: ext,
     noCredit: noCredit,
+    seq: seq,
   };
   console.log(JSON.stringify(o));
   return o;
