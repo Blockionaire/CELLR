@@ -19,6 +19,9 @@ eval/scan/photos/
 eval/scan/expected.json
 eval/scan/expected.csv
 eval/scan/report.json
+eval/scan/bench-report.json
+eval/scan/bench-synthetic.json
+eval/scan/catalog*.json
 
 # On-device OCR files, copied from node_modules by apps/web/scripts/ocr-assets.mjs
 apps/web/public/ocr/

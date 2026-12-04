@@ -407,11 +407,18 @@ const components = [
     status: "implemented",
     summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
-      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
+      "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
     sources: [W + "server/scans/", W + "server/ai/prompts/label-extraction.ts"],
     routes: ["/api/v1/scans"],
+    gates: [
+      {
+        name: "scan_record_text",
+        kind: "feature",
+        note: "Named only (never under `all`) and needs scan_resolver. Without it a label that names no CELLR wine is read by the vision model, as before.",
+      },
+    ],
   },
   {
     id: "svc-scan-sessions",
@@ -2036,6 +2043,13 @@ const edges: SystemEdge[] = [
     "data-read",
     "label text → wines",
     web("server/scans/repository.ts", '.rpc("find_wines_by_label_text"'),
+  ),
+  edge(
+    "svc-scans",
+    "data-providers",
+    "data-read",
+    "label text → records of sources shown to people (scan_record_text)",
+    web("server/scans/repository.ts", '.rpc("find_records_by_label_text"'),
   ),
   edge(
     "svc-scans",
