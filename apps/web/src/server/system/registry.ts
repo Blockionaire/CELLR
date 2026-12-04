@@ -82,7 +82,7 @@ const components = [
       {
         name: "sommelier_interactive",
         kind: "feature",
-        note: "The Sommelier chat draws an answer's `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Tonight never draws it.",
+        note: "The Sommelier chat draws an answer's `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Its quantity planner and drinking-window timeline work in the browser from the part alone, through the domain's own functions (pourNeedFor, stockOutcome, drinkTimeline, windowPosition): moving a control makes no request. Tonight never draws it.",
       },
     ],
   },
@@ -3272,7 +3272,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.20.1",
+  version: "1.20.2",
   reviewedOn: "2026-12-04",
   repository: "Blockionaire/CELLR",
   components,

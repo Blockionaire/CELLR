@@ -172,7 +172,7 @@ test.describe("the switch on", () => {
     await expect(planner.getByTestId("interactive-need")).toContainText(
       "3 bottles of 75 cl needed",
     );
-    await expect(planner.getByTestId("interactive-free")).toHaveText("6 bottles free to open");
+    await expect(planner.getByTestId("interactive-free")).toHaveText("6 free to open");
     await expectNoSidewaysScroll(page);
     await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({ path: shot("sommelier-interactive-stock"), fullPage: true });
