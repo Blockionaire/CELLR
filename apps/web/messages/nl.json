@@ -759,7 +759,8 @@
         "noPlace": "Nog geen plek",
         "view": "Bekijk wijn",
         "counted": "Geteld {when}",
-        "facts": "Geteld in je kelder"
+        "facts": "Geteld in je kelder",
+        "reserved": "{count} gereserveerd"
       },
       "serve": {
         "title": "Serveren",
@@ -771,6 +772,21 @@
           "profile": "uit het wijnprofiel",
           "style": "vuistregel",
           "colour": "vuistregel voor de kleur"
+        },
+        "steps": "Stap voor stap",
+        "minutes": "{minutes} min",
+        "about": "ongeveer",
+        "notNeeded": "hoeft niet",
+        "chillNote": "in de koelkast vanaf kamertemperatuur",
+        "airNote": "lucht geven",
+        "decantValue": {
+          "no": "hoeft niet",
+          "sediment": "van het depot",
+          "optional": "mag, hoeft niet"
+        },
+        "step": {
+          "glass": "Schenk in een {glass}",
+          "temperature": "Serveer op {temperature}"
         }
       },
       "window": {
@@ -791,34 +807,52 @@
         },
         "now": "nu",
         "year": "Jaar",
-        "unknown": "Voor deze wijn is nog geen drinkvenster bekend"
+        "unknown": "Voor deze wijn is nog geen drinkvenster bekend",
+        "earlier": "een jaar eerder",
+        "later": "een jaar later",
+        "toNow": "Nu",
+        "ownFrom": "Vanaf {from}",
+        "ownUntil": "Tot {until}",
+        "valueNow": "{sentence} (nu)"
       },
       "planner": {
         "title": "Genoeg voor je gasten?",
         "verdict": {
-          "short": "Te weinig: {short, plural, one {# fles} other {# flessen}}",
-          "maybeShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig",
+          "short": "{short, plural, one {# fles} other {# flessen}} te weinig",
+          "possiblyShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig",
           "exact": "Precies genoeg",
-          "more": "Genoeg, {spare} over"
+          "more": "Ruim genoeg: {spare, number} over"
         },
-        "need": "Voor {guests, plural, one {# persoon} other {# personen}}, {glasses, number} per persoon: {bottles, plural, one {# fles} other {# flessen}} van 75 cl nodig",
-        "needRule": "Voor {guests, plural, one {# persoon} other {# personen}}, ongeveer {glasses, number} per persoon (vuistregel): {bottles, plural, one {# fles} other {# flessen}} van 75 cl nodig",
+        "need": "{bottles, plural, one {# fles} other {# flessen}} van 75 cl nodig ({perBottle} glazen per fles)",
         "free": "{free, plural, one {# fles} other {# flessen}} vrij om te openen",
-        "freeStandard": "omgerekend {standard} × 75 cl",
-        "freeRange": "omgerekend {least} tot {most} × 75 cl (formaat van de gereserveerde fles onbekend)",
+        "freeStandard": "Omgerekend {standard, number} × 75 cl vrij om te openen",
         "noneFree": "Geen flessen vrij",
         "people": "Personen",
         "glasses": "Glazen per persoon",
         "fewer": "Minder",
         "more": "Meer",
         "changed": "Aangepast · je vraag: {guests, plural, one {# persoon} other {# personen}}",
-        "reset": "Herstel"
+        "reset": "Herstel",
+        "glassesRule": "Glazen per persoon · vuistregel",
+        "peopleValue": "{guests, plural, one {# persoon} other {# personen}}",
+        "glassesValue": "{glasses, plural, one {# glas} other {# glazen}} per persoon",
+        "start": "Nog geen aantal genoemd: begonnen bij {guests, plural, one {# persoon} other {# personen}}",
+        "startNamed": "Begonnen bij {guests, plural, one {# persoon} other {# personen}}",
+        "outOfRange": "{label}: {min, number} tot {max, number}. {typed, number} valt daarbuiten; ik houd {held, number} aan.",
+        "changedStart": "Aangepast",
+        "freeStandardRange": "Omgerekend {least, number} tot {most, number} × 75 cl vrij om te openen; ik reken voorzichtig met {least, number}",
+        "formats": "{bottles, plural, one {# fles} other {# flessen}}: {sizes}; {free, number} vrij om te openen.",
+        "reservedSizes": " Gereserveerd: {sizes}.",
+        "reservedUnknown": " {reserved, number} gereserveerd, formaat onbekend.",
+        "notWhole": "{label}: alleen hele aantallen. {typed, number} kan niet; ik houd {held, number} aan.",
+        "offStep": "{label}: in stappen van {step, number}. {typed, number} kan niet; ik houd {held, number} aan."
       },
       "actions": {
         "label": "Verder met deze wijn",
         "enough": "Heb ik genoeg?",
         "why": "Waarom deze wijn?",
-        "whyQuestion": "Waarom raad je de {wine} aan?"
+        "whyQuestion": "Waarom raad je de {wine} aan?",
+        "whyHint": "Stuurt de vraag: {question}"
       }
     }
   },

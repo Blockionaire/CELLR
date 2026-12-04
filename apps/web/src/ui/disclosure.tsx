@@ -25,6 +25,12 @@ export interface DisclosureProps {
    * inside it (a link in a button cannot be reached or named).
    */
   aside?: ReactNode;
+  /**
+   * Ids of what names the button and what describes it, when only part of the summary is its name (a card whose
+   * name is the wine, with its figures beside it as the description). Left out, the whole summary is the name.
+   */
+  labelledBy?: string | undefined;
+  describedBy?: string | undefined;
   /** The panel's id, for a control elsewhere that opens it (`aria-controls`); made up when left out. */
   id?: string | undefined;
   className?: string | undefined;
@@ -54,6 +60,16 @@ export const disclosureTransition = (reduced: boolean): Transition =>
   reduced ? { duration: 0 } : spring.glide;
 
 /**
+ * With reduced motion the open panel is whole and opaque from the very first frame, by the style sheet: these win
+ * over the height and opacity Motion writes on the element. Motion applies even an instant (zero-length) change
+ * only after React has committed: from an effect, and its "auto" height after a measurement in its next animation
+ * frame. The panel is shown (`hidden` lifted) in the commit itself, so for a frame or more it stood at the closed
+ * glide's height 0 and opacity 0. The media query needs no script, so it also holds before the page has come to
+ * life and in the first draw after, when `useReducedMotion` still says "no" (the server's answer).
+ */
+export const REDUCED_PANEL = "motion-reduce:h-auto! motion-reduce:opacity-100!";
+
+/**
  * SHOW MORE, IN PLACE. A real button (`aria-expanded`, `aria-controls`) that opens a panel below it; the content
  * pushes what follows down and nothing else moves. Several on a screen are independent of each other.
  *
@@ -61,7 +77,8 @@ export const disclosureTransition = (reduced: boolean): Transition =>
  * `inert` from the moment it closes, `hidden` once the glide has ended). Opening and closing glide (height and
  * opacity); with reduced motion the state simply changes. The app-wide `MotionConfig reducedMotion="user"` only
  * drops transforms, and a height is not one, so reduced motion is handled here: the same element (what the server
- * drew is what every browser brings to life, whatever it prefers), moved without a duration.
+ * drew is what every browser brings to life, whatever it prefers), moved without a duration, and held whole and
+ * opaque by the style sheet while it is shown (`REDUCED_PANEL`), so it is open in the very frame it opens.
  */
 export function Disclosure({
   summary,
@@ -71,6 +88,8 @@ export function Disclosure({
   onOpenChange,
   heading = null,
   aside,
+  labelledBy,
+  describedBy,
   id,
   className,
   buttonClassName,
@@ -94,6 +113,8 @@ export function Disclosure({
       type="button"
       aria-expanded={open}
       aria-controls={panelId}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       onClick={toggle}
       className={cn(
         "flex min-h-11 w-full min-w-0 items-center gap-3 rounded-control text-left",
@@ -124,7 +145,7 @@ export function Disclosure({
         animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
         transition={disclosureTransition(reduced)}
         onAnimationComplete={() => setClosing(false)}
-        className={cn("overflow-hidden", panelClassName)}
+        className={cn("overflow-hidden", REDUCED_PANEL, panelClassName)}
       >
         {children}
       </motion.div>
@@ -146,7 +167,7 @@ function Chevron({ open }: { open: boolean }) {
       aria-hidden="true"
       focusable="false"
       className={cn(
-        "shrink-0 text-ink-3 motion-safe:transition-transform motion-safe:duration-200",
+        "shrink-0 text-ink-3 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-cellr",
         open && "rotate-180",
       )}
     >

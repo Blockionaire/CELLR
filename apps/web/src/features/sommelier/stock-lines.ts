@@ -15,6 +15,48 @@ type Stock = NonNullable<SommelierAnswer["stock"]>;
 export const stockWineName = (b: SommelierBottle) =>
   `${b.producer} ${b.wineName}${b.year === null ? "" : ` ${formatVintage(b.year)}`}`;
 
+/** Bottles by size, in words: "1 magnum (150 cl), 2 × 75 cl". */
+export const stockSizes = (
+  formats: ReadonlyArray<{ ml: number; count: number }>,
+  t: SommelierT,
+): string =>
+  formats
+    .map((f) =>
+      f.ml === 1500
+        ? t("stock.size.magnum", { count: f.count })
+        : f.ml === 375
+          ? t("stock.size.half", { count: f.count })
+          : f.ml === 750
+            ? t("stock.size.standard", { count: f.count })
+            : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
+    )
+    .join(", ");
+
+/**
+ * A wine's sizes and what they come to in 75 cl bottles, in one line; null when every bottle is 75 cl (then there
+ * is nothing to convert). With a reserved bottle whose size is not recorded: the range, and the cautious number
+ * counted with.
+ */
+export function stockSizesLine(w: NonNullable<Stock["wine"]>, t: SommelierT): string | null {
+  if (!w.formats.some((f) => f.ml !== 750)) return null;
+  // Three half bottles are 1.5 bottles of 75 cl, not 1.
+  const standard = w.standardExact ?? w.standard;
+  const least = w.standardFreeExact ?? w.standardFree;
+  return w.standardFreeMax !== undefined
+    ? // Which size is reserved is not recorded: the range, and the cautious number counted with.
+      t("stock.sizesUnknown", {
+        sizes: stockSizes(w.formats, t),
+        standard,
+        reserved: w.reserved,
+        least,
+        most: w.standardFreeMax,
+      })
+    : t("stock.sizes", { sizes: stockSizes(w.formats, t), standard, standardFree: least }) +
+        (w.reservedFormats
+          ? t("stock.reservedSizes", { sizes: stockSizes(w.reservedFormats, t) })
+          : "");
+}
+
 /**
  * One wine's bottles in lines, as the app counted them (sommelier-stock.ts): what the cellar holds of it (reserved,
  * free to open), its sizes when not all are 75 cl, what the people named need and on which assumption, and whether
@@ -45,38 +87,8 @@ export function stockLines(
         free: w.free,
       }),
     );
-    if (w.formats.some((f) => f.ml !== 750)) {
-      const sizesOf = (formats: ReadonlyArray<{ ml: number; count: number }>) =>
-        formats
-          .map((f) =>
-            f.ml === 1500
-              ? t("stock.size.magnum", { count: f.count })
-              : f.ml === 375
-                ? t("stock.size.half", { count: f.count })
-                : f.ml === 750
-                  ? t("stock.size.standard", { count: f.count })
-                  : t("stock.size.other", { count: f.count, cl: f.ml / 10 }),
-          )
-          .join(", ");
-      // Three half bottles are 1.5 bottles of 75 cl, not 1.
-      const standard = w.standardExact ?? w.standard;
-      const least = w.standardFreeExact ?? w.standardFree;
-      lines.push(
-        w.standardFreeMax !== undefined
-          ? // Which size is reserved is not recorded: the range, and the cautious number counted with.
-            t("stock.sizesUnknown", {
-              sizes: sizesOf(w.formats),
-              standard,
-              reserved: w.reserved,
-              least,
-              most: w.standardFreeMax,
-            })
-          : t("stock.sizes", { sizes: sizesOf(w.formats), standard, standardFree: least }) +
-              (w.reservedFormats
-                ? t("stock.reservedSizes", { sizes: sizesOf(w.reservedFormats) })
-                : ""),
-      );
-    }
+    const sizes = stockSizesLine(w, t);
+    if (sizes !== null) lines.push(sizes);
   } else {
     const names = stock.candidates.flatMap((id) => name(id) ?? []);
     const last = names.pop();
