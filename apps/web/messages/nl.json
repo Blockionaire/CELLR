@@ -759,7 +759,8 @@
         "noPlace": "Nog geen plek",
         "view": "Bekijk wijn",
         "counted": "Geteld {when}",
-        "facts": "Geteld in je kelder"
+        "facts": "Geteld in je kelder",
+        "reserved": "{count} gereserveerd"
       },
       "serve": {
         "title": "Serveren",
@@ -771,6 +772,21 @@
           "profile": "uit het wijnprofiel",
           "style": "vuistregel",
           "colour": "vuistregel voor de kleur"
+        },
+        "steps": "Stap voor stap",
+        "minutes": "{minutes} min",
+        "about": "ongeveer",
+        "notNeeded": "hoeft niet",
+        "chillNote": "in de koelkast vanaf kamertemperatuur",
+        "airNote": "lucht geven",
+        "decantValue": {
+          "no": "hoeft niet",
+          "sediment": "van het depot",
+          "optional": "mag, hoeft niet"
+        },
+        "step": {
+          "glass": "Schenk in een {glass}",
+          "temperature": "Serveer op {temperature}"
         }
       },
       "window": {

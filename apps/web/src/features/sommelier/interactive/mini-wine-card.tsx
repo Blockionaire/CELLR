@@ -1,10 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
-import type { InteractiveWine, SommelierBottle } from "@cellr/domain";
-import { BottleCard, PinIcon } from "../bottle-card";
+import { useLocale, useTranslations } from "next-intl";
+import { useId, type ReactNode } from "react";
+import {
+  formatVintage,
+  wineLabel,
+  type InteractiveWine,
+  type SommelierBottle,
+} from "@cellr/domain";
+import { placeLine } from "@/features/cellar/wine-visuals";
+import { WinePicture } from "@/features/cellar/wine-picture";
+import { PhasePill } from "@/features/tonight/pick-bits";
+import { buttonStyles } from "@/ui/button";
+import { Disclosure } from "@/ui/disclosure";
+import { ChevronRightIcon } from "@/ui/icons";
+import { PinIcon } from "../bottle-card";
 
 export interface MiniWineCardProps {
   /** The card's wine as the answer names it (producer, wine, vintage, its label photo). */
@@ -32,68 +43,177 @@ type SommelierT = ReturnType<typeof useTranslations<"sommelier">>;
 export const stockLine = (wine: InteractiveWine, t: SommelierT): string =>
   t("interactive.card.stock", { bottles: wine.stock.bottles, free: wine.stock.free });
 
+/** "1 gereserveerd": the bottles kept for an occasion, from the counted stock. Null when none is. */
+export const reservedLine = (wine: InteractiveWine, t: SommelierT): string | null =>
+  wine.stock.reserved > 0 ? t("interactive.card.reserved", { count: wine.stock.reserved }) : null;
+
+/** A row of the expanded card that leads somewhere: a whole-width link with a hairline above it. */
+const ROW =
+  "flex min-h-12 min-w-0 items-center gap-2.5 border-t border-hairline py-2 text-small text-ink";
+
 /**
  * ONE WINE OF AN ANSWER, WITH ITS COUNTED FACTS (blueprint §4.1).
  *
- * PR A draws it plainly and completely: today's card (with the library's 2D picture when the wine has one), then the
- * counted lines (bottles and how many are free, where it lies as the link that opens "where is it?" on the wine's
- * page, a link to the wine), then the parts `interactive-answer.tsx` lays out. PR B replaces the drawing with the
- * collapsed mini card and its disclosure; this props type is final.
+ * Collapsed it is a small card: the wine's picture (the library's 2D picture, else the label photo, else the drawn
+ * bottle on its stage), producer, wine and vintage, the counted bottles and how many are free, and the phase pill.
+ * The whole header is one real button inside the heading; it opens the rest in place: type and origin, the parts
+ * `interactive-answer.tsx` lays out (drinking window, serving, planner, actions), where it lies as the link that
+ * opens "where is it?" on the wine's page, and the way to that page. "Take this bottle" is a footer beside the
+ * button on the answer's first card, and the secondary button inside the other cards' open panel; never inside the
+ * header button. The button is named by the wine (producer, wine, vintage); the figures and the phase describe it.
+ * Each card keeps its own state, so several may be open.
+ *
+ * Nothing is shown that is not in `bottle` or `wine`: a missing fact is a missing line, never a made-up value.
  */
-export function MiniWineCard({ bottle, wine, first, children }: MiniWineCardProps) {
+export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: MiniWineCardProps) {
   const t = useTranslations("sommelier");
+  const tTypes = useTranslations("wineTypes");
+  const locale = useLocale();
+  const ids = useId();
   const { places, unplaced } = wine.where;
+  const origin = placeLine(bottle.region, bottle.countryCode, locale);
+  const reserved = reservedLine(wine, t);
+  const label = wineLabel(bottle);
+  const take = (primary: boolean) => (
+    <Link
+      href={`/cellar/${wine.vintageId}?pick=1`}
+      data-testid="interactive-take"
+      className={buttonStyles({
+        variant: primary ? "primary" : "secondary",
+        size: "sm",
+        className: "h-11 w-full sm:w-auto",
+      })}
+    >
+      {t("takeThis")}
+      <ChevronRightIcon size={16} />
+    </Link>
+  );
   return (
-    <div
+    <article
       data-testid="interactive-wine"
       data-vintage={wine.vintageId}
-      className="flex flex-col gap-2"
+      // The conversation is a live region already: what is drawn here is not announced on its own.
+      aria-live="off"
+      className="relative min-w-0 rounded-card bg-surface shadow-raised ring-1 ring-hairline"
     >
-      <BottleCard bottle={bottle} first={first} art={wine.art} />
-      <div
-        // The conversation is a live region already: what is drawn here is not announced on its own.
-        aria-live="off"
-        className="flex min-w-0 flex-col gap-2 rounded-card bg-raised px-4 py-3 text-small text-ink-2 break-words"
-      >
-        <p className="sr-only">{t("interactive.card.facts")}</p>
-        <p data-testid="interactive-stock" className="tnum text-ink">
-          {stockLine(wine, t)}
-        </p>
-        <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          {places.length > 0 ? (
-            <Link
-              href={`/cellar/${wine.vintageId}?where=1`}
-              data-testid="interactive-where"
-              className="inline-flex min-h-11 min-w-0 items-center gap-1 text-accent-fg underline underline-offset-4"
-            >
-              <PinIcon />
-              <span className="min-w-0">
-                {t("interactive.card.where", { places: places.join(", ") })}
+      {/* Decoration beside the name (the button below lies under it and takes the tap). */}
+      <WinePicture
+        wine={{ ...bottle, image: bottle.image ?? null, ...(wine.art ? { art: wine.art } : {}) }}
+        className="pointer-events-none absolute top-3 left-3 z-10 h-20 w-14 rounded-[12px]"
+        bottleClassName="h-[84%]"
+      />
+      <Disclosure
+        heading="h3"
+        defaultOpen={defaultOpen}
+        // The button is named by the wine alone; its figures and phase describe it.
+        labelledBy={`${ids}-producer ${ids}-name ${ids}-year`}
+        describedBy={`${ids}-facts`}
+        buttonClassName="min-h-26 rounded-card py-3 pr-3.5 pl-[5.25rem]"
+        panelClassName="break-words"
+        summary={
+          <span data-testid="interactive-summary" className="flex min-w-0 flex-col">
+            {/* The vintage sits beside the producer, outside the name's two lines: a long name never hides it. */}
+            <span className="flex min-w-0 items-baseline text-caption">
+              <span
+                id={`${ids}-producer`}
+                className="truncate font-medium uppercase tracking-[0.12em] text-bronze"
+              >
+                {bottle.producer}
               </span>
-              <span className="sr-only">: {t("interactive.card.whereShow")}</span>
-            </Link>
-          ) : (
-            <span data-testid="interactive-where" className="inline-flex items-center gap-1">
-              <PinIcon />
-              {t("interactive.card.noPlace")}
+              <Separator />
+              <span id={`${ids}-year`} className="tnum shrink-0 text-ink-2">
+                {formatVintage(bottle.year)}
+              </span>
+            </span>{" "}
+            <span
+              id={`${ids}-name`}
+              className="line-clamp-2 font-display text-title leading-snug text-ink"
+            >
+              {bottle.wineName}
+            </span>{" "}
+            <span id={`${ids}-facts`} className="flex min-w-0 flex-col">
+              {/* The figures wrap as wholes; a separator that would start a line is clipped away. */}
+              <span className="tnum block overflow-hidden text-small text-ink-2">
+                <span className="-ml-4 flex flex-wrap">
+                  <span className="whitespace-nowrap">
+                    <Separator />
+                    <span data-testid="interactive-stock">{stockLine(wine, t)}</span>
+                  </span>{" "}
+                  {reserved && (
+                    <span className="whitespace-nowrap">
+                      <Separator />
+                      <span data-testid="interactive-reserved" className="text-accent-fg">
+                        {reserved}
+                      </span>
+                    </span>
+                  )}
+                </span>
+              </span>
+              <PhasePill phase={wine.drink.phase} className="mt-1.5 self-start" />
             </span>
-          )}
-          {places.length > 0 && unplaced > 0 && (
-            <span>{t("interactive.card.unplaced", { count: unplaced })}</span>
-          )}
-          <Link
-            href={`/cellar/${wine.vintageId}`}
-            data-testid="interactive-view"
-            className="inline-flex min-h-11 items-center text-accent-fg underline underline-offset-4"
+          </span>
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-3 px-3.5 pb-1">
+          <p
+            data-testid="interactive-origin"
+            className="border-t border-hairline pt-3 text-small text-ink-2"
           >
-            {t("interactive.card.view")}
-            <span className="sr-only">
-              : {bottle.producer} {bottle.wineName}
-            </span>
-          </Link>
-        </p>
-        {children}
-      </div>
-    </div>
+            <span className="sr-only">{t("interactive.card.facts")}: </span>
+            {[tTypes(bottle.type), origin].filter(Boolean).join(" · ")}
+          </p>
+          {children}
+          <div className="flex min-w-0 flex-col">
+            {places.length > 0 ? (
+              <Link
+                href={`/cellar/${wine.vintageId}?where=1`}
+                data-testid="interactive-where"
+                className={ROW}
+              >
+                <PinIcon />
+                <span className="min-w-0 flex-1">
+                  {t("interactive.card.where", { places: places.join(", ") })}
+                  <span className="sr-only">: {t("interactive.card.whereShow")}</span>
+                  {unplaced > 0 && (
+                    <span className="block text-caption text-ink-2">
+                      {t("interactive.card.unplaced", { count: unplaced })}
+                    </span>
+                  )}
+                </span>
+                <ChevronRightIcon size={16} className="shrink-0 text-ink-3" />
+              </Link>
+            ) : (
+              <p data-testid="interactive-where" className={`${ROW} text-ink-2`}>
+                <PinIcon />
+                {t("interactive.card.noPlace")}
+              </p>
+            )}
+            <Link
+              href={`/cellar/${wine.vintageId}`}
+              data-testid="interactive-view"
+              className={`${ROW} font-medium text-accent-fg`}
+            >
+              <span className="min-w-0 flex-1">
+                {t("interactive.card.view")}
+                <span className="sr-only">: {label}</span>
+              </span>
+              <ChevronRightIcon size={16} className="shrink-0" />
+            </Link>
+            {/* The other cards' "take this bottle": in the open card, as the secondary button. */}
+            {!first && <p className="border-t border-hairline pt-3 pb-2.5">{take(false)}</p>}
+          </div>
+        </div>
+      </Disclosure>
+      {first && <p className="px-3.5 pb-3">{take(true)}</p>}
+    </article>
+  );
+}
+
+/** The dot between two figures; only a separator, so not read out. */
+function Separator() {
+  return (
+    <span aria-hidden="true" className="inline-block w-4 shrink-0 text-center">
+      ·
+    </span>
   );
 }

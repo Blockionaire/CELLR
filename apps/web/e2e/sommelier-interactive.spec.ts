@@ -102,6 +102,10 @@ test.describe("the switch on", () => {
     await expect(
       wines.filter({ hasText: "Pavillon Rouge" }).getByTestId("interactive-stock"),
     ).toHaveText("3 flessen · 3 vrij");
+    // The card is collapsed at first (PR B); its header button opens the rest in place.
+    const open = tignanello.getByRole("heading", { level: 3 }).getByRole("button");
+    await expect(open).toHaveAttribute("aria-expanded", "false");
+    await open.click();
     const where = tignanello.getByRole("link", { name: /Wine fridge/ });
     await expect(where).toHaveAttribute("href", `/cellar/${ids["Tignanello"]}?where=1`);
     await expect(tignanello.getByTestId("interactive-window")).toBeVisible();
@@ -125,6 +129,7 @@ test.describe("the switch on", () => {
     await expect(tignanello.getByTestId("interactive-serving")).toContainText("°C");
     await expect(log.getByTestId("interactive-counted")).toContainText("Geteld");
     await expect.poll(() => audit(page)).toEqual([]);
+    await open.click();
 
     // The place is the way to the wine page's own "where is it?".
     await where.click();

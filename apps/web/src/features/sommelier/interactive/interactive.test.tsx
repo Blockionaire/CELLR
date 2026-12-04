@@ -217,8 +217,8 @@ describe("the plain drawing of an answer with cards", () => {
   it("keeps today's card for each wine: its name, the way to its page and 'take this bottle'", () => {
     expect(html.match(/data-testid="interactive-wine"/g)).toHaveLength(2);
     for (const item of [TIGNANELLO, BAROLO]) {
-      expect(html).toContain(`href="/cellar/${item.vintageId}?pick=1"`);
       expect(html).toContain(`href="/cellar/${item.vintageId}"`);
+      expect(html).toContain(`href="/cellar/${item.vintageId}?pick=1"`);
     }
     expect(said).toContain("Open de Tignanello, of de Barolo.");
     expect(said).toContain("Pak deze fles");
@@ -253,7 +253,7 @@ describe("the plain drawing of an answer with cards", () => {
     expect(html.match(/data-testid="interactive-serving"/g)).toHaveLength(2);
     expect(said).toContain("Temperatuur ongeveer 16–18 °C");
     expect(said).toContain("Koelen ongeveer 20 min in de koelkast vanaf kamertemperatuur");
-    expect(said).toContain("Decanteren decanteer ongeveer 60 min");
+    expect(said).toContain("Decanteren ongeveer 60 min");
     expect(said).toContain("Glas groot rodewijnglas");
     expect(said).toContain("vuistregel");
   });
@@ -371,6 +371,9 @@ describe("nothing today's card says is lost", () => {
     const line = "Te weinig bekend over deze wijn om te zeggen hoe je hem serveert";
     const asked = draw([TIGNANELLO], none, "serving");
     expect(text(asked)).toContain(line);
+    // One serving node per card: the sentence, said once, and no other line about serving beside it.
+    expect(text(asked).split(line)).toHaveLength(2);
+    expect(asked).not.toContain("serveerkaart");
     expect(asked).not.toContain('data-testid="interactive-serving"');
     // Exactly when today's card says it: not for another question, and not without the app's facts (`annotate`).
     expect(text(draw([TIGNANELLO], none))).not.toContain(line);
@@ -576,11 +579,13 @@ describe("the drinking window in words", () => {
 
 describe("the serving card's cells", () => {
   it("four cells in serving order, each a fixed wording of a fact", () => {
-    expect(servingCells(SERVING, t.nl).map((c) => [c.id, c.label, c.value])).toEqual([
-      ["temperature", "Temperatuur", "ongeveer 16–18 °C"],
-      ["chill", "Koelen", "ongeveer 20 min in de koelkast vanaf kamertemperatuur"],
-      ["decant", "Decanteren", "decanteer ongeveer 60 min"],
-      ["glass", "Glas", "groot rodewijnglas"],
+    expect(
+      servingCells(SERVING, t.nl).map((c) => [c.id, c.label, c.about, c.value, c.note]),
+    ).toEqual([
+      ["temperature", "Temperatuur", "ongeveer", "16–18 °C", null],
+      ["chill", "Koelen", "ongeveer", "20 min", "in de koelkast vanaf kamertemperatuur"],
+      ["decant", "Decanteren", "ongeveer", "60 min", "lucht geven"],
+      ["glass", "Glas", null, "groot rodewijnglas", null],
     ]);
     expect(servingBasis(SERVING, t.nl)).toBe("vuistregel");
   });
@@ -594,8 +599,8 @@ describe("the serving card's cells", () => {
     };
     expect(servingCells(exact, t.nl).map((c) => c.value)).toEqual([
       "17 °C",
-      "koelen hoeft niet",
-      "decanteer ongeveer 60 min",
+      "hoeft niet",
+      "60 min",
       "groot rodewijnglas",
     ]);
     expect(servingBasis(exact, t.nl)).toBe("uit het wijnprofiel");

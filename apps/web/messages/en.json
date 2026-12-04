@@ -759,7 +759,8 @@
         "noPlace": "No place yet",
         "view": "View wine",
         "counted": "Counted {when}",
-        "facts": "Counted in your cellar"
+        "facts": "Counted in your cellar",
+        "reserved": "{count} reserved"
       },
       "serve": {
         "title": "Serving",
@@ -771,6 +772,21 @@
           "profile": "from the wine's profile",
           "style": "rule of thumb",
           "colour": "rule of thumb for the colour"
+        },
+        "steps": "Step by step",
+        "minutes": "{minutes} min",
+        "about": "about",
+        "notNeeded": "not needed",
+        "chillNote": "in the fridge from room temperature",
+        "airNote": "to let it breathe",
+        "decantValue": {
+          "no": "not needed",
+          "sediment": "off the sediment",
+          "optional": "optional"
+        },
+        "step": {
+          "glass": "Pour into a {glass}",
+          "temperature": "Serve at {temperature}"
         }
       },
       "window": {
