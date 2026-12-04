@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Disclosure, disclosureTransition } from "./disclosure";
 import { spring } from "./motion";
 import { parseNumber, Range, sliderMaxFor, snapToStep } from "./range";
@@ -45,6 +45,32 @@ describe("Disclosure", () => {
     expect(disclosureTransition(true)).toEqual({ duration: 0 });
     expect(disclosureTransition(false)).toBe(spring.glide);
     expect(open).not.toMatch(/height:\s*0|opacity:\s*0/);
+  });
+
+  it("reduced motion is not guessed on the server: what is drawn first is the same for every browser", () => {
+    // A browser that prefers reduced motion: the first draw still answers "no", as the server did (so the two match
+    // when it comes to life); its real answer follows once it has.
+    const asked = vi.fn(() => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal("window", {
+      matchMedia: asked,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    try {
+      const again = renderToStaticMarkup(
+        <Disclosure summary="Tignanello" heading="h3" aside={<a href="#wine">View wine</a>}>
+          <p>Serve at 17 °C</p>
+        </Disclosure>,
+      );
+      expect(again).toBe(closed);
+      expect(asked).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("the button is the heading's content, and a link beside it is its sibling, never inside it", () => {

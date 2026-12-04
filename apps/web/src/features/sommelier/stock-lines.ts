@@ -118,10 +118,12 @@ export function stockLines(
   if (stock.peopleOutOfRange !== undefined)
     lines.push(t("stock.outOfRange", { people: stock.peopleOutOfRange }));
   const e = stock.enough;
-  if (w && n && e && options.possibly && stockOutcome(w, n).outcome === "possiblyShort")
+  // Decided once, by the domain's one choice; worded "possibly short" only in the interactive drawing.
+  const outcome = w && n && e && options.possibly ? stockOutcome(w, n) : null;
+  if (w && n && outcome?.outcome === "possiblyShort")
     lines.push(
       t("stock.possiblyShort", {
-        short: stockOutcome(w, n).short,
+        short: outcome.short,
         free: w.standardFreeExact ?? w.standardFree,
         most: w.standardFreeMax ?? w.standardFree,
         needed: n.bottles,

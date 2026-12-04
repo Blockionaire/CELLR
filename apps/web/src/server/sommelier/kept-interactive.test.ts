@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   drinkAnnotation,
+  KEPT_ANSWER_BYTES_MAX,
   interactiveFor,
   whereAnnotation,
   type AskSommelier,
@@ -248,4 +251,29 @@ describe("the same question twice at once: the one kept first is the answer", ()
         await chat.ask({ messages: [{ role: "user", text: "And now?" }], questionId: QID }),
       ).toEqual({ ...drawn, saved: { conversationId: "c1", messageId: "a1" } });
     });
+});
+
+describe("the limit the part is held to is the one the kept conversation's write enforces", () => {
+  const migrations = path.resolve(import.meta.dirname, "../../../../../supabase/migrations");
+  const answerCheck = /octet_length\(answer::text\)\s*<=\s*(\d+)/g;
+
+  it("KEPT_ANSWER_BYTES_MAX is the number in the database's check on a kept answer (migration 0046)", () => {
+    const sql = fs.readFileSync(
+      path.join(migrations, "20261123000046_sommelier_conversations.sql"),
+      "utf8",
+    );
+    const limits = [...sql.matchAll(answerCheck)].map((m) => Number(m[1]));
+    expect(limits).toEqual([KEPT_ANSWER_BYTES_MAX]);
+  });
+
+  it("no later migration changes that check (a new limit must be a new constant here too)", () => {
+    const later = fs
+      .readdirSync(migrations)
+      .filter((f) => f.endsWith(".sql") && f > "20261123000046_sommelier_conversations.sql");
+    for (const file of later) {
+      const sql = fs.readFileSync(path.join(migrations, file), "utf8");
+      expect(sql.match(answerCheck), file).toBeNull();
+      expect(/alter\s+table\s+(public\.)?sommelier_messages/i.test(sql), file).toBe(false);
+    }
+  });
 });
