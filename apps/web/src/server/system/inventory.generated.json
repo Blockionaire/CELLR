@@ -628,6 +628,7 @@
     { "from": "app/api/", "to": "server/health/" },
     { "from": "app/api/", "to": "server/http-response.ts" },
     { "from": "app/api/", "to": "server/http.ts" },
+    { "from": "app/api/", "to": "server/log.ts" },
     { "from": "app/api/", "to": "server/push/" },
     { "from": "app/api/", "to": "server/ratelimit/" },
     { "from": "app/api/", "to": "server/services.ts" },

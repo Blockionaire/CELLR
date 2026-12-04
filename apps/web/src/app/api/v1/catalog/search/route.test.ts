@@ -7,10 +7,17 @@ vi.mock("@/server/context", () => ({
   requireContext: vi.fn(async () => ({ userId: "me", email: "a@b.co", db: {}, via: "cookie" })),
 }));
 const search =
-  vi.fn<(input: CatalogSearchQuery, signal?: AbortSignal) => Promise<CatalogSearchResponse>>();
+  vi.fn<
+    (
+      input: CatalogSearchQuery,
+      signal?: AbortSignal,
+      timing?: { prepMs?: number; searchMs?: number },
+    ) => Promise<CatalogSearchResponse>
+  >();
 vi.mock("@/server/services", () => ({ servicesFor: () => ({ catalogSearch: { search } }) }));
 const logError = vi.fn();
-vi.mock("@/server/log", () => ({ logError, logWarn: vi.fn() }));
+const logInfo = vi.fn();
+vi.mock("@/server/log", () => ({ logError, logWarn: vi.fn(), logInfo }));
 
 const { GET } = await import("./route");
 
@@ -26,6 +33,7 @@ const get = (signal?: AbortSignal) =>
 beforeEach(() => {
   search.mockReset();
   logError.mockReset();
+  logInfo.mockReset();
 });
 
 describe("GET /api/v1/catalog/search", () => {
@@ -53,6 +61,38 @@ describe("GET /api/v1/catalog/search", () => {
     expect(await res.text()).toBe("");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("sends its server time as Server-Timing and one log line of durations, never the query", async () => {
+    search.mockImplementationOnce(async (_input, _signal, timing) => {
+      timing!.prepMs = 12.34;
+      timing!.searchMs = 5.6;
+      return { query: "muga", results: [], available: true };
+    });
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Server-Timing")).toMatch(
+      /^total;dur=\d+\.\d, prep;dur=12\.3, db;dur=5\.6$/,
+    );
+    expect(logInfo).toHaveBeenCalledTimes(1);
+    const [event, fields] = logInfo.mock.calls[0]!;
+    expect(event).toBe("catalog_search_timing");
+    expect(fields).toMatchObject({ status: 200, prep_ms: 12, db_ms: 6 });
+    expect(typeof fields.total_ms).toBe("number");
+    expect(JSON.stringify(fields)).not.toContain("muga");
+    expect(Object.keys(fields).sort()).toEqual(["db_ms", "prep_ms", "status", "total_ms"]);
+  });
+
+  it("times a refused request too (signed out, rate-limited, failing), without stage timings it did not reach", async () => {
+    search.mockRejectedValueOnce(new Error("boom"));
+    const res = await get();
+    expect(res.status).toBe(500);
+    expect(res.headers.get("Server-Timing")).toMatch(/^total;dur=\d+\.\d$/);
+    expect(logInfo.mock.calls[0]![1]).toMatchObject({
+      status: 500,
+      prep_ms: undefined,
+      db_ms: undefined,
+    });
   });
 
   it("a failure while the caller is still there is still an error, and is logged", async () => {
