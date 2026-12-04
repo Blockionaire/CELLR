@@ -41,7 +41,7 @@ export const whyQuestion = (bottle: SommelierBottle, t: SommelierT): string =>
  * inside it on a narrow phone rather than push the row sideways.
  */
 const ACTION =
-  "inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-hairline bg-surface px-4 py-2 text-left text-small font-medium text-ink transition-colors duration-150 ease-cellr hover:bg-raised";
+  "inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-hairline bg-surface px-3 py-2 text-left text-small font-medium text-ink transition-colors duration-150 ease-cellr hover:bg-raised";
 
 /**
  * WHAT TO DO NEXT WITH THIS WINE (blueprint §4.5): two plain buttons, wrapped onto more lines when needed (never a
