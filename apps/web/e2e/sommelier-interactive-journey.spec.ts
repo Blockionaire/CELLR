@@ -96,6 +96,31 @@ async function because(question: string, text: string) {
   });
 }
 
+/** Waits until the page stops moving: its scroll position and height the same over a few frames. */
+async function settled(page: Page) {
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const now = await page.evaluate(
+          () =>
+            new Promise<string>((done) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() =>
+                  done(`${Math.round(scrollY)}:${document.documentElement.scrollHeight}`),
+                ),
+              ),
+            ),
+        );
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+}
+
 /** The newest question the model was asked (the chat so far comes before it). */
 const lastCall = (calls: Awaited<ReturnType<typeof modelCalls>>) =>
   calls.at(-1)!.user.split("\nQuestion: ").pop()!;
@@ -242,7 +267,12 @@ test("the journey: a card, serving, 'Heb ik genoeg?', people and reset, 'Waarom 
   await page.goBack();
   await expect(log.getByTestId("interactive-wine")).toHaveCount(3);
   const again = log.getByTestId("interactive-wine").first();
+  // Back on the screen it scrolls to the newest answer and that answer's planner glides open: wait until the page
+  // stands still before tapping (a tap in those first frames could land where the link was a moment before).
+  await settled(page);
   if ((await header(again).getAttribute("aria-expanded")) === "false") await header(again).click();
+  await expect(header(again)).toHaveAttribute("aria-expanded", "true");
+  await settled(page);
   await again.getByTestId("interactive-where").click();
   await expect(page).toHaveURL(new RegExp(`/cellar/${ids["Tignanello"]}\\?where=1$`));
   await expect(page.getByTestId("where-sheet")).toBeVisible();

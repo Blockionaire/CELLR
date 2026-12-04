@@ -274,6 +274,9 @@ for (const narrow of [false, true])
     await page.screenshot({ path: shot(`planner-page-nl-${size}`), fullPage: true });
 
     // ---- From here on: not one request to the app's API, not one question to the model. ----
+    // The card's links came into view when it opened (collapsed at first, PR B): Next's prefetch of the wine page
+    // behind them, its code included, has finished before counting starts.
+    await page.waitForLoadState("networkidle");
     const modelBefore = (await modelCalls(tag)).length;
     const requests = watchRequests(page);
 
@@ -494,6 +497,8 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   const toNow = timeline.getByTestId("interactive-window-to-now");
   await expect(toNow).toBeDisabled();
 
+  // As above: the opened card's link prefetch has finished before counting starts.
+  await page.waitForLoadState("networkidle");
   const modelBefore = (await modelCalls(tag)).length;
   const requests = watchRequests(page);
   // Keyboard: the arrow keys step a year; End goes to the bar's last year, beyond the window.
