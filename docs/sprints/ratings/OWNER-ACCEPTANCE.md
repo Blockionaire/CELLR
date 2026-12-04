@@ -15,6 +15,10 @@ date, environment, device and iOS, counts, GO or NO-GO. No URLs, ids or user dat
 After C4 (`wine_search` on). Pass: every row as stated. A fail on R1–R4 is a stop rule (`ACTIVATION.md` phase D): the
 source goes off first.
 
+**Status 2026-12-04:** C3/C4 live (accepted 10:58 UTC under the owner's HTTP criteria; phase D until 2026-12-07). R1–R6
+(A2–A5, A8, A9) accepted by the owner, no findings. **Still open: A1, A6, A7** (a few minutes; they check the credit in
+the search list, Koopcheck and that a record added twice stays one wine).
+
 | #   | Do                                                                                     | Passes when                                                                                                                          |
 | --- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | A1  | "Add a bottle": type part of an X-Wines name                                           | Under the results the source's credit: its citation, the licence, "not verified by CELLR", a licence link that opens outside the app |
@@ -66,6 +70,8 @@ Noted so they are not mistaken for regressions during A–C. None blocks a relea
   `/about/ratings` and `/catalog` in the home-screen app; the Koopcheck "type manually" button does not wrap at 320 px.
 - P3: a skeleton flash before "no ratings"; the about text; the CELLR score wording; the line for NV-only vintages; the
   Koopcheck result's credit; an own wine and its record both listed in search.
-- Flaky e2e under load (registered separately, with evidence): the Scanner 2.0 Bulk/Premium tests and one desktop
-  contrast audit of the scan's record suggestions.
+- Flaky e2e under load (registered separately, with evidence: issue #193): the Scanner 2.0 Bulk/Premium tests and one
+  desktop contrast audit of the scan's record suggestions.
+- Cold starts of the search route (about 0.6–1.4 s end to end on a new instance; within the owner's 2,000 ms limit):
+  making them cheaper is issue #194.
 - Owner decisions: Vercel Observability Plus (cost), the B1.2–B1.5 backup steps, the perf16 growth target.
