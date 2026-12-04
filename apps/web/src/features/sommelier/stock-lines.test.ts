@@ -71,6 +71,43 @@ describe("one wine's bottles, said by the app", () => {
     ]);
   });
 
+  it("drawn beside the planner (`possibly`): one wording for one verdict, and nothing else changes", () => {
+    const stock = stockAdvice({ kind: "wine", item: tignanello, from: "conversation" }, six);
+    const bottles = [toSommelierBottle(tignanello)];
+    const plain = stockLines(stock, bottles, t.nl as never);
+    const beside = stockLines(stock, bottles, t.nl as never, { possibly: true });
+    // 2 to 3 free, 3 needed: not known to be short.
+    expect(beside[3]).toBe(
+      "Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen tegenover 3 nodig.",
+    );
+    expect(beside.filter((_, i) => i !== 3)).toEqual(plain.filter((_, i) => i !== 3));
+    expect(stockLines(stock, bottles, t.en as never, { possibly: true })[3]).toBe(
+      "Possibly 1 bottle short: 2 to 3 free to open against 3 needed.",
+    );
+    expect(plainSentence({ stock, bottles } as SommelierAnswer, t.nl as never)).toBe(
+      plain.join("\n"),
+    );
+    // Short whichever bottle is reserved, exactly enough, more than enough, no need: the lines as they always were.
+    const need = (text: string) => pourNeed([{ role: "user", text }]);
+    for (const text of [
+      "Hoeveel flessen heb ik nodig voor 8 personen?",
+      "Hoeveel flessen heb ik nodig voor 4 personen?",
+      "Hoeveel flessen heb ik nodig voor 2 personen?",
+    ]) {
+      const other = stockAdvice(
+        { kind: "wine", item: tignanello, from: "conversation" },
+        need(text),
+      );
+      expect(stockLines(other, bottles, t.nl as never, { possibly: true }), text).toEqual(
+        stockLines(other, bottles, t.nl as never),
+      );
+    }
+    const counted = stockAdvice({ kind: "wine", item: tignanello, from: "conversation" }, null);
+    expect(stockLines(counted, bottles, t.nl as never, { possibly: true })).toEqual(
+      stockLines(counted, bottles, t.nl as never),
+    );
+  });
+
   it("half bottles in 75 cl equivalents (1.5, not 1), and a number of people out of range", () => {
     const halves = item(5, { count: 3, formats: [{ ml: 375, count: 3 }] });
     const stock = stockAdvice({ kind: "wine", item: halves, from: "named" }, null, 1000);

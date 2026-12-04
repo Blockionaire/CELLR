@@ -737,6 +737,7 @@
         "stated": "{glasses, plural, one {# glas} other {# glazen}} per persoon, zoals je zei, {perBottle} glazen per fles van 75 cl"
       },
       "short": "{short, plural, one {# fles} other {# flessen}} te weinig: {free} vrij om te openen tegenover {needed} nodig.",
+      "possiblyShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig: {free} tot {most} vrij om te openen tegenover {needed} nodig.",
       "exact": "Precies genoeg: {free} vrij om te openen, {needed} nodig.",
       "more": "Ruim genoeg: {free} vrij om te openen, {needed} nodig ({spare} over).",
       "which": "{count, plural, =0 {Welke wijn bedoel je? Noem hem, dan tel ik de flessen.} other {Welke wijn bedoel je: {names}? Of noem een andere.}}",
@@ -748,6 +749,77 @@
       "sizesUnknown": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
       "reservedSizes": " Gereserveerd: {sizes}.",
       "closeShort": "Zet er eventueel een vergelijkbare wijn bij."
+    },
+    "interactive": {
+      "card": {
+        "stock": "{bottles, plural, one {# fles} other {# flessen}} · {free} vrij",
+        "where": "Ligt in {places}",
+        "whereShow": "bekijk waar hij ligt",
+        "unplaced": "{count, plural, one {# fles} other {# flessen}} zonder plek",
+        "noPlace": "Nog geen plek",
+        "view": "Bekijk wijn",
+        "counted": "Geteld {when}",
+        "facts": "Geteld in je kelder"
+      },
+      "serve": {
+        "title": "Serveren",
+        "temperature": "Temperatuur",
+        "chill": "Koelen",
+        "decant": "Decanteren",
+        "glass": "Glas",
+        "basis": {
+          "profile": "uit het wijnprofiel",
+          "style": "vuistregel",
+          "colour": "vuistregel voor de kleur"
+        }
+      },
+      "window": {
+        "title": "Drinkvenster",
+        "estimated": "Geschat ±{from}–{until}",
+        "estimatedFrom": "Geschat vanaf ±{from}",
+        "estimatedUntil": "Geschat tot ±{until}",
+        "own": "{from}–{until}",
+        "basis": {
+          "own": "je eigen drinkvenster",
+          "profile": "AI-schatting uit het profiel",
+          "style": "vuistregel voor de stijl"
+        },
+        "position": {
+          "before": "{year}: vóór het indicatieve venster",
+          "within": "{year}: binnen het indicatieve venster",
+          "after": "{year}: na het indicatieve venster"
+        },
+        "now": "nu",
+        "year": "Jaar",
+        "unknown": "Voor deze wijn is nog geen drinkvenster bekend"
+      },
+      "planner": {
+        "title": "Genoeg voor je gasten?",
+        "verdict": {
+          "short": "Te weinig: {short, plural, one {# fles} other {# flessen}}",
+          "maybeShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig",
+          "exact": "Precies genoeg",
+          "more": "Genoeg, {spare} over"
+        },
+        "need": "Voor {guests, plural, one {# persoon} other {# personen}}, {glasses, number} per persoon: {bottles, plural, one {# fles} other {# flessen}} van 75 cl nodig",
+        "needRule": "Voor {guests, plural, one {# persoon} other {# personen}}, ongeveer {glasses, number} per persoon (vuistregel): {bottles, plural, one {# fles} other {# flessen}} van 75 cl nodig",
+        "free": "{free, plural, one {# fles} other {# flessen}} vrij om te openen",
+        "freeStandard": "omgerekend {standard} × 75 cl",
+        "freeRange": "omgerekend {least} tot {most} × 75 cl (formaat van de gereserveerde fles onbekend)",
+        "noneFree": "Geen flessen vrij",
+        "people": "Personen",
+        "glasses": "Glazen per persoon",
+        "fewer": "Minder",
+        "more": "Meer",
+        "changed": "Aangepast · je vraag: {guests, plural, one {# persoon} other {# personen}}",
+        "reset": "Herstel"
+      },
+      "actions": {
+        "label": "Verder met deze wijn",
+        "enough": "Heb ik genoeg?",
+        "why": "Waarom deze wijn?",
+        "whyQuestion": "Waarom raad je de {wine} aan?"
+      }
     }
   },
   "profile": {

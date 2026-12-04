@@ -641,15 +641,95 @@ export function pourNeed(messages: readonly ChatMessage[]): PourNeed | null {
   const gathering: Gathering = here?.gathering ?? before?.gathering ?? "dinner";
   let stated: number | null = null;
   for (let i = own.length - 1; i >= 0 && stated === null; i--) stated = glassesEachIn(own[i]!.text);
+  return pourNeedFor({ guests, glassesEach: stated, gathering });
+}
+
+/**
+ * The same need from numbers instead of words (the interactive planner's sliders): `glassesEach` null is the app's
+ * rule for the gathering (basis "rule"), rounded to the half glass it is shown as; a number is the person's own
+ * (basis "stated"). The bottles follow from the glasses shown, rounded up, never fewer than one. The one place this
+ * is worked out: `pourNeed` reads the words and calls this.
+ *
+ * Always a need, whatever it is handed: `guests` is held to 1–500 and to a whole number, `glassesEach` to ½–12 (the
+ * range the words are read in, so the text path is unchanged); a `guests` that is no number counts as one person,
+ * and a `glassesEach` that is no number as not stated (the rule).
+ */
+export function pourNeedFor(input: {
+  guests: number;
+  glassesEach: number | null;
+  gathering: Gathering;
+}): PourNeed {
+  const guests = Number.isFinite(input.guests)
+    ? Math.min(GUESTS_MAX, Math.max(GUESTS_MIN, Math.round(input.guests)))
+    : GUESTS_MIN;
+  const stated =
+    input.glassesEach !== null && Number.isFinite(input.glassesEach)
+      ? Math.min(GLASSES_EACH_MAX, Math.max(GLASSES_EACH_MIN, input.glassesEach))
+      : null;
   const glassesEach =
-    stated ?? Math.round(BOTTLES_PER_PERSON[gathering] * GLASSES_PER_BOTTLE * 2) / 2;
+    stated ?? Math.round(BOTTLES_PER_PERSON[input.gathering] * GLASSES_PER_BOTTLE * 2) / 2;
   return {
     guests,
-    gathering,
+    gathering: input.gathering,
     glassesEach,
     basis: stated !== null ? "stated" : "rule",
     glassesPerBottle: GLASSES_PER_BOTTLE,
     bottles: Math.max(1, up((guests * glassesEach) / GLASSES_PER_BOTTLE)),
+  };
+}
+/** Glasses per person a need is counted with: the range the words are read in (`glassesEachIn`). */
+export const GLASSES_EACH_MIN = 0.5;
+export const GLASSES_EACH_MAX = 12;
+
+/**
+ * Need against what is free to open of one wine, in 75 cl bottles (short and spare may be halves). With a reserved
+ * bottle of unknown size it counts with the least that may be free (`standardFreeExact`), as the stock says.
+ */
+export function stockVerdict(wine: WineStock, need: PourNeed): NonNullable<StockAdvice["enough"]> {
+  const free = wine.standardFreeExact ?? wine.standardFree;
+  return {
+    verdict:
+      free < need.bottles - 1e-9
+        ? ("short" as const)
+        : Math.abs(free - need.bottles) < 1e-9
+          ? ("exact" as const)
+          : ("more" as const),
+    short: two(Math.max(0, need.bottles - free)),
+    spare: two(Math.max(0, free - need.bottles)),
+  };
+}
+
+/**
+ * Short by the cautious count, but perhaps not short at all: which size is reserved is not recorded, and with the
+ * most that may be free (`standardFreeMax`) the need would be met. The screen then says "possibly short", never a
+ * plain "short" it cannot know. False whenever what is free is exact.
+ */
+export function mayStillSuffice(wine: WineStock, need: PourNeed): boolean {
+  return (
+    stockVerdict(wine, need).verdict === "short" &&
+    wine.standardFreeMax !== undefined &&
+    wine.standardFreeMax >= need.bottles - 1e-9
+  );
+}
+
+/** What a need against a wine's free bottles comes to, as the screen words it. */
+export type StockOutcome = "short" | "possiblyShort" | "exact" | "more";
+
+/**
+ * THE ONE CHOICE of how a need against a wine's stock is worded, for every place that says it (the stock answer's
+ * lines and the interactive planner): short, possibly short (short by the cautious count, but the size of a reserved
+ * bottle is not recorded and with the most that may be free it would do), exactly enough, or more than enough; with
+ * the cautious numbers (`short`, `spare`, in 75 cl bottles) that `stockVerdict` counts.
+ */
+export function stockOutcome(
+  wine: WineStock,
+  need: PourNeed,
+): { outcome: StockOutcome; short: number; spare: number } {
+  const { verdict, short, spare } = stockVerdict(wine, need);
+  return {
+    outcome: verdict === "short" && mayStillSuffice(wine, need) ? "possiblyShort" : verdict,
+    short,
+    spare,
   };
 }
 
@@ -673,44 +753,32 @@ export function stockAdvice(
       ...extra,
     };
   const wine = wineStock(target.item);
-  const free = wine.standardFreeExact ?? wine.standardFree;
-  const enough = need
-    ? {
-        verdict:
-          free < need.bottles - 1e-9
-            ? ("short" as const)
-            : Math.abs(free - need.bottles) < 1e-9
-              ? ("exact" as const)
-              : ("more" as const),
-        short: two(Math.max(0, need.bottles - free)),
-        spare: two(Math.max(0, free - need.bottles)),
-      }
-    : null;
+  const enough = need ? stockVerdict(wine, need) : null;
   return { v: 1, wine, candidates: [], need, enough, ...extra };
 }
 
 const count = z.number().int().min(0).max(100_000);
 const amount = z.number().min(0).max(100_000);
+/** One wine's counted bottles as kept with an answer (a stock answer's `wine`, an interactive answer's `stock`). */
+export const WineStockSchema: z.ZodType<WineStock> = z.object({
+  vintageId: z.string().min(1).max(64),
+  bottles: count,
+  reserved: count,
+  free: count,
+  formats: z.array(z.object({ ml: z.number().int().min(1).max(30_000), count })).max(12),
+  standard: count,
+  standardFree: count,
+  standardExact: amount.optional(),
+  standardFreeExact: amount.optional(),
+  reservedFormats: z
+    .array(z.object({ ml: z.number().int().min(1).max(30_000), count }))
+    .max(12)
+    .optional(),
+  standardFreeMax: amount.optional(),
+});
 export const StockAdviceSchema: z.ZodType<StockAdvice> = z.object({
   v: z.literal(1),
-  wine: z
-    .object({
-      vintageId: z.string().min(1).max(64),
-      bottles: count,
-      reserved: count,
-      free: count,
-      formats: z.array(z.object({ ml: z.number().int().min(1).max(30_000), count })).max(12),
-      standard: count,
-      standardFree: count,
-      standardExact: amount.optional(),
-      standardFreeExact: amount.optional(),
-      reservedFormats: z
-        .array(z.object({ ml: z.number().int().min(1).max(30_000), count }))
-        .max(12)
-        .optional(),
-      standardFreeMax: amount.optional(),
-    })
-    .nullable(),
+  wine: WineStockSchema.nullable(),
   candidates: z.array(z.string().min(1).max(64)).max(STOCK_CANDIDATES_MAX),
   need: z
     .object({

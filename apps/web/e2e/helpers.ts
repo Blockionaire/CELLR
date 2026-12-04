@@ -323,6 +323,12 @@ export const PREVIEW_URL = "http://localhost:3102";
 export const MILESTONE1_URL = "http://localhost:3103";
 
 /**
+ * The same build with only the Sommelier's interactive answers switched on (`sommelier_interactive`), over the V1+
+ * parts production runs (playwright.config.ts).
+ */
+export const INTERACTIVE_URL = "http://localhost:3104";
+
+/**
  * A wine offered on the "choose a wine" screen. The classic list offers each wine as a button; the wine search
  * (feature `wine_search`) offers it as an option of a listbox. A test that means "choose this wine" uses this, so
  * it holds whichever of the two the server shows. Tests of the search itself (wine-search.spec.ts) stay exact.

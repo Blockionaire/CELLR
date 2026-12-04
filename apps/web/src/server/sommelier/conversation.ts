@@ -2,6 +2,7 @@ import "server-only";
 import {
   shownInConversation,
   sommelierQuestionKind,
+  withoutInvalidInteractive,
   type AskSommelier,
   type RateSommelierAnswer,
   type SommelierAnswer,
@@ -50,9 +51,10 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
       // Already answered (a retry of a question that did reach us): the kept answer, no second call. Only from the
       // live conversation in this household (the database decides what is alive and theirs).
       const kept = await deps.repo.findExchange(householdId, questionId).catch(() => null);
+      // An `interactive` part is checked wherever a kept answer is replayed: never unchecked data on the screen.
       if (kept)
         return {
-          ...kept.answer,
+          ...withoutInvalidInteractive(kept.answer),
           saved: { conversationId: kept.conversationId, messageId: kept.messageId },
         };
 
@@ -77,7 +79,8 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
       if (!saved) return { ...answer, saved: null };
       const ref = { conversationId: saved.conversationId, messageId: saved.messageId };
       // The same question reached us twice at once and the other one was kept first: that is the answer.
-      if (saved.replayed && saved.answer) return { ...saved.answer, saved: ref };
+      if (saved.replayed && saved.answer)
+        return { ...withoutInvalidInteractive(saved.answer), saved: ref };
       return { ...answer, saved: ref };
     },
 
