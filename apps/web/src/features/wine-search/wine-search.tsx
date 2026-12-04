@@ -10,6 +10,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { OwnedPill, WineStage } from "@/features/cellar/wine-stage";
+import { creditsOfHits, RecordCredit } from "./record-credit";
 import { placeLine } from "@/features/cellar/wine-visuals";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -144,6 +145,12 @@ export function WineSearch({
     }));
     return showAll === search.query ? all : all.slice(0, VISIBLE);
   }, [search.status, search.results, search.query, fallback, localWines, typed, showAll]);
+
+  // The credit of every source whose records are on screen, verbatim (ACTIVATION.md B4: wherever a record is shown).
+  const credits = useMemo(
+    () => creditsOfHits(options.flatMap((o) => (o.kind === "hit" ? [o.hit] : []))),
+    [options],
+  );
 
   const hidden =
     search.status === "ready" || waiting ? Math.max(0, search.results.length - options.length) : 0;
@@ -412,6 +419,13 @@ export function WineSearch({
             >
               {t("more", { count: hidden })}
             </Button>
+          )}
+          {credits.length > 0 && (
+            <div className="mt-3 flex flex-col gap-2 px-1" data-testid="wine-search-credits">
+              {credits.map((credit, i) => (
+                <RecordCredit key={`${i}:${credit.name}`} source={credit} />
+              ))}
+            </div>
           )}
           {search.status === "ready" && search.results.length === 0 && (
             <p className="px-1 text-small text-ink-2" data-testid="wine-search-empty">

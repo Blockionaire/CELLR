@@ -2560,6 +2560,8 @@
     "checkedNoPages": "CELLR checked this wine. No pages are on record for it.",
     "alsoListed": "Also listed in {provider}",
     "creditMore": "Licence and details",
+    "recordCredit": "Source: {provider} · licence {license}{modified, select, yes { · modified by CELLR} other {}} · not verified by CELLR",
+    "recordLicense": "Licence: {license}",
     "license": "Licence",
     "record": "Record at the source",
     "dataset": "version {version}",
