@@ -168,6 +168,15 @@ describe("recognizeRecordText: every doubt goes to the vision model", () => {
     });
   });
 
+  it("a Spanish bottling word (roble, joven, dulce) or a country in Spanish: never the plain record", () => {
+    for (const word of ["Roble", "Joven", "Dulce"])
+      expect(run(`${LABEL}\n${word}`, [CRIANZA])).toEqual({ kind: "none", reason: "qualifier" });
+    expect(run(`${LABEL}\nVino de Francia`, [CRIANZA])).toEqual({
+      kind: "none",
+      reason: "contradiction",
+    });
+  });
+
   it("a record whose colour the source does not give cannot be checked: the model reads", () => {
     expect(run(LABEL, [rec("Bodegas Ficticias", "Viña Lejana Crianza", { type: null })])).toEqual({
       kind: "none",

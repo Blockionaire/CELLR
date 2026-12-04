@@ -215,6 +215,7 @@ const RULED_OUT: Record<WineType, ReadonlySet<Evidence>> = {
 
 const COUNTRY_WORDS: ReadonlyArray<[string[], string]> = [
   [["france"], "FR"],
+  [["francia"], "FR"],
   [["italia"], "IT"],
   [["italy"], "IT"],
   [["espana"], "ES"],
@@ -253,6 +254,9 @@ export const QUALIFIERS: ReadonlySet<string> = new Set([
   "superiore",
   "classico",
   "crianza",
+  "roble",
+  "joven",
+  "dulce",
   "spatlese",
   "auslese",
   "kabinett",
