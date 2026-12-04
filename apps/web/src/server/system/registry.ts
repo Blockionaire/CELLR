@@ -82,7 +82,7 @@ const components = [
       {
         name: "sommelier_interactive",
         kind: "feature",
-        note: "The Sommelier chat draws an answer's `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Tonight never draws it.",
+        note: "The Sommelier chat draws an answer's `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Its quantity planner and drinking-window timeline work in the browser from the part alone, through the domain's own functions (pourNeedFor, stockOutcome, drinkTimeline, windowPosition): moving a control makes no request. Tonight never draws it.",
       },
     ],
   },

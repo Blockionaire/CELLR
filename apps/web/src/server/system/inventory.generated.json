@@ -829,6 +829,7 @@
     { "from": "features/sommelier/", "to": "ui/empty-state.tsx" },
     { "from": "features/sommelier/", "to": "ui/icons.tsx" },
     { "from": "features/sommelier/", "to": "ui/page-header.tsx" },
+    { "from": "features/sommelier/", "to": "ui/range.tsx" },
     { "from": "features/sommelier/", "to": "ui/sheet.tsx" },
     { "from": "features/sommelier/", "to": "ui/toast.tsx" },
     { "from": "features/sources/", "to": "lib/api.ts" },

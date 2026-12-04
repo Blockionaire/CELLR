@@ -226,4 +226,41 @@ describe("Range", () => {
     expect(parseNumber("12.")).toBe(12);
     for (const text of ["", "abc", "-3", "1e3", "1,2,3", "∞"]) expect(parseNumber(text)).toBeNull();
   });
+
+  it("with a locale, a number written with its thousands separator is thousands, never one", () => {
+    expect(parseNumber("1.000", "nl")).toBe(1000);
+    expect(parseNumber("12.500", "nl")).toBe(12500);
+    expect(parseNumber("1,000", "en")).toBe(1000);
+    // The decimal separator stays a decimal separator.
+    expect(parseNumber("1,5", "nl")).toBe(1.5);
+    expect(parseNumber("1.5", "nl")).toBe(1.5);
+    expect(parseNumber("1.5", "en")).toBe(1.5);
+    expect(parseNumber("1.000", "en")).toBe(1);
+    expect(parseNumber("1,000", "nl")).toBe(1);
+    // Without a locale: as before.
+    expect(parseNumber("1.000")).toBe(1);
+  });
+
+  it("the number field can be described by a message and marked invalid while it is", () => {
+    const field = (invalid: boolean) =>
+      /<input type="text"[^>]*>/.exec(
+        renderToStaticMarkup(
+          <Range
+            label="People"
+            value={6}
+            onChange={() => {}}
+            min={1}
+            max={24}
+            decreaseLabel="Fewer"
+            increaseLabel="More"
+            describedBy="notice"
+            invalid={invalid}
+          />,
+        ),
+      )![0];
+    expect(field(true)).toContain('aria-describedby="notice"');
+    expect(field(true)).toContain('aria-invalid="true"');
+    expect(field(false)).not.toContain("aria-invalid");
+    expect(/<input type="text"[^>]*>/.exec(html)![0]).not.toContain("aria-describedby");
+  });
 });
