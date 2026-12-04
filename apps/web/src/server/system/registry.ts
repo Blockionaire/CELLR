@@ -1210,7 +1210,7 @@ const components = [
     status: "implemented",
     summary: "Published reviews, reports, moderation log",
     responsibility:
-      "Public reviews people chose to publish from their own tastings, reports on them and every moderation decision; read only through gated functions. Closed in the database (no new review or report by a person) until the owner opens it, logged. A review's text holds no link or address (one rule with the app's, also a table check); publishing and reporting need an account a day old with a confirmed e-mail address.",
+      "Public reviews people chose to publish from their own tastings, reports on them and every moderation decision; read only through gated functions. Closed in the database (no new review or report by a person) until the owner opens it, logged. A review's text holds no link or address (one rule with the app's, also a table check); publishing and reporting need an account at least a day old that is confirmed or has signed in (in practice an account-age rule).",
     inputs: [],
     outputs: [],
     sources: [
@@ -2195,7 +2195,7 @@ const edges: SystemEdge[] = [
     "data-community",
     "supabase-auth",
     "control",
-    "publishing and reporting need an account a day old with a confirmed e-mail address",
+    "publishing and reporting read the account's age and confirmation (auth.users)",
     ev(M + "20261212000062_community_hardening.sql", "from auth.users u where u.id = p_user"),
   ),
 

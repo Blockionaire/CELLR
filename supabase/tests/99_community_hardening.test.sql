@@ -177,6 +177,9 @@ begin
            || coalesce(public.community_reviews_for_wine(h4, cw)::text, '');
   perform test.as_service();
   reads := reads || coalesce(public.admin_community_review_queue()::text, '');
+  perform test.rec('hardening queue: the moderation queue names the wine of a reported review (record: producer and name)',
+    (select count(*) = 1 and bool_and(q->>'wine' = 'Domaine Harde Record Cuvée Record')
+       from jsonb_array_elements(public.admin_community_review_queue()) q));
   perform test.rec('hardening privacy: the reads saw the review (the check below is not vacuous)', reads like '%St. Émilion-achtig%');
   perform test.rec('hardening privacy: the private note appears in no read function''s output', reads not like '%SECRET-NOTE-0062%'
     and reads not like '%schoonmoeder%');

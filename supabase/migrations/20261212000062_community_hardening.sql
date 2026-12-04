@@ -10,13 +10,22 @@
 --    (email_confirmed_at) or signed in at least once (last_sign_in_at). Otherwise 'too_new'. Reading is never
 --    blocked. In practice this is an account-age rule: see section 2 below.
 -- 3. Publishing also has a daily cap (40 a day) next to the hourly one (20 an hour); reports keep 20 a day.
+-- 4. The moderation queue names the wine a review is about (producer and name of its canonical wine or provider
+--    record), so a moderator can judge a "wrong wine" report; before this, /admin/reviews showed "(wine unknown)".
+--
+-- Order: the app code that came with this migration works against a database without it (the community is closed
+-- there, and the app never calls the two new private functions). Merge first; the owner applies this migration by
+-- docs/MIGRATIONS.md §2 later, and before the community opens (ACTIVATION.md A2, C7). Applying it before the app is
+-- deployed is also safe: an older app reads 'too_new' as a refusal it does not know (NOT_FOUND), nothing breaks.
 --
 -- Unchanged: the gate of 20261202000054 (the community stays closed until its owner opens it), one review per person
 -- per subject and vintage (also across a record and its canonical wine), moderation tombstones, reports counted only
 -- from people who use CELLR, and the private note never copied. The two functions are replaced with `create or
--- replace`: same signatures, same grants; their bodies are 20261130000052's plus the steps marked "(0062)".
+-- replace`: same signatures, same grants; their bodies are 20261130000052's plus the steps marked "(0062)". Nothing
+-- after 20261130000052 replaced them (20261202000054 gates with triggers), so that is still their current definition.
+-- The queue function (section 5) is replaced the same way: same signature, still service-role only.
 --
--- Additive. Rolling back: re-run the two function definitions of 20261130000052 and drop the constraint
+-- Additive. Rolling back: re-run the three function definitions of 20261130000052 and drop the constraint
 -- community_reviews_no_links_v2 and the functions private.review_text_has_link, private.community_account_ready.
 
 -- ---- 1. The text rule -------------------------------------------------------------------------------------------
@@ -192,3 +201,26 @@ begin
   end if;
   return 'reported';
 end $$;
+
+-- ---- 5. The moderation queue names the wine ---------------------------------------------------------------------
+-- 20261130000052's queue plus 'wine' (0062): "<producer> <name>" of the review's subject, a canonical wine or a
+-- provider record; null when neither is found. The app reads it as optional, so either version answers it.
+create or replace function public.admin_community_review_queue(p_limit int default 50) returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(s.q order by s.hidden desc, s.n desc, s.at), '[]'::jsonb) from (
+    select jsonb_build_object('reviewId', r.id, 'status', r.status, 'score', r.score, 'body', r.body,
+             'vintage', r.vintage_year, 'publishedAt', r.published_at,
+             'wine', (select coalesce((select btrim(pr.name || ' ' || w.name) from public.wines w
+                                         join public.producers pr on pr.id = w.producer_id
+                                        where w.id = r.subject_wine_id),
+                                      (select btrim(e.producer || ' ' || e.name)
+                                         from public.catalog_external_records e
+                                        where e.id = r.subject_record_id))),
+             'openReports', count(rp.id), 'reasons', jsonb_agg(distinct rp.reason)) as q,
+           r.status = 'hidden' as hidden, count(rp.id) as n, min(rp.created_at) as at
+      from public.community_reviews r
+      join public.community_review_reports rp on rp.review_id = r.id and rp.resolved_at is null
+     group by r.id
+     order by (r.status = 'hidden') desc, count(rp.id) desc, min(rp.created_at)
+     limit least(greatest(coalesce(p_limit, 50), 1), 200)) s
+$$;
