@@ -951,7 +951,7 @@ const components = [
         severity: "low",
         title: "Higher hourly limits raise the most one person can spend in an hour",
         detail:
-          "Since the Scanner 2.0 rate limit improvement a person may make 200 label readings and 500 uploads an hour (were 40 and 60); wine profiles stay at 40. Worst case per person per hour at reference prices: about $0.10 for readings and about $1 for profiles; uploads cost storage, not model calls. The daily and monthly AI budget stays the ceiling for the platform (R-AI-2 for when it is not configured). Whether the hosted deployment sets CELLR_UPLOAD_LIMIT_PER_HOUR is not visible from the repository.",
+          "Since the Scanner 2.0 rate limit improvement a person may make 200 label readings and 500 uploads an hour (were 40 and 60); wine profiles stay at 40. Worst case per person per hour at reference prices: about $0.11 for readings ($0.32 at the budget's hold figure) and about $1 for profiles; uploads cost storage, not model calls. The purchase check's label recognition shares the scans bucket and so rose from 40 to 200 an hour too. The daily and monthly AI budget stays the ceiling for the platform (R-AI-2 for when it is not configured). Whether the hosted deployment sets CELLR_UPLOAD_LIMIT_PER_HOUR is not visible from the repository.",
       },
     ],
   },

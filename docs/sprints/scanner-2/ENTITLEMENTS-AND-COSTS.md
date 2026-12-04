@@ -423,10 +423,10 @@ deleted since is refused only when the add is sent (`NOT_FOUND`).
 
 ## 13. Rate limit improvement (after the first production test)
 
-**Why.** A test user digitising an existing cellar (about 50 wines in one sitting) was stopped by a limit. A
-read-only check of the per-person limit events showed it was the **upload limit**: each wine sends more than one
-photo (the label, the straightened label for the 3D bottle, and any bottle photos), so 60 photos an hour ran out
-long before the 40 label readings did. Production figures stay with the owner, by the repository's rules.
+**Why.** Digitising an existing cellar means dozens of wines in one sitting, and the old limits stopped that. Each
+wine sends more than one photo (the label, the straightened label for the 3D bottle, and any bottle photos), so
+60 uploads an hour ran out first, long before the 40 label readings. Production figures stay with the owner, by the
+repository's rules.
 
 ### What changed
 
@@ -452,25 +452,37 @@ Commercial Free/Premium limits remain a separate, future decision through `CELLR
 - In a batch, a photo refused by an hourly limit is **paused, not failed**: nothing was read or charged. The batch
   stops, everything not yet sent waits (kept on the device, as every paused batch is), and the banner says at what
   time it can go on. The person resumes it; it never resumes by itself.
-- Single scans, the review screen and bottle photos show the same message.
+- Single scans, the review screen and bottle photos show the same message. Every other screen that shows an error
+  (bottle photos in the cellar, the avatar, wine profiles, the purchase check) names the hourly limit through the
+  shared `errorMessage` ("You've reached the hourly limit for photos. You can go on within the hour…"), without the
+  time.
+- A photo of a batch session refused by the scan limit still takes one of its 3 readings on the server (it is
+  settled as "nothing answered", which counts nothing else). A photo refused twice and then read once more stays
+  within the 3; a person who keeps resuming before the time shown could reach that cap for one photo.
+- The time shown is not kept across a reload of the page: a restored batch says it is paused, without the time.
 
 ### Admin
 
-`/admin/ai` › **Per-person limits** lists every limit (the scan allowance per plan, uploads and the fixed ones),
+`/admin/ai` › **Per-person limits** lists every limit (the scan allowance, per plan only when the plans differ;
+uploads; the fixed ones),
 which setting made the number (by name, never its value), and the use in the last hour from
 `public.admin_rate_limit_usage` (migration 0064, service role only): calls, people, and the most any one person used
 (never who). Without the migration the limits are still shown, without their use.
 
 ### Cost exposure (estimates of §9 and §11, not measurements)
 
-| Per person, per hour, at most        | Typical (USD) | Budget hold figure (USD) |
-| ------------------------------------ | ------------- | ------------------------ |
-| 200 label readings (was 40)          | ≈ 0.11        | ≈ 0.32 (was 0.065)       |
-| 40 wine profiles (unchanged)         | ≈ 0.45 – 0.90 | ≈ 0.99                   |
-| 500 uploads                          | 0 (storage)   | —                        |
-| **Worst case, one person, one hour** | **≈ 1.0**     | **≈ 1.3**                |
+| Per person, per hour, at most              | Typical (USD) | Budget hold figure (USD) |
+| ------------------------------------------ | ------------- | ------------------------ |
+| 200 label readings (was 40)                | ≈ 0.11        | ≈ 0.32 (was 0.065)       |
+| 40 wine profiles (unchanged)               | ≈ 0.45 – 0.90 | ≈ 0.99                   |
+| 500 uploads                                | 0 (storage)   | —                        |
+| **Scanning-related, one person, one hour** | **≈ 1.0**     | **≈ 1.3**                |
 
-Ten people at the limit for a full hour would be about USD 13 at the hold figure, so the **platform budget**
+This covers scanning and profiles only. Other model calls have their own unchanged limits (chat 60, valuations 30
+an hour) and come on top. The purchase check's label recognition spends from the same `scans` bucket
+(`spendScan`), so it, too, may now read 200 labels an hour, shared with scanning, instead of 40.
+
+Ten people at the scanning limits for a full hour would be about USD 13 at the hold figure, so the **platform budget**
 (`AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD`) is the real ceiling, exactly as before; the readings are a small
 share of it (profiles dominate). Where that budget is not configured the existing tasks go ahead, bounded only by
 these limits (register risk R-AI-2). Storage: 500 photos of at most a few MB each per person per hour; the existing
@@ -478,7 +490,9 @@ upload size limits and photo retention are unchanged.
 
 ### Rollout
 
-Migration `20261214000064_rate_limit_visibility.sql` is read-only (two functions, no table or row changes) and
+Migration `20261214000064_rate_limit_visibility.sql` changes no rows (two functions and one index on
+`private.rate_events (at)`, so the admin overview does not read the whole table; on a small table the index is built
+in moments, a plain `create index` that briefly holds writes to the table) and is
 optional for the app: without it refusals still work and say "within the hour", and the admin overview shows the
 limits without their use. Apply it through `docs/MIGRATIONS.md` §2, after the owner's approval. No setting needs to
 change; `CELLR_UPLOAD_LIMIT_PER_HOUR` stays unset unless the owner wants another number.

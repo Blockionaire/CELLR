@@ -91,10 +91,14 @@ export const uploadLimit = (configured: string | undefined | null): RateLimit =>
 });
 
 export function createRateLimiter(repo: RateLimitRepository) {
-  /** Seconds until the oldest counted call leaves the window; null when it cannot be told (never blocks). */
-  const retryAfter = async (bucket: string, windowSeconds: number): Promise<number | null> => {
+  /** Seconds until a call under this limit is allowed again; null when it cannot be told (never blocks). */
+  const retryAfter = async (
+    bucket: string,
+    limit: number,
+    windowSeconds: number,
+  ): Promise<number | null> => {
     try {
-      return await repo.retryAfter(bucket, windowSeconds);
+      return await repo.retryAfter(bucket, limit, windowSeconds);
     } catch (error) {
       logWarn("rate_limit_retry_unknown", { bucket, reason: String(error) });
       return null;
@@ -113,7 +117,7 @@ export function createRateLimiter(repo: RateLimitRepository) {
             name: bucket,
             max: limit,
             windowSeconds,
-            retryAfterSeconds: await retryAfter(bucket, windowSeconds),
+            retryAfterSeconds: await retryAfter(bucket, limit, windowSeconds),
           },
         });
       }
@@ -145,8 +149,11 @@ export function rateLimitSettings(config: {
           ? "CELLR_SCAN_ALLOWANCE_FREE"
           : "CELLR_SCAN_ALLOWANCE_PREMIUM",
   }));
+  // One bucket for both plans: while their numbers are equal (the default) it is one limit, shown once.
+  const [free, premium] = scans;
+  const sameForAll = free!.limit === premium!.limit && free!.source === premium!.source;
   return [
-    ...scans,
+    ...(sameForAll ? [{ ...LIMITS.scans, limit: free!.limit, source: free!.source }] : scans),
     {
       ...upload,
       source: uploadLimitIsSet(config.uploadLimit) ? "CELLR_UPLOAD_LIMIT_PER_HOUR" : "code",

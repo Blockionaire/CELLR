@@ -315,7 +315,7 @@ function RateLimitsSection({ limits }: { limits: Awaited<ReturnType<typeof admin
   return (
     <Section
       title="Per-person limits"
-      note="Technical safety limits: they stop a script or a runaway loop, not a person using the app. Counted per person in a sliding window; a refusal is free. The AI budget above still caps the platform's spend. Use is over the last hour, for hourly limits only; 'Busiest' is the most one person used, never who."
+      note="Technical safety limits: they stop a script or a runaway loop, not a person using the app. Counted per person in a sliding window; a refusal is free. The AI budget above still caps the platform's spend. Use is over the last hour, for hourly limits only; 'Busiest' is the most one person used, never who. When the scan allowance differs per plan, both rows show the same shared bucket's use."
     >
       {limits.usage !== "ok" && (
         <div className="mb-3">

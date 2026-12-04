@@ -76,6 +76,19 @@ describe("api client", () => {
 });
 
 describe("errorMessage", () => {
+  it("names an hourly limit wherever the error is shown, and leaves other limits generic", () => {
+    const t = (k: string) => k;
+    const hourly = (name: string) =>
+      new ApiError("RATE_LIMITED", ERROR_MESSAGES.RATE_LIMITED, true, {
+        name,
+        max: 1,
+        windowSeconds: 3600,
+        retryAfterSeconds: null,
+      });
+    expect(errorMessage(hourly("uploads"), t, ERROR_MESSAGES)).toBe("errors.limit.short.uploads");
+    expect(errorMessage(hourly("insights"), t, ERROR_MESSAGES)).toBe("errors.limit.short.insights");
+    expect(errorMessage(hourly("events"), t, ERROR_MESSAGES)).toBe("errors.RATE_LIMITED");
+  });
   const t = (key: string) => `T(${key})`;
   it("translates by code when the server only sent the stock sentence", () => {
     const e = new ApiError("RATE_LIMITED", ERROR_MESSAGES.RATE_LIMITED, true);

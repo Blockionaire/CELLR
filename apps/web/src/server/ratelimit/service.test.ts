@@ -14,10 +14,10 @@ import type { RateLimitRepository } from "./repository";
 
 const repo = (allowed: boolean, retry: () => Promise<number | null> = async () => 900) => {
   const calls: Array<[string, number, number]> = [];
-  const asked: Array<[string, number]> = [];
+  const asked: Array<[string, number, number]> = [];
   const r: RateLimitRepository = {
     consume: async (b, l, w) => (calls.push([b, l, w]), allowed),
-    retryAfter: async (b, w) => (asked.push([b, w]), retry()),
+    retryAfter: async (b, l, w) => (asked.push([b, l, w]), retry()),
   };
   return { r, calls, asked };
 };
@@ -36,7 +36,7 @@ describe("rate limiter", () => {
       retryable: true,
       limit: { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 900 },
     });
-    expect(asked).toEqual([["uploads", 3600]]);
+    expect(asked).toEqual([["uploads", 500, 3600]]);
   });
   it("still refuses when the time cannot be read, and says null", async () => {
     for (const retry of [async () => null, async () => Promise.reject(new Error("down"))]) {
@@ -81,13 +81,13 @@ describe("the configurable upload limit", () => {
 describe("the limits shown to an admin", () => {
   it("lists every limit once, with the scan allowance per plan, all from code by default", () => {
     const rows = rateLimitSettings({ uploadLimit: undefined, scanAllowances: {} });
-    expect(rows.filter((r) => r.bucket === "scans").map((r) => [r.plan, r.limit])).toEqual([
-      ["free", 200],
-      ["premium", 200],
+    // Equal for both plans: one bucket, one row.
+    expect(rows.filter((r) => r.bucket === "scans")).toEqual([
+      { bucket: "scans", limit: 200, windowSeconds: 3600, source: "code" },
     ]);
     expect(rows.find((r) => r.bucket === "uploads")).toMatchObject({ limit: 500, source: "code" });
     expect(rows.find((r) => r.bucket === "insights")).toMatchObject({ limit: 40, source: "code" });
-    expect(rows).toHaveLength(Object.keys(LIMITS).length + 1);
+    expect(rows).toHaveLength(Object.keys(LIMITS).length);
     expect(rows.every((r) => r.source === "code")).toBe(true);
   });
 

@@ -818,6 +818,13 @@ export class ScanQueue {
       .then((result) => {
         const now = current();
         if (!now) return; // removed, or a newer reading has taken over
+        if (result.outcome === "unread" && result.reason === "limit" && now.file) {
+          // Refused by the hourly scan limit before the model was asked: nothing was read or charged, so this photo
+          // waits with the others and is read on resume (its photo is still on the device).
+          this.patch(item.id, { status: "paused", error: null });
+          this.stop(result.limit ?? null);
+          return;
+        }
         if (now.preview) this.deps.revoke(now.preview);
         this.patch(item.id, { status: "ready", result, preview: null });
         if (stopsPaidReading(result)) this.stop(result.limit ?? null);
@@ -843,7 +850,9 @@ export class ScanQueue {
   private stop(limit: RateLimitInfo | null = null) {
     this.stopped = true;
     const wait = limit?.retryAfterSeconds;
-    this.until = typeof wait === "number" ? this.deps.now() + wait * 1000 : null;
+    const at = typeof wait === "number" ? this.deps.now() + wait * 1000 : null;
+    // Several refusals can arrive for one stop: the latest known time wins, an unknown one never erases it.
+    if (at !== null) this.until = Math.max(this.until ?? 0, at);
     this.list = this.list.map((i) => (i.status === "waiting" ? { ...i, status: "paused" } : i));
     this.emit();
   }
@@ -864,6 +873,7 @@ export class ScanQueue {
     const item = this.find(id);
     if (!item || !canReadAgain(item)) return false;
     this.stopped = false;
+    this.until = null;
     // Photos were merged into it for the answer it had: with a new answer on its way they stand alone again.
     this.setFree(item.n);
     // The earlier answer stays until the new one replaces it (its stored photo is the thumbnail meanwhile).

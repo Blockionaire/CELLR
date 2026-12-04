@@ -323,7 +323,7 @@ export function ScanReview({
           title: t("unreadTitle"),
           body:
             result.reason === "limit" && result.limit
-              ? limitMessage(result.limit, te, locale)
+              ? `${limitMessage(result.limit, te, locale)} ${t("unreadLimitHint")}`
               : t(`unread.${result.reason ?? "ai-down"}`),
         }
       : outcome === "found" && match && reliable

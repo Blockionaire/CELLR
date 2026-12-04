@@ -400,7 +400,8 @@
       "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat.",
       "confirmSpot": "De eerste fles komt op {spot}; de andere krijgen de eerstvolgende vrije plekken."
     },
-    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
+    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd.",
+    "unreadLimitHint": "Of vul de wijn hieronder in."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -1072,6 +1073,11 @@
         "uploads": "foto’s",
         "insights": "wijnprofielen",
         "other": "verzoeken"
+      },
+      "short": {
+        "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
       }
     }
   },

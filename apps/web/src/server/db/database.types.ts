@@ -3933,7 +3933,7 @@ export type Database = {
       };
       purge_bottle_photo_raws: { Args: { p_limit: number }; Returns: Json };
       rate_limit_retry_after: {
-        Args: { p_bucket: string; p_window_seconds: number };
+        Args: { p_bucket: string; p_limit: number; p_window_seconds: number };
         Returns: number;
       };
       recall_confirmed_scan: {
