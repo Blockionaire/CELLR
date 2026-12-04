@@ -42,6 +42,11 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { CheckIcon, SearchIcon } from "@/ui/icons";
 import type { PickedPhoto } from "@/features/cellar/bottle-photo";
+import {
+  creditOfHit,
+  RecordCredit,
+  type RecordCreditSource,
+} from "@/features/wine-search/record-credit";
 import { ScanPhotoInvite, type InviteStep } from "./photo-invite";
 import { RecordSuggestions } from "./record-suggestions";
 import type { ScanMode } from "./modes";
@@ -177,6 +182,8 @@ export function ScanReview({
   const [fromRecord, setFromRecord] = useState<{
     recordId: string | null;
     provider: string;
+    /** The source's credit, shown with the notice (ACTIVATION.md B4: wherever a record is shown). */
+    credit: RecordCreditSource | null;
   } | null>(null);
   const [wineError, setWineError] = useState<string | null>(null);
   // The vintage as typed below, shown with the wine at once (also for a new wine).
@@ -224,7 +231,11 @@ export function ScanReview({
     const value = fieldsOfDraft(draftOfRecord(hit));
     setFields(value);
     setStart({ value, from: "record" });
-    setFromRecord({ recordId: hit.recordId, provider: hit.provider?.name ?? "" });
+    setFromRecord({
+      recordId: hit.recordId,
+      provider: hit.provider?.name ?? "",
+      credit: creditOfHit(hit),
+    });
     choose({ kind: "new" }, "new_wine");
   }
 
@@ -517,6 +528,7 @@ export function ScanReview({
                     {tAdd("recordNotice", { provider: fromRecord.provider })}
                   </p>
                 )}
+                {fromRecord?.credit && <RecordCredit source={fromRecord.credit} />}
                 {facts && facts.type === null && !fromRecord && (
                   <p className="text-small text-ink">{t("typeUnclear")}</p>
                 )}
