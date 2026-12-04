@@ -1216,7 +1216,7 @@ const components = [
     sources: [
       M + "20261130000052_community_reviews.sql",
       M + "20261202000054_community_gate.sql",
-      M + "20261204000056_community_hardening.sql",
+      M + "20261212000062_community_hardening.sql",
     ],
     tables: [
       "community_review_moderation_log",
@@ -2196,7 +2196,7 @@ const edges: SystemEdge[] = [
     "supabase-auth",
     "control",
     "publishing and reporting need an account a day old with a confirmed e-mail address",
-    ev(M + "20261204000056_community_hardening.sql", "from auth.users u where u.id = p_user"),
+    ev(M + "20261212000062_community_hardening.sql", "from auth.users u where u.id = p_user"),
   ),
 
   // Sommelier
