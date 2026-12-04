@@ -1,5 +1,8 @@
 # Scanner 2.0 — Mega Sprint A.2: release readiness
 
+> **Closed.** Released and accepted on 2026-12-03: see [`CLOSURE.md`](./CLOSURE.md). The text below is as written
+> before the release.
+
 The third and last report on the scanner of pull request #182. `REPORT.md` (A) and `REPORT-A1.md` (hardening) stay as
 they were; where this one differs, this one is right. Runbook: [`RELEASE.md`](./RELEASE.md). Phone checklist:
 [`DEVICE-ACCEPTANCE.md`](./DEVICE-ACCEPTANCE.md).

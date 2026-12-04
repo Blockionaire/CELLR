@@ -114,15 +114,48 @@ describe("catalog search service", () => {
     expect(householdId).not.toHaveBeenCalled();
     expect(repo.search).not.toHaveBeenCalled();
   });
-  it("cancelled while the budget was being spent: the household is not looked up and nothing is searched", async () => {
-    const { repo, spend, householdId, service } = setup();
+  it("cancelled while the budget was being spent: nothing is searched", async () => {
+    const { repo, spend, service } = setup();
     const gone = new AbortController();
     spend.mockImplementationOnce(async () => gone.abort());
     await expect(service.search({ q: "muga", limit: 8 }, gone.signal)).rejects.toBeInstanceOf(
       SearchCancelled,
     );
-    expect(householdId).not.toHaveBeenCalled();
     expect(repo.search).not.toHaveBeenCalled();
+  });
+  it("reads the budget and the household side by side, not one after the other", async () => {
+    const { householdId, spend, service } = setup();
+    let release!: () => void;
+    spend.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+    const pending = service.search({ q: "muga", limit: 8 });
+    await Promise.resolve();
+    expect(householdId).toHaveBeenCalledTimes(1); // asked while the budget is still being spent
+    release();
+    await expect(pending).resolves.toMatchObject({ available: true });
+  });
+  it("a spent budget answers RATE_LIMITED even when the household lookup failed too", async () => {
+    const { repo, spend, householdId, service } = setup();
+    spend.mockRejectedValueOnce(new DomainError("RATE_LIMITED"));
+    householdId.mockRejectedValueOnce(new DomainError("NOT_FOUND"));
+    await expect(service.search({ q: "muga", limit: 8 })).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+    });
+    expect(repo.search).not.toHaveBeenCalled();
+  });
+  it("a missing household is still NOT_FOUND, and nothing is searched", async () => {
+    const { repo, householdId, service } = setup();
+    householdId.mockRejectedValueOnce(new DomainError("NOT_FOUND"));
+    await expect(service.search({ q: "muga", limit: 8 })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(repo.search).not.toHaveBeenCalled();
+  });
+  it("fills in where the time went: the budget and household, then the search", async () => {
+    const { service } = setup();
+    const timing: { prepMs?: number; searchMs?: number } = {};
+    await service.search({ q: "muga", limit: 8 }, undefined, timing);
+    expect(timing.prepMs).toBeGreaterThanOrEqual(0);
+    expect(timing.searchMs).toBeGreaterThanOrEqual(0);
   });
   it("cancelled while the household was looked up: nothing is searched", async () => {
     const { repo, householdId, service } = setup();
