@@ -409,11 +409,13 @@ describe("the plain drawing of a stock answer", () => {
     // 2 to 3 free (the reserved bottle's size is not recorded), 3 needed: possibly short, said as such.
     expect(said).toContain("Mogelijk 1 fles te weinig");
     expect(said).toContain("3 flessen van 75 cl nodig (6 glazen per fles)");
-    expect(said).toContain("2 vrij om te openen");
-    // The range is the stock answer's own line, word for word.
+    // Beside the need, in its unit: the range free to open, and the cautious number counted with.
     expect(said).toContain(
-      "1 gereserveerd (formaat onbekend): vrij 2 tot 3 flessen van 75 cl; ik reken voorzichtig met 2.",
+      "Omgerekend 2 tot 3 × 75 cl vrij om te openen; ik reken voorzichtig met 2",
     );
+    expect(said).toContain("2 vrij om te openen. 1 gereserveerd, formaat onbekend.");
+    // One verdict, one wording: the answer's own line says it the same way.
+    expect(text(html)).toContain("Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen");
     expect(said.indexOf("Mogelijk")).toBeLessThan(said.indexOf("Personen"));
     expect(said.indexOf("Personen")).toBeLessThan(said.indexOf("3 flessen van 75 cl nodig"));
     // The answer's own counted lines are still the answer.
@@ -458,27 +460,27 @@ describe("the quantity planner's words are the domain's numbers", () => {
 
   it("short, exactly enough, more than enough; possibly short only when it may still do", () => {
     const six = stockOf(wine(3, { count: 6, reserved: { count: 2, title: "x", on: null } }));
-    expect(verdictWords(six, need(6), t.nl)).toBe("Genoeg, 1 over");
+    expect(verdictWords(six, need(6), t.nl)).toBe("Ruim genoeg: 1 over");
     expect(verdictWords(six, need(8), t.nl)).toBe("Precies genoeg");
-    expect(verdictWords(six, need(10), t.nl)).toBe("Te weinig: 1 fles");
-    expect(verdictWords(six, need(14), t.nl)).toBe("Te weinig: 3 flessen");
+    expect(verdictWords(six, need(10), t.nl)).toBe("1 fles te weinig");
+    expect(verdictWords(six, need(14), t.nl)).toBe("3 flessen te weinig");
     const unknown = stockOf(TIGNANELLO);
     expect(verdictWords(unknown, need(6), t.nl)).toBe("Mogelijk 1 fles te weinig");
-    expect(verdictWords(unknown, need(8), t.nl)).toBe("Te weinig: 2 flessen");
+    expect(verdictWords(unknown, need(8), t.nl)).toBe("2 flessen te weinig");
     expect(verdictWords(unknown, need(4), t.nl)).toBe("Precies genoeg");
-    expect(verdictWords(six, need(6), t.en)).toBe("Enough, 1 to spare");
+    expect(verdictWords(six, need(6), t.en)).toBe("More than enough: 1 to spare");
     expect(verdictWords(six, need(10), t.en)).toBe("1 bottle short");
     expect(verdictWords(unknown, need(6), t.en)).toBe("Possibly 1 bottle short");
-    expect(verdictWords(six, need(8), t.en)).toBe("Just enough");
+    expect(verdictWords(six, need(8), t.en)).toBe("Exactly enough");
   });
 
   it("the 75 cl line only when the sizes differ; none free is said", () => {
-    expect(freeWords(stockOf(wine(3, { count: 6 })), t.nl)).toBe("6 vrij om te openen");
-    expect(freeWords(stockOf(wine(4, { count: 1 })), t.nl)).toBe("1 vrij om te openen");
+    expect(freeWords(stockOf(wine(3, { count: 6 })), t.nl)).toBe("6 flessen vrij om te openen");
+    expect(freeWords(stockOf(wine(4, { count: 1 })), t.nl)).toBe("1 fles vrij om te openen");
     const halves = stockOf(wine(5, { count: 3, formats: [{ ml: 375, count: 3 }] }));
-    expect(freeWords(halves, t.nl)).toBe("3 vrij om te openen");
+    expect(freeWords(halves, t.nl)).toBe("Omgerekend 1,5 × 75 cl vrij om te openen");
     expect(formatsWords(halves, t.nl)).toBe(
-      "3 halve flessen (37,5 cl) · omgerekend 1,5 × 75 cl vrij",
+      "3 flessen: 3 halve flessen (37,5 cl); 3 vrij om te openen.",
     );
     expect(formatsWords(stockOf(wine(3, { count: 6 })), t.nl)).toBeNull();
     expect(freeWords(stockOf(wine(6, { count: 0 })), t.nl)).toBe("Geen flessen vrij");
@@ -507,8 +509,8 @@ describe("the quantity planner's words are the domain's numbers", () => {
     const none = render(<QuantityPlanner stock={stock} asked={null} wineName="x" open />);
     expect(closed).not.toContain("interactive-verdict");
     expect(text(none)).toContain("Nog geen aantal genoemd: begonnen bij 4 personen");
-    expect(text(none)).toContain("Genoeg, 4 over");
-    expect(text(none)).toContain("6 vrij om te openen");
+    expect(text(none)).toContain("Ruim genoeg: 4 over");
+    expect(text(none)).toContain("6 flessen vrij om te openen");
     expect(/<section[^>]*>/.exec(none)![0]).toContain('aria-live="off"');
   });
 });

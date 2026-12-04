@@ -794,19 +794,22 @@
         "unknown": "No drinking window is known for this wine yet",
         "earlier": "a year earlier",
         "later": "a year later",
-        "toNow": "Now"
+        "toNow": "Now",
+        "ownFrom": "From {from}",
+        "ownUntil": "Until {until}",
+        "valueNow": "{sentence} (now)"
       },
       "planner": {
         "title": "Enough for your guests?",
         "verdict": {
           "short": "{short, plural, one {# bottle} other {# bottles}} short",
           "possiblyShort": "Possibly {short, plural, one {# bottle} other {# bottles}} short",
-          "exact": "Just enough",
-          "more": "Enough, {spare, number} to spare"
+          "exact": "Exactly enough",
+          "more": "More than enough: {spare, number} to spare"
         },
         "need": "{bottles, plural, one {# bottle} other {# bottles}} of 75 cl needed ({perBottle} glasses per bottle)",
-        "free": "{free, number} free to open",
-        "freeStandard": "equal to {standard, number} × 75 cl free",
+        "free": "{free, plural, one {# bottle} other {# bottles}} free to open",
+        "freeStandard": "Equal to {standard, number} × 75 cl free to open",
         "noneFree": "No bottles free",
         "people": "People",
         "glasses": "Glasses each",
@@ -819,7 +822,13 @@
         "glassesValue": "{glasses, plural, one {# glass} other {# glasses}} each",
         "start": "No number named yet: started at {guests, plural, one {# person} other {# people}}",
         "outOfRange": "{label}: {min, number} to {max, number}. {typed, number} is outside that; I keep {held, number}.",
-        "changedStart": "Changed"
+        "changedStart": "Changed",
+        "freeStandardRange": "Equal to {least, number} to {most, number} × 75 cl free to open; I count cautiously with {least, number}",
+        "formats": "{bottles, plural, one {# bottle} other {# bottles}}: {sizes}; {free, number} free to open.",
+        "reservedSizes": " Reserved: {sizes}.",
+        "reservedUnknown": " {reserved, number} reserved, size not recorded.",
+        "notWhole": "{label}: whole numbers only. {typed, number} is not one; I keep {held, number}.",
+        "offStep": "{label}: in steps of {step, number}. {typed, number} is not one; I keep {held, number}."
       },
       "actions": {
         "label": "More about this wine",

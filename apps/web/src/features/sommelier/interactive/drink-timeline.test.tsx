@@ -48,7 +48,8 @@ describe("a window with both years: the bar", () => {
     expect(range).toContain('step="1"');
     expect(range).toContain('value="2027"');
     expect(range).toContain('aria-label="Jaar: Antinori Tignanello 2018"');
-    expect(range).toContain('aria-valuetext="2027: binnen het indicatieve venster"');
+    // On the reader's own year the value says so.
+    expect(range).toContain('aria-valuetext="2027: binnen het indicatieve venster (nu)"');
     expect(tag(html, "interactive-window")).toContain('data-bar="true"');
   });
 
@@ -90,6 +91,15 @@ describe("a window with both years: the bar", () => {
     expect(html).toMatch(/data-testid="interactive-window-to-now"[^>]*>Nu</);
   });
 
+  it("leaves room between the 'now' label and the slider, so its focus ring never runs through the label", () => {
+    const label =
+      /<div class="([^"]*)" aria-hidden="true"><span data-testid="interactive-window-now-label"/.exec(
+        html,
+      );
+    // The ring is 2 px wide, 2 px out (globals.css): 6 px of room.
+    expect(label?.[1]).toContain("mb-1.5");
+  });
+
   it("is not a live region of its own", () => {
     expect(tag(html, "interactive-window")).toContain('aria-live="off"');
   });
@@ -121,14 +131,17 @@ describe("a window with both years: the bar", () => {
     expect(text(html)).not.toContain("Geschat");
   });
 
-  it("a reader's year too far from the window is left off the bar; the sentence still says where it lies", () => {
+  it("a reader's year too far from the window is left off the bar; the slider and the sentence name the same year", () => {
     const old = drink({ from: 1980, until: 1985, phase: "past", advice: "past-window" });
     const html = render(<DrinkTimeline drink={old} thisYear={2027} wineName="x" />);
     expect(html).not.toContain("interactive-window-now");
     const bar = drinkTimeline(old, [2027])!;
     // The handle rests at the bar's last year.
-    expect(tag(html, "interactive-window-range")).toContain(`value="${bar.end}"`);
-    expect(text(html)).toContain("2027: na het indicatieve venster");
+    const range = tag(html, "interactive-window-range")!;
+    expect(range).toContain(`value="${bar.end}"`);
+    expect(range).toContain(`aria-valuetext="${bar.end}: na het indicatieve venster"`);
+    expect(text(html)).toContain(`${bar.end}: na het indicatieve venster`);
+    expect(text(html)).not.toContain("2027:");
   });
 
   it("a short window far from now: its two years are written as one label", () => {
@@ -169,6 +182,20 @@ describe("without both years: words only", () => {
     noControls(html);
     expect(text(html)).toContain("Estimated until ±2034 · rule of thumb for the style");
     expect(html).not.toContain("interactive-window-position");
+  });
+
+  it("the household's own window with one year is not called estimated", () => {
+    const from = render(
+      <DrinkTimeline drink={drink({ until: null, basis: "own" })} thisYear={2024} wineName="x" />,
+    );
+    expect(text(from)).toContain("Vanaf 2026 · je eigen drinkvenster");
+    expect(text(from)).not.toContain("Geschat");
+    const until = render(
+      <DrinkTimeline drink={drink({ from: null, basis: "own" })} thisYear={2024} wineName="x" />,
+      "en",
+    );
+    expect(text(until)).toContain("Until 2034 · your own drinking window");
+    expect(text(until)).not.toContain("Estimated");
   });
 
   it("none, or a phase the app calls unknown: that nothing is known, and no year at all", () => {

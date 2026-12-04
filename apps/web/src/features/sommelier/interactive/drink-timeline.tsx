@@ -41,8 +41,12 @@ export function windowWords(drink: DrinkTimelineProps["drink"], t: SommelierT): 
           until,
         })
       : from !== null
-        ? t("interactive.window.estimatedFrom", { from })
-        : t("interactive.window.estimatedUntil", { until: until! });
+        ? t(basis === "own" ? "interactive.window.ownFrom" : "interactive.window.estimatedFrom", {
+            from,
+          })
+        : t(basis === "own" ? "interactive.window.ownUntil" : "interactive.window.estimatedUntil", {
+            until: until!,
+          });
   return `${years} · ${t(`interactive.window.basis.${basis}`)}`;
 }
 
@@ -108,7 +112,8 @@ function Bar({
   return (
     <div className="min-w-0 select-none">
       {/* The reader's year, named above the bar; the window's own years are below it, so they never collide. */}
-      <div className="relative h-4" aria-hidden="true">
+      {/* Room below it for the slider's focus ring, which must not run through the label. */}
+      <div className="relative mb-1.5 h-4" aria-hidden="true">
         {now !== null && (
           <span
             data-testid="interactive-window-now-label"
@@ -199,9 +204,14 @@ export function DrinkTimeline({ drink, thisYear, wineName, emphasis = false }: D
   const bar = drink.phase === "unknown" ? null : drinkTimeline(drink, [thisYear]);
   // The year being looked at; null is the reader's own year.
   const [chosen, setChosen] = useState<number | null>(null);
-  const year = bar ? (chosen ?? thisYear) : thisYear;
-  const position = positionWords(year, drink, t);
-  const held = bar ? onBar(year, bar) : year;
+  // The year the slider stands on, and the one the words name: the same, also when the reader's own year lies too
+  // far from the window to be on the bar (then the bar's nearest end).
+  const held = bar ? onBar(chosen ?? thisYear, bar) : thisYear;
+  const position = positionWords(held, drink, t);
+  const valueText =
+    position && held === thisYear
+      ? t("interactive.window.valueNow", { sentence: position })
+      : position;
   return (
     <section
       data-testid="interactive-window"
@@ -220,9 +230,9 @@ export function DrinkTimeline({ drink, thisYear, wineName, emphasis = false }: D
           <Bar
             bar={bar}
             thisYear={thisYear}
-            year={year}
+            year={held}
             name={`${t("interactive.window.year")}: ${wineName}`}
-            valueText={position ?? undefined}
+            valueText={valueText ?? undefined}
             onYear={setChosen}
             t={t}
           />
@@ -262,7 +272,7 @@ export function DrinkTimeline({ drink, thisYear, wineName, emphasis = false }: D
             type="button"
             data-testid="interactive-window-to-now"
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-surface px-4 text-small font-medium text-ink ring-1 ring-hairline transition-colors duration-150 ease-cellr hover:bg-hairline disabled:opacity-35"
-            disabled={year === thisYear}
+            disabled={held === onBar(thisYear, bar)}
             onClick={() => setChosen(null)}
           >
             {t("interactive.window.toNow")}

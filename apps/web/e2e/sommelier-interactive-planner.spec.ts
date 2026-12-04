@@ -248,9 +248,11 @@ for (const narrow of [false, true])
     const changed = planner.getByTestId("interactive-planner-changed");
     const notice = planner.getByTestId("interactive-planner-notice");
     const asAsked = async () => {
-      await expect(verdict).toHaveText("Genoeg, 3 over");
+      await expect(verdict).toHaveText("Ruim genoeg: 3 over");
       await expect(need).toHaveText("3 flessen van 75 cl nodig (6 glazen per fles)");
-      await expect(planner.getByTestId("interactive-free")).toHaveText("6 vrij om te openen");
+      await expect(planner.getByTestId("interactive-free")).toHaveText(
+        "6 flessen vrij om te openen",
+      );
       // Every bottle is 75 cl: no sizes, nothing to convert.
       await expect(planner.getByTestId("interactive-formats")).toHaveCount(0);
       await expect(changed).toHaveCount(0);
@@ -281,31 +283,54 @@ for (const narrow of [false, true])
     await people.more.click();
     await people.more.click();
     await expect(people.field).toHaveValue("14");
-    await expect(verdict).toHaveText("Te weinig: 1 fles");
+    await expect(verdict).toHaveText("1 fles te weinig");
     await picture(planner, `planner-short-nl-${size}`);
     await people.fewer.click();
     await expect(people.field).toHaveValue("13");
     await expect(need).toHaveText("7 flessen van 75 cl nodig (6 glazen per fles)");
 
-    // Typing; a larger number makes the slider reach that far.
+    // Typing; a larger number makes the slider reach that far, and it stays that far until "reset".
     await type(people.field, "20");
-    await expect(verdict).toHaveText("Te weinig: 4 flessen");
+    await expect(verdict).toHaveText("4 flessen te weinig");
     await expect(people.slider).toHaveAttribute("max", "24");
+    await type(people.field, "100");
+    await expect(people.slider).toHaveAttribute("max", "100");
+    await people.fewer.click();
+    await expect(people.field).toHaveValue("99");
+    await expect(people.slider).toHaveAttribute("max", "100");
     await type(people.field, "40");
-    await expect(people.slider).toHaveAttribute("max", "40");
+    await expect(people.slider).toHaveAttribute("max", "100");
     await expect(people.slider).toHaveValue("40");
-    await expect(verdict).toHaveText("Te weinig: 14 flessen");
-    // Out of range: the last number stays, and that is said. Empty: the last number stays.
+    await expect(verdict).toHaveText("14 flessen te weinig");
+    // Refused: out of range, a Dutch thousand, not whole. The last number stays, and that is said, tied to the
+    // field and said once to assistive technology.
     await type(people.field, "600");
     await expect(people.field).toHaveValue("40");
     await expect(notice).toHaveText("Personen: 1 tot 500. 600 valt daarbuiten; ik houd 40 aan.");
-    await expect(verdict).toHaveText("Te weinig: 14 flessen");
+    await expect(people.field).toHaveAttribute("aria-invalid", "true");
+    await expect(people.field).toHaveAttribute(
+      "aria-describedby",
+      (await notice.getAttribute("id"))!,
+    );
+    await expect(log.getByTestId("interactive-status").last()).toHaveText(
+      "Personen: 1 tot 500. 600 valt daarbuiten; ik houd 40 aan.",
+    );
+    await expect(verdict).toHaveText("14 flessen te weinig");
     await expect(need).toHaveText("20 flessen van 75 cl nodig (6 glazen per fles)");
     await expectNoSidewaysScroll(page);
+    await type(people.field, "1.000");
+    await expect(people.field).toHaveValue("40");
+    await expect(notice).toHaveText("Personen: 1 tot 500. 1.000 valt daarbuiten; ik houd 40 aan.");
+    await type(people.field, "1,5");
+    await expect(people.field).toHaveValue("40");
+    await expect(notice).toHaveText(
+      "Personen: alleen hele aantallen. 1,5 kan niet; ik houd 40 aan.",
+    );
     await type(people.field, "");
     await expect(people.field).toHaveValue("40");
     await type(people.field, "6");
     await expect(notice).toHaveCount(0);
+    await expect(people.field).not.toHaveAttribute("aria-invalid", "true");
     await asAsked();
 
     // Glasses each: keyboard, button, typing (a Dutch comma), out of range.
@@ -314,11 +339,15 @@ for (const narrow of [false, true])
     await page.keyboard.press("ArrowLeft");
     await expect(glasses.field).toHaveValue("2");
     await expect(planner.getByText("vuistregel")).toHaveCount(0);
-    await expect(verdict).toHaveText("Genoeg, 4 over");
+    await expect(verdict).toHaveText("Ruim genoeg: 4 over");
     await expect(changed).toHaveText("Aangepast · je vraag: 6 personen");
     await glasses.more.click();
     await expect(glasses.field).toHaveValue("2,5");
-    await expect(verdict).toHaveText("Genoeg, 3 over");
+    await expect(verdict).toHaveText("Ruim genoeg: 3 over");
+    // Back at the rule's number: not a change.
+    await glasses.more.click();
+    await expect(glasses.field).toHaveValue("3");
+    await expect(changed).toHaveCount(0);
     await type(glasses.field, "1,5");
     await expect(need).toHaveText("2 flessen van 75 cl nodig (6 glazen per fles)");
     await type(glasses.field, "20");
@@ -326,29 +355,31 @@ for (const narrow of [false, true])
     await expect(notice).toHaveText(
       "Glazen per persoon: 0,5 tot 12. 20 valt daarbuiten; ik houd 1,5 aan.",
     );
-    await expect(verdict).toHaveText("Genoeg, 4 over");
+    await expect(glasses.field).toHaveAttribute("aria-invalid", "true");
+    await expect(verdict).toHaveText("Ruim genoeg: 4 over");
 
-    // Tapping and dragging the slider itself.
+    // Tapping and dragging the slider itself (still reaching 100: it grew, and nothing reset it).
     await tapAt(page, people.slider, 0);
     await expect(people.field).toHaveValue("1");
     await expect(notice).toHaveCount(0);
-    await expect(verdict).toHaveText("Genoeg, 5 over");
+    await expect(verdict).toHaveText("Ruim genoeg: 5 over");
     await drag(page, people.slider, 0, 1);
-    await expect(people.field).toHaveValue("24");
-    await expect(verdict).toHaveText("Precies genoeg");
+    await expect(people.field).toHaveValue("100");
+    await expect(verdict).toHaveText("19 flessen te weinig");
 
     // Said once to assistive technology, after the changes have stopped: the verdict sentence only.
-    await expect(log.getByTestId("interactive-status").last()).toHaveText("Precies genoeg");
+    await expect(log.getByTestId("interactive-status").last()).toHaveText("19 flessen te weinig");
     await expect(planner).toHaveAttribute("aria-live", "off");
     await expectNoSidewaysScroll(page);
     await expect.poll(() => audit(page)).toEqual([]);
 
-    // Back to what was asked.
+    // Back to what was asked; the slider back to its own reach.
     await planner.getByTestId("interactive-planner-reset").click();
     await asAsked();
     await expect(people.field).toHaveValue("6");
     await expect(glasses.field).toHaveValue("3");
-    await expect(log.getByTestId("interactive-status").last()).toHaveText("Genoeg, 3 over");
+    await expect(people.slider).toHaveAttribute("max", "24");
+    await expect(log.getByTestId("interactive-status").last()).toHaveText("Ruim genoeg: 3 over");
 
     requests.stop();
     const modelAfter = (await modelCalls(tag)).length;
@@ -365,7 +396,7 @@ for (const narrow of [false, true])
 
     // Changed values are not kept: after a reload the kept answer shows the numbers it was given with.
     await type(people.field, "9");
-    await expect(verdict).toHaveText("Genoeg, 1 over");
+    await expect(verdict).toHaveText("Ruim genoeg: 1 over");
     await page.reload();
     await expect(
       log.getByText("Ruim genoeg: 6 vrij om te openen, 3 nodig (3 over).", { exact: false }),
@@ -446,6 +477,11 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   await expect(sentence).toHaveText(`${THIS_YEAR}: within the indicative window`);
   await expect(year).toHaveValue(String(THIS_YEAR));
   await expect(timeline.getByTestId("interactive-window-now-label")).toHaveText("now");
+  // On the reader's own year the slider's value says so.
+  await expect(year).toHaveAttribute(
+    "aria-valuetext",
+    `${THIS_YEAR}: within the indicative window (now)`,
+  );
   const toNow = timeline.getByTestId("interactive-window-to-now");
   await expect(toNow).toBeDisabled();
 
@@ -502,21 +538,28 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   const asked = (await modelCalls(tag)).length;
   await ask(page, "How many bottles of Tout Garde do I need for 4 people?");
   await expect(log.getByText("1 reserved, 0 free to open.", { exact: false })).toBeVisible();
-  await expect(verdict).toHaveText("No bottles free");
+  // The verdict in the answer's own words; that nothing is free beside the need.
+  await expect(verdict).toHaveText("2 bottles short");
+  await expect(
+    log.getByText("2 bottles short: 0 free to open against 2 needed.", { exact: false }),
+  ).toBeVisible();
   await expect(planner.getByTestId("interactive-need")).toHaveText(
     "2 bottles of 75 cl needed (6 glasses per bottle)",
   );
-  await expect(planner.getByTestId("interactive-free")).toHaveCount(0);
+  await expect(planner.getByTestId("interactive-free")).toHaveText("No bottles free");
   await picture(planner, `planner-none-free-en-${size}`);
 
   await ask(page, "How many bottles of Grand Format do I need for 6 people?");
   await expect(log.getByText("0 reserved, 3 free to open.", { exact: false })).toBeVisible();
   // The planner the reader had open stays open (nothing shuts behind their back); the new answer brings its own.
   await expect(log.locator('[data-testid="interactive-planner"]:visible')).toHaveCount(2);
-  await expect(verdict).toHaveText("Enough, 1 to spare");
-  await expect(planner.getByTestId("interactive-free")).toHaveText("3 free to open");
+  await expect(verdict).toHaveText("More than enough: 1 to spare");
+  // Beside the need, in its unit (75 cl); the bottles themselves second.
+  await expect(planner.getByTestId("interactive-free")).toHaveText(
+    "Equal to 4 × 75 cl free to open",
+  );
   await expect(planner.getByTestId("interactive-formats")).toHaveText(
-    "1 magnum (150 cl), 2 × 75 cl · equal to 4 × 75 cl free",
+    "3 bottles: 1 magnum (150 cl), 2 × 75 cl; 3 free to open.",
   );
   // Both were counted by the app: the model was not asked again.
   expect((await modelCalls(tag)).length).toBe(asked);
@@ -554,8 +597,17 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   // After a reload only the newest answer's planner is open.
   await expect(log.locator('[data-testid="interactive-planner"]:visible')).toHaveCount(1);
   await expect(verdict).toHaveText("Possibly 1 bottle short");
-  await expect(planner.getByTestId("interactive-formats")).toContainText(
-    "1 reserved (size not recorded): 2 to 3 bottles of 75 cl free to open; I count cautiously with 2.",
+  // One verdict, one wording: the answer's own line says it the same way.
+  await expect(
+    log.getByText("Possibly 1 bottle short: 2 to 3 free to open against 3 needed.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(planner.getByTestId("interactive-free")).toHaveText(
+    "Equal to 2 to 3 × 75 cl free to open; I count cautiously with 2",
+  );
+  await expect(planner.getByTestId("interactive-formats")).toHaveText(
+    "3 bottles: 1 magnum (150 cl), 2 × 75 cl; 2 free to open. 1 reserved, size not recorded.",
   );
   // One more guest than the most that may be free could serve: plainly short.
   const people = control(planner, "People", "Fewer", "More");

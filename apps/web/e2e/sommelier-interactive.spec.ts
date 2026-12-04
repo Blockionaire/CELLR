@@ -168,11 +168,13 @@ test.describe("the switch on", () => {
     expect(await modelCalls(m2)).toHaveLength(0);
     const planner = log.getByTestId("interactive-planner").last();
     await expect(planner).toBeVisible();
-    await expect(planner.getByTestId("interactive-verdict")).toHaveText("Enough, 3 to spare");
+    await expect(planner.getByTestId("interactive-verdict")).toHaveText(
+      "More than enough: 3 to spare",
+    );
     await expect(planner.getByTestId("interactive-need")).toContainText(
       "3 bottles of 75 cl needed",
     );
-    await expect(planner.getByTestId("interactive-free")).toHaveText("6 free to open");
+    await expect(planner.getByTestId("interactive-free")).toHaveText("6 bottles free to open");
     await expectNoSidewaysScroll(page);
     await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({ path: shot("sommelier-interactive-stock"), fullPage: true });
@@ -181,7 +183,9 @@ test.describe("the switch on", () => {
     await page.reload();
     await expect(log.getByText("6 free to open.", { exact: false }).last()).toBeVisible();
     await expect(log.getByTestId("interactive-wine")).toHaveCount(2);
-    await expect(planner.getByTestId("interactive-verdict")).toHaveText("Enough, 3 to spare");
+    await expect(planner.getByTestId("interactive-verdict")).toHaveText(
+      "More than enough: 3 to spare",
+    );
     await expect(log.getByTestId("interactive-planner").first()).toBeHidden();
     await expect(log.getByTestId("interactive-counted").last()).toContainText("Counted");
     expect(await modelCalls(m2)).toHaveLength(0);
