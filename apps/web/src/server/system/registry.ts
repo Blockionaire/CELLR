@@ -419,10 +419,17 @@ const components = [
       W + "server/scans/",
       W + "server/ai/prompts/label-extraction.ts",
       D + "record-text.ts",
+      D + "scan-beta.ts",
       M + "20261213000063_scan_record_text.sql",
     ],
+    env: ["CELLR_SCAN_BETA_USER_IDS"],
     routes: ["/api/v1/scans"],
     gates: [
+      {
+        name: "CELLR_SCAN_BETA",
+        kind: "env",
+        note: "The scanner beta: scan_resolver (optionally with scan_record_text) for the people in CELLR_SCAN_BETA_USER_IDS only, read on the server per request; everyone else keeps CELLR_FEATURES'. Both settings needed; unset, empty or a malformed id list = nobody (fails closed). Only adds, never switches a deployment's own switch off.",
+      },
       {
         name: "scan_record_text",
         kind: "feature",
@@ -3313,7 +3320,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.20.4",
+  version: "1.21.0",
   reviewedOn: "2026-12-04",
   repository: "Blockionaire/CELLR",
   components,

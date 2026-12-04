@@ -4,9 +4,11 @@ import {
   parseAdminAllowlist,
   parseFeatures,
   parseRatingWeights,
+  parseScanBeta,
   parseSommelierParts,
   type FeatureFlags,
   type RatingWeights,
+  type ScanBeta,
   type SommelierParts,
 } from "@cellr/domain";
 import { builderAccessIn, type BuilderAccess } from "@/lib/smart-cellar-builder-gate";
@@ -179,6 +181,14 @@ export function getAdminAllowlist(): ReadonlySet<string> {
  */
 export function getFeatures(): FeatureFlags {
   return parseFeatures(process.env.CELLR_FEATURES);
+}
+
+/**
+ * The scanner beta (C5-OWNER-CHECKLIST.md §7): the new scanner for the people in CELLR_SCAN_BETA_USER_IDS, with the
+ * switches in CELLR_SCAN_BETA. Unset, empty or malformed: nobody (fails closed). Server only.
+ */
+export function getScanBeta(): ScanBeta {
+  return parseScanBeta(process.env.CELLR_SCAN_BETA_USER_IDS, process.env.CELLR_SCAN_BETA);
 }
 
 /**

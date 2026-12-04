@@ -9,7 +9,12 @@ import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
-import { DomainError, hasSommelierPart, type ProfileLanguage } from "@cellr/domain";
+import {
+  DomainError,
+  hasSommelierPart,
+  scanSwitchesFor,
+  type ProfileLanguage,
+} from "@cellr/domain";
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
@@ -63,6 +68,7 @@ import { createInsightsRepository } from "@/server/insights/repository";
 import { createInsightsService } from "@/server/insights/service";
 import {
   getFeatures,
+  getScanBeta,
   getRatingWeights,
   getSommelierParts,
   getPlacementAccess,
@@ -186,6 +192,9 @@ export function servicesFor(ctx: RequestContext) {
   // The scan budget follows the household's plan; with the default allowance it is LIMITS.scans, and no plan is read.
   const spendScan = async () => limiter.enforce(scanLimitOf(await scanSessions.allowance()));
   const features = getFeatures();
+  // The scanner's two switches for this person: the deployment's, plus the scanner beta's when they are on its list
+  // (C5-OWNER-CHECKLIST.md §7). Everyone else keeps exactly CELLR_FEATURES'.
+  const scan = scanSwitchesFor(features, ctx.userId, getScanBeta());
   // Everything it reads, it reads as the signed-in person (row-level security and the search's own membership check).
   const wineResolver = createWineResolver({
     ownWines: (householdId) => cellars.listOwnWines(householdId),
@@ -298,7 +307,7 @@ export function servicesFor(ctx: RequestContext) {
       noteRead: (read) => noteScanRead({ ...read, userId: ctx.userId }),
       wines: async () => cellars.listWines((await household()).id),
       // The `scan_resolver` feature: a reading is matched against a bounded set of candidates, read as the person.
-      ...(features.scan_resolver
+      ...(scan.scan_resolver
         ? {
             resolve: wineResolver.resolve,
             // under the person's own row-level security: only a wine their household can see comes back
@@ -307,7 +316,7 @@ export function servicesFor(ctx: RequestContext) {
         : {}),
       // `scan_record_text` (needs `scan_resolver`): the printed text may name a record of a source shown to people,
       // proposed as a new wine without the model. Read as the person; with no public source it finds nothing.
-      ...(features.scan_record_text
+      ...(scan.scan_record_text
         ? {
             recordText: {
               find: scanRepo.findRecordsByText,
