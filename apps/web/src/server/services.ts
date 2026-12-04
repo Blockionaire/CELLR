@@ -301,6 +301,16 @@ export function servicesFor(ctx: RequestContext) {
             wineById: (wineId: string) => cellars.getWine(wineId),
           }
         : {}),
+      // `scan_record_text` (needs `scan_resolver`): the printed text may name a record of a source shown to people,
+      // proposed as a new wine without the model. Read as the person; with no public source it finds nothing.
+      ...(features.scan_record_text
+        ? {
+            recordText: {
+              find: scanRepo.findRecordsByText,
+              ownWines: (householdId: string) => cellars.listOwnWines(householdId),
+            },
+          }
+        : {}),
       householdId: async () => (await household()).id,
       llm: getLlmProvider(),
       spendScan,

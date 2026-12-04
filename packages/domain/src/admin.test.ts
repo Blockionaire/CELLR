@@ -11,6 +11,7 @@ import {
   summarizeRecognitionCache,
   summarizeRecognitionPaths,
   AdminRecognitionPathsSchema,
+  compareRecognitionPeriods,
   summarizeSharedProfiles,
   catalogShare,
 } from "./admin";
@@ -242,5 +243,69 @@ describe("database-first recognition paths", () => {
     expect(none.textHitRate).toBeNull();
     expect(none.rejectionRate).toBeNull();
     expect(none.ocrMs.hit).toBeNull();
+  });
+
+  it("before 20261213000063 the record figures are zero and the photo-to-proposal times absent", () => {
+    const s = summarizeRecognitionPaths(paths);
+    expect(s.recordHits).toBe(0);
+    expect(s.recordSaved).toBe(0);
+    expect(s.recordRejectionRate).toBeNull();
+    expect(s.endToEnd).toBeNull();
+  });
+
+  it("record hits are vision calls avoided; the measured cost is kept apart from the estimated saving", () => {
+    const s = summarizeRecognitionPaths(
+      AdminRecognitionPathsSchema.parse({
+        ...paths,
+        textAttempts: 16,
+        recordHits: 4,
+        recordHitsWithYear: 3,
+        recordOutcomes: {
+          accepted: 2,
+          yearChanged: 1,
+          yearFilled: 0,
+          differentWine: 1,
+          unsaved: 0,
+        },
+        endToEnd: {
+          readings: 10,
+          timed: 10,
+          avgMs: "2600",
+          p50Ms: 2100,
+          p90Ms: 7000,
+          p95Ms: 8000,
+          ocrAvgMs: 900,
+          requestAvgMs: 1500,
+          byPath: {
+            label_record: { n: 4, p50Ms: 1900, p90Ms: 2400 },
+            vision: { n: 6, p50Ms: 6800, p90Ms: 8000 },
+          },
+        },
+      }),
+    );
+    expect(s.visionCallsAvoided).toBe(12);
+    expect(s.recordHitRate).toBeCloseTo(0.25);
+    expect(s.estimatedSavingsUsdMicro).toBe(18_000);
+    expect(s.measuredVisionCostUsdMicro).toBe(13_500);
+    expect(s.recordSaved).toBe(4);
+    expect(s.recordRejectionRate).toBeCloseTo(0.25);
+    expect(s.endToEnd?.avgMs).toBe(2600);
+    expect(
+      AdminRecognitionPathsSchema.safeParse({
+        ...paths,
+        endToEnd: { ...s.endToEnd, byPath: { "<b>": { n: 1 } } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("compares a period with the one before it; nothing to compare without a before", () => {
+    const now = summarizeRecognitionPaths(paths);
+    const before = summarizeRecognitionPaths(
+      AdminRecognitionPathsSchema.parse({ ...paths, cacheHits: 0, textHits: 0 }),
+    );
+    const c = compareRecognitionPeriods(now, before);
+    expect(c?.fallbackRate.delta).toBeCloseTo(0.6 - 1);
+    expect(c?.p50Ms.delta).toBeNull();
+    expect(compareRecognitionPeriods(now, null)).toBeNull();
   });
 });

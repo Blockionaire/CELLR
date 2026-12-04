@@ -299,6 +299,7 @@ export type Database = {
           original_path: string;
           side: Database["public"]["Enums"]["image_side"];
           source: string;
+          text_record_id: string | null;
           text_result: string | null;
           text_wine_id: string | null;
           text_year: number | null;
@@ -322,6 +323,7 @@ export type Database = {
           original_path: string;
           side: Database["public"]["Enums"]["image_side"];
           source?: string;
+          text_record_id?: string | null;
           text_result?: string | null;
           text_wine_id?: string | null;
           text_year?: number | null;
@@ -344,6 +346,7 @@ export type Database = {
           original_path?: string;
           side?: Database["public"]["Enums"]["image_side"];
           source?: string;
+          text_record_id?: string | null;
           text_result?: string | null;
           text_wine_id?: string | null;
           text_year?: number | null;
@@ -357,6 +360,13 @@ export type Database = {
             columns: ["household_id"];
             isOneToOne: false;
             referencedRelation: "households";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "bottle_images_text_record_id_fkey";
+            columns: ["text_record_id"];
+            isOneToOne: false;
+            referencedRelation: "catalog_external_records";
             referencedColumns: ["id"];
           },
           {
@@ -3765,6 +3775,24 @@ export type Database = {
           handle: string;
           id: string;
           relation: string;
+        }[];
+      };
+      find_records_by_label_text: {
+        Args: { p_household_id: string; p_phrases: string[] };
+        Returns: {
+          attribution: string;
+          country_code: string;
+          license: string;
+          license_url: string;
+          modified: boolean;
+          name: string;
+          producer: string;
+          provider_id: string;
+          provider_name: string;
+          record_id: string;
+          region: string;
+          vintages: number[];
+          wine_type: string;
         }[];
       };
       find_wines_by_label_text: {

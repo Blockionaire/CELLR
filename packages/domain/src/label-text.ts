@@ -151,7 +151,7 @@ const onlyTheProducer = (name: Tokens, producer: Tokens) => {
  * names that say more than the producer count (for confirming a catalogue identity, where a guess is not allowed; a
  * wine named after its estate is then recognised only through a distinct verified alias, otherwise by the model).
  */
-function namesExactly(lines: string[][], wine: WineSummary, distinct = false): boolean {
+export function textNamesExactly(lines: string[][], wine: WineSummary, distinct = false): boolean {
   const producer = tokensOf(wine.producer);
   if (producer.length === 0 || !printed(lines, producer)) return false;
   const names = [wine.name, ...(wine.aliases ?? [])]
@@ -320,7 +320,7 @@ export const stripStatements = (line: readonly string[]): string[] => {
 };
 
 /** Why the rest of the label says this is not (exactly) this wine, or null. */
-function contradicts(
+export function textContradiction(
   lines: string[][],
   wine: WineSummary,
   country: string | null,
@@ -400,13 +400,13 @@ export function recognizeLabelText(
   if (lines.length === 0) return none("no-text");
   if (candidates.length >= LABEL_TEXT_LIMITS.candidates) return none("too-many");
 
-  const exact = candidates.filter((c) => c.wine.catalog && namesExactly(lines, c.wine, true));
+  const exact = candidates.filter((c) => c.wine.catalog && textNamesExactly(lines, c.wine, true));
   if (exact.length === 0) return none("no-match");
   // Two catalogue wines both printed in full (two colours, two countries, a wine and its reserve): not ours to pick.
   if (exact.length > 1) return none("ambiguous");
   const found = exact[0]!.wine;
 
-  const why = contradicts(lines, found, found.countryCode);
+  const why = textContradiction(lines, found, found.countryCode);
   if (why) return none(why);
 
   const year = vintageFromLabel(lines, found, now);
@@ -418,7 +418,7 @@ export function recognizeLabelText(
   const rival = own.some(
     (c) =>
       c.linkedTo !== found.id &&
-      (namesExactly(lines, c.wine) || scoreWine(facts, c.wine) >= MATCH.strong),
+      (textNamesExactly(lines, c.wine) || scoreWine(facts, c.wine) >= MATCH.strong),
   );
   if (rival) return none("own-wine");
   if (linked.length > 1) return none("ambiguous");
