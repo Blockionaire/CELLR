@@ -82,7 +82,7 @@ const components = [
       {
         name: "sommelier_interactive",
         kind: "feature",
-        note: "The Sommelier chat draws an answer's `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Its quantity planner and drinking-window timeline work in the browser from the part alone, through the domain's own functions (pourNeedFor, stockOutcome, drinkTimeline, windowPosition): moving a control makes no request. Tonight never draws it.",
+        note: 'The Sommelier chat draws an answer\'s `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Its quantity planner and drinking-window timeline work in the browser from the part alone, through the domain\'s own functions (pourNeedFor, stockOutcome, drinkTimeline, windowPosition): moving a control makes no request. Of its two actions, "Heb ik genoeg?" only opens that planner; "Waarom deze wijn?" (the newest model answer only) sends one ordinary follow-up through the chat\'s own POST /api/v1/sommelier, its words naming the wine (server/sommelier/service-why.test.ts). Neither writes anything. Tonight never draws it.',
       },
     ],
   },
@@ -3272,7 +3272,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.20.3",
+  version: "1.20.4",
   reviewedOn: "2026-12-04",
   repository: "Blockionaire/CELLR",
   components,
