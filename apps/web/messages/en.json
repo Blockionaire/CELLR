@@ -200,7 +200,8 @@
       "full": "A batch holds up to 20 photos. {count, plural, one {# photo was} other {# photos were}} not added.",
       "newBatch": "Start a new batch",
       "back": "Back to the batch",
-      "skipPhoto": "Skip this photo"
+      "skipPhoto": "Skip this photo",
+      "pausedLimit": "Reading paused: your hourly limit is reached. {count, plural, one {# photo is} other {# photos are}} waiting, kept and not charged. You can go on at {time}."
     },
     "camera": {
       "starting": "Starting the camera…",
@@ -1062,6 +1063,16 @@
       "sameCompartment": "Two bottles in one compartment can't trade places: a compartment has no order.",
       "exportVersionUnavailable": "That export version isn't available.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view."
+    },
+    "limit": {
+      "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
+      "later": "You've reached the limit of {max} {what} an hour. You can go on within the hour. Everything you did so far is kept.",
+      "what": {
+        "scans": "label readings",
+        "uploads": "photos",
+        "insights": "wine profiles",
+        "other": "requests"
+      }
     }
   },
   "offline": {

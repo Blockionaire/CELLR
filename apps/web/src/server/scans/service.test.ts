@@ -327,6 +327,21 @@ describe("scanning a label", () => {
     expect(state.requests).toHaveLength(0);
   });
 
+  it("says which limit stopped it and when the person can go on", async () => {
+    const limit = { name: "scans", max: 200, windowSeconds: 3600, retryAfterSeconds: 420 };
+    const { service, state } = setup({
+      spend: async () => {
+        throw new DomainError("RATE_LIMITED", undefined, { retryable: true, limit });
+      },
+    });
+    expect(await service.scan({ photo })).toMatchObject({
+      outcome: "unread",
+      reason: "limit",
+      limit,
+    });
+    expect(state.requests).toHaveLength(0);
+  });
+
   it("any other failure of the budget check is a real error, not a quiet fallback", async () => {
     const { service } = setup({
       spend: async () => {

@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
+import { limitMessage } from "@/lib/limit-message";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   draftOrigins,
@@ -144,6 +145,7 @@ export function ScanReview({
   const tAdd = useTranslations("addBottle");
   const tWish = useTranslations("wishlist");
   const te = useTranslations();
+  const locale = useLocale();
   const owned = useOwnedCounts();
   const queryClient = useQueryClient();
   const addWish = useAddWish();
@@ -317,7 +319,13 @@ export function ScanReview({
 
   const status =
     outcome === "unread"
-      ? { title: t("unreadTitle"), body: t(`unread.${result.reason ?? "ai-down"}`) }
+      ? {
+          title: t("unreadTitle"),
+          body:
+            result.reason === "limit" && result.limit
+              ? limitMessage(result.limit, te, locale)
+              : t(`unread.${result.reason ?? "ai-down"}`),
+        }
       : outcome === "found" && match && reliable
         ? {
             title: t("foundTitle"),

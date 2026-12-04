@@ -432,3 +432,59 @@ export function sumActivity(days: readonly AdminActivityDay[]) {
     peakActive: Math.max(0, ...days.map((d) => d.active)),
   };
 }
+
+// ---- Per-person rate limits (Scanner 2.0 rate limit improvement) ---------------------------------------------
+
+/**
+ * How much of each limit was used in a window, from `admin_rate_limit_usage` (migration 0064): calls, the people who
+ * made them, and the most any one person made. Counts only: no user ids. Buckets carry the database's `app:` prefix.
+ */
+export const AdminRateLimitUsageSchema = z.array(
+  z.object({ bucket: z.string(), calls: Count, people: Count, busiest: Count }),
+);
+export type AdminRateLimitUsage = z.infer<typeof AdminRateLimitUsageSchema>;
+
+/** One per-person limit as the app enforces it, and where its number comes from. */
+export interface RateLimitSetting {
+  bucket: string;
+  /** Who it applies to when that differs per plan (the scan allowance); left out when it is the same for all. */
+  plan?: "free" | "premium";
+  limit: number;
+  windowSeconds: number;
+  /** "code": fixed in the app; or the name of the environment variable that set it (never its value). */
+  source: string;
+}
+
+export interface RateLimitRow extends RateLimitSetting {
+  /** Usage in the window it was measured over; null when that window is not the limit's own (it would mislead). */
+  calls: number | null;
+  people: number | null;
+  busiest: number | null;
+  /** The busiest person's share of the limit (0–1, may pass 1 only in a race), null like the usage. */
+  busiestShare: number | null;
+}
+
+/**
+ * Each limit with its use. Usage is shown only for limits whose window equals the measured one (an hourly count
+ * against a per-minute limit says nothing), and a limit nobody touched reads as zero, not as unknown.
+ */
+export function summarizeRateLimits(
+  settings: ReadonlyArray<RateLimitSetting>,
+  usage: AdminRateLimitUsage | null,
+  measuredSeconds: number,
+): RateLimitRow[] {
+  const byBucket = new Map((usage ?? []).map((u) => [u.bucket.replace(/^app:/, ""), u]));
+  return settings.map((s) => {
+    if (usage === null || s.windowSeconds !== measuredSeconds)
+      return { ...s, calls: null, people: null, busiest: null, busiestShare: null };
+    const u = byBucket.get(s.bucket);
+    const busiest = u?.busiest ?? 0;
+    return {
+      ...s,
+      calls: u?.calls ?? 0,
+      people: u?.people ?? 0,
+      busiest,
+      busiestShare: s.limit > 0 ? busiest / s.limit : null,
+    };
+  });
+}

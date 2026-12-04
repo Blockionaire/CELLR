@@ -7,6 +7,7 @@ import {
   type WineType,
 } from "./cellar";
 import type { BottleArtRef } from "./bottle-library";
+import type { RateLimitInfo } from "./errors";
 import type { ImageRef } from "./image";
 import type { Quad } from "./label-crop";
 import type { RecordSuggestion } from "./record-suggestions";
@@ -397,6 +398,11 @@ export interface ScanResult {
    * platform's AI budget is spent. Both mean: send no more photos for now (the photo itself is kept).
    */
   reason: "ai-off" | "ai-down" | "limit" | "budget" | "not-a-label" | null;
+  /**
+   * With `reason: "limit"`: which limit and when the person can go on (seconds; null when the server cannot tell).
+   * Absent otherwise, and from servers before this field.
+   */
+  limit?: RateLimitInfo | null;
   /** Where the model found the label in the photo, if it is believable: the start of the person's own framing. */
   labelCorners: Quad | null;
   /**

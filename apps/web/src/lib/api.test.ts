@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MESSAGES } from "@cellr/domain";
-import { api, ApiError, checkMessage, errorMessage } from "./api";
+import { api, ApiError, checkMessage, errorMessage, limitOf } from "./api";
 
 const respond = (status: number, body?: unknown) =>
   vi.stubGlobal(
@@ -31,6 +31,33 @@ describe("api client", () => {
       serverMessage: "custom",
       retryable: false,
     });
+  });
+  it("keeps which limit refused a request, and when to try again", async () => {
+    const limit = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 120 };
+    respond(429, { error: { code: "RATE_LIMITED", message: "x", retryable: true, limit } });
+    const error = await api.post("/scans", {}).catch((e: unknown) => e);
+    expect(limitOf(error)).toEqual(limit);
+  });
+  it("ignores limit details that are malformed, or on another error", async () => {
+    respond(429, {
+      error: {
+        code: "RATE_LIMITED",
+        message: "x",
+        retryable: true,
+        limit: { name: "<b>", max: -1 },
+      },
+    });
+    expect(limitOf(await api.get("/x").catch((e: unknown) => e))).toBeNull();
+    respond(409, {
+      error: {
+        code: "CONFLICT",
+        message: "x",
+        retryable: false,
+        limit: { name: "scans", max: 1, windowSeconds: 1, retryAfterSeconds: 1 },
+      },
+    });
+    expect(limitOf(await api.get("/x").catch((e: unknown) => e))).toBeNull();
+    expect(limitOf(new Error("plain"))).toBeNull();
   });
   it("copes with a non-JSON error body", async () => {
     vi.stubGlobal(

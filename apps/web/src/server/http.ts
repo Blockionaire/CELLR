@@ -22,14 +22,19 @@ export function errorResponse(error: unknown): Response {
 
   if (domainError.code === "INTERNAL") logError("api_error", domainError.cause ?? domainError);
 
+  const limit = domainError.code === "RATE_LIMITED" ? domainError.limit : null;
   const body: ApiErrorBody = {
     error: {
       code: domainError.code,
       message: domainError.message,
       retryable: domainError.retryable,
+      // which per-person limit it was and when the person can go on (the app says it in their words)
+      ...(limit ? { limit } : {}),
     },
   };
-  return jsonResponse(body, ERROR_HTTP_STATUS[domainError.code]);
+  const res = jsonResponse(body, ERROR_HTTP_STATUS[domainError.code]);
+  if (limit?.retryAfterSeconds) res.headers.set("Retry-After", String(limit.retryAfterSeconds));
+  return res;
 }
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);

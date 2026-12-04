@@ -209,6 +209,21 @@ describe("error responses", () => {
       error: { code: "RATE_LIMITED", message: ERROR_MESSAGES.RATE_LIMITED, retryable: true },
     });
   });
+  it("say which limit was reached and when to try again", async () => {
+    const limit = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 754 };
+    const res = errorResponse(
+      new DomainError("RATE_LIMITED", undefined, { retryable: true, limit }),
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("754");
+    expect(await res.json()).toEqual({
+      error: { code: "RATE_LIMITED", message: ERROR_MESSAGES.RATE_LIMITED, retryable: true, limit },
+    });
+    const unknown = errorResponse(
+      new DomainError("RATE_LIMITED", undefined, { limit: { ...limit, retryAfterSeconds: null } }),
+    );
+    expect(unknown.headers.get("Retry-After")).toBeNull();
+  });
   it("hide the details of unexpected errors", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = errorResponse(new Error("password=hunter2 at db.internal:5432"));

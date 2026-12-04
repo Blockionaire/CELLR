@@ -938,10 +938,22 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way, 200 an hour by default); the upload limit (500 an hour by default) can be set per deployment. A refusal says which limit and, through rate_limit_retry_after (migration 0064, the caller's own events only), when the person can go on.",
     inputs: ["Task and person"],
-    outputs: ["Allow or RATE_LIMITED"],
+    outputs: [
+      "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
+    ],
+    env: ["CELLR_UPLOAD_LIMIT_PER_HOUR"],
     sources: [W + "server/ratelimit/"],
+    risks: [
+      {
+        id: "R-RL-1",
+        severity: "low",
+        title: "Higher hourly limits raise the most one person can spend in an hour",
+        detail:
+          "Since the Scanner 2.0 rate limit improvement a person may make 200 label readings and 500 uploads an hour (were 40 and 60); wine profiles stay at 40. Worst case per person per hour at reference prices: about $0.10 for readings and about $1 for profiles; uploads cost storage, not model calls. The daily and monthly AI budget stays the ceiling for the platform (R-AI-2 for when it is not configured). Whether the hosted deployment sets CELLR_UPLOAD_LIMIT_PER_HOUR is not visible from the repository.",
+      },
+    ],
   },
   {
     id: "privileged-ops",
@@ -2526,6 +2538,13 @@ const edges: SystemEdge[] = [
     web("server/ratelimit/repository.ts", '.rpc("consume_rate_limit"'),
   ),
   edge(
+    "rate-limiter",
+    "supabase-postgres",
+    "data-read",
+    "rate_limit_retry_after: when a refused person can go on (own events only)",
+    web("server/ratelimit/repository.ts", 'db.rpc("rate_limit_retry_after"'),
+  ),
+  edge(
     "privileged-ops",
     "supabase-postgres",
     "control",
@@ -2662,6 +2681,20 @@ const edges: SystemEdge[] = [
     "control",
     "CELLR_ADMIN_USER_IDS",
     web("server/admin/service.ts", "getAdminAllowlist"),
+  ),
+  edge(
+    "admin-service",
+    "rate-limiter",
+    "request",
+    "the per-person limits as this deployment enforces them, for the limits overview",
+    web("server/admin/service.ts", 'from "@/server/ratelimit/service"'),
+  ),
+  edge(
+    "runtime-config",
+    "rate-limiter",
+    "control",
+    "CELLR_UPLOAD_LIMIT_PER_HOUR, read into the upload limit",
+    web("server/env.ts", 'from "./ratelimit/service"'),
   ),
   edge(
     "admin-service",
@@ -3092,7 +3125,7 @@ const edges: SystemEdge[] = [
     "control",
     "limits named per route",
     web(
-      "app/api/v1/sommelier/purchase-check/recognize/route.ts",
+      "app/api/v1/sommelier/purchase-check/compare/route.ts",
       'from "@/server/ratelimit/service"',
     ),
   ),
@@ -3320,7 +3353,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.21.0",
+  version: "1.22.0",
   reviewedOn: "2026-12-04",
   repository: "Blockionaire/CELLR",
   components,

@@ -200,7 +200,8 @@
       "full": "Een batch heeft maximaal 20 foto’s. {count, plural, one {# foto is} other {# foto’s zijn}} niet toegevoegd.",
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
-      "skipPhoto": "Deze foto overslaan"
+      "skipPhoto": "Deze foto overslaan",
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -1062,6 +1063,16 @@
       "sameCompartment": "Twee flessen in één vak kunnen niet van plaats wisselen: een vak heeft geen volgorde.",
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra."
+    },
+    "limit": {
+      "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
+      "later": "Je hebt het maximum van {max} {what} per uur bereikt. Binnen een uur kun je verder. Wat je al deed, blijft bewaard.",
+      "what": {
+        "scans": "etiketherkenningen",
+        "uploads": "foto’s",
+        "insights": "wijnprofielen",
+        "other": "verzoeken"
+      }
     }
   },
   "offline": {

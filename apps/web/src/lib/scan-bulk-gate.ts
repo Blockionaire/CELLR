@@ -22,7 +22,7 @@ import {
  *                                    free. A whole number from 0 to 100; unset or nonsense is 0.
  *   CELLR_SCAN_ALLOWANCE_FREE        paid readings per hour for a person in a household without Premium,
  *   CELLR_SCAN_ALLOWANCE_PREMIUM     and with Premium. A whole number from 1 to 500; unset or nonsense keeps today's
- *                                    40 an hour. No value means "unlimited".
+ *                                    200 an hour. No value means "unlimited".
  *
  * None of these sells anything: a household only has Premium when someone with database access granted it.
  */

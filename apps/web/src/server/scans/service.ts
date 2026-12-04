@@ -374,7 +374,8 @@ export function createScanService(deps: ScanDeps) {
       try {
         await deps.spendScan();
       } catch (error) {
-        if (error instanceof DomainError && error.code === "RATE_LIMITED") return unread("limit");
+        if (error instanceof DomainError && error.code === "RATE_LIMITED")
+          return { ...unread("limit"), limit: error.limit };
         throw error;
       }
 

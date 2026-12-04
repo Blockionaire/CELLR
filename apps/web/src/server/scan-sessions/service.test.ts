@@ -448,9 +448,9 @@ describe("completing a batch", () => {
 });
 
 describe("the scan allowance by plan", () => {
-  it("by default it is 40 an hour and no plan is read", async () => {
+  it("by default it is 200 an hour and no plan is read", async () => {
     const { service, state } = setup(OPEN, { broken: true });
-    expect(await service.allowance()).toEqual({ limit: 40, windowSeconds: 3600 });
+    expect(await service.allowance()).toEqual({ limit: 200, windowSeconds: 3600 });
     expect(state.planReads).toBe(0);
   });
 
@@ -473,7 +473,7 @@ describe("the scan allowance by plan", () => {
     });
     expect((await setup(gate, { absent: true }).service.allowance()).limit).toBe(10);
     expect((await setup(gate, { broken: true }).service.allowance()).limit).toBe(10);
-    const upsideDown = scanGateIn({ CELLR_SCAN_ALLOWANCE_FREE: "90" }); // premium keeps 40
-    expect((await setup(upsideDown, { broken: true }).service.allowance()).limit).toBe(40);
+    const upsideDown = scanGateIn({ CELLR_SCAN_ALLOWANCE_FREE: "300" }); // premium keeps 200
+    expect((await setup(upsideDown, { broken: true }).service.allowance()).limit).toBe(200);
   });
 });

@@ -111,16 +111,16 @@ describe("who may start a batch", () => {
 });
 
 describe("the scan allowance", () => {
-  it("is 40 an hour for both plans unless configured", () => {
-    expect(DEFAULT_SCAN_ALLOWANCE).toEqual({ limit: 40, windowSeconds: 3600 });
+  it("is 200 an hour for both plans unless configured", () => {
+    expect(DEFAULT_SCAN_ALLOWANCE).toEqual({ limit: 200, windowSeconds: 3600 });
     expect(scanAllowanceOf("free")).toEqual(DEFAULT_SCAN_ALLOWANCE);
     expect(scanAllowanceOf("premium")).toEqual(DEFAULT_SCAN_ALLOWANCE);
-    expect(scanAllowanceOf("free", { premium: 200 })).toEqual(DEFAULT_SCAN_ALLOWANCE);
+    expect(scanAllowanceOf("free", { premium: 300 })).toEqual(DEFAULT_SCAN_ALLOWANCE);
   });
 
   it("takes a configured number per plan, within bounds, always per hour", () => {
-    expect(scanAllowanceOf("premium", { premium: 200 })).toEqual({
-      limit: 200,
+    expect(scanAllowanceOf("premium", { premium: 300 })).toEqual({
+      limit: 300,
       windowSeconds: 3600,
     });
     expect(scanAllowanceOf("free", { free: 10, premium: 200 })).toEqual({

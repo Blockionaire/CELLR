@@ -20,6 +20,7 @@ import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, isDevelopment, type PublicEnv } from "@/lib/public-env";
 import { logWarn } from "./log";
+import { uploadLimit, type RateLimit } from "./ratelimit/service";
 
 /** Server-side view of the environment. Validated lazily, so `next build` works without secrets. */
 export type ServerEnv = PublicEnv;
@@ -162,6 +163,19 @@ export function getPushEnv(): PushEnv | null {
   return { publicKey, privateKey, subject };
 }
 
+/**
+ * Photos per person per hour (`CELLR_UPLOAD_LIMIT_PER_HOUR`, a technical safety limit for every plan). Unset or
+ * nonsense keeps the default of 500; see server/ratelimit/service.ts.
+ */
+export function getUploadLimit(): RateLimit {
+  return uploadLimit(getUploadLimitSetting());
+}
+
+/** The raw upload-limit setting, for the admin overview (which shows where a number came from). */
+export function getUploadLimitSetting(): string | undefined {
+  return process.env.CELLR_UPLOAD_LIMIT_PER_HOUR;
+}
+
 /** What a scheduled job must show to run (Vercel sends it as "Authorization: Bearer …"). Null = no scheduled jobs. */
 export function getCronSecret(): string | null {
   return process.env.CRON_SECRET?.trim() || null;
@@ -291,7 +305,7 @@ export function getHealthEnv(): HealthEnv {
 /**
  * Who may scan a batch here, and the scan allowance per plan (CELLR_BULK_SCAN: open | premium;
  * CELLR_BULK_SCAN_INTRO_BATCHES; CELLR_SCAN_ALLOWANCE_FREE / CELLR_SCAN_ALLOWANCE_PREMIUM). Unset changes nothing:
- * batch scanning open to everyone, 40 readings an hour. The rule and its reasons: lib/scan-bulk-gate.ts.
+ * batch scanning open to everyone, 200 readings an hour. The rule and its reasons: lib/scan-bulk-gate.ts.
  */
 export function getScanGate(): ScanGate {
   return scanGateIn(process.env);

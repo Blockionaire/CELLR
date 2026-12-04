@@ -4,10 +4,11 @@ import {
   parseAdminRange,
   type RecognitionPathsSummary,
 } from "@cellr/domain";
-import { adminAi, getAdminSession } from "@/server/admin/service";
+import { adminAi, adminRateLimits, getAdminSession } from "@/server/admin/service";
 import {
   DayBars,
   Kpi,
+  Pill,
   Kpis,
   Notice,
   PageTitle,
@@ -30,7 +31,7 @@ export default async function AdminAiPage({
   const session = await getAdminSession();
   if (!session) notFound();
   const days = parseAdminRange((await searchParams).days);
-  const data = await adminAi(session, days);
+  const [data, limits] = await Promise.all([adminAi(session, days), adminRateLimits(session)]);
   const blocked = unavailable(data.range);
   const range = typeof data.range === "object" ? data.range : null;
   const s = data.summary;
@@ -300,7 +301,64 @@ export default async function AdminAiPage({
           </Section>
         </>
       )}
+      <RateLimitsSection limits={limits} />
     </>
+  );
+}
+
+/**
+ * The per-person limits (technical safety limits, the same for every plan, and the scan allowance per plan) and how
+ * much of each was used in the last hour. Shown whatever the AI figures above could read.
+ */
+function RateLimitsSection({ limits }: { limits: Awaited<ReturnType<typeof adminRateLimits>> }) {
+  const per = (s: number) => (s % 3600 === 0 ? `${s / 3600} h` : `${s} s`);
+  return (
+    <Section
+      title="Per-person limits"
+      note="Technical safety limits: they stop a script or a runaway loop, not a person using the app. Counted per person in a sliding window; a refusal is free. The AI budget above still caps the platform's spend. Use is over the last hour, for hourly limits only; 'Busiest' is the most one person used, never who."
+    >
+      {limits.usage !== "ok" && (
+        <div className="mb-3">
+          <Notice>{unavailable(limits.usage) ?? "The use of each limit could not be read."}</Notice>
+        </div>
+      )}
+      <Table
+        caption="Per-person limits and their use in the last hour"
+        head={[
+          { label: "Limit" },
+          { label: "Max", numeric: true },
+          { label: "Window" },
+          { label: "Set by" },
+          { label: "Calls", numeric: true },
+          { label: "People", numeric: true },
+          { label: "Busiest", numeric: true },
+        ]}
+        rows={limits.rows.map((r) => ({
+          key: `${r.bucket}:${r.plan ?? "all"}`,
+          testId: `limit-${r.bucket}${r.plan ? `-${r.plan}` : ""}`,
+          cells: [
+            r.plan ? `${r.bucket} (${r.plan})` : r.bucket,
+            num(r.limit),
+            per(r.windowSeconds),
+            r.source === "code" ? "default" : <code key="env">{r.source}</code>,
+            r.calls === null ? "–" : num(r.calls),
+            r.people === null ? "–" : num(r.people),
+            r.busiest === null ? (
+              "–"
+            ) : (
+              <span key="busiest">
+                {num(r.busiest)}{" "}
+                {r.busiestShare !== null && r.busiestShare >= 0.8 ? (
+                  <Pill tone="warn">{pct(r.busiestShare)}</Pill>
+                ) : (
+                  <span className="text-ink-2">{pct(r.busiestShare)}</span>
+                )}
+              </span>
+            ),
+          ],
+        }))}
+      />
+    </Section>
   );
 }
 
