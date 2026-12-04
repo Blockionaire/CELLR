@@ -174,12 +174,42 @@ the production deployment of the same commit redeployed; `verify-api-closed.sql`
 still `off`, the community closed, no runtime error. The owner's phone acceptance of C1 is pending. **Milestone 1 is
 not complete**: C2–C4, the HTTP check and phase D follow, each with its own GO.
 
+**Status 2026-12-04 (Claude, under the owner's bundled conditional GO for C2–C4):**
+
+- **C1 accepted.** The owner saw `/about/ratings` and confirmed on a phone that a wine page shows no ratings block. The
+  API check was shown in the database: `catalog_wine_ratings` reads only providers in scope `public` and needs a
+  verified link or a record origin; there was no public provider, no link and no origin, so every wine answers
+  `available: false`.
+- **C2 done and accepted.** `CELLR_FEATURES=catalog_ratings,sources_panel`, the production deployment of the same
+  commit redeployed. `verify-api-closed.sql` 23/23 before and after. The owner confirmed on a phone that "Sources &
+  reliability" opens and lists nothing external.
+- **C3 attempted, stopped by the stop rule, rolled back.** Before C3: `verify-production-catalog.sql` every row ok,
+  scope `off`, rights verified. Then the source was made `public`. The HTTP check ran in the owner's signed-in desktop
+  browser: 30 searches for known X-Wines names and their prefixes, sent one after another. Result: 0 errors, 445
+  external hits, all with their credit; p50 209 ms, **p95 477 ms**, max 1,742 ms (a cold start). Over 300 ms, so the
+  source was switched off at once (`admin_catalog_provider_disable`, about 5 minutes after C3). Nothing was deleted.
+  The sequence stopped, and C3 needs a new run of the HTTP check.
+- **Why it was slow.** The SQL was not the cause. The same 30 searches through `private.catalog_search_impl` with a
+  warm cache took at most 21 ms each. The time went to the route: sign-in, then the budget, the profile and the
+  household one after another, then the search (four database round trips in a row from `fra1`), plus the browser's
+  network and cold starts. The fix halves the database round trips before the search: the budget and the household
+  are read side by side, and the profile and its active household come in one query. It also makes the server time
+  measurable on the Vercel Hobby plan. Vercel's observability queries need Observability Plus and runtime logs are
+  kept for one hour, so the route now sends a `Server-Timing` header and one log line per search
+  (`catalog_search_timing`: status and durations only).
+- **Measuring the rerun.** The stop rule measures the route's p95 as defined below: the server's time for the whole
+  request, sign-in included, now read from `catalog_search_timing`. The browser measurement (network included, so
+  stricter) is reported next to it. The source stays `off` until the owner has merged the fix and the HTTP check is
+  run again.
+
 **HTTP response time: a post-activation measurement.** The ladder measures SQL only, and before C3 the endpoint cannot
 return X-Wines results, so the full HTTP time of `/api/v1/catalog/search` (sign-in, the app server, the network) can only
-be measured once the source is public. `route.ts` sets no `Server-Timing` header; Vercel's observability (the route's
-p95 and p99) and its runtime logs are the source. **Right after C3** (and again after C4), at the quiet moment of C3:
-on a phone and a desktop, signed in, send about ten searches for known X-Wines names, then read the route's p95 over
-those minutes in Vercel → Observability (production). Between C3 and C4 the "add a bottle" field does not use this
+be measured once the source is public. `route.ts` sends a `Server-Timing` header (`total`, `prep`, `db`) and logs one
+`catalog_search_timing` line per search (status and durations only). On the Hobby plan Vercel's observability queries
+are not available and runtime logs are kept for one hour, so the source is those log lines, read within the hour.
+**Right after C3** (and again after C4), at the quiet moment of C3: signed in on a desktop, run the 30-search browser
+script `http-check.js` in this folder (known X-Wines names and their prefixes, one after another), then read the route's
+server p95 from the `catalog_search_timing` lines of those minutes; the browser's own p95 is reported next to it. Between C3 and C4 the "add a bottle" field does not use this
 endpoint yet (`wine_search` is off), but the endpoint itself needs only a signed-in session (`authed`), not
 `wine_search`: in the same browser where you are signed in to CELLR, open
 `/api/v1/catalog/search?q=<name>&limit=20` on the production domain once per name (with several prefixes of each, as
@@ -369,18 +399,18 @@ with the community still closed; a moderator available during the first 72 hours
 
 ## Release record (filled in at the close)
 
-| Field                                                                                                                                | Value                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Dataset version, both SHA-256 checksums                                                                                              |                                                                              |
-| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                                   |                                                                              |
-| Production backup time (B1), dump checksum                                                                                           |                                                                              |
-| Migration list after B2                                                                                                              |                                                                              |
-| Rights log row (B4): date, actor, evidence line                                                                                      |                                                                              |
-| Import runs (B6): ids, counts                                                                                                        |                                                                              |
-| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a)          | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log) |
-| HTTP check after C3 / C4: route p95, time window                                                                                     |                                                                              |
-| Each C step: date, GO, phone acceptance (model, iOS, screenshots); C2–C4: the owner's bundled conditional GO of 2026-12-01 (Phase C) |                                                                              |
-| 72-hour watch: incidents, decisions                                                                                                  |                                                                              |
+| Field                                                                                                                                | Value                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Dataset version, both SHA-256 checksums                                                                                              |                                                                                                       |
+| Staging runs (ratings-verify, pool-check, perf16): ids and results                                                                   |                                                                                                       |
+| Production backup time (B1), dump checksum                                                                                           |                                                                                                       |
+| Migration list after B2                                                                                                              |                                                                                                       |
+| Rights log row (B4): date, actor, evidence line                                                                                      |                                                                                                       |
+| Import runs (B6): ids, counts                                                                                                        |                                                                                                       |
+| Acceptance (B6.5): run id, verdict, SQL p95 at 4 / 8 / 16 (run 46428367359: not valid, indicative only; PERF-LADDER.md §9a)          | 46449726353: valid, gate met, accepted 2026-11-30 (figures in the run's log)                          |
+| HTTP check after C3 / C4: route p95, time window                                                                                     | C3 2026-12-04 ~09:00 UTC: browser p95 477 ms (n=30): stop rule, source off; rerun after the route fix |
+| Each C step: date, GO, phone acceptance (model, iOS, screenshots); C2–C4: the owner's bundled conditional GO of 2026-12-01 (Phase C) | C1 accepted and C2 done and accepted 2026-12-04; C3 rolled back 2026-12-04 (above)                    |
+| 72-hour watch: incidents, decisions                                                                                                  |                                                                                                       |
 
 ## What is checked where
 

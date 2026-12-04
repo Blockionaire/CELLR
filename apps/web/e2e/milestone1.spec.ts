@@ -633,6 +633,78 @@ test.describe("milestone 1: from the search to the rating", () => {
     await other.close();
   });
 
+  test("every external record is shown with its source's credit, verbatim; the same record added twice is one wine", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const m = marker();
+    const wine = { producer: `Domaine Crédit ${m}`, name: `Cuvée Crédit ${m}` };
+    const src = await seedSource(m, [{ key: "C", ...wine, rated: true }]);
+    const errors = watchErrors(page);
+    const { householdId } = await arrive(page, "m1-credit");
+    const CREDIT = "Source: CELLR test fixture (not real data) · licence CC0-1.0";
+    const NOT_VERIFIED = "not verified by CELLR";
+    const NO_ENDORSEMENT = `${src.providerName} is not affiliated with and does not endorse CELLR.`;
+
+    // the search: under the results, the credit of the source whose record is listed
+    await page.goto("/cellar/add");
+    await combobox(page).fill(wine.name);
+    await expect(named(page, wine.name)).toHaveAttribute("data-source", "provider");
+    // (other tests' sources can be listed too, for a similar name: each is credited once, this one among them)
+    const credits = page
+      .getByTestId("wine-search-credits")
+      .locator(`[data-testid="record-credit"][data-provider-name="${src.providerName}"]`);
+    await expect(credits).toHaveCount(1);
+    await expect(credits).toContainText(CREDIT);
+    await expect(credits).toContainText(NOT_VERIFIED);
+    await expect(credits).toContainText(NO_ENDORSEMENT);
+
+    // the form the record starts: the same credit with the notice
+    await named(page, wine.name).click();
+    await expect(page.getByRole("heading", { name: "A new wine" })).toBeVisible();
+    const formCredit = page.getByTestId("record-credit");
+    await expect(formCredit).toContainText(CREDIT);
+    await expect(formCredit).toContainText(NO_ENDORSEMENT);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await addOneBottle(page, "2019");
+
+    // the same record again: the household's wine is reused, nothing is made twice, its origin is kept once
+    await page.goto("/cellar/add");
+    await combobox(page).fill(wine.name);
+    await options(page).filter({ hasText: src.providerName }).first().click();
+    await expect(page.getByRole("heading", { name: "A new wine" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await addOneBottle(page, "2018");
+    const own = await sql<{ id: string }>(
+      "select id from public.wines where owner_household_id = $1",
+      [householdId],
+    );
+    expect(own).toHaveLength(1);
+    expect(
+      await sql(
+        "select record_id from public.wine_record_origins where wine_id = $1 and unlinked_at is null",
+        [own[0]!.id],
+      ),
+    ).toEqual([{ record_id: src.recordId("C") }]);
+
+    // the record's own page: the credit, whatever its ratings
+    await page.goto(`/catalog/${src.recordId("C")}`);
+    const pageCredit = page.getByTestId("record-credit");
+    await expect(pageCredit).toContainText(CREDIT);
+    await expect(pageCredit).toContainText(NOT_VERIFIED);
+    await expect(pageCredit).toContainText(NO_ENDORSEMENT);
+
+    // Koopcheck's manual search: the record chosen, with its credit
+    await page.goto("/sommelier/purchase-check");
+    await page.getByRole("button", { name: "Search by name instead" }).click();
+    await page.getByRole("combobox").fill(wine.name);
+    await expect(page.getByTestId("wine-search-credits")).toContainText(CREDIT);
+    await options(page).filter({ hasText: src.providerName }).first().click();
+    await expect(page.getByTestId("pc-chosen")).toHaveAttribute("data-source", "provider");
+    await expect(page.getByTestId("pc-confirm").getByTestId("record-credit")).toContainText(CREDIT);
+    expect(errors).toEqual([]);
+  });
+
   test("ratings that come slowly or not at all: the form works meanwhile, then the real numbers, or none", async ({
     page,
   }) => {

@@ -2560,6 +2560,8 @@
     "checkedNoPages": "CELLR heeft deze wijn nagekeken. Bij deze wijn zijn geen pagina's vastgelegd.",
     "alsoListed": "Ook opgenomen in {provider}",
     "creditMore": "Licentie en details",
+    "recordCredit": "Bron: {provider} · licentie {license}{modified, select, yes { · bewerkt door CELLR} other {}} · niet geverifieerd door CELLR",
+    "recordLicense": "Licentie: {license}",
     "license": "Licentie",
     "record": "Record bij de bron",
     "dataset": "versie {version}",

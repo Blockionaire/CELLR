@@ -252,6 +252,14 @@ test.describe("scan → an external record → a wine of your own, with where it
     await expect(page.getByTestId("record-suggestions")).toHaveCount(0);
     await expect(page.getByTestId("new-wine-notice")).toContainText(ext.providerName);
     await expect(page.getByTestId("new-wine-notice")).toContainText("has not verified");
+    // the source's own credit stays with the form the record started (ACTIVATION.md B4: wherever a record is shown)
+    await expect(page.getByTestId("record-credit")).toHaveAttribute(
+      "data-provider-name",
+      ext.providerName,
+    );
+    await expect(page.getByTestId("record-credit-line")).toContainText(
+      "Source: CELLR test fixture (not real data) · licence CC0-1.0",
+    );
     await expect(page.getByLabel("Producer")).toHaveValue(ext.producer);
     await expect(page.getByLabel("Wine name")).toHaveValue(ext.name);
     await expect(page.getByLabel("Region")).toHaveValue("Rioja");

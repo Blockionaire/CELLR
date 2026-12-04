@@ -122,6 +122,8 @@ interface NewWineFormProps {
   producers: string[];
   /** Where the starting details came from, when not from the person or their own label (an external source). */
   notice?: string | undefined;
+  /** With `notice`: the external source's credit, shown with it. */
+  credit?: ReactNode | undefined;
   onCreated: (wine: WineSummary) => void;
 }
 
@@ -131,6 +133,7 @@ export function NewWineForm({
   draft,
   producers,
   notice,
+  credit,
   onCreated,
 }: NewWineFormProps) {
   const t = useTranslations("addBottle");
@@ -154,13 +157,12 @@ export function NewWineForm({
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-6">
       {notice && (
-        <p
-          role="status"
-          data-testid="new-wine-notice"
-          className="rounded-card bg-accent/10 px-4 py-3 text-small text-ink ring-1 ring-accent-fg/30"
-        >
-          {notice}
-        </p>
+        <div className="flex flex-col gap-2 rounded-card bg-accent/10 px-4 py-3 ring-1 ring-accent-fg/30">
+          <p role="status" data-testid="new-wine-notice" className="text-small text-ink">
+            {notice}
+          </p>
+          {credit}
+        </div>
       )}
       <WineFields value={value} onChange={setValue} producers={producers} autoFocus />
 
