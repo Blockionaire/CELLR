@@ -2,7 +2,8 @@
 
 C5 stays **NO-GO** until this checklist passes (`REAL_LABEL_VALIDATION_PENDING`, `wine-intelligence-mega/RELEASE_CHECKLIST.md`
 C4). Nothing here is automated: the repository holds no real label photos, and synthetic labels only time the pipeline. The
-release record and the ACTIVATION.md status lines are kept by their owner; this file says what to run and what passes.
+release record and the ACTIVATION.md status lines are kept by their owner; this file says what to run and what passes. All
+remaining owner acceptances (search and ratings, scanner, community) are listed together in `OWNER-ACCEPTANCE.md`.
 
 Two names, both **off** by default. Note: `all` does turn on `scan_resolver` (so C5 is not "off" in an environment that
 uses `all`); `scan_record_text` is named only and never turned on by `all`.
