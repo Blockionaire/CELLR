@@ -806,6 +806,7 @@
     { "from": "features/scan/", "to": "features/account/" },
     { "from": "features/scan/", "to": "features/cellar/" },
     { "from": "features/scan/", "to": "features/insights/" },
+    { "from": "features/scan/", "to": "features/wine-search/" },
     { "from": "features/scan/", "to": "features/wishlist/" },
     { "from": "features/scan/", "to": "lib/analytics.ts" },
     { "from": "features/scan/", "to": "lib/api.ts" },
