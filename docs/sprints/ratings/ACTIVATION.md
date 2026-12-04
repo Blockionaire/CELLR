@@ -208,7 +208,7 @@ be measured once the source is public. `route.ts` sends a `Server-Timing` header
 `catalog_search_timing` line per search (status and durations only). On the Hobby plan Vercel's observability queries
 are not available and runtime logs are kept for one hour, so the source is those log lines, read within the hour.
 **Right after C3** (and again after C4), at the quiet moment of C3: signed in on a desktop, run the 30-search browser
-script of the release record (known X-Wines names and their prefixes, one after another), then read the route's
+script `http-check.js` in this folder (known X-Wines names and their prefixes, one after another), then read the route's
 server p95 from the `catalog_search_timing` lines of those minutes; the browser's own p95 is reported next to it. Between C3 and C4 the "add a bottle" field does not use this
 endpoint yet (`wine_search` is off), but the endpoint itself needs only a signed-in session (`authed`), not
 `wine_search`: in the same browser where you are signed in to CELLR, open
