@@ -1224,6 +1224,15 @@ const components = [
       "community_reviews",
       "community_settings_log",
     ],
+    risks: [
+      {
+        id: "R-COM-1",
+        severity: "medium",
+        title: "The hardening holds in the database only once migration 0062 is applied",
+        detail:
+          "The app checks the text rule itself, but the account age, the daily publish cap, the table check and the wine's name in the moderation queue live in 20261212000062. The app works without it (the community stays closed by 20261202000054); whether a deployment's database holds it is not visible from the repository. It must be applied before the community opens (docs/sprints/ratings/ACTIVATION.md A2, C7).",
+      },
+    ],
   },
   {
     id: "data-social",
