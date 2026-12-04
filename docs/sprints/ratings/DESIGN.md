@@ -156,7 +156,18 @@ stars = score / 2):
   existing user; it only keeps out a row with neither value. The hosted Auth settings are not visible from the
   repository.
 - **Daily cap:** at most 40 publications a day next to 20 an hour; reports stay at 20 a day.
+- **The moderation queue names the wine** (producer and name of the review's canonical wine or provider record), so
+  a moderator can judge a "wrong wine" report. Before this migration `/admin/reviews` showed "(wine unknown)".
 - The gate of 20261202000054 is untouched: the community stays closed until its owner opens it.
+- **Order (the app first, the migration later):** merging deploys the app to production at once; the migration is
+  applied separately by the owner (`docs/MIGRATIONS.md` §2). The app of this change works against a database
+  without it: the community is closed there (the gate refuses every publish and report), the app calls no new
+  database function, `too_new` is simply never answered, the stricter text rule runs in the app as well, the weights
+  are app configuration, and the queue's wine name is optional (absent: "(wine unknown)", as before).
+  `verify-api-closed.sql` is all ok with and without it. The migration must be applied **before C7**
+  (`ACTIVATION.md` A2): until then the database itself does not enforce the account age, the daily cap or the
+  stricter text rule. Applying it before the app is deployed is also safe: an older app reads the unknown `too_new`
+  answer as "not found".
 
 ## 4. The weighted CELLR score (PR 2)
 
