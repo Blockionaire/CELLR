@@ -102,6 +102,10 @@ contradiction to §1b; those documents stay with the owner, outside this public 
 §1b is final and is the one B4 quotes. No separate legal confirmation is recorded here (advised above, not required for
 B4).
 
+**Staging (2026-12-04, owner's GO):** the same rights mirrored one-to-one to the staging project, for the owner test
+session: the same dataset (X-Wines 1.0 2023-01, 100,646 records, identical external ids), used inside CELLR only, so
+§1b covers it. Logged there by `admin_catalog_provider_rights`; `search_scope` `public` on staging only.
+
 **What changes in the database, and when:** nothing from this register. The owner sets the provider's rights
 (`verified`, `commercial_use`, `may_display_ratings`) with the logged `admin_catalog_provider_rights` step,
 quoting the evidence line above, in `docs/sprints/ratings/ACTIVATION.md` B4 (the payload is written out there).
