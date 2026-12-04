@@ -8,7 +8,7 @@
     { "name": "beta_feedback", "references": [] },
     { "name": "bottle_art_orphans", "references": [] },
     { "name": "bottle_extras", "references": ["bottles", "households"] },
-    { "name": "bottle_images", "references": ["households", "wines"] },
+    { "name": "bottle_images", "references": ["catalog_external_records", "households", "wines"] },
     { "name": "bottle_photo_images", "references": ["bottle_photo_submissions"] },
     {
       "name": "bottle_photo_submissions",
@@ -198,6 +198,7 @@
     "delete_community_review",
     "dismiss_bottle_photo_invite",
     "find_person",
+    "find_records_by_label_text",
     "find_wines_by_label_text",
     "friend_access",
     "friend_cellar",
@@ -254,7 +255,7 @@
     "wine_source_notices",
     "withdraw_bottle_photos"
   ],
-  "migrations": { "count": 55, "latest": "20261211000061_bottle_photo_roles.sql" },
+  "migrations": { "count": 57, "latest": "20261213000063_scan_record_text.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -427,6 +428,7 @@
     "catalog_ratings",
     "community_reviews",
     "purchase_intel",
+    "scan_record_text",
     "scan_resolver",
     "sommelier_buying",
     "sommelier_engine",
@@ -467,7 +469,9 @@
     "CELLR_ADMIN_USER_IDS",
     "CELLR_BULK_SCAN",
     "CELLR_BULK_SCAN_INTRO_BATCHES",
+    "CELLR_COMMUNITY_WEIGHT",
     "CELLR_DEMO_ORIGINS",
+    "CELLR_EXTERNAL_WEIGHT_CAP",
     "CELLR_FEATURES",
     "CELLR_HEALTH_GITHUB_REPO",
     "CELLR_HEALTH_GITHUB_TOKEN",

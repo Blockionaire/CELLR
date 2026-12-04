@@ -410,7 +410,12 @@ const components = [
       "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
     outputs: ["Candidates with confidence", "Scan reads for learning"],
-    sources: [W + "server/scans/", W + "server/ai/prompts/label-extraction.ts"],
+    sources: [
+      W + "server/scans/",
+      W + "server/ai/prompts/label-extraction.ts",
+      D + "record-text.ts",
+      M + "20261213000063_scan_record_text.sql",
+    ],
     routes: ["/api/v1/scans"],
     gates: [
       {
@@ -3297,7 +3302,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.19.1",
+  version: "1.20.0",
   reviewedOn: "2026-12-04",
   repository: "Blockionaire/CELLR",
   components,
