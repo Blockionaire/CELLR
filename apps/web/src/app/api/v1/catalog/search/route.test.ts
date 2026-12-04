@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CatalogSearchQuery, CatalogSearchResponse } from "@cellr/domain";
+import { DomainError, type CatalogSearchQuery, type CatalogSearchResponse } from "@cellr/domain";
 
-vi.mock("@/server/context", () => ({
-  requireContext: vi.fn(async () => ({ userId: "me", email: "a@b.co", db: {}, via: "cookie" })),
+const requireContext = vi.fn(async () => ({
+  userId: "me",
+  email: "a@b.co",
+  db: {},
+  via: "cookie",
 }));
+vi.mock("@/server/context", () => ({ requireContext }));
 const search =
   vi.fn<
     (
@@ -84,15 +88,21 @@ describe("GET /api/v1/catalog/search", () => {
   });
 
   it("times a refused request too (signed out, rate-limited, failing), without stage timings it did not reach", async () => {
+    requireContext.mockRejectedValueOnce(new DomainError("UNAUTHENTICATED"));
+    search.mockRejectedValueOnce(new DomainError("RATE_LIMITED"));
     search.mockRejectedValueOnce(new Error("boom"));
-    const res = await get();
-    expect(res.status).toBe(500);
-    expect(res.headers.get("Server-Timing")).toMatch(/^total;dur=\d+\.\d$/);
-    expect(logInfo.mock.calls[0]![1]).toMatchObject({
-      status: 500,
-      prep_ms: undefined,
-      db_ms: undefined,
-    });
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const res = await get();
+      statuses.push(res.status);
+      expect(res.headers.get("Server-Timing")).toMatch(/^total;dur=\d+\.\d$/);
+      expect(logInfo.mock.calls[i]![1]).toMatchObject({
+        status: res.status,
+        prep_ms: undefined,
+        db_ms: undefined,
+      });
+    }
+    expect(statuses).toEqual([401, 429, 500]);
   });
 
   it("a failure while the caller is still there is still an error, and is logged", async () => {

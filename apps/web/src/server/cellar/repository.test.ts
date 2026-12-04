@@ -401,3 +401,86 @@ describe("adding bottles once per key: what the database answered", () => {
     ).rejects.toMatchObject({ code: "INTERNAL" });
   });
 });
+
+describe("the active household: the profile and its household in one round trip", () => {
+  type Answer = { data: unknown; error: null | { code: string; message: string } };
+  function fakeDb(answers: Record<string, Answer>) {
+    const asked: { table: string; select: string }[] = [];
+    const db = {
+      from: (table: string) => {
+        const query = {
+          select: (select: string) => {
+            asked.push({ table, select });
+            return query;
+          },
+          eq: () => query,
+          order: () => query,
+          limit: () => query,
+          maybeSingle: async () => answers[table] ?? { data: null, error: null },
+        };
+        return query;
+      },
+    };
+    return { db, asked };
+  }
+  async function repoFor(db: unknown) {
+    const { createCellarRepository } = await import("./repository");
+    return createCellarRepository(db as Parameters<typeof createCellarRepository>[0]);
+  }
+
+  it("takes the household embedded in the profile, without a second query", async () => {
+    const { db, asked } = fakeDb({
+      profiles: {
+        data: { active_household_id: "h1", active: { id: "h1", currency: "EUR" } },
+        error: null,
+      },
+      households: { data: { id: "other", currency: "USD" }, error: null },
+    });
+    expect(await (await repoFor(db)).getActiveHousehold("u1")).toEqual({
+      id: "h1",
+      currency: "EUR",
+    });
+    expect(asked).toEqual([
+      {
+        table: "profiles",
+        select:
+          "active_household_id, active:households!profiles_active_household_id_fkey(id, currency)",
+      },
+    ]);
+  });
+
+  it("a pointer RLS hides (no longer a member) embeds nothing: the first household it can see", async () => {
+    const { db, asked } = fakeDb({
+      profiles: { data: { active_household_id: "gone", active: null }, error: null },
+      households: { data: { id: "h2", currency: "GBP" }, error: null },
+    });
+    expect(await (await repoFor(db)).getActiveHousehold("u1")).toEqual({
+      id: "h2",
+      currency: "GBP",
+    });
+    expect(asked.map((a) => a.table)).toEqual(["profiles", "households"]);
+  });
+
+  it("no profile row: the first household it can see, or none", async () => {
+    const first = fakeDb({
+      profiles: { data: null, error: null },
+      households: { data: { id: "h3", currency: "EUR" }, error: null },
+    });
+    expect(await (await repoFor(first.db)).getActiveHousehold("u1")).toEqual({
+      id: "h3",
+      currency: "EUR",
+    });
+    const none = fakeDb({
+      profiles: { data: null, error: null },
+      households: { data: null, error: null },
+    });
+    expect(await (await repoFor(none.db)).getActiveHousehold("u1")).toBeNull();
+  });
+
+  it("a database error is an error, never a guessed household", async () => {
+    const { db } = fakeDb({
+      profiles: { data: null, error: { code: "PGRST200", message: "no relationship" } },
+    });
+    await expect((await repoFor(db)).getActiveHousehold("u1")).rejects.toBeTruthy();
+  });
+});

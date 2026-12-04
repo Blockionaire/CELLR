@@ -22,7 +22,11 @@ export function logWarn(event: string, fields: Fields = {}): void {
   console.warn(JSON.stringify({ level: "warn", event, ...fields }));
 }
 
-/** For a few deliberate, low-volume lines an owner watches (e.g. one per Sommelier answer while a V1+ part is on). */
+/**
+ * For deliberate lines an owner watches: e.g. one per Sommelier answer while a V1+ part is on, and one per catalogue
+ * search (`catalog_search_timing`: status and durations only, the HTTP check and Phase D of ACTIVATION.md; bounded by
+ * the search budget of 600 an hour per person).
+ */
 export function logInfo(event: string, fields: Fields = {}): void {
   console.info(JSON.stringify({ level: "info", event, ...fields }));
 }
