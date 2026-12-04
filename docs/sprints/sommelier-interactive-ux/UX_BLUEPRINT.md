@@ -190,16 +190,23 @@ sets `aria-live="off"`, and one debounced status per answer announces only the v
 - **Layout:** the verdict above the controls. Per value one compact native range slider with −/+ buttons and an
   editable number: people 1–500 (the slider's range grows with a typed value), glasses per person 0.5–12 in steps
   of 0.5.
-- **Verdict words:** "Te weinig: 1 fles", "Precies genoeg", "Genoeg, 2 over". When the reserved size is unknown and
-  the maximum would suffice: the cautious "Mogelijk 1 fles te weinig" (`stockOutcome`), and the answer's own line
-  above it then reads "Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen tegenover 3 nodig."
+- **Verdict words:** the planner follows PR #181's wording, the stock answer's own text lines, so one verdict reads
+  the same on the screen: "1 fles te weinig", "Precies genoeg", "Ruim genoeg: 2 over" (the lines: "1 fles te weinig:
+  …", "Precies genoeg: …", "Ruim genoeg: … (2 over)"). When the reserved size is unknown and the maximum would
+  suffice: the cautious "Mogelijk 1 fles te weinig" (`stockOutcome`), and the answer's own line above it then reads
+  "Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen tegenover 3 nodig."
 - **Nothing lost:** the card's advice sentence ("Kan nu open, wordt nog beter") stays in the drawing; a wine with a
   phase but no years shows that sentence and no "no window known"; a serving question about a wine with too little
   known still gets the existing "Te weinig bekend…" sentence.
-- **Formats:** the 75 cl line is shown only when formats differ.
-- **Changed values:** "Aangepast · je vraag: N personen" with "Herstel", which restores the answer's own numbers.
-- **States:** no wine in context → the existing question back, no planner; stock 0 → "Geen flessen vrij" with the
-  need still shown.
+- **Formats:** beside the need, what is free in the need's own unit ("6 flessen vrij om te openen"; with other sizes
+  "Omgerekend 4 × 75 cl vrij om te openen", or the range and the cautious number when a reserved size is unknown);
+  the bottles themselves on a second line, only when formats differ. Numbers are written in the reader's locale.
+- **Changed values:** "Aangepast · je vraag: N personen" with "Herstel", which restores the answer's own numbers; shown
+  only while the people or the glasses counted with differ from the answer's. A people slider grown by a larger
+  number keeps that reach until "Herstel". A typed number that is out of range, not whole (people) or off the step is
+  refused: the last number stays, and a message says so, describes the field (`aria-invalid`) and is announced once.
+- **States:** no wine in context → the existing question back, no planner; stock 0 → the verdict in the same words
+  ("3 flessen te weinig"), the need, and "Geen flessen vrij" beside it.
 - **Accepts:** zero requests while interacting (asserted in e2e by counting requests and fake-model calls); results
   equal `stockVerdict` for the same inputs.
 

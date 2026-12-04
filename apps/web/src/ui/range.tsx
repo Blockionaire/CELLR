@@ -25,8 +25,11 @@ export interface RangeProps {
   increaseLabel: string;
   /** How a value is said to assistive technology ("6 people"); the plain number when left out. */
   valueText?: ((value: number) => string) | undefined;
-  /** The locale the number is written and read in (a Dutch "1,5"). */
+  /** The locale the number is written and read in (a Dutch "1,5"; "1.000" is a thousand). */
   locale?: string | undefined;
+  /** The number field is described by this element (a message about what was typed), and invalid while it is. */
+  describedBy?: string | undefined;
+  invalid?: boolean | undefined;
   disabled?: boolean | undefined;
   className?: string | undefined;
 }
@@ -41,13 +44,23 @@ export function snapToStep(value: number, min: number, max: number, step = 1): n
 }
 const decimalsOf = (n: number) => (String(n).split(".")[1] ?? "").length;
 
-/** A typed number, with a comma or a point for the decimals; null when it is not a number. */
-export function parseNumber(text: string): number | null {
-  const tidy = text.trim().replace(/\s/g, "").replace(",", ".");
+/**
+ * A typed number, with a comma or a point for the decimals; null when it is not a number. With a `locale`, a number
+ * written with that locale's thousands separator is read as thousands ("1.000" in Dutch, "1,000" in English is a
+ * thousand, never one).
+ */
+export function parseNumber(text: string, locale?: string): number | null {
+  let tidy = text.trim().replace(/\s/g, "");
+  const group = locale ? groupSeparator(locale) : null;
+  if (group && /^\d{1,3}(?:[.,]\d{3})+$/.test(tidy) && !tidy.replaceAll(group, "").match(/[.,]/))
+    tidy = tidy.replaceAll(group, "");
+  tidy = tidy.replace(",", ".");
   if (!/^\d+(?:\.\d*)?$|^\.\d+$/.test(tidy)) return null;
   const value = Number(tidy);
   return Number.isFinite(value) ? value : null;
 }
+const groupSeparator = (locale: string) =>
+  new Intl.NumberFormat(locale).formatToParts(1000).find((p) => p.type === "group")?.value ?? null;
 
 /** How far the slider reaches: its own top, or as far as the value that was typed. */
 export const sliderMaxFor = (value: number, max: number, inputMax = max) =>
@@ -74,6 +87,8 @@ export function Range({
   increaseLabel,
   valueText,
   locale,
+  describedBy,
+  invalid = false,
   disabled = false,
   className,
 }: RangeProps) {
@@ -89,7 +104,7 @@ export function Range({
   // What is being typed, until it is a number: the field never fights the keyboard.
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
-    const typed = draft === null ? null : parseNumber(draft);
+    const typed = draft === null ? null : parseNumber(draft, locale);
     if (typed !== null) set(typed);
     setDraft(null);
   };
@@ -140,6 +155,8 @@ export function Range({
           type="text"
           inputMode={decimalsOf(step) > 0 ? "decimal" : "numeric"}
           aria-label={inputLabel ?? `${label} (${written(min)}–${written(top)})`}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
           value={draft ?? written(value)}
           disabled={disabled}
           onChange={(e) => setDraft(e.target.value)}

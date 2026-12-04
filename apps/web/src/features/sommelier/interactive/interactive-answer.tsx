@@ -3,8 +3,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
+  pourNeedFor,
   readInteractive,
   type InteractiveAnswer,
+  type PourNeed,
   type SommelierAnswer,
   type SommelierBottle,
 } from "@cellr/domain";
@@ -33,8 +35,11 @@ export interface InteractiveTurn {
   newest: boolean;
   /** Brought back from the kept conversation, or no longer the latest: it says when its numbers were counted. */
   older: boolean;
-  /** Asks a follow-up as an ordinary question (the same as typing it). */
-  onAsk: (question: string) => void;
+  /**
+   * Asks a follow-up as an ordinary question (the same as typing it). Left out while a question is on its way or the
+   * conversation is being read: the screen would not send it then, so nothing offers to.
+   */
+  onAsk?: ((question: string) => void) | undefined;
 }
 
 /** A part is read once per answer object, however often the conversation is drawn again (every keystroke). */
@@ -99,9 +104,8 @@ export function InteractiveCard({
   // A stock answer is about this wine: its planner is part of the answer, with the need the question stated.
   const stock = answer.stock?.wine?.vintageId === bottle.vintageId ? answer.stock : null;
   // Open at first only on the newest turn whose question stated a number of people.
-  const [plannerOpen, setPlannerOpen] = useState(
-    stock !== null && stock.need !== null && turn.newest,
-  );
+  const [startedOpen] = useState(stock !== null && stock.need !== null && turn.newest);
+  const [plannerOpen, setPlannerOpen] = useState(startedOpen);
   const [said, announce] = useAnnouncer();
   const t = useTranslations("sommelier");
   if (!wine) return legacy;
@@ -143,29 +147,60 @@ export function InteractiveCard({
       defaultOpen={stock !== null && turn.newest}
     >
       {emphasis === "serving" ? [serving, adviceLine, window] : [adviceLine, window, serving]}
+      {/* The actions come before the planner they open: what opens follows its button. */}
+      <AnswerActions
+        bottle={bottle}
+        // Open already as the stock answer itself: nothing to open. Any other card (an older or a bare stock answer
+        // too) opens and closes its planner here.
+        onEnough={startedOpen ? undefined : () => setPlannerOpen((open) => !open)}
+        enoughControls={plannerId}
+        enoughOpen={plannerOpen}
+        // "Why this wine?" is a question about the model's own choice, asked from the newest answer only.
+        onAsk={answer.source === "ai" && !stock && turn.newest ? turn.onAsk : undefined}
+      />
       <QuantityPlanner
         id={plannerId}
         stock={wine.stock}
-        asked={stock?.need ?? null}
+        {...plannerAskedFor(answer, bottle.vintageId)}
         wineName={name}
         open={plannerOpen}
-        onOpenChange={setPlannerOpen}
         announce={announce}
-      />
-      <AnswerActions
-        bottle={bottle}
-        // Part of a stock answer already: nothing to open.
-        onEnough={stock ? undefined : () => setPlannerOpen(true)}
-        enoughControls={plannerId}
-        enoughOpen={plannerOpen}
-        // "Why this wine?" is a question about the model's own choice.
-        onAsk={answer.source === "ai" && !stock ? turn.onAsk : undefined}
       />
       <p role="status" className="sr-only" data-testid="interactive-status">
         {said}
       </p>
     </MiniWineCard>
   );
+}
+
+/**
+ * Where a card's planner starts, from what the question said about people:
+ *  - a stock answer about this wine: the need it counted with;
+ *  - a bottles count for the people named (part `quantities`, the cards as alternatives): the same people and
+ *    gathering by the rule of thumb, but only when that comes to the very bottles the count shows for this wine (the
+ *    planner never contradicts a number on the same screen);
+ *  - otherwise no start. `named` says whether the question did name people (a number out of range, a menu's count,
+ *    a count the planner would differ from), so the planner never claims that no number was named.
+ */
+export function plannerAskedFor(
+  answer: SommelierAnswer,
+  vintageId: string,
+): { asked: PourNeed | null; named: boolean } {
+  const stock = answer.stock?.wine?.vintageId === vintageId ? answer.stock : null;
+  if (stock?.need) return { asked: stock.need, named: true };
+  if (stock && stock.peopleOutOfRange !== undefined) return { asked: null, named: true };
+  const quantity = answer.quantity;
+  if (!quantity) return { asked: null, named: false };
+  const line = quantity.wines.find((w) => w.vintageId === vintageId);
+  if (quantity.mode === "alternatives" && line) {
+    const need = pourNeedFor({
+      guests: quantity.guests,
+      glassesEach: null,
+      gathering: quantity.gathering,
+    });
+    if (need.bottles === line.needed) return { asked: need, named: true };
+  }
+  return { asked: null, named: true };
 }
 
 /** "3 dec, 13:15" in the reader's own time; null for a time that is not one. */

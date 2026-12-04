@@ -24,7 +24,7 @@ const { countedWhen, interactivePart } = await import("./interactive-answer");
 const { whyQuestion, AnswerActions } = await import("./answer-actions");
 const { positionWords, windowWords, DrinkTimeline } = await import("./drink-timeline");
 const { stockLine } = await import("./mini-wine-card");
-const { freeWords, needWords, plannerValues, QuantityPlanner, verdictWords } =
+const { formatsWords, freeWords, needWords, plannerValues, QuantityPlanner, verdictWords } =
   await import("./quantity-planner");
 const { servingBasis, servingCells, ServingCard } = await import("./serving-card");
 
@@ -197,6 +197,13 @@ describe("which drawing an answer gets", () => {
     expect(interactivePart(withPart)).toBe(interactivePart(withPart));
   });
 
+  it("a kept (or older) interactive answer does not play its entrance again; a new one does (S2-33)", () => {
+    expect(render(<Answer answer={withPart} interactive={TURN} />)).toContain('class="reveal');
+    const kept = render(<Answer answer={withPart} interactive={{ ...TURN, older: true }} />);
+    expect(kept).not.toContain("reveal");
+    expect(kept).toContain("Open de Tignanello, of de Barolo.");
+  });
+
   it("a card the part does not cover is drawn as before, beside the ones it does", () => {
     const one: SommelierAnswer = { ...ADVICE, interactive: partOf([TIGNANELLO], false) };
     const html = render(<Answer answer={one} interactive={TURN} />);
@@ -217,8 +224,8 @@ describe("the plain drawing of an answer with cards", () => {
   it("keeps today's card for each wine: its name, the way to its page and 'take this bottle'", () => {
     expect(html.match(/data-testid="interactive-wine"/g)).toHaveLength(2);
     for (const item of [TIGNANELLO, BAROLO]) {
-      expect(html).toContain(`href="/cellar/${item.vintageId}?pick=1"`);
       expect(html).toContain(`href="/cellar/${item.vintageId}"`);
+      expect(html).toContain(`href="/cellar/${item.vintageId}?pick=1"`);
     }
     expect(said).toContain("Open de Tignanello, of de Barolo.");
     expect(said).toContain("Pak deze fles");
@@ -253,7 +260,7 @@ describe("the plain drawing of an answer with cards", () => {
     expect(html.match(/data-testid="interactive-serving"/g)).toHaveLength(2);
     expect(said).toContain("Temperatuur ongeveer 16–18 °C");
     expect(said).toContain("Koelen ongeveer 20 min in de koelkast vanaf kamertemperatuur");
-    expect(said).toContain("Decanteren decanteer ongeveer 60 min");
+    expect(said).toContain("Decanteren ongeveer 60 min");
     expect(said).toContain("Glas groot rodewijnglas");
     expect(said).toContain("vuistregel");
   });
@@ -262,11 +269,33 @@ describe("the plain drawing of an answer with cards", () => {
     expect(html).not.toContain('data-testid="annotation"');
   });
 
-  it("no planner is open, and no action is drawn yet", () => {
+  it("no planner is open; each card offers both actions, before the planner they open", () => {
     for (const planner of html.match(/<section[^>]*data-testid="interactive-planner"[^>]*>/g)!)
       expect(planner).toContain(' hidden=""');
-    expect(html).not.toContain("Heb ik genoeg?");
-    expect(html).not.toContain("Waarom deze wijn?");
+    expect(html.match(/data-testid="interactive-enough"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="interactive-why"/g)).toHaveLength(2);
+    for (const card of html.split('data-testid="interactive-wine"').slice(1)) {
+      const enough = /<button[^>]*data-testid="interactive-enough"[^>]*>/.exec(card)![0];
+      const planner = /<section id="([^"]+)"[^>]*data-testid="interactive-planner"/.exec(card)!;
+      expect(enough).toContain(`aria-controls="${planner[1]}"`);
+      expect(enough).toContain('aria-expanded="false"');
+      expect(card.indexOf("interactive-actions")).toBeLessThan(planner.index);
+    }
+  });
+
+  it("'why this wine?' only on the newest answer, only on the model's, and not while a question is on its way", () => {
+    const why = (node: ReactElement) => render(node).match(/data-testid="interactive-why"/g);
+    expect(
+      why(<Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />),
+    ).toBeNull();
+    expect(why(<Answer answer={answer} interactive={{ ...TURN, onAsk: undefined }} />)).toBeNull();
+    expect(why(<Answer answer={{ ...answer, source: "basic" }} interactive={TURN} />)).toBeNull();
+    // "Do I have enough?" is local: it stays on older answers too.
+    expect(
+      render(
+        <Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />,
+      ).match(/data-testid="interactive-enough"/g),
+    ).toHaveLength(2);
   });
 
   it("interactive containers are not live regions of their own; one status per card", () => {
@@ -371,6 +400,9 @@ describe("nothing today's card says is lost", () => {
     const line = "Te weinig bekend over deze wijn om te zeggen hoe je hem serveert";
     const asked = draw([TIGNANELLO], none, "serving");
     expect(text(asked)).toContain(line);
+    // One serving node per card: the sentence, said once, and no other line about serving beside it.
+    expect(text(asked).split(line)).toHaveLength(2);
+    expect(asked).not.toContain("serveerkaart");
     expect(asked).not.toContain('data-testid="interactive-serving"');
     // Exactly when today's card says it: not for another question, and not without the app's facts (`annotate`).
     expect(text(draw([TIGNANELLO], none))).not.toContain(line);
@@ -408,13 +440,16 @@ describe("the plain drawing of a stock answer", () => {
     const said = text(planner);
     // 2 to 3 free (the reserved bottle's size is not recorded), 3 needed: possibly short, said as such.
     expect(said).toContain("Mogelijk 1 fles te weinig");
+    expect(said).toContain("3 flessen van 75 cl nodig (6 glazen per fles)");
+    // Beside the need, in its unit: the range free to open, and the cautious number counted with.
     expect(said).toContain(
-      "Voor 6 personen, ongeveer 3 per persoon (vuistregel): 3 flessen van 75 cl nodig",
+      "Omgerekend 2 tot 3 × 75 cl vrij om te openen; ik reken voorzichtig met 2",
     );
-    expect(said).toContain(
-      "2 flessen vrij om te openen · omgerekend 2 tot 3 × 75 cl (formaat van de gereserveerde fles onbekend)",
-    );
-    expect(said.indexOf("Mogelijk")).toBeLessThan(said.indexOf("Voor 6 personen"));
+    expect(said).toContain("2 vrij om te openen. 1 gereserveerd, formaat onbekend.");
+    // One verdict, one wording: the answer's own line says it the same way.
+    expect(text(html)).toContain("Mogelijk 1 fles te weinig: 2 tot 3 vrij om te openen");
+    expect(said.indexOf("Mogelijk")).toBeLessThan(said.indexOf("Personen"));
+    expect(said.indexOf("Personen")).toBeLessThan(said.indexOf("3 flessen van 75 cl nodig"));
     // The answer's own counted lines are still the answer.
     expect(text(html)).toContain("Antinori Tignanello 2018: 3 flessen in je kelder");
   });
@@ -457,16 +492,16 @@ describe("the quantity planner's words are the domain's numbers", () => {
 
   it("short, exactly enough, more than enough; possibly short only when it may still do", () => {
     const six = stockOf(wine(3, { count: 6, reserved: { count: 2, title: "x", on: null } }));
-    expect(verdictWords(six, need(6), t.nl)).toBe("Genoeg, 1 over");
+    expect(verdictWords(six, need(6), t.nl)).toBe("Ruim genoeg: 1 over");
     expect(verdictWords(six, need(8), t.nl)).toBe("Precies genoeg");
-    expect(verdictWords(six, need(10), t.nl)).toBe("Te weinig: 1 fles");
-    expect(verdictWords(six, need(14), t.nl)).toBe("Te weinig: 3 flessen");
+    expect(verdictWords(six, need(10), t.nl)).toBe("1 fles te weinig");
+    expect(verdictWords(six, need(14), t.nl)).toBe("3 flessen te weinig");
     const unknown = stockOf(TIGNANELLO);
     expect(verdictWords(unknown, need(6), t.nl)).toBe("Mogelijk 1 fles te weinig");
-    expect(verdictWords(unknown, need(8), t.nl)).toBe("Te weinig: 2 flessen");
+    expect(verdictWords(unknown, need(8), t.nl)).toBe("2 flessen te weinig");
     expect(verdictWords(unknown, need(4), t.nl)).toBe("Precies genoeg");
-    expect(verdictWords(six, need(6), t.en)).toBe("Enough, 1 to spare");
-    expect(verdictWords(six, need(10), t.en)).toBe("Not enough: 1 bottle short");
+    expect(verdictWords(six, need(6), t.en)).toBe("More than enough: 1 to spare");
+    expect(verdictWords(six, need(10), t.en)).toBe("1 bottle short");
     expect(verdictWords(unknown, need(6), t.en)).toBe("Possibly 1 bottle short");
     expect(verdictWords(six, need(8), t.en)).toBe("Exactly enough");
   });
@@ -474,25 +509,22 @@ describe("the quantity planner's words are the domain's numbers", () => {
   it("the 75 cl line only when the sizes differ; none free is said", () => {
     expect(freeWords(stockOf(wine(3, { count: 6 })), t.nl)).toBe("6 flessen vrij om te openen");
     expect(freeWords(stockOf(wine(4, { count: 1 })), t.nl)).toBe("1 fles vrij om te openen");
-    expect(freeWords(stockOf(wine(5, { count: 3, formats: [{ ml: 375, count: 3 }] })), t.nl)).toBe(
-      "3 flessen vrij om te openen · omgerekend 1.5 × 75 cl",
+    const halves = stockOf(wine(5, { count: 3, formats: [{ ml: 375, count: 3 }] }));
+    expect(freeWords(halves, t.nl)).toBe("Omgerekend 1,5 × 75 cl vrij om te openen");
+    expect(formatsWords(halves, t.nl)).toBe(
+      "3 flessen: 3 halve flessen (37,5 cl); 3 vrij om te openen.",
     );
+    expect(formatsWords(stockOf(wine(3, { count: 6 })), t.nl)).toBeNull();
     expect(freeWords(stockOf(wine(6, { count: 0 })), t.nl)).toBe("Geen flessen vrij");
     expect(
       freeWords(stockOf(wine(7, { count: 2, reserved: { count: 2, title: "x", on: null } })), t.en),
     ).toBe("No bottles free");
   });
 
-  it("the need says which numbers it is counted with, and that a rule of thumb is one", () => {
-    expect(needWords(need(6), t.nl)).toBe(
-      "Voor 6 personen, ongeveer 3 per persoon (vuistregel): 3 flessen van 75 cl nodig",
-    );
-    expect(needWords(need(1, 2), t.nl)).toBe(
-      "Voor 1 persoon, 2 per persoon: 1 fles van 75 cl nodig",
-    );
-    expect(needWords(need(10, 1.5), t.en)).toBe(
-      "For 10 people, 1.5 each: 3 bottles of 75 cl needed",
-    );
+  it("the need in 75 cl bottles, with the glasses a bottle pours", () => {
+    expect(needWords(need(6), t.nl)).toBe("3 flessen van 75 cl nodig (6 glazen per fles)");
+    expect(needWords(need(1, 2), t.nl)).toBe("1 fles van 75 cl nodig (6 glazen per fles)");
+    expect(needWords(need(10, 1.5), t.en)).toBe("3 bottles of 75 cl needed (6 glasses per bottle)");
   });
 
   it("a need goes through its three numbers and comes back the same", () => {
@@ -500,15 +532,16 @@ describe("the quantity planner's words are the domain's numbers", () => {
       expect(pourNeedFor(plannerValues(n))).toEqual(n);
   });
 
-  it("closed, or with no need: no verdict is drawn, and never a number that was not counted", () => {
+  it("closed: nothing is drawn; no people named: it starts at a few, said to be a start", () => {
     const stock = stockOf(wine(3, { count: 6 }));
     const closed = render(
       <QuantityPlanner stock={stock} asked={need(6)} wineName="x" open={false} />,
     );
     expect(/<section[^>]*>/.exec(closed)![0]).toContain(' hidden=""');
     const none = render(<QuantityPlanner stock={stock} asked={null} wineName="x" open />);
-    expect(none).not.toContain("interactive-verdict");
-    expect(none).not.toContain("interactive-need");
+    expect(closed).not.toContain("interactive-verdict");
+    expect(text(none)).toContain("Nog geen aantal genoemd: begonnen bij 4 personen");
+    expect(text(none)).toContain("Ruim genoeg: 4 over");
     expect(text(none)).toContain("6 flessen vrij om te openen");
     expect(/<section[^>]*>/.exec(none)![0]).toContain('aria-live="off"');
   });
@@ -576,11 +609,13 @@ describe("the drinking window in words", () => {
 
 describe("the serving card's cells", () => {
   it("four cells in serving order, each a fixed wording of a fact", () => {
-    expect(servingCells(SERVING, t.nl).map((c) => [c.id, c.label, c.value])).toEqual([
-      ["temperature", "Temperatuur", "ongeveer 16–18 °C"],
-      ["chill", "Koelen", "ongeveer 20 min in de koelkast vanaf kamertemperatuur"],
-      ["decant", "Decanteren", "decanteer ongeveer 60 min"],
-      ["glass", "Glas", "groot rodewijnglas"],
+    expect(
+      servingCells(SERVING, t.nl).map((c) => [c.id, c.label, c.about, c.value, c.note]),
+    ).toEqual([
+      ["temperature", "Temperatuur", "ongeveer", "16–18 °C", null],
+      ["chill", "Koelen", "ongeveer", "20 min", "in de koelkast vanaf kamertemperatuur"],
+      ["decant", "Decanteren", "ongeveer", "60 min", "lucht geven"],
+      ["glass", "Glas", null, "groot rodewijnglas", null],
     ]);
     expect(servingBasis(SERVING, t.nl)).toBe("vuistregel");
   });
@@ -594,8 +629,8 @@ describe("the serving card's cells", () => {
     };
     expect(servingCells(exact, t.nl).map((c) => c.value)).toEqual([
       "17 °C",
-      "koelen hoeft niet",
-      "decanteer ongeveer 60 min",
+      "hoeft niet",
+      "60 min",
       "groot rodewijnglas",
     ]);
     expect(servingBasis(exact, t.nl)).toBe("uit het wijnprofiel");
@@ -618,9 +653,34 @@ describe("actions, and when an answer was counted", () => {
     );
   });
 
-  it("no action is drawn in PR A", () => {
-    expect(render(<AnswerActions bottle={toSommelierBottle(TIGNANELLO)} onAsk={() => {}} />)).toBe(
-      "",
+  it("two plain buttons, each only with what it needs; never a pressed state, never a link", () => {
+    const bottle = toSommelierBottle(TIGNANELLO);
+    expect(render(<AnswerActions bottle={bottle} />)).toBe("");
+    const both = render(
+      <AnswerActions
+        bottle={bottle}
+        onEnough={() => {}}
+        enoughControls="p1"
+        enoughOpen
+        onAsk={() => {}}
+      />,
+    );
+    expect(both.match(/<button type="button"/g)).toHaveLength(2);
+    expect(both).not.toContain("aria-pressed");
+    expect(both).not.toContain("<a ");
+    expect(both).toContain('role="group" aria-label="Verder met deze wijn"');
+    expect(both).toContain('aria-expanded="true" aria-controls="p1"');
+    // The "why" button says which question it sends: a description, not words of its own.
+    const hint = /aria-describedby="([^"]+)"/.exec(both)![1];
+    expect(both).toContain(
+      `<span id="${hint}" hidden="">Stuurt de vraag: Waarom raad je de Antinori Tignanello 2018 aan?</span>`,
+    );
+    expect(text(both)).toContain("Heb ik genoeg? Waarom deze wijn?");
+    const english = render(<AnswerActions bottle={bottle} onAsk={() => {}} />, "en");
+    expect(english).not.toContain("interactive-enough");
+    expect(text(english)).toContain("Why this wine?");
+    expect(english).toContain(
+      "Sends the question: Why do you recommend the Antinori Tignanello 2018?",
     );
   });
 
