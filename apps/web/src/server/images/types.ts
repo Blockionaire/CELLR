@@ -35,9 +35,12 @@ export type CacheResult = "hit" | "miss";
  */
 export interface TextMeasure {
   /** Absent when the text was not used: the identical-photo cache answered first (only the OCR time is kept). */
-  result?: "hit" | "miss" | "no_text";
+  /** `record_hit`: the text named exactly one record of a source shown to people (no vision call either). */
+  result?: "hit" | "miss" | "no_text" | "record_hit";
   /** The wine proposed (hit only), and the year read with it. */
   wineId?: string | null;
+  /** The external record proposed (record_hit only), with the year read with it. */
+  recordId?: string | null;
   year?: number | null;
   /** How long the phone's OCR took, as it reported (bounded), and the server's lookup. */
   ocrMs?: number | null;

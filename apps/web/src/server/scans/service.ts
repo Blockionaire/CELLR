@@ -10,7 +10,9 @@ import {
   quadFromNumbers,
   confirmedFacts,
   recallScan,
+  recognizeRecordText,
   type BottleArtRef,
+  type RecordTextRecognition,
   scanOutcomeOf,
   type ImageSide,
   type LabelFacts,
@@ -58,6 +60,16 @@ export interface ScanDeps {
     /** Where the proposal came from (default: the vision model's reading). */
     source?: "vision" | "text";
   }) => Promise<void>;
+  /**
+   * Database-first from external records (the `scan_record_text` feature, which needs `scan_resolver`): when the
+   * printed text names no CELLR wine, the records of sources shown to people whose producer and name are printed,
+   * and the household's own wines to check them against (`recognizeRecordText`). Missing, failing or answering null
+   * (its database step is not taken) = the photo is read by the model as before.
+   */
+  recordText?: {
+    find: ScanRepository["findRecordsByText"];
+    ownWines: (householdId: string) => Promise<WineSummary[]>;
+  };
   /** The wines this household can choose from. */
   wines: () => Promise<WineSummary[]>;
   /**
@@ -131,32 +143,64 @@ export function createScanService(deps: ScanDeps) {
   ): Promise<{
     measure: TextMeasure | null;
     match: Extract<TextRecognition, { kind: "match" }> | null;
+    record: Extract<RecordTextRecognition, { kind: "match" }> | null;
   }> {
-    if (!label || !deps.findByText) return { measure: null, match: null };
+    const nothing = { measure: null, match: null, record: null };
+    if (!label || !deps.findByText) return nothing;
     const ocrMs = clampMs(label.ms);
     const text = (label.text ?? "").slice(0, LABEL_TEXT_LIMITS.chars);
     const phrases = labelPhrases(text);
-    if (phrases.length === 0) return { measure: { result: "no_text", ocrMs }, match: null };
+    if (phrases.length === 0) return { ...nothing, measure: { result: "no_text", ocrMs } };
     const started = clock();
     try {
-      const candidates = await deps.findByText(householdId, phrases);
-      if (candidates === null) return { measure: null, match: null }; // the database step is not taken yet
+      // The record lookup (when switched on) runs beside the CELLR one: one round trip, not two. It failing only
+      // means "no record", never "no text match".
+      const [candidates, records] = await Promise.all([
+        deps.findByText(householdId, phrases),
+        deps.recordText
+          ? deps.recordText.find(householdId, phrases).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (candidates === null) return nothing; // the database step is not taken yet
       const found = recognizeLabelText(text, candidates, now());
+      if (found.kind === "match")
+        return {
+          measure: {
+            result: "hit",
+            wineId: found.wine.id,
+            year: found.facts.year,
+            ocrMs,
+            lookupMs: clampMs(clock() - started),
+          },
+          match: found,
+          record: null,
+        };
+      // No CELLR wine named: perhaps exactly one record of a source shown to people (by stricter rules).
+      const record =
+        deps.recordText && records && records.length > 0
+          ? recognizeRecordText(
+              text,
+              records,
+              { candidates, own: await deps.recordText.ownWines(householdId) },
+              now(),
+            )
+          : null;
       const lookupMs = clampMs(clock() - started);
-      return found.kind === "match"
+      return record?.kind === "match"
         ? {
             measure: {
-              result: "hit",
-              wineId: found.wine.id,
-              year: found.facts.year,
+              result: "record_hit",
+              recordId: record.suggestion.hit.recordId,
+              year: record.facts.year,
               ocrMs,
               lookupMs,
             },
-            match: found,
+            match: null,
+            record,
           }
-        : { measure: { result: "miss", ocrMs, lookupMs }, match: null };
+        : { measure: { result: "miss", ocrMs, lookupMs }, match: null, record: null };
     } catch {
-      return { measure: null, match: null };
+      return nothing;
     }
   }
 
@@ -252,6 +296,7 @@ export function createScanService(deps: ScanDeps) {
         ? {
             measure: input.labelText ? { ocrMs: clampMs(input.labelText.ms) } : null,
             match: null,
+            record: null,
           }
         : await fromText(householdId, input.labelText);
 
@@ -283,6 +328,23 @@ export function createScanService(deps: ScanDeps) {
           labelCorners: null,
           fromText: true,
           art: await artOf(wine.id),
+        };
+      }
+      if (text.record) {
+        // A record of a source shown to people, named exactly by the printed text, and nothing in CELLR: no model.
+        // It is a suggestion for a NEW wine (never a candidate, never an identity): the review offers it under "a new
+        // wine", the person uses its details or not, and adds the bottles. Nothing is noted for catalogue learning:
+        // no model read this photo and no CELLR wine was proposed.
+        input.onPath?.("text");
+        return {
+          image,
+          outcome: "new",
+          facts: text.record.facts,
+          matches: [],
+          reason: null,
+          labelCorners: null,
+          textRecord: true,
+          resolution: { status: "not_found", reasons: {}, records: [text.record.suggestion] },
         };
       }
       if (remembered) {

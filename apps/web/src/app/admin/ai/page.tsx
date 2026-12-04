@@ -1,5 +1,9 @@
 import { notFound } from "next/navigation";
-import { parseAdminRange } from "@cellr/domain";
+import {
+  compareRecognitionPeriods,
+  parseAdminRange,
+  type RecognitionPathsSummary,
+} from "@cellr/domain";
 import { adminAi, getAdminSession } from "@/server/admin/service";
 import {
   DayBars,
@@ -136,7 +140,7 @@ export default async function AdminAiPage({
                   <Kpi
                     label="Vision calls avoided"
                     value={num(data.paths.visionCallsAvoided)}
-                    hint={`${num(data.paths.cacheHits)} photo cache · ${num(data.paths.textHits)} label text`}
+                    hint={`${num(data.paths.cacheHits)} photo cache · ${num(data.paths.textHits)} label text · ${num(data.paths.recordHits)} source record`}
                   />
                   <Kpi
                     label="Estimated saving"
@@ -213,6 +217,7 @@ export default async function AdminAiPage({
               </p>
             )}
           </Section>
+          {data.paths && <ScanRoutes paths={data.paths} before={data.pathsBefore} days={days} />}
           <Section
             title={`Shared wine profiles, ${days} days`}
             note="A wine profile researched once for a catalogue wine is reused by other households for the same vintage and language. A household's own wines always keep a private profile and are not counted here."
@@ -373,3 +378,158 @@ function SplitTable({
 
 const ms = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : `${num(Math.round(n))} ms`;
+
+const PATH_LABEL: Record<string, string> = {
+  photo_cache: "Photo cache",
+  label_text: "Label text → CELLR wine",
+  label_record: "Label text → source record",
+  vision: "Vision model (or unread)",
+  unknown: "Not reported",
+  other: "Other (unrecognised value)",
+};
+
+const points = (d: number | null) =>
+  d === null ? "—" : `${d > 0 ? "+" : ""}${(d * 100).toFixed(1)} pt`;
+const msDelta = (d: number | null) =>
+  d === null ? "—" : `${d > 0 ? "+" : ""}${num(Math.round(d))} ms`;
+
+/**
+ * The scan's recognition routes and speed (C5): photo-to-proposal time as the app reports it (analytics: numbers and
+ * fixed path words only), the record path's results, and this period against the one before it. Aggregates only.
+ */
+function ScanRoutes({
+  paths,
+  before,
+  days,
+}: {
+  paths: RecognitionPathsSummary;
+  before: RecognitionPathsSummary | null;
+  days: number;
+}) {
+  const e = paths.endToEnd;
+  const compare = compareRecognitionPeriods(paths, before);
+  return (
+    <Section
+      title={`Scan routes and speed, ${days} days`}
+      note="Time from photo to proposal is measured on the phone and reported with the scan's analytics event (numbers only; people with Do Not Track send none). Source records are proposed only with the scan_record_text switch and a source shown to people; they are suggestions for a new wine, never an identity. Measured figures and estimates are labelled."
+    >
+      <Kpis>
+        <Kpi
+          label="Photo → proposal, p50"
+          value={ms(e?.p50Ms)}
+          hint={
+            e
+              ? `p90 ${ms(e.p90Ms)} · p95 ${ms(e.p95Ms)} · mean ${ms(e.avgMs)} (measured, ${num(e.timed)} readings)`
+              : "Not reported yet"
+          }
+        />
+        <Kpi
+          label="Of which phone OCR / request"
+          value={e ? `${ms(e.ocrAvgMs)} / ${ms(e.requestAvgMs)}` : "—"}
+          hint="Means; the request includes upload, lookups and the model when asked"
+        />
+        <Kpi
+          label="Source record proposed"
+          value={pct(paths.recordHitRate)}
+          hint={`${num(paths.recordHits)} of ${num(paths.textAttempts)} with text · ${num(paths.recordHitsWithYear)} with a year read`}
+        />
+        <Kpi
+          label="Label reads: measured cost / estimated saving"
+          value={`${usd(paths.measuredVisionCostUsdMicro)} / ${usd(paths.estimatedSavingsUsdMicro)}`}
+          hint={`Measured: ${num(paths.vision.costedCalls)} costed reads · Estimate: ${num(paths.visionCallsAvoided)} reads avoided at the measured average`}
+        />
+      </Kpis>
+      <div className="mt-4">
+        <Kpis>
+          <Kpi
+            label="Record proposals saved"
+            value={num(paths.recordSaved)}
+            hint={`${num(paths.recordOutcomes.accepted)} as proposed · ${num(paths.recordOutcomes.yearFilled)} year filled in · ${num(paths.recordOutcomes.unsaved)} not (yet) added`}
+          />
+          <Kpi
+            label="Record proposal rejected"
+            value={pct(paths.recordRejectionRate)}
+            hint={`${num(paths.recordOutcomes.differentWine)} saved as another wine`}
+          />
+          <Kpi
+            label="Record proposal, year corrected"
+            value={pct(paths.recordYearCorrectionRate)}
+            hint={`${num(paths.recordOutcomes.yearChanged)} saved with another year (OCR)`}
+          />
+        </Kpis>
+      </div>
+      {e && (
+        <div className="mt-4">
+          <Table
+            caption="Photo to proposal by route (measured on the phone)"
+            head={[
+              { label: "Route" },
+              { label: "Readings", numeric: true },
+              { label: "p50", numeric: true },
+              { label: "p90", numeric: true },
+            ]}
+            rows={Object.entries(e.byPath).map(([k, v]) => ({
+              key: k,
+              cells: [PATH_LABEL[k] ?? k, num(v?.n ?? 0), ms(v?.p50Ms), ms(v?.p90Ms)],
+            }))}
+          />
+        </div>
+      )}
+      {compare && (
+        <div className="mt-4">
+          <Table
+            caption={`This period against the ${days} days before it`}
+            head={[
+              { label: "Measure" },
+              { label: "Before", numeric: true },
+              { label: "Now", numeric: true },
+              { label: "Change", numeric: true },
+            ]}
+            rows={[
+              {
+                key: "scans",
+                cells: ["Scans", num(compare.scans.before), num(compare.scans.now), "—"],
+              },
+              {
+                key: "fallback",
+                cells: [
+                  "Read by the model",
+                  pct(compare.fallbackRate.before),
+                  pct(compare.fallbackRate.now),
+                  points(compare.fallbackRate.delta),
+                ],
+              },
+              {
+                key: "p50",
+                cells: [
+                  "Photo → proposal, p50",
+                  ms(compare.p50Ms.before),
+                  ms(compare.p50Ms.now),
+                  msDelta(compare.p50Ms.delta),
+                ],
+              },
+              {
+                key: "p90",
+                cells: [
+                  "Photo → proposal, p90",
+                  ms(compare.p90Ms.before),
+                  ms(compare.p90Ms.now),
+                  msDelta(compare.p90Ms.delta),
+                ],
+              },
+              {
+                key: "rejected",
+                cells: [
+                  "Label-text match rejected",
+                  pct(compare.rejectionRate.before),
+                  pct(compare.rejectionRate.now),
+                  points(compare.rejectionRate.delta),
+                ],
+              },
+            ]}
+          />
+        </div>
+      )}
+    </Section>
+  );
+}

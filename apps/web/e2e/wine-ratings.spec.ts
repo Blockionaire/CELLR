@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { apiClient, arrive, FEATURES_URL, sql, stamp } from "./helpers";
+import { apiClient, arrive, audit, FEATURES_URL, signIn, sql, stamp } from "./helpers";
 
 /**
  * Ratings (docs/sprints/ratings/DESIGN.md): the wine page and a record's catalogue page show the CELLR score from
@@ -10,6 +10,10 @@ import { apiClient, arrive, FEATURES_URL, sql, stamp } from "./helpers";
 test.use({ baseURL: FEATURES_URL });
 
 const shot = (name: string) => `test-results/wine-ratings/${name}.png`;
+
+/** The admin the test server is started with (playwright.config.ts → CELLR_ADMIN_USER_IDS; e2e/feedback.spec.ts). */
+const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
+const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
 async function publicSourceWithRatings(m: string) {
   const provider = `e2e_rt_${m}`.toLowerCase().slice(0, 30);
@@ -107,6 +111,11 @@ test.describe("ratings on the wine page and the catalogue page", () => {
     // the community is closed in the database until its owner opens it (20261202000054)
     await sql("select public.admin_community_open(true, 'e2e: reviews are tested here', 'e2e')");
     const { email } = await arrive(page, "ratings-ui");
+    // a new account cannot publish for its first 24 hours, nor without a confirmed e-mail (20261212000062)
+    await sql(
+      "update auth.users set created_at = now() - interval '2 days', email_confirmed_at = coalesce(email_confirmed_at, now()) where lower(email) = lower($1)",
+      [email],
+    );
     const { call } = await apiClient(request, email);
 
     // the household's wine, made from the record (R-27), with a 2019 bottle opened and tasted (4.5 stars + a note)
@@ -253,5 +262,154 @@ test.describe("ratings on the wine page and the catalogue page", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByTestId("ratings-panel")).toHaveCount(0);
     await expect(page.getByTestId("cellr-score")).toHaveCount(0);
+  });
+
+  test("a link is refused with its message, a new account waits, a report reaches /admin/reviews, moderation stands", async ({
+    page,
+    browser,
+    request,
+    isMobile,
+  }) => {
+    test.setTimeout(150_000);
+    const m = `${test.info().parallelIndex}${stamp()}`;
+    const src = await publicSourceWithRatings(m);
+    // opened here and left open: other tests of this run may be publishing at the same moment
+    await sql("select public.admin_community_open(true, 'e2e: moderation is tested here', 'e2e')");
+    const { email } = await arrive(page, "ratings-mod");
+    await sql(
+      "update auth.users set created_at = now() - interval '2 days', email_confirmed_at = coalesce(email_confirmed_at, now()) where lower(email) = lower($1)",
+      [email],
+    );
+    const { call } = await apiClient(request, email);
+    const wine = (
+      await call(
+        "post",
+        "/wines",
+        {
+          producer: src.producer,
+          name: src.name,
+          type: "red",
+          countryCode: "FR",
+          sourceRecordId: src.recordId,
+        },
+        201,
+      )
+    ).body as { id: string };
+    const added = (
+      await call(
+        "post",
+        "/bottles",
+        { wineId: wine.id, year: 2019, quantity: 1, locationId: null },
+        201,
+      )
+    ).body as { bottleIds: string[] };
+    const bottle = added.bottleIds[0]!;
+    await call("patch", `/bottles/${bottle}`, { action: "open" }, 200);
+    await call("put", `/bottles/${bottle}/tasting`, { score: 8, note: "PRIVATE: niet delen" }, 200);
+    const [v] = await sql<{ id: string }>(
+      "select vintage_id as id from public.bottles where id = $1",
+      [bottle],
+    );
+
+    // R8: an obfuscated address is refused before anything is sent, with its own message
+    await page.goto(`/cellar/${v!.id}`);
+    const panel = page.getByTestId("ratings-panel");
+    await panel.getByRole("button", { name: "Share your review" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Your review (optional)").fill("Bestel via wijnhuis (dot) nl");
+    await dialog.getByRole("checkbox").check();
+    await dialog.getByRole("button", { name: "Publish" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "Links, web or e-mail addresses are not allowed",
+    );
+    const mine = () =>
+      sql<{ id: string; tasting_id: string | null; status: string; body: string | null }>(
+        `select r.id, r.tasting_id, r.status, r.body from public.community_reviews r
+           join auth.users u on u.id = r.user_id where lower(u.email) = lower($1)`,
+        [email],
+      );
+    expect(await mine()).toHaveLength(0);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect.poll(() => audit(page)).toEqual([]);
+    }
+    await dialog.getByLabel("Your review (optional)").fill(`Rijpe kers ${m}, lange afdronk.`);
+    await dialog.getByRole("button", { name: "Publish" }).click();
+    await expect(page.getByText("Your review is published.")).toBeVisible();
+    const [review] = await mine();
+    expect(review?.status).toBe("published");
+
+    // a second account: refused while new (said plainly), then it reports the review
+    const other = await browser.newContext();
+    const { email: reporter } = await arrive(await other.newPage(), "ratings-reporter");
+    const second = await apiClient(request, reporter);
+    const early = await second.call<{ error: { message: string } }>(
+      "post",
+      `/reviews/${review!.id}/report`,
+      { reason: "wrong_wine" },
+    );
+    expect(early.status).toBe(409);
+    expect(early.body.error.message).toContain("New accounts can share and report reviews");
+    // a day old, and confirmed (Supabase Auth records that at sign-up or sign-in; the local stack's mock does not)
+    await sql(
+      "update auth.users set created_at = now() - interval '2 days', email_confirmed_at = coalesce(email_confirmed_at, now()) where lower(email) = lower($1)",
+      [reporter],
+    );
+    await second.call("post", `/reviews/${review!.id}/report`, { reason: "wrong_wine" }, 200);
+    await other.close();
+
+    if (isMobile) {
+      // the admin dashboard is desktop-first, and one admin account cannot sign in from two projects at once (its
+      // codes are single-use): the phone project moderates through the same audited function
+      await sql(
+        "select public.admin_moderate_community_review($1, 'hide', 'e2e: about another wine', 'e2e')",
+        [review!.id],
+      );
+    } else {
+      // R9: the admin's queue shows it with the wine it is about; light and dark pass the accessibility check
+      await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
+        ADMIN_ID,
+        ADMIN_EMAIL,
+      ]);
+      const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const admin = await adminContext.newPage();
+      await signIn(admin, ADMIN_EMAIL);
+      await admin.goto("/admin/reviews");
+      await expect(
+        admin.getByRole("heading", { level: 1, name: "Community reviews" }),
+      ).toBeVisible();
+      const item = admin.getByRole("listitem").filter({ hasText: `Rijpe kers ${m}` });
+      await expect(item).toContainText(`${src.producer} ${src.name}`);
+      await expect(item).toContainText("wrong_wine");
+      for (const scheme of ["light", "dark"] as const) {
+        await admin.emulateMedia({ colorScheme: scheme });
+        await expect.poll(() => audit(admin)).toEqual([]);
+      }
+      // R10: hidden, with a logged reason
+      await item.getByLabel("Reason (logged)").fill("e2e: about another wine");
+      await item.getByRole("button", { name: "Hide" }).click();
+      await expect(admin.getByText("Saved: the review is hidden.")).toBeVisible();
+      await adminContext.close();
+    }
+
+    // the author cannot undo it: not by publishing again, not by removing and publishing anew
+    const again = await call<{ error: { message: string } }>(
+      "put",
+      `/tastings/${review!.tasting_id}/review`,
+      { body: "Toch weer zichtbaar", consent: true },
+    );
+    expect(again.status).toBe(409);
+    expect(again.body.error.message).toContain("A moderator has looked at your review");
+    await call("delete", `/reviews/${review!.id}`, undefined, 200);
+    const [kept] = await mine();
+    expect(kept).toMatchObject({ id: review!.id, status: "hidden", body: null });
+    expect(
+      (await call("put", `/tastings/${review!.tasting_id}/review`, { body: null, consent: true }))
+        .status,
+    ).toBe(409);
+    const ratings = (await call("get", `/wines/${wine.id}/ratings`, undefined, 200)).body as {
+      reviews: unknown[];
+    };
+    expect(ratings.reviews).toHaveLength(0);
   });
 });
