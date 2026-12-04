@@ -525,7 +525,9 @@ export function SommelierChat({
                             // Brought back from the kept conversation, or no longer the latest: its numbers
                             // are those of when it was counted, and it says so.
                             older: turn !== turns.at(-1) || turn.restored === true,
-                            onAsk: (text) => void send(text),
+                            // Not while a question is on its way (it would not be sent).
+                            onAsk:
+                              pending || restoring ? undefined : (text: string) => void send(text),
                           }
                         : null
                     }
@@ -714,6 +716,10 @@ export function Answer({
   // Interactive UX: the app's counted facts, when the switch is on and the answer carries a sound part. Otherwise
   // null, and everything below is drawn exactly as before.
   const part = interactive ? interactivePart(answer) : null;
+  // Arriving, an answer's parts rise in one after the other. Brought back from the kept conversation (or no longer
+  // the latest) an interactive answer is simply there: its entrance is not played again (backlog S2-33). Any other
+  // answer (the switch off, no part) as before.
+  const reveal = part && interactive?.older ? undefined : "reveal";
   const note = checkNote(answer.check, t);
   // The app's serving facts lead: when a sentence of the model's differed from them and was left out, say so.
   const served = servingNote(answer.servingCheck, t);
@@ -787,7 +793,10 @@ export function Answer({
   return (
     <div className="flex flex-col gap-3">
       <div
-        className="reveal max-w-[92%] rounded-[22px] rounded-bl-[8px] bg-surface px-5 py-4 shadow-raised ring-1 ring-hairline"
+        className={cn(
+          reveal,
+          "max-w-[92%] rounded-[22px] rounded-bl-[8px] bg-surface px-5 py-4 shadow-raised ring-1 ring-hairline",
+        )}
         style={{ "--i": i++ } as React.CSSProperties}
       >
         <p
@@ -823,7 +832,7 @@ export function Answer({
       </div>
       {/* V1+ `menu`: the wines are shown with their course, in the order of the meal, instead of as a plain list. */}
       {answer.menu && (
-        <div className="reveal" style={{ "--i": i++ + 1 } as React.CSSProperties}>
+        <div className={reveal} style={{ "--i": i++ + 1 } as React.CSSProperties}>
           <MenuView
             menu={answer.menu}
             card={(vintageId, first) => {
@@ -838,7 +847,7 @@ export function Answer({
           {answer.bottles.map((b, n) => (
             <li
               key={b.vintageId}
-              className="reveal"
+              className={reveal}
               style={{ "--i": i++ + 1 } as React.CSSProperties}
             >
               {card(b, n === 0)}
@@ -847,12 +856,12 @@ export function Answer({
         </ul>
       )}
       {quantity && (
-        <div className="reveal" style={{ "--i": i++ + 1 } as React.CSSProperties}>
+        <div className={reveal} style={{ "--i": i++ + 1 } as React.CSSProperties}>
           {quantity}
         </div>
       )}
       {answer.buy && answer.buy.length > 0 && (
-        <div className="reveal" style={{ "--i": i++ + 2 } as React.CSSProperties}>
+        <div className={reveal} style={{ "--i": i++ + 2 } as React.CSSProperties}>
           <BuyList items={answer.buy} checked={answer.check !== undefined} />
         </div>
       )}

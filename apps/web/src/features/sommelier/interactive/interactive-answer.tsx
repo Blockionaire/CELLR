@@ -33,8 +33,11 @@ export interface InteractiveTurn {
   newest: boolean;
   /** Brought back from the kept conversation, or no longer the latest: it says when its numbers were counted. */
   older: boolean;
-  /** Asks a follow-up as an ordinary question (the same as typing it). */
-  onAsk: (question: string) => void;
+  /**
+   * Asks a follow-up as an ordinary question (the same as typing it). Left out while a question is on its way or the
+   * conversation is being read: the screen would not send it then, so nothing offers to.
+   */
+  onAsk?: ((question: string) => void) | undefined;
 }
 
 /** A part is read once per answer object, however often the conversation is drawn again (every keystroke). */
@@ -99,9 +102,8 @@ export function InteractiveCard({
   // A stock answer is about this wine: its planner is part of the answer, with the need the question stated.
   const stock = answer.stock?.wine?.vintageId === bottle.vintageId ? answer.stock : null;
   // Open at first only on the newest turn whose question stated a number of people.
-  const [plannerOpen, setPlannerOpen] = useState(
-    stock !== null && stock.need !== null && turn.newest,
-  );
+  const [startedOpen] = useState(stock !== null && stock.need !== null && turn.newest);
+  const [plannerOpen, setPlannerOpen] = useState(startedOpen);
   const [said, announce] = useAnnouncer();
   const t = useTranslations("sommelier");
   if (!wine) return legacy;
@@ -143,6 +145,17 @@ export function InteractiveCard({
       defaultOpen={stock !== null && turn.newest}
     >
       {emphasis === "serving" ? [serving, adviceLine, window] : [adviceLine, window, serving]}
+      {/* The actions come before the planner they open: what opens follows its button. */}
+      <AnswerActions
+        bottle={bottle}
+        // Open already as the stock answer itself: nothing to open. Any other card (an older or a bare stock answer
+        // too) opens and closes its planner here.
+        onEnough={startedOpen ? undefined : () => setPlannerOpen((open) => !open)}
+        enoughControls={plannerId}
+        enoughOpen={plannerOpen}
+        // "Why this wine?" is a question about the model's own choice, asked from the newest answer only.
+        onAsk={answer.source === "ai" && !stock && turn.newest ? turn.onAsk : undefined}
+      />
       <QuantityPlanner
         id={plannerId}
         stock={wine.stock}
@@ -151,15 +164,6 @@ export function InteractiveCard({
         open={plannerOpen}
         onOpenChange={setPlannerOpen}
         announce={announce}
-      />
-      <AnswerActions
-        bottle={bottle}
-        // Part of a stock answer already: nothing to open.
-        onEnough={stock ? undefined : () => setPlannerOpen(true)}
-        enoughControls={plannerId}
-        enoughOpen={plannerOpen}
-        // "Why this wine?" is a question about the model's own choice.
-        onAsk={answer.source === "ai" && !stock ? turn.onAsk : undefined}
       />
       <p role="status" className="sr-only" data-testid="interactive-status">
         {said}

@@ -197,6 +197,13 @@ describe("which drawing an answer gets", () => {
     expect(interactivePart(withPart)).toBe(interactivePart(withPart));
   });
 
+  it("a kept (or older) interactive answer does not play its entrance again; a new one does (S2-33)", () => {
+    expect(render(<Answer answer={withPart} interactive={TURN} />)).toContain('class="reveal');
+    const kept = render(<Answer answer={withPart} interactive={{ ...TURN, older: true }} />);
+    expect(kept).not.toContain("reveal");
+    expect(kept).toContain("Open de Tignanello, of de Barolo.");
+  });
+
   it("a card the part does not cover is drawn as before, beside the ones it does", () => {
     const one: SommelierAnswer = { ...ADVICE, interactive: partOf([TIGNANELLO], false) };
     const html = render(<Answer answer={one} interactive={TURN} />);
@@ -262,11 +269,33 @@ describe("the plain drawing of an answer with cards", () => {
     expect(html).not.toContain('data-testid="annotation"');
   });
 
-  it("no planner is open, and no action is drawn yet", () => {
+  it("no planner is open; each card offers both actions, before the planner they open", () => {
     for (const planner of html.match(/<section[^>]*data-testid="interactive-planner"[^>]*>/g)!)
       expect(planner).toContain(' hidden=""');
-    expect(html).not.toContain("Heb ik genoeg?");
-    expect(html).not.toContain("Waarom deze wijn?");
+    expect(html.match(/data-testid="interactive-enough"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="interactive-why"/g)).toHaveLength(2);
+    for (const card of html.split('data-testid="interactive-wine"').slice(1)) {
+      const enough = /<button[^>]*data-testid="interactive-enough"[^>]*>/.exec(card)![0];
+      const planner = /<section id="([^"]+)"[^>]*data-testid="interactive-planner"/.exec(card)!;
+      expect(enough).toContain(`aria-controls="${planner[1]}"`);
+      expect(enough).toContain('aria-expanded="false"');
+      expect(card.indexOf("interactive-actions")).toBeLessThan(planner.index);
+    }
+  });
+
+  it("'why this wine?' only on the newest answer, only on the model's, and not while a question is on its way", () => {
+    const why = (node: ReactElement) => render(node).match(/data-testid="interactive-why"/g);
+    expect(
+      why(<Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />),
+    ).toBeNull();
+    expect(why(<Answer answer={answer} interactive={{ ...TURN, onAsk: undefined }} />)).toBeNull();
+    expect(why(<Answer answer={{ ...answer, source: "basic" }} interactive={TURN} />)).toBeNull();
+    // "Do I have enough?" is local: it stays on older answers too.
+    expect(
+      render(
+        <Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />,
+      ).match(/data-testid="interactive-enough"/g),
+    ).toHaveLength(2);
   });
 
   it("interactive containers are not live regions of their own; one status per card", () => {
@@ -624,9 +653,34 @@ describe("actions, and when an answer was counted", () => {
     );
   });
 
-  it("no action is drawn in PR A", () => {
-    expect(render(<AnswerActions bottle={toSommelierBottle(TIGNANELLO)} onAsk={() => {}} />)).toBe(
-      "",
+  it("two plain buttons, each only with what it needs; never a pressed state, never a link", () => {
+    const bottle = toSommelierBottle(TIGNANELLO);
+    expect(render(<AnswerActions bottle={bottle} />)).toBe("");
+    const both = render(
+      <AnswerActions
+        bottle={bottle}
+        onEnough={() => {}}
+        enoughControls="p1"
+        enoughOpen
+        onAsk={() => {}}
+      />,
+    );
+    expect(both.match(/<button type="button"/g)).toHaveLength(2);
+    expect(both).not.toContain("aria-pressed");
+    expect(both).not.toContain("<a ");
+    expect(both).toContain('role="group" aria-label="Verder met deze wijn"');
+    expect(both).toContain('aria-expanded="true" aria-controls="p1"');
+    // The "why" button says which question it sends: a description, not words of its own.
+    const hint = /aria-describedby="([^"]+)"/.exec(both)![1];
+    expect(both).toContain(
+      `<span id="${hint}" hidden="">Stuurt de vraag: Waarom raad je de Antinori Tignanello 2018 aan?</span>`,
+    );
+    expect(text(both)).toContain("Heb ik genoeg? Waarom deze wijn?");
+    const english = render(<AnswerActions bottle={bottle} onAsk={() => {}} />, "en");
+    expect(english).not.toContain("interactive-enough");
+    expect(text(english)).toContain("Why this wine?");
+    expect(english).toContain(
+      "Sends the question: Why do you recommend the Antinori Tignanello 2018?",
     );
   });
 

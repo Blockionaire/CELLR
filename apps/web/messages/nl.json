@@ -850,7 +850,8 @@
         "label": "Verder met deze wijn",
         "enough": "Heb ik genoeg?",
         "why": "Waarom deze wijn?",
-        "whyQuestion": "Waarom raad je de {wine} aan?"
+        "whyQuestion": "Waarom raad je de {wine} aan?",
+        "whyHint": "Stuurt de vraag: {question}"
       }
     }
   },

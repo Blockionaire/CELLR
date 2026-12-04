@@ -226,7 +226,7 @@ test("an answer's wines are small cards that open in place: by tap and by keyboa
       expect(Math.abs(reservedBox.x - stockBox.x), `wrap at ${size.width}`).toBeLessThanOrEqual(1);
     else expect(reservedBox.x).toBeGreaterThan(stockBox.x + stockBox.width);
     await expectNoSidewaysScroll(page);
-    if (size.width !== 320) await expect.poll(() => audit(page)).toEqual([]);
+    await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({ path: shot(`collapsed-nl-light-${size.width}`), fullPage: true });
   }
   if (isMobile) await page.setViewportSize({ width: 360, height: 740 });
@@ -361,22 +361,19 @@ test("with reduced motion the card simply opens and closes; its links lead to th
   await expect(cards).toHaveCount(3);
   const tignanello = cards.nth(0);
   const press = (l: Locator) => (isMobile ? l.tap() : l.click());
-  // With reduced motion the card simply opens and closes: open, its panel is whole and opaque within a frame or
-  // two (never left at the closed glide's height 0 or opacity 0).
+  // With reduced motion the card simply opens and closes: open, its panel is whole and opaque at once, with no
+  // waiting (never left at the closed glide's height 0 or opacity 0; the first frame itself is proven in
+  // e2e/sommelier-interactive-journey.spec.ts).
   await press(header(tignanello));
-  await expect(tignanello.getByTestId("interactive-serving")).toBeVisible();
   const panel = page.locator(`[id="${await header(tignanello).getAttribute("aria-controls")}"]`);
-  await expect
-    .poll(
-      () =>
-        panel.evaluate((el) => ({
-          opacity: getComputedStyle(el).opacity,
-          whole: el.getBoundingClientRect().height >= el.scrollHeight - 1,
-          inert: (el as HTMLElement).inert,
-        })),
-      { timeout: 1_000 },
-    )
-    .toEqual({ opacity: "1", whole: true, inert: false });
+  expect(
+    await panel.evaluate((el) => ({
+      opacity: getComputedStyle(el).opacity,
+      whole: el.getBoundingClientRect().height >= el.scrollHeight - 1,
+      inert: (el as HTMLElement).inert,
+    })),
+  ).toEqual({ opacity: "1", whole: true, inert: false });
+  await expect(tignanello.getByTestId("interactive-serving")).toBeVisible();
   expect((await panel.boundingBox())!.height).toBeGreaterThan(200);
   await press(header(tignanello));
   await expect(tignanello.getByTestId("interactive-serving")).toBeHidden();
@@ -491,13 +488,11 @@ test("in English, and a stock answer's card: open at once, with no serving facts
   await expect(header(cards.nth(4))).toHaveAttribute("aria-expanded", "true");
   await expect(cards.nth(4).getByTestId("interactive-where")).toBeVisible();
   const panel = page.locator(`[id="${await header(cards.nth(4)).getAttribute("aria-controls")}"]`);
-  await expect
-    .poll(() =>
-      panel.evaluate((el) => ({
-        opacity: getComputedStyle(el).opacity,
-        whole: el.getBoundingClientRect().height >= el.scrollHeight - 1,
-        inert: (el as HTMLElement).inert,
-      })),
-    )
-    .toEqual({ opacity: "1", whole: true, inert: false });
+  expect(
+    await panel.evaluate((el) => ({
+      opacity: getComputedStyle(el).opacity,
+      whole: el.getBoundingClientRect().height >= el.scrollHeight - 1,
+      inert: (el as HTMLElement).inert,
+    })),
+  ).toEqual({ opacity: "1", whole: true, inert: false });
 });

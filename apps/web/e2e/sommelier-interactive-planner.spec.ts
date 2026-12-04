@@ -66,6 +66,13 @@ async function picture(part: Locator, name: string) {
   await part.screenshot({ path: shot(name) });
 }
 
+/** Opens a wine's card (collapsed at first, PR B) when it is not open yet. */
+async function openCard(card: Locator) {
+  const button = card.getByRole("heading", { level: 3 }).getByRole("button");
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
+
 /** The planner of the newest answer (after a reload the only one open). */
 const openPlanner = (log: Locator) =>
   log.locator('[data-testid="interactive-planner"]:visible').last();
@@ -467,6 +474,8 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   await ask(page, `What goes with roast lamb? ${m1}`);
   await expect(log.getByText("or the Tignanello")).toBeVisible();
   const card = log.getByTestId("interactive-wine").filter({ hasText: "Window Estate" });
+  // The card is collapsed at first (PR B): its header opens the timeline in place.
+  await openCard(card);
   const timeline = card.getByTestId("interactive-window");
   const words = timeline.getByTestId("interactive-window-words");
   const sentence = timeline.getByTestId("interactive-window-position");
@@ -620,23 +629,26 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   await expect.poll(() => audit(page)).toEqual([]);
   await picture(planner, `planner-possibly-short-en-${size}`);
 
-  // One year known: no bar, the words say what is known. None: said, and no year at all.
-  const oneSided = log
+  // One year known: no bar, the words say what is known. None: said, and no year at all. (After the reload the
+  // first answer's cards are collapsed again: each is opened first.)
+  const windowCard = log
     .getByTestId("interactive-wine")
     .filter({ hasText: "Window Estate" })
-    .first()
-    .getByTestId("interactive-window");
+    .first();
+  await openCard(windowCard);
+  const oneSided = windowCard.getByTestId("interactive-window");
   await expect(oneSided).toHaveAttribute("data-bar", "false");
   await expect(oneSided.getByTestId("interactive-window-words")).toHaveText(
     `Estimated from ±${from} · AI estimate from the profile`,
   );
   await expect(oneSided.getByRole("slider")).toHaveCount(0);
   await picture(oneSided, `timeline-one-sided-en-${size}`);
-  const none = log
+  const tignanelloCard = log
     .getByTestId("interactive-wine")
     .filter({ hasText: "Tignanello" })
-    .first()
-    .getByTestId("interactive-window");
+    .first();
+  await openCard(tignanelloCard);
+  const none = tignanelloCard.getByTestId("interactive-window");
   await expect(none).toHaveAttribute("data-bar", "false");
   await expect(none.getByTestId("interactive-window-words")).toHaveText(
     "No drinking window is known for this wine yet",

@@ -99,7 +99,8 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
       {/* Decoration beside the name (the button below lies under it and takes the tap). */}
       <WinePicture
         wine={{ ...bottle, image: bottle.image ?? null, ...(wine.art ? { art: wine.art } : {}) }}
-        className="pointer-events-none absolute top-3 left-3 z-10 h-20 w-14 rounded-[12px]"
+        // On the narrowest phones (320) a little smaller, so the name and figures keep their room.
+        className="pointer-events-none absolute top-3 left-3 z-10 h-20 w-14 rounded-[12px] max-[359px]:left-2.5 max-[359px]:h-[4.25rem] max-[359px]:w-12"
         bottleClassName="h-[84%]"
       />
       <Disclosure
@@ -108,7 +109,7 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
         // The button is named by the wine alone; its figures and phase describe it.
         labelledBy={`${ids}-producer ${ids}-name ${ids}-year`}
         describedBy={`${ids}-facts`}
-        buttonClassName="min-h-26 rounded-card py-3 pr-3.5 pl-[5.25rem]"
+        buttonClassName="min-h-26 rounded-card py-3 pr-3.5 pl-[5.25rem] max-[359px]:min-h-22 max-[359px]:gap-2 max-[359px]:pr-3 max-[359px]:pl-[4.25rem]"
         panelClassName="break-words"
         summary={
           <span data-testid="interactive-summary" className="flex min-w-0 flex-col">

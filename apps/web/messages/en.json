@@ -850,7 +850,8 @@
         "label": "More about this wine",
         "enough": "Do I have enough?",
         "why": "Why this wine?",
-        "whyQuestion": "Why do you recommend the {wine}?"
+        "whyQuestion": "Why do you recommend the {wine}?",
+        "whyHint": "Sends the question: {question}"
       }
     }
   },
