@@ -175,6 +175,16 @@ describe("open", () => {
     expect(at("interactive-where")).toBeLessThan(at("interactive-view"));
   });
 
+  it("says what the reserved bottles are kept for, as today's card does", () => {
+    const html = render(<MiniWineCard {...full} first defaultOpen />);
+    expect(html).toContain('data-testid="reserved-note"');
+    expect(text(html)).toContain("1 van 3 bewaard voor Jubileum");
+    expect(text(render(<MiniWineCard {...full} first defaultOpen />, "en"))).toContain("Jubileum");
+    expect(render(<MiniWineCard {...cardOf(item({}))} first defaultOpen />)).not.toContain(
+      "reserved-note",
+    );
+  });
+
   it("says it in English, and leaves no raw key in either language", () => {
     const english = text(render(<MiniWineCard {...full} first defaultOpen />, "en"));
     for (const line of [

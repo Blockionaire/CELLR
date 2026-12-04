@@ -33,7 +33,11 @@ export interface QuantityPlannerProps {
   id?: string | undefined;
   /** Whether it is open: the answer decides (the newest turn whose question stated people; the action). */
   open: boolean;
-  onOpenChange?: ((open: boolean) => void) | undefined;
+  /**
+   * Whether the question named a number of people the planner does not start from (out of range, a menu's count):
+   * then its start is said plainly, never "no number named". Default false.
+   */
+  named?: boolean | undefined;
   /**
    * Says the verdict sentence to assistive technology, once per change (the caller debounces it and owns the one
    * status region; the planner itself is `aria-live="off"`).
@@ -198,6 +202,7 @@ const PEOPLE = { min: GUESTS_MIN, max: GUESTS_MAX, step: 1 } as const;
 export function QuantityPlanner({
   stock,
   asked,
+  named = false,
   wineName,
   id,
   open,
@@ -362,7 +367,9 @@ export function QuantityPlanner({
           )}
           {asked === null && !changed && (
             <p className={line} data-testid="interactive-planner-start">
-              {t("interactive.planner.start", { guests: start.guests })}
+              {t(named ? "interactive.planner.startNamed" : "interactive.planner.start", {
+                guests: start.guests,
+              })}
             </p>
           )}
           {changed && (

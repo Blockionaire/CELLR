@@ -3,8 +3,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
+  pourNeedFor,
   readInteractive,
   type InteractiveAnswer,
+  type PourNeed,
   type SommelierAnswer,
   type SommelierBottle,
 } from "@cellr/domain";
@@ -159,10 +161,9 @@ export function InteractiveCard({
       <QuantityPlanner
         id={plannerId}
         stock={wine.stock}
-        asked={stock?.need ?? null}
+        {...plannerAskedFor(answer, bottle.vintageId)}
         wineName={name}
         open={plannerOpen}
-        onOpenChange={setPlannerOpen}
         announce={announce}
       />
       <p role="status" className="sr-only" data-testid="interactive-status">
@@ -170,6 +171,36 @@ export function InteractiveCard({
       </p>
     </MiniWineCard>
   );
+}
+
+/**
+ * Where a card's planner starts, from what the question said about people:
+ *  - a stock answer about this wine: the need it counted with;
+ *  - a bottles count for the people named (part `quantities`, the cards as alternatives): the same people and
+ *    gathering by the rule of thumb, but only when that comes to the very bottles the count shows for this wine (the
+ *    planner never contradicts a number on the same screen);
+ *  - otherwise no start. `named` says whether the question did name people (a number out of range, a menu's count,
+ *    a count the planner would differ from), so the planner never claims that no number was named.
+ */
+export function plannerAskedFor(
+  answer: SommelierAnswer,
+  vintageId: string,
+): { asked: PourNeed | null; named: boolean } {
+  const stock = answer.stock?.wine?.vintageId === vintageId ? answer.stock : null;
+  if (stock?.need) return { asked: stock.need, named: true };
+  if (stock && stock.peopleOutOfRange !== undefined) return { asked: null, named: true };
+  const quantity = answer.quantity;
+  if (!quantity) return { asked: null, named: false };
+  const line = quantity.wines.find((w) => w.vintageId === vintageId);
+  if (quantity.mode === "alternatives" && line) {
+    const need = pourNeedFor({
+      guests: quantity.guests,
+      glassesEach: null,
+      gathering: quantity.gathering,
+    });
+    if (need.bottles === line.needed) return { asked: need, named: true };
+  }
+  return { asked: null, named: true };
 }
 
 /** "3 dec, 13:15" in the reader's own time; null for a time that is not one. */

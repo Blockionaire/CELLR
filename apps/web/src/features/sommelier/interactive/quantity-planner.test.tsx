@@ -408,6 +408,22 @@ describe("the planner's states", () => {
     );
   });
 
+  it("a number named that it does not start from: the start is said plainly, never 'no number named'", () => {
+    for (const [locale, line] of [
+      ["nl", "Begonnen bij 4 personen"],
+      ["en", "Started at 4 people"],
+    ] as const)
+      expect(
+        at(
+          render(
+            <QuantityPlanner stock={STOCKS["six"]!} asked={null} named wineName="x" open />,
+            locale,
+          ),
+          "interactive-planner-start",
+        ),
+      ).toBe(line);
+  });
+
   it("is not a live region, is named after the wine, and shut it draws nothing", () => {
     const html = planner(STOCKS["six"]!);
     const section = /<section[^>]*>/.exec(html)![0];

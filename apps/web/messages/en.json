@@ -837,6 +837,7 @@
         "peopleValue": "{guests, plural, one {# person} other {# people}}",
         "glassesValue": "{glasses, plural, one {# glass} other {# glasses}} each",
         "start": "No number named yet: started at {guests, plural, one {# person} other {# people}}",
+        "startNamed": "Started at {guests, plural, one {# person} other {# people}}",
         "outOfRange": "{label}: {min, number} to {max, number}. {typed, number} is outside that; I keep {held, number}.",
         "changedStart": "Changed",
         "freeStandardRange": "Equal to {least, number} to {most, number} × 75 cl free to open; I count cautiously with {least, number}",

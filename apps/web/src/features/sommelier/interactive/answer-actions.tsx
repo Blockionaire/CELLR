@@ -2,7 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { useId } from "react";
-import { formatVintage, type SommelierBottle } from "@cellr/domain";
+import type { SommelierBottle } from "@cellr/domain";
+import { stockWineName } from "../stock-lines";
 
 /** The sommelier namespace's translator. */
 type SommelierT = ReturnType<typeof useTranslations<"sommelier">>;
@@ -30,11 +31,7 @@ export interface AnswerActionsProps {
  * that is all that tells the sommelier which wine is meant: nothing else resolves it.
  */
 export const whyQuestion = (bottle: SommelierBottle, t: SommelierT): string =>
-  t("interactive.actions.whyQuestion", {
-    wine: `${bottle.producer} ${bottle.wineName}${
-      bottle.year === null ? "" : ` ${formatVintage(bottle.year)}`
-    }`,
-  });
+  t("interactive.actions.whyQuestion", { wine: stockWineName(bottle) });
 
 /**
  * One action: a plain button (never `Chip`, which says it is pressed or not), at least 44 px high, whose words wrap

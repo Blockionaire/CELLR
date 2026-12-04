@@ -9,6 +9,7 @@ import {
   type InteractiveWine,
   type SommelierBottle,
 } from "@cellr/domain";
+import { ReservedNote } from "@/features/cellar/reserved-note";
 import { placeLine } from "@/features/cellar/wine-visuals";
 import { WinePicture } from "@/features/cellar/wine-picture";
 import { PhasePill } from "@/features/tonight/pick-bits";
@@ -163,6 +164,8 @@ export function MiniWineCard({ bottle, wine, first, defaultOpen, children }: Min
             <span className="sr-only">{t("interactive.card.facts")}: </span>
             {[tTypes(bottle.type), origin].filter(Boolean).join(" · ")}
           </p>
+          {/* What the reserved bottles are kept for, and when: today's card says it, so the open card does too. */}
+          <ReservedNote reserved={bottle.reserved} count={bottle.count} />
           {children}
           <div className="flex min-w-0 flex-col">
             {places.length > 0 ? (

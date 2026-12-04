@@ -837,6 +837,7 @@
         "peopleValue": "{guests, plural, one {# persoon} other {# personen}}",
         "glassesValue": "{glasses, plural, one {# glas} other {# glazen}} per persoon",
         "start": "Nog geen aantal genoemd: begonnen bij {guests, plural, one {# persoon} other {# personen}}",
+        "startNamed": "Begonnen bij {guests, plural, one {# persoon} other {# personen}}",
         "outOfRange": "{label}: {min, number} tot {max, number}. {typed, number} valt daarbuiten; ik houd {held, number} aan.",
         "changedStart": "Aangepast",
         "freeStandardRange": "Omgerekend {least, number} tot {most, number} × 75 cl vrij om te openen; ik reken voorzichtig met {least, number}",
