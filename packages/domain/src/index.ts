@@ -47,6 +47,7 @@ export * from "./wine-ratings";
 export * from "./review-text";
 export * from "./provenance";
 export * from "./features";
+export * from "./scan-beta";
 export * from "./sommelier-parts";
 export * from "./sommelier-annotate";
 export * from "./sommelier-quantities";

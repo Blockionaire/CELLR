@@ -25,14 +25,14 @@ The test runs on the shielded staging Preview of `sommelier-3-mega/STAGING_PREVI
 whose branch-scoped variables point at the staging database, its own model key and a small AI budget. Every other
 Preview uses production's database, so the session never runs on another Preview.
 
-| #   | Who                   | What                                                                                                                                                                                                                                                                     | Check                                                                               |
-| --- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| P1  | Claude, on your GO    | Bring `staging/sommelier` up to `main` (a fast-forward: the branch has nothing of its own) and push it: the first build of the staging Preview. Set the branch's `CELLR_FEATURES` to production's list (pass A) and `CELLR_SCAN_ALLOWANCE_FREE` to 150 (see "Limits")    | One READY Preview for the branch                                                    |
-| P2  | You, Supabase staging | `STAGING_PREVIEW.md` B3–B4: e-mail sign-in only; Site URL and the one redirect URL = the branch's stable address                                                                                                                                                         | The redirect list holds only that address                                           |
-| P3  | You, Supabase staging | B2: the allow-list holds your two test addresses (one entry exists; add the second)                                                                                                                                                                                      | `select count(*) from private.allowed_signups;` is 2                                |
-| P4  | You, iPhone + browser | Sign in on the branch address with both addresses; account 1 creates the test household (the scanner and the review), account 2 its own (the report). **At least 24 hours before step 3**: 0062 lets an account publish and report only from 24 hours after its creation | Both signed in                                                                      |
-| P5  | Claude, read-only     | Isolation (D1–D3): staging's accounts went up by two, production's did not; then the branch's `CELLR_ADMIN_USER_IDS` = account 1's staging id, and a redeploy (for `/admin/ai` and `/admin/reviews`)                                                                     | Counts as stated; `/admin` opens for account 1 only                                 |
-| P6  | You, laptop           | B1: 30–50 consented photos in `eval/scan/photos/` with `expected.json` (the mix of `C5-OWNER-CHECKLIST.md` §1, git-ignored). The staging snapshot for step 1 with the test household's id (Claude gives it): `C5-OWNER-CHECKLIST.md` §3                                  | `eval/scan/catalog.json` holds wines and records (X-Wines is public on staging now) |
+| #   | Who                         | What                                                                                                                                                                                                                                                                     | Check                                                                               |
+| --- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| P1  | Claude, **done 2026-12-04** | Brought `staging/sommelier` up to `main` (a fast-forward: the branch has nothing of its own) and push it: the first build of the staging Preview. Set the branch's `CELLR_FEATURES` to production's list (pass A) and `CELLR_SCAN_ALLOWANCE_FREE` to 150 (see "Limits")  | One READY Preview for the branch                                                    |
+| P2  | You, Supabase staging       | `STAGING_PREVIEW.md` B3–B4: e-mail sign-in only; Site URL and the one redirect URL = the branch's stable address                                                                                                                                                         | The redirect list holds only that address                                           |
+| P3  | You, Supabase staging       | B2: the allow-list holds your two test addresses (one entry exists; add the second)                                                                                                                                                                                      | `select count(*) from private.allowed_signups;` is 2                                |
+| P4  | You, iPhone + browser       | Sign in on the branch address with both addresses; account 1 creates the test household (the scanner and the review), account 2 its own (the report). **At least 24 hours before step 3**: 0062 lets an account publish and report only from 24 hours after its creation | Both signed in                                                                      |
+| P5  | Claude, read-only           | Isolation (D1–D3): staging's accounts went up by two, production's did not; then the branch's `CELLR_ADMIN_USER_IDS` = account 1's staging id, and a redeploy (for `/admin/ai` and `/admin/reviews`)                                                                     | Counts as stated; `/admin` opens for account 1 only                                 |
+| P6  | You, laptop                 | B1: 30–50 consented photos in `eval/scan/photos/` with `expected.json` (the mix of `C5-OWNER-CHECKLIST.md` §1, git-ignored). The staging snapshot for step 1 with the test household's id (Claude gives it): `C5-OWNER-CHECKLIST.md` §3                                  | `eval/scan/catalog.json` holds wines and records (X-Wines is public on staging now) |
 
 **Limits and costs (no change to any budget).** The branch's AI budget stays as set ($1 a day, $5 a month), bounded
 again by the test project's hard limit. Measured on production, one label reading costs about $0.0005: the whole
@@ -44,28 +44,22 @@ default; P1's 150 for the staging branch only keeps a pass from being cut off (p
 
 ### The session
 
-**1. Laptop, about 15 minutes: the route comparison on your real labels (no paid calls).**
-`pnpm scan:bench --catalog eval/scan/catalog.json`. It reports, for the **current** scanner (`baseline`: the label text
-against CELLR wines, otherwise the model) and the **new** one (database first, `scan_record_text`): the share of photos
-recognised **without AI**, the wrong proposals, the model calls per 1,000 scans, the **estimated** cost of each, and the
-local step timings. Measured counts and estimated costs stay apart. The paid run (`pnpm scan:eval`) only with your
-explicit approval. Keep `eval/scan/bench-report.json` on your machine; give Claude the summary lines only.
+**1 and 2. The scanner, in three stages (owner's decision of 2026-12-04; `C5-OWNER-CHECKLIST.md` §0).** S1 is
+automated (Claude). **S2 is yours, 30–45 minutes on the staging Preview:** 5–10 real labels chosen for the dangerous
+cases, each scanned once per pass, **pass A in household A, pass B in household B**, fresh photos (no recall cache, no
+own-wine effect); Single, and one Bulk batch of 5 in pass B. It needs both accounts signed in, **not** the 24 hours.
+Tell Claude the start and end of each pass right at its end (the Preview's request logs are kept for one hour; the
+database figures longer). Optional, laptop, no paid calls: `pnpm scan:bench --catalog eval/scan/catalog.json` on the
+same photos. S3, the breadth (at least 50 real scans), is the beta of named testers in production (`C5-OWNER-CHECKLIST.md`
+§7), only with your GO.
 
-**2. iPhone on the staging Preview, about 2–3 hours: the scanner, current against new (B2–B4).** Tell Claude the start
-and end time of each pass (UTC or local, say which), **right at the end of it**: the Preview's request logs are kept
-for one hour only, the database figures for longer.
-
-- **Pass A, current:** `CELLR_FEATURES` = production's list (no scanner switch). `sprint-004c/IPHONE_CHECKLIST.md`
-  steps 1–13 and 15 (**never 14**); every photo once (Single); one Bulk batch each of 5, 10 and 20.
+- **Pass A, current:** the branch's `CELLR_FEATURES` = production's list (set). Household A.
 - Claude switches to **pass B, new:** adds `scan_resolver,scan_record_text`, redeploys (about 2 minutes), checks the
-  build. The same photos, the same batches.
-- For each scan, privately: the screen shown, the wine and year proposed, right or wrong (B3).
-- Claude reads per pass, read-only: photo→proposal p50/p90/p95 and the route of each scan (remembered, label text,
-  record, model) from `admin_recognition_paths` for your times; the share without AI; the model calls and their
-  **measured** cost from `ai_usage`; the **estimated** saving next to it; the request timings from the logs.
-  `/admin/ai` → _Scan routes and speed_ shows the same.
+  build. Household B, the same labels.
+- For each scan, privately: the screen shown, the wine and year proposed, right or wrong.
+- Claude reads per pass (`C5-OWNER-CHECKLIST.md` §0, "What Claude reads").
 
-**3. Two accounts on the staging Preview, about 45 minutes: community reviews and moderation (C2, C5–C8 as a
+**3. Two accounts on the staging Preview, about 45 minutes, at least 24 hours after both signed in (any day; it does not hold up the scanner): community reviews and moderation (C2, C5–C8 as a
 rehearsal).** Claude adds `community_reviews` to the branch's switches, redeploys, then
 `admin_community_open(true, …)` on **staging**. You: account 1 publishes a tasting as a review with consent (R7: the
 display name only, never the private note); tries a link, a bare domain and an e-mail address (R8: refused, with the
