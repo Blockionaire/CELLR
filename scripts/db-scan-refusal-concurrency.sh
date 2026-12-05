@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# A reading the hourly scan limit refused is given back (Scanner 2.0 rate limit improvement), under real
+# concurrency: separate database sessions at the same moment, committing for real.
+#
+# WHAT RUNS HERE. The database functions are the real ones (scan_session_note, scan_session_record, migration
+# 20261210000060). The app's part (apps/web/src/server/scan-sessions/service.ts `reading`) is one transaction to
+# note the reading, the scan, then one transaction to settle it: "model" when the model read it, "void" when the
+# hourly limit refused it (`mark("refused")`, server/scans/service.ts). That sequence is written out again below; the
+# TypeScript itself is tested in scan-sessions/service.test.ts and scans/service.test.ts.
+#
+#   1. One new photo, 20 refused readings at once: none of them is left counted. The photo has no readings and no
+#      place in the batch afterwards, the batch has nothing pending, and the photo can still be read 3 times.
+#   2. A photo read twice, then 20 refused readings at once: at most one gets past the 3-reading cap at a time (the
+#      others are told "too many" while it is in flight), and afterwards the photo still has exactly 2 readings, so
+#      its third real reading is allowed and a fourth is not.
+#   3. Twenty mixed readings of one photo at once, half read by the model and half refused: never more than 3
+#      readings counted, every counted one is a model call, nothing pending, the batch's checks hold.
+#   4. Abuse stays bounded: refusals cost the batch nothing, and the 30-photo place limit and the 3-reading cap
+#      still hold for readings that were really made.
+# Uses a throwaway Postgres like scripts/db-test.sh.   bash scripts/db-scan-refusal-concurrency.sh
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/temp-cluster.sh
+source "$ROOT/scripts/lib/temp-cluster.sh"
+OUT="$(mktemp -d)"
+cleanup() { stop_temp_cluster; rm -rf "$OUT"; }
+trap cleanup EXIT
+fail() { echo "✗ $1"; exit 1; }
+ok() { echo "✓ $1"; }
+
+su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
+# One call of the server (service role), one transaction, like one PostgREST call.
+svc() { psql "$PGURL" -X -qtA -c "begin; select test.as_service(); $1; commit;" 2>&1 | grep -v '^$' | tail -1 || true; }
+
+start_temp_cluster 25493
+apply_schema "$ROOT" >/dev/null 2>&1
+psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
+su "select test.mk_users(1)" >/dev/null
+H=$(psql "$PGURL" -X -qtA -c "begin; select test.as_user(1); select public.create_household('Refusals'); commit;" | tail -1)
+U=$(su "select test.uid(1)")
+S=$(svc "select public.scan_session_start('$H', '$U', 'open', 0)->>'id'")
+[[ "$S" =~ ^[0-9a-f-]{36}$ ]] || fail "no batch started: $S"
+
+note() { svc "select public.scan_session_note('$S', '$H', '$U', '$1')"; }
+record() { svc "select public.scan_session_record('$S', '$H', '$U', '$1', '$2')"; }
+# One request of the scanner: note, (the scan), settle.
+request() {   # $1 photo · $2 model|void
+  local n
+  n=$(note "$1")
+  if [ "$n" = "ok" ]; then record "$1" "$2" >/dev/null; fi
+  echo "$n"
+}
+readings() { su "select coalesce((select readings from private.scan_session_items where session_id = '$S' and item = '$1'), 0)"; }
+batch() { su "select photo_count || ' ' || readings || ' ' || pending || ' ' || model_calls from private.scan_sessions where id = '$S'"; }
+
+# ---- 1 ----------------------------------------------------------------------------------------------------------
+P1=$(su "select gen_random_uuid()")
+for i in $(seq 1 20); do request "$P1" void >"$OUT/1-$i" & done
+wait
+[ "$(readings "$P1")" = 0 ] || fail "1: a refused reading was left counted ($(readings "$P1"))"
+[ "$(batch)" = "0 0 0 0" ] || fail "1: the batch kept something of the refusals ($(batch))"
+for i in 1 2 3; do [ "$(request "$P1" model)" = ok ] || fail "1: real reading $i refused after the refusals"; done
+[ "$(request "$P1" model)" = too_many ] || fail "1: a fourth real reading was allowed"
+ok "1. 20 refused readings at once leave nothing counted; the photo is still read 3 times, not 4"
+
+# ---- 2 ----------------------------------------------------------------------------------------------------------
+P2=$(su "select gen_random_uuid()")
+request "$P2" model >/dev/null
+request "$P2" model >/dev/null
+for i in $(seq 1 20); do request "$P2" void >"$OUT/2-$i" & done
+wait
+answers=$(cat "$OUT"/2-* | sort | uniq -c | tr -s ' ' | tr '\n' ',')
+grep -qvx -e ok -e too_many "$OUT"/2-* && fail "2: unexpected answers: $answers"
+[ "$(readings "$P2")" = 2 ] || fail "2: the photo's readings changed ($(readings "$P2")): $answers"
+[ "$(request "$P2" model)" = ok ] || fail "2: the third real reading was refused"
+[ "$(request "$P2" model)" = too_many ] || fail "2: a fourth real reading was allowed"
+ok "2. a photo read twice keeps 2 readings after 20 refusals at once ($answers); its 3rd real one is allowed, not a 4th"
+
+# ---- 3 ----------------------------------------------------------------------------------------------------------
+for round in $(seq 1 10); do
+  P3=$(su "select gen_random_uuid()")
+  before=$(su "select model_calls from private.scan_sessions where id = '$S'")
+  for i in $(seq 1 20); do
+    if [ $((i % 2)) = 0 ]; then request "$P3" model >"$OUT/3-$i" & else request "$P3" void >"$OUT/3-$i" & fi
+  done
+  wait
+  n=$(readings "$P3")
+  made=$(( $(su "select model_calls from private.scan_sessions where id = '$S'") - before ))
+  [ "$n" -le 3 ] || fail "3: round $round: $n readings counted"
+  [ "$n" = "$made" ] || fail "3: round $round: $n readings counted but $made model calls made"
+  [ "$(su "select pending from private.scan_sessions where id = '$S'")" = 0 ] || fail "3: round $round: readings left pending"
+done
+ok "3. 10 rounds of 20 mixed readings at once: never more than 3 counted, each counted one a model call, nothing pending"
+
+# ---- 4 ----------------------------------------------------------------------------------------------------------
+# Fill the batch to its 30 places with photos really read, then a refused new photo: it is refused a place like any
+# 31st photo (the limit holds), and refusals of photos already in it change nothing.
+have=$(su "select photo_count from private.scan_sessions where id = '$S'")
+for i in $(seq $((have + 1)) 30); do request "$(su "select gen_random_uuid()")" model >/dev/null; done
+[ "$(note "$(su "select gen_random_uuid()")")" = full ] || fail "4: a 31st photo got a place"
+P4=$(su "select item from private.scan_session_items where session_id = '$S' and readings = 1 limit 1")
+for i in $(seq 1 10); do request "$P4" void >/dev/null & done
+wait
+[ "$(readings "$P4")" = 1 ] || fail "4: refusals changed a photo already read"
+[ "$(su "select photo_count from private.scan_sessions where id = '$S'")" = 30 ] || fail "4: the batch's places changed"
+su "select 1 from private.scan_sessions where id = '$S' and readings between photo_count and photo_count * 3
+      and model_calls + cache_hits + text_hits + pending <= readings" | grep -qx 1 || fail "4: the batch's checks do not hold"
+ok "4. the 30-place limit and the 3-reading cap hold; refusals of photos in the batch change nothing"
+echo "• all refusal concurrency checks passed ($(batch | awk '{print $1" photos, "$2" readings, "$4" model calls"}'))"

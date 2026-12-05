@@ -2798,6 +2798,15 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "github-actions",
+    "svc-scan-sessions",
+    "verifies",
+    "a reading the hourly scan limit refused is given back, also with many at once, on a throwaway database, on every PR",
+    ev(".github/workflows/ci.yml", "bash scripts/db-scan-refusal-concurrency.sh"),
+    ev("package.json", '"db:test:refusals": "bash scripts/db-scan-refusal-concurrency.sh"'),
+    ev("scripts/db-scan-refusal-concurrency.sh", "scan_session_record"),
+  ),
+  edge(
+    "github-actions",
     "supabase-postgres",
     "verifies",
     "migrations + permission suite on every PR",
@@ -3353,8 +3362,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.22.0",
-  reviewedOn: "2026-12-04",
+  version: "1.23.0",
+  reviewedOn: "2026-12-05",
   repository: "Blockionaire/CELLR",
   components,
   edges,

@@ -334,12 +334,15 @@ describe("scanning a label", () => {
         throw new DomainError("RATE_LIMITED", undefined, { retryable: true, limit });
       },
     });
-    expect(await service.scan({ photo })).toMatchObject({
+    const paths: string[] = [];
+    expect(await service.scan({ photo, onPath: (p) => paths.push(p) })).toMatchObject({
       outcome: "unread",
       reason: "limit",
       limit,
     });
     expect(state.requests).toHaveLength(0);
+    // Marked as refused, so a batch gives the reading back (scan-sessions/service.ts).
+    expect(paths).toEqual(["refused"]);
   });
 
   it("any other failure of the budget check is a real error, not a quiet fallback", async () => {
@@ -922,14 +925,15 @@ describe("saying which step answered (for a batch's bookkeeping)", () => {
     expect(text.state.requests).toHaveLength(0);
   });
 
-  it("nothing answered: nothing is said (no AI, the allowance used up, a photo that cannot be kept)", async () => {
+  it("nothing answered: nothing is said (no AI, a photo that cannot be kept); the allowance used up says 'refused'", async () => {
     expect((await paths({ noAi: true })).seen).toEqual([]);
     const limited = await paths({
       spend: async () => {
         throw new DomainError("RATE_LIMITED");
       },
     });
-    expect(limited.seen).toEqual([]);
+    // Not a step that answered: the batch gives this reading back.
+    expect(limited.seen).toEqual(["refused"]);
     expect(limited.state.requests).toHaveLength(0);
     // the platform budget stopped the call before it was sent: nothing was paid
     expect((await paths({ answer: "budget" })).seen).toEqual([]);

@@ -220,6 +220,17 @@ describe("a reading inside a batch", () => {
     expect(state.records).toEqual([{ item: ITEM, kind: "none" }]);
   });
 
+  it("a reading the hourly scan limit refused is given back: it is not one of the photo's 3", async () => {
+    const { service, state } = setup(OPEN);
+    const result = await service.reading(reading, async (mark) => {
+      mark("refused");
+      return "unread (limit)";
+    });
+    expect(result).toBe("unread (limit)");
+    expect(state.records).toEqual([{ item: ITEM, kind: "void" }]);
+    expect(state.answers).toEqual([null]); // nothing is kept as the photo's answer
+  });
+
   it.each([
     ["not_found", "NOT_FOUND"],
     ["closed", "NOT_FOUND"],

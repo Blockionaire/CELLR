@@ -259,7 +259,8 @@ export function createScanService(deps: ScanDeps) {
        * call was made (also when it then failed: it was made). Never told anything when no step answers, or when
        * the platform budget stopped the call before it was sent. For a batch's bookkeeping (server/scan-sessions).
        */
-      onPath?: (path: ScanAnswerPath) => void;
+      /** Which step answered; "refused" when the hourly scan limit stopped it before any step was paid for. */
+      onPath?: (path: ScanAnswerPath | "refused") => void;
     }): Promise<ScanResult> {
       const upload: UploadInput = {
         side: input.side ?? "front",
@@ -374,8 +375,11 @@ export function createScanService(deps: ScanDeps) {
       try {
         await deps.spendScan();
       } catch (error) {
-        if (error instanceof DomainError && error.code === "RATE_LIMITED")
+        if (error instanceof DomainError && error.code === "RATE_LIMITED") {
+          // Nothing read and nothing charged: in a batch this reading is given back (it is not one of the photo's 3).
+          input.onPath?.("refused");
           return { ...unread("limit"), limit: error.limit };
+        }
         throw error;
       }
 

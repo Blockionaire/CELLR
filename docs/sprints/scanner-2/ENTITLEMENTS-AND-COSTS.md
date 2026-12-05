@@ -456,9 +456,13 @@ Commercial Free/Premium limits remain a separate, future decision through `CELLR
   (bottle photos in the cellar, the avatar, wine profiles, the purchase check) names the hourly limit through the
   shared `errorMessage` ("You've reached the hourly limit for photos. You can go on within the hour…"), without the
   time.
-- A photo of a batch session refused by the scan limit still takes one of its 3 readings on the server (it is
-  settled as "nothing answered", which counts nothing else). A photo refused twice and then read once more stays
-  within the 3; a person who keeps resuming before the time shown could reach that cap for one photo.
+- **A refused reading is given back.** A reading of a batch session that the hourly scan limit refused is settled as
+  `void` (`mark("refused")` in `server/scans/service.ts` → `scan_session_record(..., 'void')`, migration 0060): it is
+  not one of the photo's 3, and a new photo takes no place among the batch's 30. Abuse stays bounded: the refusal
+  asked no model and recorded nothing in the limiter, every attempt is a new upload under the upload limit, and the
+  3-reading cap and the 30-photo cap still hold for readings that were made (`scripts/db-scan-refusal-concurrency.sh`:
+  20 refusals at once, mixed with real readings, in CI). The photo itself is kept (it was stored before the limit was
+  asked), like any single scan's photo.
 - The time shown is not kept across a reload of the page: a restored batch says it is paused, without the time.
 
 ### Admin
@@ -475,7 +479,7 @@ which setting made the number (by name, never its value), and the use in the las
 | ------------------------------------------ | ------------- | ------------------------ |
 | 200 label readings (was 40)                | ≈ 0.11        | ≈ 0.32 (was 0.065)       |
 | 40 wine profiles (unchanged)               | ≈ 0.45 – 0.90 | ≈ 0.99                   |
-| 500 uploads                                | 0 (storage)   | —                        |
+| 500 uploads                                | 0 (no model)  | —                        |
 | **Scanning-related, one person, one hour** | **≈ 1.0**     | **≈ 1.3**                |
 
 This covers scanning and profiles only. Other model calls have their own unchanged limits (chat 60, valuations 30
@@ -485,8 +489,32 @@ an hour) and come on top. The purchase check's label recognition spends from the
 Ten people at the scanning limits for a full hour would be about USD 13 at the hold figure, so the **platform budget**
 (`AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD`) is the real ceiling, exactly as before; the readings are a small
 share of it (profiles dominate). Where that budget is not configured the existing tasks go ahead, bounded only by
-these limits (register risk R-AI-2). Storage: 500 photos of at most a few MB each per person per hour; the existing
-upload size limits and photo retention are unchanged.
+these limits (register risk R-AI-2).
+
+**Storage and network.** Every upload is at most 4 MB (`MAX_UPLOAD_BYTES`, `server/http.ts`, checked before the body
+is read); the scanner sends a downscaled JPEG (`lib/photo.ts`), normally well under 1 MB. There is no storage quota
+per household, so the upload limit is the bound:
+
+| Per person, per hour, at most | Before (60) | Now (500)                       |
+| ----------------------------- | ----------- | ------------------------------- |
+| Bytes sent in, worst case     | 240 MB      | 2 GB                            |
+| Bytes sent in, typical scan   | ≈ 30–60 MB  | ≈ 0.25–0.5 GB (if all 500 used) |
+
+At typical list prices (to be checked against the plans in use: Supabase Storage about USD 0.02 per GB-month above
+the plan's included storage; inbound traffic is normally not billed, outbound is), one person uploading at the worst
+case for a full hour adds about 2 GB, about USD 0.04 a month to keep. A sustained abuse of 24 hours would be about 48 GB
+(about USD 1 a month, and 48 GB of the plan's included storage), which the admin overview (busiest person) shows
+within the hour. Outbound traffic is only what people look at (thumbnails, and a photo when opened); it does not grow
+with the limit. Each upload is one function call on the app's host; 500 an hour per person is far below any plan's
+limits. Photo retention is unchanged (#185 tracks the decision).
+
+### Tests before the merge
+
+- Unit and DB tests as every change; `scripts/db-scan-refusal-concurrency.sh` (CI).
+- End to end on the local stack (`scripts/local-stack`: its own Postgres, PostgREST, mock auth and a fake model, no
+  hosted service touched): `e2e/scanner2-limits.spec.ts` (upload limit and scan limit in a batch: paused, nothing
+  charged, the message with its time, kept through a reload, resumed an hour later, each bottle added once, nothing
+  added again after a reload; a single scan at the photo limit) and the scanner suites around it.
 
 ### Rollout
 

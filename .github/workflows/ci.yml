@@ -126,6 +126,9 @@ jobs:
       # people adding into one place: the bottles are counted after every step.
       - name: Adding bottles exactly once under concurrency
         run: bash scripts/db-add-once-concurrency.sh
+      # Rate limit improvement: a reading the hourly scan limit refused is given back, also with many at once.
+      - name: Refused scan readings under concurrency
+        run: bash scripts/db-scan-refusal-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
 
