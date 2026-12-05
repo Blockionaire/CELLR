@@ -256,10 +256,11 @@ export function createScanService(deps: ScanDeps) {
       labelText?: LabelText | null;
       /**
        * Told which step answers this photo, once: `text` or `cache` when no model is needed, `model` when the paid
-       * call was made (also when it then failed: it was made). Never told anything when no step answers, or when
-       * the platform budget stopped the call before it was sent. For a batch's bookkeeping (server/scan-sessions).
+       * call was made (also when it then failed: it was made). `refused` when the hourly scan limit or the platform
+       * budget stopped it before any call was sent: nothing was read or paid, so a batch gives the reading back.
+       * Never told anything when no step answers for another reason (no AI configured, an unreadable photo). For a
+       * batch's bookkeeping (server/scan-sessions).
        */
-      /** Which step answered; "refused" when the hourly scan limit stopped it before any step was paid for. */
       onPath?: (path: ScanAnswerPath | "refused") => void;
     }): Promise<ScanResult> {
       const upload: UploadInput = {
@@ -399,8 +400,8 @@ export function createScanService(deps: ScanDeps) {
         input.onPath?.("model"); // it was sent, whatever became of it
         throw error;
       });
-      // A call the platform budget stopped was never sent: nothing was paid, so nothing is said.
-      if (result.ok || result.kind !== "budget") input.onPath?.("model");
+      // A call the platform budget stopped was never sent: nothing was paid or read, so the reading is given back.
+      input.onPath?.(result.ok || result.kind !== "budget" ? "model" : "refused");
       await deps
         .recordUsage({
           householdId,

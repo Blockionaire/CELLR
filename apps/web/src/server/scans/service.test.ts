@@ -925,7 +925,7 @@ describe("saying which step answered (for a batch's bookkeeping)", () => {
     expect(text.state.requests).toHaveLength(0);
   });
 
-  it("nothing answered: nothing is said (no AI, a photo that cannot be kept); the allowance used up says 'refused'", async () => {
+  it("nothing answered: nothing is said (no AI, a photo that cannot be kept); the allowance or budget used up says 'refused'", async () => {
     expect((await paths({ noAi: true })).seen).toEqual([]);
     const limited = await paths({
       spend: async () => {
@@ -935,8 +935,8 @@ describe("saying which step answered (for a batch's bookkeeping)", () => {
     // Not a step that answered: the batch gives this reading back.
     expect(limited.seen).toEqual(["refused"]);
     expect(limited.state.requests).toHaveLength(0);
-    // the platform budget stopped the call before it was sent: nothing was paid
-    expect((await paths({ answer: "budget" })).seen).toEqual([]);
+    // the platform budget stopped the call before it was sent: nothing was paid, and the batch gives it back
+    expect((await paths({ answer: "budget" })).seen).toEqual(["refused"]);
     const refused = await paths({ uploadFails: true });
     expect(refused.seen).toEqual([]);
     expect(refused.result).toMatchObject({ code: "UPLOAD_REJECTED" });

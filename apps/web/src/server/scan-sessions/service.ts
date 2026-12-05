@@ -127,7 +127,8 @@ export function createScanSessionService(deps: ScanSessionDeps) {
      * Runs one reading of a photo inside its batch. The batch must take the photo BEFORE `run` starts: a refusal
      * throws here, and nothing was uploaded, spent or asked of a model. `run` gets `mark` to say which step answered;
      * afterwards the reading is settled once: counted as that step, or given back (`void`) when `run` failed before
-     * a model was called or the hourly scan limit refused it (`mark("refused")`). A model call that failed after it was made stays counted.
+     * a model was called, or when the hourly scan limit or the platform budget refused it (`mark("refused")`). A model
+     * call that failed after it was made stays counted.
      *
      *   NOT_FOUND     no such open batch for this person (someone else's, completed, replaced, expired): start a
      *                 new one
@@ -167,9 +168,10 @@ export function createScanSessionService(deps: ScanSessionDeps) {
         const result = await run((p) => {
           path = p;
         });
-        // Refused by the hourly scan limit: no step ran and nothing was charged, so the reading is given back
-        // ("void") instead of using up one of the photo's 3. Abuse stays bounded: the limiter refused it, a refusal
-        // records nothing there, and every new attempt is a new upload under the upload limit.
+        // Refused by the hourly scan limit or the budget: no step ran and nothing was charged, so the reading is
+        // given back ("void") instead of using up one of the photo's 3. Abuse stays bounded: nothing was asked of a
+        // model, a refusal records nothing in the limiter, and every new attempt is a new upload under the upload
+        // limit.
         if (path === "refused") {
           await settle("void");
           return result;

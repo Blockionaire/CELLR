@@ -456,13 +456,15 @@ Commercial Free/Premium limits remain a separate, future decision through `CELLR
   (bottle photos in the cellar, the avatar, wine profiles, the purchase check) names the hourly limit through the
   shared `errorMessage` ("You've reached the hourly limit for photos. You can go on within the hour…"), without the
   time.
-- **A refused reading is given back.** A reading of a batch session that the hourly scan limit refused is settled as
+- **A refused reading is given back.** A reading of a batch session that the hourly scan limit (or the platform
+  budget, which also sends nothing) refused is settled as
   `void` (`mark("refused")` in `server/scans/service.ts` → `scan_session_record(..., 'void')`, migration 0060): it is
   not one of the photo's 3, and a new photo takes no place among the batch's 30. Abuse stays bounded: the refusal
   asked no model and recorded nothing in the limiter, every attempt is a new upload under the upload limit, and the
   3-reading cap and the 30-photo cap still hold for readings that were made (`scripts/db-scan-refusal-concurrency.sh`:
   20 refusals at once, mixed with real readings, in CI). The photo itself is kept (it was stored before the limit was
-  asked), like any single scan's photo.
+  asked), like any single scan's photo: a refused reading leaves a photo that nothing points to until the person
+  reads it again, bounded by the upload limit (500 an hour) as single scans always were; photo retention is #185.
 - The time shown is not kept across a reload of the page: a restored batch says it is paused, without the time.
 
 ### Admin
