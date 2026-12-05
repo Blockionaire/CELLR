@@ -1,7 +1,7 @@
 import { DomainError, IMAGE_SIDES, type ImageSide } from "@cellr/domain";
 import { authed, created, readForm } from "@/server/http";
-import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
+import { getUploadLimit } from "@/server/env";
 
 const bytesOf = async (value: FormDataEntryValue | null): Promise<Uint8Array | null> =>
   value instanceof File ? new Uint8Array(await value.arrayBuffer()) : null;
@@ -17,7 +17,7 @@ export const POST = authed(async ({ request, ctx }) => {
   const side = String(form.get("side") ?? "front");
   if (!IMAGE_SIDES.includes(side as ImageSide)) throw new DomainError("VALIDATION");
   const services = servicesFor(ctx);
-  await services.limiter.enforce(LIMITS.uploads);
+  await services.limiter.enforce(getUploadLimit());
   return created(
     await services.images.upload({
       side: side as ImageSide,

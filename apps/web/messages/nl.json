@@ -200,7 +200,8 @@
       "full": "Een batch heeft maximaal 20 foto’s. {count, plural, one {# foto is} other {# foto’s zijn}} niet toegevoegd.",
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
-      "skipPhoto": "Deze foto overslaan"
+      "skipPhoto": "Deze foto overslaan",
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -399,7 +400,8 @@
       "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat.",
       "confirmSpot": "De eerste fles komt op {spot}; de andere krijgen de eerstvolgende vrije plekken."
     },
-    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
+    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd.",
+    "unreadLimitHint": "Of vul de wijn hieronder in."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -1062,6 +1064,21 @@
       "sameCompartment": "Twee flessen in één vak kunnen niet van plaats wisselen: een vak heeft geen volgorde.",
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra."
+    },
+    "limit": {
+      "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
+      "later": "Je hebt het maximum van {max} {what} per uur bereikt. Binnen een uur kun je verder. Wat je al deed, blijft bewaard.",
+      "what": {
+        "scans": "etiketherkenningen",
+        "uploads": "foto’s",
+        "insights": "wijnprofielen",
+        "other": "verzoeken"
+      },
+      "short": {
+        "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
+      }
     }
   },
   "offline": {

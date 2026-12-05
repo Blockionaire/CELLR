@@ -5,8 +5,8 @@ import {
   parsePhotoRoles,
 } from "@cellr/domain";
 import { authed, readForm } from "@/server/http";
-import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
+import { getUploadLimit } from "@/server/env";
 
 /**
  * POST multipart { photo (1 to 3 times), role (once per photo, in the same order; optional), vintageId, consent=true }
@@ -38,7 +38,7 @@ export const POST = authed(async ({ request, ctx }) => {
       "Bottle photos need one front photo, and at most one back and one extra view.",
     );
   const services = servicesFor(ctx);
-  await services.limiter.enforce(LIMITS.uploads);
+  await services.limiter.enforce(getUploadLimit());
   return services.library.submit(
     fields.data.vintageId,
     true,

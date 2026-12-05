@@ -97,12 +97,15 @@ const photosKept = async (householdId: string) =>
   );
 const userId = async (email: string) =>
   (await sql<{ id: string }>("select id from auth.users where email = $1", [email]))[0]!.id;
-/** Uses up the person's paid readings for this hour: scans keep the photo and no longer ask the model. */
+/** Uses up the person's paid readings for this hour (200): scans keep the photo and no longer ask the model. */
 const spendAllowance = async (email: string) =>
   sql(
-    "insert into private.rate_events (user_id, bucket) select $1, 'app:scans' from generate_series(1, 40)",
+    "insert into private.rate_events (user_id, bucket) select $1, 'app:scans' from generate_series(1, 200)",
     [await userId(email)],
   );
+/** The hour has passed: the person may read again. */
+const restoreAllowance = async (email: string) =>
+  sql("delete from private.rate_events where user_id = $1", [await userId(email)]);
 
 test.describe("scan sessions (Scanner 2.0)", () => {
   test("access says what the household may do, and a batch is started once", async ({
@@ -170,15 +173,27 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     expect(await modelCalls(size)).toBe(3);
     expect(await sessionRow(id)).toMatchObject({ photo_count: 2, readings: 3, model_calls: 3 });
 
-    // The rest of the batch without paying for it: with the allowance used up a scan keeps the photo, asks no model.
+    // The allowance used up: a scan keeps the photo and asks no model, and the reading is given back. A new photo
+    // takes no place in the batch, and a refused reading is not one of a photo's 3.
     await spendAllowance(email);
-    // The screen holds 20 at a time; photos taken out and taken again keep counting here, so there is room for 10 more.
+    for (const refusal of [await inBatch(randomUUID()), await inBatch(a), await inBatch()]) {
+      expect(refusal.status()).toBe(200);
+      expect(await refusal.json()).toMatchObject({
+        outcome: "unread",
+        reason: "limit",
+        limit: { name: "scans", max: 200, windowSeconds: 3600 },
+      });
+    }
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 2, readings: 3, model_calls: 3 });
+    expect(await modelCalls(size)).toBe(3);
+    await restoreAllowance(email);
+
+    // The screen holds 20 at a time; photos taken out and taken again keep counting here, so there is room for 28 more.
     for (let i = 0; i < 27; i++) expect((await inBatch(randomUUID())).status()).toBe(200);
     // A photo sent without an id of its own counts as a new photo.
     const thirtieth = await inBatch();
     expect(thirtieth.status()).toBe(200);
-    expect(await thirtieth.json()).toMatchObject({ outcome: "unread", reason: "limit" });
-    expect(await sessionRow(id)).toMatchObject({ photo_count: 30, readings: 31, model_calls: 3 });
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 30, readings: 31, model_calls: 31 });
 
     // The 31st different photo is refused, with or without an id, and nothing of it is kept.
     const kept = await photosKept(householdId);
@@ -187,9 +202,10 @@ test.describe("scan sessions (Scanner 2.0)", () => {
       expect((await refused.json()).error.code).toBe("CONFLICT");
     }
     expect(await photosKept(householdId)).toBe(kept);
-    expect(await modelCalls(size)).toBe(3);
+    expect(await modelCalls(size)).toBe(31);
 
-    // A photo the full batch already holds can still be read again: a third time, and no more.
+    // A photo the full batch already holds can still be read again: a third time (the refusal above did not use
+    // it up), and no more.
     expect((await inBatch(a)).status()).toBe(200);
     const fourth = await inBatch(a);
     expect(fourth.status()).toBe(429);
@@ -197,7 +213,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
       error: { code: "RATE_LIMITED", retryable: false },
     });
     expect(await photosKept(householdId)).toBe(kept + 1);
-    expect(await sessionRow(id)).toMatchObject({ photo_count: 30, readings: 32, model_calls: 3 });
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 30, readings: 32, model_calls: 32 });
 
     // An id that is not one is refused before anything else.
     expect((await scan(request, token, photo, { sessionId: "not-a-uuid" })).status()).toBe(422);
@@ -217,7 +233,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
       status: "completed",
       photoCount: 30,
       readings: 32,
-      modelCalls: 3,
+      modelCalls: 32,
       cacheHits: 0,
       textHits: 0,
     };
@@ -319,14 +335,16 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     // Nothing signed and no path is in it.
     expect(JSON.stringify(kept)).not.toMatch(/https?:|token=|\/original\.|storage\/v1/);
 
-    // A reading nothing answered (the allowance is used up) is not kept: asking again is free anyway.
+    // A reading the hourly limit refused is given back: the photo takes no place and nothing is kept for it
+    // (asking again is free anyway).
     await spendAllowance(email);
     const unread = randomUUID();
     expect(
       (await scan(request, token, photo, { sessionId: id, sessionItem: unread })).status(),
     ).toBe(200);
     const after = (await call<Items>("get", `/scan-sessions/${id}/items`, undefined, 200)).body;
-    expect(after.items.find((i) => i.item === unread)).toMatchObject({ readings: 1, result: null });
+    expect(after.items.find((i) => i.item === unread)).toBeUndefined();
+    expect(await sessionRow(id)).toMatchObject({ photo_count: 1, readings: 1 });
 
     // Someone else, or an id that is no batch: 404, the same for both.
     const context = await browser.newContext();

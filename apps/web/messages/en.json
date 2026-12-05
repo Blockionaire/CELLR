@@ -200,7 +200,8 @@
       "full": "A batch holds up to 20 photos. {count, plural, one {# photo was} other {# photos were}} not added.",
       "newBatch": "Start a new batch",
       "back": "Back to the batch",
-      "skipPhoto": "Skip this photo"
+      "skipPhoto": "Skip this photo",
+      "pausedLimit": "Reading paused: your hourly limit is reached. {count, plural, one {# photo is} other {# photos are}} waiting, kept and not charged. You can go on at {time}."
     },
     "camera": {
       "starting": "Starting the camera…",
@@ -399,7 +400,8 @@
       "emptyBody": "Take a photo per wine, or choose several from your library. They are read while you go on.",
       "confirmSpot": "The first bottle goes on {spot}; the others take the next free spots."
     },
-    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
+    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice.",
+    "unreadLimitHint": "Or fill the wine in below."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -1062,6 +1064,21 @@
       "sameCompartment": "Two bottles in one compartment can't trade places: a compartment has no order.",
       "exportVersionUnavailable": "That export version isn't available.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view."
+    },
+    "limit": {
+      "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
+      "later": "You've reached the limit of {max} {what} an hour. You can go on within the hour. Everything you did so far is kept.",
+      "what": {
+        "scans": "label readings",
+        "uploads": "photos",
+        "insights": "wine profiles",
+        "other": "requests"
+      },
+      "short": {
+        "scans": "You've reached the hourly limit for label readings. You can go on within the hour; everything you did so far is kept.",
+        "uploads": "You've reached the hourly limit for photos. You can go on within the hour; everything you did so far is kept.",
+        "insights": "You've reached the hourly limit for wine profiles. You can go on within the hour; everything you did so far is kept."
+      }
     }
   },
   "offline": {

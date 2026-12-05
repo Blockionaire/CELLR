@@ -127,7 +127,8 @@ export function createScanSessionService(deps: ScanSessionDeps) {
      * Runs one reading of a photo inside its batch. The batch must take the photo BEFORE `run` starts: a refusal
      * throws here, and nothing was uploaded, spent or asked of a model. `run` gets `mark` to say which step answered;
      * afterwards the reading is settled once: counted as that step, or given back (`void`) when `run` failed before
-     * a model was called. A model call that failed after it was made stays counted.
+     * a model was called, or when the hourly scan limit or the platform budget refused it (`mark("refused")`). A model
+     * call that failed after it was made stays counted.
      *
      *   NOT_FOUND     no such open batch for this person (someone else's, completed, replaced, expired): start a
      *                 new one
@@ -139,7 +140,7 @@ export function createScanSessionService(deps: ScanSessionDeps) {
      */
     async reading<T>(
       reading: SessionReading | null,
-      run: (mark: (path: ScanAnswerPath) => void) => Promise<T>,
+      run: (mark: (path: ScanAnswerPath | "refused") => void) => Promise<T>,
     ): Promise<T> {
       if (!reading) return run(() => {});
       const ref = await key(reading.sessionId);
@@ -154,7 +155,7 @@ export function createScanSessionService(deps: ScanSessionDeps) {
       if (status === "too_many") throw new DomainError("RATE_LIMITED");
       if (status !== "ok") throw new DomainError("NOT_FOUND");
 
-      let path: ScanAnswerPath | null = null;
+      let path: ScanAnswerPath | "refused" | null = null;
       const settle = async (kind: SettleKind, answer: KeptAnswer | null = null) => {
         try {
           await repo.record(ref, item, kind, answer);
@@ -167,6 +168,14 @@ export function createScanSessionService(deps: ScanSessionDeps) {
         const result = await run((p) => {
           path = p;
         });
+        // Refused by the hourly scan limit or the budget: no step ran and nothing was charged, so the reading is
+        // given back ("void") instead of using up one of the photo's 3. Abuse stays bounded: nothing was asked of a
+        // model, a refusal records nothing in the limiter, and every new attempt is a new upload under the upload
+        // limit.
+        if (path === "refused") {
+          await settle("void");
+          return result;
+        }
         const kind: SettleKind = path ?? "none";
         // The answer is kept with the reading it settles, before it is sent: if it never arrives (the tab was
         // closed, the connection dropped), the device asks for it again (`items`) instead of reading again. Only

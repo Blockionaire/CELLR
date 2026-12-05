@@ -2,8 +2,10 @@ import {
   existingWineOrigins,
   MAX_BOTTLES_PER_ADD,
   normalizeText,
+  type RateLimitInfo,
   type ScanResult,
 } from "@cellr/domain";
+import { limitOf as limitOfError } from "@/lib/api";
 
 /**
  * THE BATCH QUEUE: photos of different wines, each read on its own (one label per photo, one paid reading per
@@ -52,7 +54,7 @@ import {
 
 /** At most this many photos are read at the same time. */
 export const AT_ONCE = 2;
-/** At most this many photos in one batch: well inside the hourly scan limit (40), so a batch can finish. */
+/** At most this many photos in one batch: well inside the hourly scan limit (200), so a batch can finish. */
 export const BATCH_LIMIT = 20;
 
 export type QueueStatus =
@@ -167,6 +169,13 @@ export interface QueueDeps {
   id?: () => string;
   /** Makes an item's `addKey` (a UUID). */
   key?: () => string;
+  /**
+   * The per-person hourly limit an error was refused by, or null for any other error. A photo refused by such a
+   * limit is not failed: it waits (paused, its photo kept), and so does the rest of the batch.
+   */
+  limitOf?: (error: unknown) => RateLimitInfo | null;
+  /** The clock (ms), for when the batch may go on. */
+  now?: () => number;
 }
 
 /** The scan said "stop paying": the household's scan limit, or the platform's AI budget. */
@@ -643,6 +652,8 @@ export class ScanQueue {
   private busy = 0;
   private counter = 0;
   private stopped = false;
+  /** When a limit stopped the batch: the moment (ms) the person can go on, if the server said. */
+  private until: number | null = null;
   private disposed = false;
   private gate: Promise<unknown> | null = null;
   private readonly deps: Required<QueueDeps>;
@@ -654,6 +665,8 @@ export class ScanQueue {
       fingerprint: sha256,
       id: () => crypto.randomUUID(),
       key: () => crypto.randomUUID(),
+      limitOf: limitOfError,
+      now: () => Date.now(),
       ...deps,
     };
   }
@@ -670,6 +683,10 @@ export class ScanQueue {
   /** True once the scan limit or budget stopped the batch. */
   get paused() {
     return this.stopped;
+  }
+  /** When a per-person limit stopped the batch and the server said when it ends: that moment (ms). Else null. */
+  get resumeAt() {
+    return this.stopped ? this.until : null;
   }
 
   subscribe = (fn: () => void) => {
@@ -801,12 +818,26 @@ export class ScanQueue {
       .then((result) => {
         const now = current();
         if (!now) return; // removed, or a newer reading has taken over
+        if (result.outcome === "unread" && result.reason === "limit" && now.file) {
+          // Refused by the hourly scan limit before the model was asked: nothing was read or charged, so this photo
+          // waits with the others and is read on resume (its photo is still on the device).
+          this.patch(item.id, { status: "paused", error: null });
+          this.stop(result.limit ?? null);
+          return;
+        }
         if (now.preview) this.deps.revoke(now.preview);
         this.patch(item.id, { status: "ready", result, preview: null });
-        if (stopsPaidReading(result)) this.stop();
+        if (stopsPaidReading(result)) this.stop(result.limit ?? null);
       })
       .catch((error: unknown) => {
         if (!current()) return;
+        const limit = this.deps.limitOf(error);
+        if (limit) {
+          // Refused by an hourly limit before anything was read or charged: this photo waits with the others.
+          this.patch(item.id, { status: "paused", error: null });
+          this.stop(limit);
+          return;
+        }
         this.patch(item.id, { status: "failed", error: this.deps.describe(error) });
       })
       .finally(() => {
@@ -816,8 +847,12 @@ export class ScanQueue {
   }
 
   /** The limit or budget is reached: whatever has not been sent waits until the person resumes. */
-  private stop() {
+  private stop(limit: RateLimitInfo | null = null) {
     this.stopped = true;
+    const wait = limit?.retryAfterSeconds;
+    const at = typeof wait === "number" ? this.deps.now() + wait * 1000 : null;
+    // Several refusals can arrive for one stop: the latest known time wins, an unknown one never erases it.
+    if (at !== null) this.until = Math.max(this.until ?? 0, at);
     this.list = this.list.map((i) => (i.status === "waiting" ? { ...i, status: "paused" } : i));
     this.emit();
   }
@@ -825,6 +860,7 @@ export class ScanQueue {
   /** Sends the paused photos after all (each is a paid reading). Returns how many. */
   resume(): number {
     this.stopped = false;
+    this.until = null;
     const paused = this.list.filter((i) => i.status === "paused").length;
     this.list = this.list.map((i) => (i.status === "paused" ? { ...i, status: "waiting" } : i));
     this.emit();
@@ -837,6 +873,7 @@ export class ScanQueue {
     const item = this.find(id);
     if (!item || !canReadAgain(item)) return false;
     this.stopped = false;
+    this.until = null;
     // Photos were merged into it for the answer it had: with a new answer on its way they stand alone again.
     this.setFree(item.n);
     // The earlier answer stays until the new one replaces it (its stored photo is the thumbnail meanwhile).
