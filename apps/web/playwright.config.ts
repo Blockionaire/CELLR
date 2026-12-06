@@ -21,6 +21,16 @@ const FEATURES_PORT = 3101;
 // not put on the other servers: Next itself reads VERCEL_ENV (it changes the manifest link), and no other spec
 // should run under it.
 const PREVIEW_PORT = 3102;
+// A fourth copy with exactly the switches of milestone 1's go-live (docs/sprints/ratings/ACTIVATION.md, step C4):
+// external ratings, the sources panel and the wine search, and nothing else. In particular `community_reviews` is
+// off, as it stays in production until milestone 2, and so is the scan resolver. The FEATURES server above has the
+// community switched on, so only this one shows what a person sees in milestone 1 (e2e/milestone1.spec.ts).
+const MILESTONE1_PORT = 3103;
+// A fifth copy with only the Sommelier's interactive answers switched on (feature `sommelier_interactive`), over the
+// V1+ parts production runs (annotate, quantities). No existing server gets the switch: it adds to what a sommelier
+// answer draws, and every existing sommelier spec keeps proving the screen as it is without it
+// (e2e/sommelier-interactive.spec.ts points here, and at the default server for "off").
+const INTERACTIVE_PORT = 3104;
 const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
@@ -137,9 +147,10 @@ export default defineConfig({
       env: {
         ...APP_ENV,
         CELLR_FEATURES: "all,catalog_ratings,community_reviews",
-        // Every Sommelier V1+ part, and a name that is not one (ignored). Built so far: `check`
-        // (e2e/sommelier-check.spec.ts) and `annotate`, `quantities` (e2e/sommelier-cards.spec.ts). The default
-        // server names none: V1 as it was, and both specs ask it too to prove that.
+        // Every Sommelier V1+ part, and a name that is not one (ignored). Built: `check`
+        // (e2e/sommelier-check.spec.ts), `annotate`, `quantities` (e2e/sommelier-cards.spec.ts), `menu`
+        // (e2e/sommelier-menu.spec.ts) and `fallback` (e2e/sommelier-fallback.spec.ts). The default server names none:
+        // V1 as it was, and the specs ask it too.
         CELLR_SOMMELIER: "check,annotate,quantities,menu,fallback,not-a-part",
         CELLR_SMART_CELLAR: "write",
         CELLR_SMART_CELLAR_3D: "1",
@@ -174,6 +185,32 @@ export default defineConfig({
         CELLR_SMART_CELLAR_ADVICE: "1",
         // shared racks are open here, and write: a preview whose database is the local stack (ADR-010)
         CELLR_SHARED_RACKS: "1",
+      },
+    },
+    {
+      command: `pnpm exec next start -p ${MILESTONE1_PORT}`,
+      url: `http://localhost:${MILESTONE1_PORT}/manifest.webmanifest`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        ...APP_ENV,
+        CELLR_FEATURES: "catalog_ratings,sources_panel,wine_search",
+        // Scanner 2.0: this is also the one server where Bulk Scan needs Premium (no intro batches), so the gate can
+        // be shown end to end (e2e/scanner2.spec.ts). Chosen because nothing else that runs here scans a batch: its
+        // only other spec is e2e/milestone1.spec.ts (ratings, sources, wine search). The default server and the two
+        // others keep the policy unset ("open"), as production does until the owner decides otherwise.
+        CELLR_BULK_SCAN: "premium",
+      },
+    },
+    {
+      command: `pnpm exec next start -p ${INTERACTIVE_PORT}`,
+      url: `http://localhost:${INTERACTIVE_PORT}/manifest.webmanifest`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      env: {
+        ...APP_ENV,
+        CELLR_FEATURES: "sommelier_interactive",
+        CELLR_SOMMELIER: "annotate,quantities",
       },
     },
   ],

@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   BOTTLE_PHOTO_POINTS,
+  BOTTLE_PHOTO_REFUSALS,
+  bottlePhotoRefusal,
+  BottlePhotoDetailSchema,
   BottlePhotoFieldsSchema,
+  BottlePhotoRetentionReportSchema,
   BottlePhotoRowSchema,
   contributionView,
   BottlePhotoReviewSchema,
   cleanBottleArt,
   parseBottlePhotoFilter,
+  parsePhotoRoles,
   parsePhotoStage,
   photoStage,
   sanitizePng,
@@ -238,5 +243,121 @@ describe("the bottle-photo workflow stage (Sprint U)", () => {
     expect(parsePhotoStage("artwork_needed")).toBe("artwork_needed");
     expect(parsePhotoStage("all")).toBe("all");
     expect(parsePhotoStage("approved")).toBeNull();
+  });
+});
+
+describe("the roles sent with a contribution's photos", () => {
+  it("no roles at all is an older app: nothing is stored, nothing is refused", () => {
+    expect(parsePhotoRoles([], 1)).toBeNull();
+    expect(parsePhotoRoles([], 3)).toBeNull();
+  });
+  it("accepts one role per photo with exactly one front, in any order", () => {
+    expect(parsePhotoRoles(["front"], 1)).toEqual(["front"]);
+    expect(parsePhotoRoles(["front", "extra"], 2)).toEqual(["front", "extra"]);
+    expect(parsePhotoRoles(["back", "front", "extra"], 3)).toEqual(["back", "front", "extra"]);
+  });
+  it("refuses roles for some photos only, a role twice, no front, and words that are not roles", () => {
+    expect(parsePhotoRoles(["front"], 2)).toBe("invalid");
+    expect(parsePhotoRoles(["front", "back", "extra"], 2)).toBe("invalid");
+    expect(parsePhotoRoles(["front", "front"], 2)).toBe("invalid");
+    expect(parsePhotoRoles(["back", "extra"], 2)).toBe("invalid");
+    expect(parsePhotoRoles(["back"], 1)).toBe("invalid");
+    expect(parsePhotoRoles(["front", "side"], 2)).toBe("invalid");
+    expect(parsePhotoRoles(["front", null], 2)).toBe("invalid");
+  });
+});
+
+describe("the admin's view of one contribution, before and after 20261211000061", () => {
+  const row = {
+    id: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+    status: "pending",
+    createdAt: "2026-11-01T15:00:00Z",
+    userId: "7a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+    submitter: "Joost",
+    householdId: null,
+    household: null,
+    producer: "Château X",
+    wine: "Grand Vin",
+    type: "red",
+    year: 2018,
+    sourceWineId: null,
+    sourceCanonical: true,
+    canonicalWineId: null,
+    canonicalName: null,
+    consentAt: "2026-11-01T15:00:00Z",
+    rewardPoints: 10,
+    rewardAt: "2026-11-01T15:00:00Z",
+    width: 1200,
+    height: 1600,
+    artId: null,
+    note: null,
+    reviewedAt: null,
+    photoPath: "u/a.jpg",
+    related: [],
+  };
+  it("reads what the earlier database function returns: photos by position, no role, no duplicates", () => {
+    const parsed = BottlePhotoDetailSchema.parse({
+      ...row,
+      photos: [{ position: 1, width: 1200, height: 1600 }],
+    });
+    expect(parsed.photos[0]).toEqual({ position: 1, width: 1200, height: 1600, duplicates: 0 });
+    expect(parsed.photosPurgedAt ?? null).toBeNull();
+  });
+  it("reads roles, the duplicate count and the purge mark of the new one", () => {
+    const parsed = BottlePhotoDetailSchema.parse({
+      ...row,
+      photosPurgedAt: null,
+      photos: [
+        {
+          position: 1,
+          width: 1200,
+          height: 1600,
+          role: "front",
+          duplicates: 2,
+          duplicateOf: row.userId,
+        },
+        { position: 2, width: 1200, height: 1600, role: null, duplicates: 0, duplicateOf: null },
+      ],
+    });
+    expect(parsed.photos.map((p) => [p.role ?? null, p.duplicates])).toEqual([
+      ["front", 2],
+      [null, 0],
+    ]);
+    expect(
+      BottlePhotoDetailSchema.safeParse({
+        ...row,
+        photos: [{ position: 1, width: 1, height: 1, role: "side" }],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the retention report", () => {
+  it("reads the database's answer, with periods that are not set", () => {
+    const counts = { rejected: 0, published: 0, photos: 0 };
+    expect(
+      BottlePhotoRetentionReportSchema.parse({
+        configured: { rejectedDays: null, publishedDays: null },
+        due: counts,
+        preview: { rejected: 2, published: 1, photos: 5 },
+      }).preview.photos,
+    ).toBe(5);
+    expect(
+      BottlePhotoRetentionReportSchema.safeParse({ configured: {}, due: counts }).success,
+    ).toBe(false);
+  });
+});
+
+describe("refusals with their own sentence", () => {
+  it("recognises each sentence the server sends, and nothing else", () => {
+    for (const [key, sentence] of Object.entries(BOTTLE_PHOTO_REFUSALS))
+      expect(bottlePhotoRefusal(sentence)).toBe(key);
+    expect(bottlePhotoRefusal("You already sent photos of this wine. Thank you!")).toBeNull();
+    expect(bottlePhotoRefusal(undefined)).toBeNull();
+  });
+  it("never tells the sender that someone else sent the same photo", () => {
+    expect(Object.values(BOTTLE_PHOTO_REFUSALS).join(" ")).not.toMatch(
+      /someone|another person|other people/i,
+    );
   });
 });

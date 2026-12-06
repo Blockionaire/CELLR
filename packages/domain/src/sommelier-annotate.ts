@@ -54,29 +54,37 @@ export const ANNOTATIONS_MAX = 8;
 const year = z.number().int().min(1800).max(2200);
 const count = z.number().int().min(0).max(100_000);
 
+/** The parts of an annotation, each checked on its own (an interactive answer keeps them per wine). */
+export const AnnotationDrinkSchema: z.ZodType<BottleAnnotation["drink"]> = z.object({
+  advice: z.enum(["drink-now", "drink-soon", "keep", "past-window", "unknown"]),
+  phase: z.enum(DRINK_PHASES),
+  from: year.nullable(),
+  until: year.nullable(),
+  basis: z.enum(["own", "profile", "style"]),
+});
+export const AnnotationServingSchema: z.ZodType<BottleAnnotation["serving"]> = z
+  .object({
+    tempC: z
+      .object({ min: z.number().min(0).max(25), max: z.number().min(0).max(25) })
+      .refine((t) => t.min <= t.max, "min above max"),
+    fridgeMinutes: z.number().int().min(0).max(240),
+    decant: z
+      .object({ kind: z.enum(DECANT_KINDS), minutes: z.number().int().min(0).max(240) })
+      .nullable(),
+    glass: z.enum(GLASSES),
+    basis: z.enum(["profile", "style"]),
+    tier: z.enum(EVIDENCE_TIERS),
+  })
+  .nullable();
+export const AnnotationWhereSchema: z.ZodType<BottleAnnotation["where"]> = z.object({
+  places: z.array(z.string().max(120)).max(ANNOTATION_PLACES_MAX),
+  unplaced: count,
+});
+
 export const BottleAnnotationSchema: z.ZodType<BottleAnnotation> = z.object({
   vintageId: z.string().min(1).max(64),
-  drink: z.object({
-    advice: z.enum(["drink-now", "drink-soon", "keep", "past-window", "unknown"]),
-    phase: z.enum(DRINK_PHASES),
-    from: year.nullable(),
-    until: year.nullable(),
-    basis: z.enum(["own", "profile", "style"]),
-  }),
-  serving: z
-    .object({
-      tempC: z
-        .object({ min: z.number().min(0).max(25), max: z.number().min(0).max(25) })
-        .refine((t) => t.min <= t.max, "min above max"),
-      fridgeMinutes: z.number().int().min(0).max(240),
-      decant: z
-        .object({ kind: z.enum(DECANT_KINDS), minutes: z.number().int().min(0).max(240) })
-        .nullable(),
-      glass: z.enum(GLASSES),
-      basis: z.enum(["profile", "style"]),
-      tier: z.enum(EVIDENCE_TIERS),
-    })
-    .nullable(),
+  drink: AnnotationDrinkSchema,
+  serving: AnnotationServingSchema,
   reserved: z
     .object({
       count: z.number().int().min(1).max(100_000),
@@ -85,10 +93,7 @@ export const BottleAnnotationSchema: z.ZodType<BottleAnnotation> = z.object({
       on: z.string().max(40).nullable(),
     })
     .nullable(),
-  where: z.object({
-    places: z.array(z.string().max(120)).max(ANNOTATION_PLACES_MAX),
-    unplaced: count,
-  }),
+  where: AnnotationWhereSchema,
 });
 
 /** Annotations kept with an answer: the list when every one of them is sound, else none (never half a list). */

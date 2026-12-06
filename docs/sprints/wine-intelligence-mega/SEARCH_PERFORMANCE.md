@@ -114,6 +114,7 @@ which is the pilot state. Once a source is public its records are candidates, an
 ## Not measured here
 
 - The API route, PostgREST and the network: WI-07.
-- Perceived autocomplete latency in the browser (includes a deliberate 250 ms debounce): WI-02 / WI-07.
+- Perceived autocomplete latency in the browser (includes the deliberate debounce: 250 ms then, 350 ms since
+  2026-11-28): WI-02 / WI-07.
 - A real mobile network, a real phone: `REAL_LABEL_VALIDATION_PENDING` and the device checklist.
 - A hosted Supabase instance: nothing was run against one.

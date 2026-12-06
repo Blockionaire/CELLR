@@ -11,7 +11,8 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:timing": "vitest run --config vitest.timing.config.ts"
   },
   "dependencies": {
     "zod": "4.6.6",

@@ -11,7 +11,7 @@ import { servicesFor } from "@/server/services";
 
 type Props = {
   params: Promise<{ vintageId: string }>;
-  searchParams: Promise<{ rate?: string; pick?: string }>;
+  searchParams: Promise<{ rate?: string; pick?: string; where?: string }>;
 };
 
 async function load(vintageId: string, rate?: string) {
@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function VintagePage({ params, searchParams }: Props) {
   const { vintageId } = await params;
-  const { rate, pick } = await searchParams;
+  const { rate, pick, where } = await searchParams;
   const [detail, me] = await Promise.all([load(vintageId, rate), getPageMe()]);
   if (!detail) return null;
   const currency = me?.households.find((h) => h.id === me.activeHouseholdId)?.currency ?? "EUR";
@@ -48,6 +48,7 @@ export default async function VintagePage({ params, searchParams }: Props) {
         currency={currency}
         initialRate={rate}
         initialPick={pick === "1"}
+        initialWhere={where === "1"}
         sourcesPanel={getFeatures().sources_panel}
         ratings={{
           external: getFeatures().catalog_ratings,

@@ -5,6 +5,7 @@ import {
   bottlesFor,
   enoughFor,
   GATHERINGS,
+  standardBottlesFree,
   type Gathering,
 } from "./experiences/quantity";
 import type { ChatMessage } from "./sommelier";
@@ -308,6 +309,88 @@ export function guestsIn(messages: readonly ChatMessage[]): GuestCount | null {
   return null;
 }
 
+// ---- For a question about one wine's bottles (sommelier-stock.ts) ----------------------------------------------
+
+/**
+ * "Heb ik genoeg voor zes?", "enough of it for six": a number of people said as "for N" / "voor N" alone, read only
+ * for a question about one wine's bottles (sommelier-stock.ts), where "for six" can only be the people drinking it.
+ * Not part of `guestsIn`: in other questions "for 6" may be anything ("for 6 euros", "for 2026"). Null when none.
+ */
+export function peopleForIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  let found: number | null = null;
+  for (const match of said.matchAll(
+    new RegExp(`\\b(?:for|voor) ${NUMBER}\\b(?! ${NOT_PEOPLE}\\b)`, "g"),
+  )) {
+    const value = numberValue(match[1]!);
+    if (value !== null && value >= 2 && value <= GUESTS_MAX) found = value;
+  }
+  return found;
+}
+
+/**
+ * Glasses per person, when the person says so ("2 glazen per persoon", "two glasses each", "een glas p.p.", "a glass
+ * each", "1,5 glas per persoon", "anderhalf glas p.p."): ½–12. Decimals are read before the text is normalised (which
+ * would make "1,5" two numbers). Null when they did not; the advice then states its own assumption.
+ */
+export function glassesEachIn(text: string): number | null {
+  const decimals = text
+    .slice(0, 800)
+    .toLowerCase()
+    .replace(/\b(?:een )?anderhal(?:f|ve)\b|\bone and a half\b/g, "1d5")
+    .replace(/\b(\d{1,2})[.,](\d{1,2})\b/g, "$1d$2")
+    .replace(/\bhalf a\b|\b(?:een )?half(?:je)?\b/g, "0d5");
+  const said = normalizeText(decimals);
+  const pattern = new RegExp(
+    `\\b(a|\\d{1,2}d\\d{1,2}|${NUMBER.slice(1, -1)}) (?:(?:wine )?glass(?:es)?|glazen|glas|glaasjes|glaasje)(?: (?:wijn|of wine))? (?:per (?:persoon|person|head|guest|gast|stuk)|each|elk|ieder|p p|pp|a head|a person|per man)\\b`,
+    "g",
+  );
+  let found: number | null = null;
+  for (const match of said.matchAll(pattern)) {
+    const said1 = match[1]!;
+    const value =
+      said1 === "a"
+        ? 1
+        : /d/.test(said1) && /^\d/.test(said1)
+          ? Number(said1.replace("d", "."))
+          : numberValue(said1);
+    if (value !== null && Number.isFinite(value) && value >= 0.5 && value <= 12) found = value;
+  }
+  return found;
+}
+
+/**
+ * The number of people a text states, whatever it is ("for 1000 people", "voor 0 mensen"), so that a number out of
+ * range is said to be so instead of an older number taking its place. Years ("voor 2026") are not people. Null when
+ * the text states none.
+ */
+export function peopleStatedIn(text: string): number | null {
+  const said = normalizeText(text.slice(0, 800));
+  let found: { value: number; at: number } | null = null;
+  for (const pattern of [
+    new RegExp(`\\b${NUMBER} ${PEOPLE}\\b`, "g"),
+    new RegExp(`\\b(?:for|voor) ${NUMBER}\\b(?! ${NOT_PEOPLE}\\b)`, "g"),
+  ])
+    for (const match of said.matchAll(pattern)) {
+      const value = numberValue(match[1]!);
+      if (value === null || (value >= 1900 && value <= 2100)) continue;
+      const at = match.index ?? 0;
+      if (!found || at >= found.at) found = { value, at };
+    }
+  return found?.value ?? null;
+}
+
+/** The numbers a text states with the word after them (digits and EN/NL number words), for checking claims. */
+export function numbersIn(text: string): Array<{ value: number; at: number; end: number }> {
+  const out: Array<{ value: number; at: number; end: number }> = [];
+  for (const match of text.matchAll(new RegExp(`\\b${NUMBER}\\b`, "g"))) {
+    const value = numberValue(match[1]!);
+    if (value !== null)
+      out.push({ value, at: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
+  }
+  return out;
+}
+
 // ---- The advice ----------------------------------------------------------------------------------------------
 
 /** At most this many wines are counted in one advice (a menu has at most eight courses). */
@@ -319,8 +402,9 @@ export interface QuantityAdvice {
   /** Bottles needed in all. */
   needed: number;
   /**
-   * Per wine: needed, free to open (count minus reserved), short. `sequence`: poured one after another (a menu);
-   * `alternatives`: any ONE of the cards is poured, so each line is the whole need against that wine.
+   * Per wine: needed, free to open (count minus reserved, in 75 cl bottles), short. `sequence`: poured one after
+   * another (a menu); `alternatives`: any ONE of the cards is poured, so each line is the whole need against that
+   * wine.
    */
   mode: "alternatives" | "sequence";
   wines: Array<{ vintageId: string; needed: number; available: number; short: number }>;
@@ -352,9 +436,6 @@ export const QuantityAdviceSchema: z.ZodType<QuantityAdvice> = z.object({
   minimum: z.boolean().optional(),
 });
 
-/** A whole, non-negative number of bottles; anything else is none. */
-const whole = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
-
 /** Dessert and fortified wines are poured small: about half a share of a menu's wine. */
 export const smallPour = (type: WineType): boolean => type === "dessert" || type === "fortified";
 
@@ -362,8 +443,10 @@ export const smallPour = (type: WineType): boolean => type === "dessert" || type
 const up = (n: number) => Math.ceil(n - 1e-9);
 
 /**
- * Bottles needed for the guests, against what is free to open of each wine. Reserved bottles are never counted as
- * available. Guests outside 1–500 are brought within (the advice says the number it used). At most eight pours.
+ * Bottles needed for the guests, against what is free to open of each wine, both in standard 75 cl bottles (a
+ * magnum is two, a half bottle half of one). Reserved bottles are never counted as available; which ones they are is
+ * not known here, so they are taken from the largest. Guests outside 1–500 are brought within (the advice says the
+ * number it used). At most eight pours.
  *
  * `sequence` (a menu): the evening's wine (guests × the gathering's share) is split over the pours, a small pour
  * (dessert, fortified) counting half. A wine poured with two courses is ONE line: its shares are added before it is
@@ -373,7 +456,14 @@ const up = (n: number) => Math.ceil(n - 1e-9);
  */
 export function quantityFor(
   g: GuestCount,
-  pours: ReadonlyArray<{ vintageId: string; count: number; reserved: number; small?: boolean }>,
+  pours: ReadonlyArray<{
+    vintageId: string;
+    count: number;
+    reserved: number;
+    small?: boolean;
+    /** How many bottles of each size, when not all are 75 cl (CellarItem.formats). */
+    formats?: ReadonlyArray<{ ml: number; count: number }> | undefined;
+  }>,
   mode: "alternatives" | "sequence",
 ): QuantityAdvice {
   const guests = Number.isFinite(g.guests)
@@ -381,10 +471,8 @@ export function quantityFor(
     : GUESTS_MIN;
   const gathering: Gathering = GATHERINGS.includes(g.gathering) ? g.gathering : "dinner";
   const poured = pours.slice(0, QUANTITY_WINES_MAX);
-  const free = (p: (typeof poured)[number]) => {
-    const count = whole(p.count);
-    return count - Math.min(count, whole(p.reserved));
-  };
+  // In standard 75 cl bottles, as the need is: six half bottles are three, three magnums are six.
+  const free = (p: (typeof poured)[number]) => standardBottlesFree(p.count, p.reserved, p.formats);
   // The estimate per person, as one number: what the evening needs if it were all one wine.
   const evening = guests * BOTTLES_PER_PERSON[gathering];
   const estimate = bottlesFor(guests, { gathering }).bottles;

@@ -410,28 +410,42 @@ test.describe("several bottles in a row", () => {
 
     await page.goto("/scan");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("radio", { name: "Batch" }).click();
-    // Two photos picked from the library at once.
+    await page.getByRole("radio", { name: "Bulk" }).click();
+    // Two photos picked from the library at once: they ride along in the tray while the camera stays open.
     await chooseFile(page.locator('input[type="file"]:not([capture])'), [
       { name: "a.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, first) },
       { name: "b.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, second) },
     ]);
-    const tray = page.getByTestId("series");
-    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(2, { timeout: 15_000 });
-    await expect(page.getByTestId("series-counts")).toHaveText(/2 ready/);
+    const captureTray = page.getByTestId("capture-tray");
+    await expect(captureTray.locator('li[data-status="ready"]')).toHaveCount(2, {
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId("capture-count")).toContainText("2/20");
     await page.screenshot({ path: shot(`series-tray-${project()}`), fullPage: true });
+    await page.getByTestId("capture-review").click();
+    const tray = page.getByTestId("series");
+    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(2);
+    await expect(page.getByTestId("series-counts")).toHaveText(/To review\s*2/);
+    await page.screenshot({ path: shot(`series-workspace-${project()}`), fullPage: true });
 
     // A sure match: it opens on the same one-screen review, with the wine chosen and the bottles to add.
-    await tray.getByRole("button", { name: "Add", exact: true }).first().click();
-    await page.getByRole("button", { name: /^Add 1 bottle/ }).click();
+    await tray.getByTestId("row-open").first().click();
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 1 · 2 left to review");
+    await page.getByRole("button", { name: "Confirm & next" }).click();
     await expect(
       page.getByText(/Added 1 bottle of Château Margaux Pavillon Rouge/).first(),
     ).toBeVisible();
 
     // Straight on to the next photo, without going back first.
-    await page.getByRole("button", { name: /^Add 1 bottle/ }).click();
-    await expect(page.getByTestId("series-counts")).toHaveText(/2 added/);
-    await expect(page.getByTestId("series-summary")).toContainText("2 photos added");
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 2 · 1 left to review");
+    await expect(page.getByTestId("workspace")).toHaveCount(0);
+    await page.getByRole("button", { name: "Confirm & finish" }).click();
+    // Nothing is left: what the batch came to (one wine, two vintages of it, two bottles).
+    const summary = page.getByTestId("series-summary");
+    await expect(summary).toContainText("In your cellar");
+    await expect(summary).toContainText("1 wine, 2 bottles, from one batch.");
+    await expect(summary.getByTestId("done-skipped")).toContainText("0");
+    await expect(summary.getByTestId("done-failed")).toContainText("0");
 
     const rows = await sql<{ year: number }>(
       `select v.year from public.bottles b join public.wine_vintages v on v.id = b.vintage_id
@@ -469,9 +483,17 @@ test.describe("the same wine, several bottles", () => {
       return route.continue();
     });
     await page.goto("/scan");
-    await page.getByRole("radio", { name: "Same wine" }).click();
+    // "Same wine" is no longer a mode of its own (Scanner 2.0): an ordinary single scan, and the quantity on its
+    // review, which starts at one.
+    await expect(page.getByRole("radio", { name: "Same wine" })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Single" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     await takePhoto(page, await makeJpeg(page, size));
-    await expect(page.getByText(/One scan covers them all/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "We found it" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add 1 bottle" })).toBeVisible();
+    await page.getByRole("button", { name: "One more" }).click();
     await page.getByRole("button", { name: "Add 2 bottles" }).click();
     await expect(page.getByText(/2 bottles of Château Margaux Pavillon Rouge/)).toBeVisible();
 
@@ -528,7 +550,7 @@ test.describe("a batch of different wines", () => {
 
     await page.goto("/scan");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("radio", { name: "Batch" }).click();
+    await page.getByRole("radio", { name: "Bulk" }).click();
     const margaux = await makeJpeg(page, sizes[0]!);
     await chooseFile(page.locator('input[type="file"]:not([capture])'), [
       { name: "a.jpg", mimeType: "image/jpeg", buffer: margaux },
@@ -538,21 +560,37 @@ test.describe("a batch of different wines", () => {
       { name: "a-again.jpg", mimeType: "image/jpeg", buffer: margaux },
       { name: "e.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, sizes[3]!) },
     ]);
+    await expect(page.getByTestId("capture-count")).toContainText("5/20");
+    await expect(page.getByTestId("capture-tray").locator('li[data-status="ready"]')).toHaveCount(
+      4,
+      { timeout: 20_000 },
+    );
+    await page.getByTestId("capture-review").click();
     const tray = page.getByTestId("series");
-    const row = (n: number) => tray.locator(":scope > li").nth(n - 1);
-    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(4, { timeout: 20_000 });
+    // The workspace groups the photos by where they stand; a photo is found by its number.
+    const row = (n: number) => tray.locator(`li[aria-label^="Photo ${n}:"]`);
+    await expect(tray.locator('li[data-status="ready"]')).toHaveCount(4);
     await expect(row(4)).toHaveAttribute("data-status", "held");
     await expect(row(4)).toContainText("This is the same photo as photo 1");
-    await expect(row(3)).toContainText("Same wine as photo 2");
-    await expect(row(5).getByTestId("state")).toHaveText("Check this");
-    await expect(row(5).getByRole("button", { name: "Read again (1 scan)" })).toBeVisible();
+    await expect(row(3)).toContainText("Reads as the same wine as photo 2.");
+    // The unread one waits for the person: no approval is offered for it, only "Check" and reading it again.
+    await expect(row(5)).toHaveAttribute("data-group", "review");
+    await expect(row(5).getByTestId("state")).toHaveText("Fill it in yourself");
+    await expect(row(5).getByTestId("row-approve")).toHaveCount(0);
+    await expect(row(5).getByRole("button", { name: "Check" })).toBeVisible();
+    await row(5).getByRole("button", { name: "More for photo 5" }).click();
+    await expect(
+      page.getByTestId("workspace-menu").getByRole("button", { name: "Read again (1 scan)" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("workspace-menu")).toHaveCount(0);
     // The copy was not sent: four photos, four readings.
     expect(sent).toBe(4);
     await page.screenshot({ path: shot(`batch-${project()}`), fullPage: true });
 
     // A wine you have: straight to its bottles. A double tap still adds one bottle.
-    await row(1).getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("button", { name: "Add 1 bottle" }).dblclick();
+    await row(1).getByTestId("row-open").click();
+    await page.getByRole("button", { name: "Confirm & next" }).dblclick();
     await expect(
       page.getByText(/Added 1 bottle of Château Margaux Pavillon Rouge/).first(),
     ).toBeVisible();
@@ -561,21 +599,29 @@ test.describe("a batch of different wines", () => {
     await expect(page.getByRole("heading", { name: "A new wine" })).toBeVisible();
     await expect(page.getByLabel("Producer")).toHaveValue("Domaine Tempier");
     await expect(page.getByLabel("Vintage")).toHaveValue("2019");
-    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await page.getByRole("button", { name: "Confirm & next" }).click();
     await expect(page.getByText(/Added 1 bottle of Domaine Tempier Bandol/).first()).toBeVisible();
 
     // The second photo of it now finds that wine instead of offering it as new a second time.
     await expect(page.getByRole("heading", { name: "We found it" })).toBeVisible();
     await expect(page.getByTestId("scan-candidate")).toContainText("Bandol");
-    await page.getByRole("button", { name: "Add 1 bottle" }).click();
+    await page.getByRole("button", { name: "Confirm & next" }).click();
 
     // The unread one is left to the person: skipped, nothing added.
     await expect(page.getByRole("heading", { name: "Fill it in yourself" })).toBeVisible();
     await page.getByRole("button", { name: "Skip this photo" }).click();
-    await row(4).getByRole("button", { name: "Skip" }).click();
-    await expect(page.getByTestId("series-summary")).toContainText(
-      "3 photos added · 2 skipped · 0 not read",
-    );
+    // Back in the batch: the held copy is the one photo left, and it is left out too.
+    await expect(page.getByTestId("workspace")).toBeVisible();
+    await row(4).getByRole("button", { name: "More for photo 4" }).click();
+    await page
+      .getByTestId("workspace-menu")
+      .getByRole("button", { name: "Skip this photo" })
+      .click();
+    await page.getByTestId("workspace-summary").click();
+    const summary = page.getByTestId("series-summary");
+    await expect(summary).toContainText("2 wines, 3 bottles, from one batch.");
+    await expect(summary.getByTestId("done-skipped")).toContainText("2");
+    await expect(summary.getByTestId("done-failed")).toContainText("0");
 
     const wines = await sql<{ producer: string; bottles: number }>(
       `select p.name as producer, count(b.id)::int as bottles
@@ -615,8 +661,10 @@ test.describe("a batch of different wines", () => {
     });
     await page.goto("/scan");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("radio", { name: "Batch" }).click();
+    await page.getByRole("radio", { name: "Bulk" }).click();
     const library = page.locator('input[type="file"]:not([capture])');
+    // While capturing, the photos are in the tray over the viewfinder; the list with its buttons is the workspace.
+    const captureTray = page.getByTestId("capture-tray");
     const tray = page.getByTestId("series");
 
     await chooseFile(library, {
@@ -624,23 +672,28 @@ test.describe("a batch of different wines", () => {
       mimeType: "image/jpeg",
       buffer: await makeJpeg(page, first),
     });
-    await expect(tray.locator('li[data-status="failed"]')).toHaveCount(1);
-    await expect(tray).toContainText(/No connection/);
+    await expect(captureTray.locator('li[data-status="failed"]')).toHaveCount(1);
+    await expect(captureTray.getByRole("button", { name: "Photo 1: not read" })).toBeVisible();
 
     await chooseFile(library, {
       name: "b.jpg",
       mimeType: "image/jpeg",
       buffer: await makeJpeg(page, second),
     });
-    await expect(tray.locator('li[data-status="reading"]')).toHaveCount(1);
-    await page.getByRole("button", { name: "Remove photo 2" }).click();
-    await expect(tray.locator(":scope > li")).toHaveCount(1);
+    await expect(captureTray.locator('li[data-status="reading"]')).toHaveCount(1);
+    // Taken out while it is being read: from the tray, where a photo is opened to remove it.
+    await captureTray.getByRole("button", { name: /^Photo 2:/ }).click();
+    await page.getByTestId("tray-photo").getByRole("button", { name: "Remove photo" }).click();
+    await expect(captureTray.locator("li")).toHaveCount(1);
     // Its answer arrives after all: ignored.
     await page.waitForTimeout(3000);
-    await expect(tray.locator(":scope > li")).toHaveCount(1);
+    await expect(captureTray.locator("li")).toHaveCount(1);
     expect(calls).toBe(2);
 
-    await tray.getByRole("button", { name: "Try again" }).click();
+    await page.getByTestId("capture-review").click();
+    await expect(tray.locator("li")).toHaveCount(1);
+    await expect(tray).toContainText(/No connection/);
+    await tray.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(tray.locator('li[data-status="ready"]')).toHaveCount(1);
     expect(calls).toBe(3);
     await page.waitForTimeout(500);

@@ -182,17 +182,21 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
   assertAdmin(session);
   const end = new Date(now.getTime() + 60_000);
   const from = new Date(startOfUtcDay(now).getTime() - (days - 1) * day);
-  const [range, today, week, month, budget, cache, shared, catalog, paths] = await Promise.all([
-    readAiCosts(session, from, end),
-    readAiCosts(session, startOfUtcDay(now), end),
-    readAiCosts(session, new Date(startOfUtcDay(now).getTime() - 6 * day), end),
-    readAiCosts(session, startOfUtcMonth(now), end),
-    readBudgetStatus(session, now),
-    readRecognitionCache(session, from, end),
-    readSharedProfiles(session, from, end),
-    readCatalog(session, from, end),
-    readRecognitionPaths(session, from, end),
-  ]);
+  // the period before this one, of the same length: the "before" of a before / after comparison
+  const previous = new Date(from.getTime() - days * day);
+  const [range, today, week, month, budget, cache, shared, catalog, paths, pathsBefore] =
+    await Promise.all([
+      readAiCosts(session, from, end),
+      readAiCosts(session, startOfUtcDay(now), end),
+      readAiCosts(session, new Date(startOfUtcDay(now).getTime() - 6 * day), end),
+      readAiCosts(session, startOfUtcMonth(now), end),
+      readBudgetStatus(session, now),
+      readRecognitionCache(session, from, end),
+      readSharedProfiles(session, from, end),
+      readCatalog(session, from, end),
+      readRecognitionPaths(session, from, end),
+      readRecognitionPaths(session, previous, from),
+    ]);
   const sum = (c: typeof range) => (typeof c === "object" && c ? summarizeAiCosts(c) : null);
   const limits = getAiBudgetEnv();
   return {
@@ -209,6 +213,11 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
     cache: typeof cache === "object" && cache ? summarizeRecognitionCache(cache) : null,
     /** Null: not configured, or the label-text step (Sprint S) is not taken yet. */
     paths: typeof paths === "object" && paths ? summarizeRecognitionPaths(paths) : null,
+    /** The same figures for the period before (null like `paths`): for the before / after comparison. */
+    pathsBefore:
+      typeof pathsBefore === "object" && pathsBefore
+        ? summarizeRecognitionPaths(pathsBefore)
+        : null,
     /** Null: not configured, or the shared-profile step is not taken yet. */
     shared:
       typeof shared === "object" && shared

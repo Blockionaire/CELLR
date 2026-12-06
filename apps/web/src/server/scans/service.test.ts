@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DomainError,
   type BottleArtRef,
+  type CatalogSearchHit,
   type LabelTextCandidate,
   type RawExtraction,
   type WineSummary,
@@ -61,6 +62,10 @@ function setup(
     resolve?: ScanDeps["resolve"];
     /** A wine by id (WI-03), for remembered photos; missing = every wine is loaded, as before. */
     wineById?: Record<string, WineSummary>;
+    /** Records the label text names (scan_record_text), or how the lookup fails; missing = not wired (flag off). */
+    records?: CatalogSearchHit[] | "unavailable" | "throws";
+    /** The household's own wines, for the record path. */
+    ownWines?: WineSummary[];
   } = {},
 ) {
   const state = {
@@ -71,6 +76,7 @@ function setup(
       text?: unknown;
     }>,
     lookups: [] as Array<{ householdId: string; phrases: string[] }>,
+    recordLookups: 0,
     spent: 0,
     /** How often every wine the household can see was loaded. */
     wineLists: 0,
@@ -136,6 +142,19 @@ function setup(
             if (options.text === "throws") throw new Error("database unavailable");
             if (options.text === "unavailable") return null;
             return options.text!;
+          },
+        }
+      : {}),
+    ...(options.records
+      ? {
+          recordText: {
+            find: async () => {
+              state.recordLookups += 1;
+              if (options.records === "throws") throw new Error("database unavailable");
+              if (options.records === "unavailable") return null;
+              return options.records!;
+            },
+            ownWines: async () => options.ownWines ?? [],
           },
         }
       : {}),
@@ -840,5 +859,211 @@ describe("scanning with the wine resolver (the scan_resolver feature)", () => {
     const result = await service.scan({ photo });
     expect(result.remembered).toBeUndefined();
     expect(state.spent).toBe(1); // read by the model, like any other photo
+  });
+});
+
+describe("saying which step answered (for a batch's bookkeeping)", () => {
+  const margaux = wine("w1", "Château Margaux", "Pavillon Rouge");
+  const paths = async (
+    options: Parameters<typeof setup>[0],
+    input: Partial<Parameters<ReturnType<typeof setup>["service"]["scan"]>[0]> = {},
+  ) => {
+    const seen: string[] = [];
+    const { service, state } = setup(options);
+    const result = await service
+      .scan({ photo, ...input, onPath: (p) => seen.push(p) })
+      .catch((error: unknown) => error);
+    return { seen, state, result };
+  };
+
+  it("the model: said once, when the paid call was made", async () => {
+    const { seen, state } = await paths({ wines: [margaux] });
+    expect(seen).toEqual(["model"]);
+    expect(state.requests).toHaveLength(1);
+  });
+
+  it("a model call that fails was still made: said once, never twice", async () => {
+    for (const answer of ["invalid", "unavailable", "timeout", "rate_limited", "refused"] as const)
+      expect((await paths({ answer })).seen, answer).toEqual(["model"]);
+  });
+
+  it("the recognition cache and the label text: said, and no model", async () => {
+    const cached = await paths({
+      wines: [margaux],
+      recall: { "010203": [{ wineId: "w1", year: 2015 }] },
+    });
+    expect(cached.seen).toEqual(["cache"]);
+    expect(cached.state.requests).toHaveLength(0);
+
+    const candidate: LabelTextCandidate = {
+      wine: wine("c1", "Domaine Alpha", "Cuvée Silex", { catalog: true, aliases: [] }),
+      linkedTo: null,
+    };
+    const text = await paths(
+      { text: [candidate] },
+      { labelText: { text: "DOMAINE ALPHA\nCuvée Silex\n2019", ms: 10 } },
+    );
+    expect(text.seen).toEqual(["text"]);
+    expect(text.state.requests).toHaveLength(0);
+  });
+
+  it("nothing answered: nothing is said (no AI, the allowance used up, a photo that cannot be kept)", async () => {
+    expect((await paths({ noAi: true })).seen).toEqual([]);
+    const limited = await paths({
+      spend: async () => {
+        throw new DomainError("RATE_LIMITED");
+      },
+    });
+    expect(limited.seen).toEqual([]);
+    expect(limited.state.requests).toHaveLength(0);
+    // the platform budget stopped the call before it was sent: nothing was paid
+    expect((await paths({ answer: "budget" })).seen).toEqual([]);
+    const refused = await paths({ uploadFails: true });
+    expect(refused.seen).toEqual([]);
+    expect(refused.result).toMatchObject({ code: "UPLOAD_REJECTED" });
+  });
+
+  it("without a listener the scan is exactly what it was", async () => {
+    const { service } = setup({ wines: [margaux] });
+    const { service: listened } = setup({ wines: [margaux] });
+    expect(await listened.scan({ photo, onPath: () => {} })).toEqual(await service.scan({ photo }));
+  });
+});
+
+describe("database-first from external records (scan_record_text)", () => {
+  const LABEL = "BODEGAS FICTICIAS\nViña Lejana Crianza\n2019\nRioja";
+  const rec = (over: Partial<CatalogSearchHit> = {}): CatalogSearchHit => ({
+    kind: "record",
+    wineId: null,
+    recordId: "00000000-0000-4000-8000-000000000063",
+    producer: "Bodegas Ficticias",
+    name: "Viña Lejana Crianza",
+    matchedAlias: null,
+    type: "red",
+    countryCode: "ES",
+    region: "Rioja",
+    source: "provider",
+    verified: false,
+    match: "exact",
+    bottles: 0,
+    provider: {
+      id: "fixture",
+      name: "Fixture Source",
+      license: "CC BY 4.0",
+      licenseUrl: null,
+      attribution: "Fixture Source dataset",
+      scope: "public",
+      modified: false,
+    },
+    vintages: [2019],
+    ...over,
+  });
+
+  it("one record named exactly, nothing in CELLR: a new wine with the record offered, no model, no budget", async () => {
+    const paths: string[] = [];
+    const { service, state } = setup({ text: [], records: [rec()] });
+    const result = await service.scan({
+      photo,
+      labelText: { text: LABEL, ms: 1200 },
+      onPath: (p) => paths.push(p),
+    });
+    expect(result).toMatchObject({
+      outcome: "new",
+      textRecord: true,
+      matches: [],
+      facts: {
+        producer: "Bodegas Ficticias",
+        name: "Viña Lejana Crianza",
+        year: 2019,
+        nonVintage: false,
+        type: null,
+      },
+      resolution: {
+        status: "not_found",
+        records: [{ hit: { recordId: rec().recordId }, relation: "same" }],
+      },
+    });
+    expect(result.fromText).toBeUndefined();
+    expect(state.requests).toHaveLength(0);
+    expect(state.spent).toBe(0);
+    expect(state.usage).toEqual([]);
+    expect(paths).toEqual(["text"]);
+    // nothing for catalogue learning: no model read it and no CELLR wine was proposed
+    expect(state.reads).toEqual([]);
+    // measured on the photo row: the record and the year, never the text
+    expect(state.uploads[0]!.text).toMatchObject({
+      result: "record_hit",
+      recordId: rec().recordId,
+      year: 2019,
+      ocrMs: 1200,
+    });
+    expect(JSON.stringify(state.uploads[0]!.text)).not.toMatch(/lejana|ficticias/i);
+  });
+
+  it("the feature off (not wired): the record lookup is never asked and the model reads, as today", async () => {
+    const { service, state } = setup({ text: [] });
+    const result = await service.scan({ photo, labelText: { text: LABEL, ms: 900 } });
+    expect(result.textRecord).toBeUndefined();
+    expect(state.requests).toHaveLength(1);
+    expect(state.uploads[0]!.text).toMatchObject({ result: "miss" });
+  });
+
+  it("a CELLR wine named exactly wins: the record path is not used", async () => {
+    const catalogue: LabelTextCandidate = {
+      wine: wine("c1", "Bodegas Ficticias", "Viña Lejana Crianza", {
+        countryCode: "ES",
+        region: "Rioja",
+        catalog: true,
+        aliases: [],
+      }),
+      linkedTo: null,
+    };
+    const { service } = setup({ text: [catalogue], records: [rec()] });
+    const result = await service.scan({ photo, labelText: { text: LABEL, ms: 900 } });
+    expect(result).toMatchObject({ outcome: "found", fromText: true });
+    expect(result.textRecord).toBeUndefined();
+  });
+
+  it("any doubt sends the photo to the model: a CELLR wine of that producer, a similar own wine, two records", async () => {
+    const near: LabelTextCandidate = {
+      wine: wine("c2", "Bodegas Ficticias", "Viña Lejana Reserva", {
+        countryCode: "ES",
+        catalog: true,
+        aliases: [],
+      }),
+      linkedTo: null,
+    };
+    for (const options of [
+      { text: [near], records: [rec()] },
+      {
+        text: [],
+        records: [rec()],
+        ownWines: [wine("own", "Bodega Ficticia", "Vina Lejana Crianza", { countryCode: "ES" })],
+      },
+      { text: [], records: [rec(), rec({ recordId: "00000000-0000-4000-8000-000000000064" })] },
+    ]) {
+      const { service, state } = setup(options);
+      const result = await service.scan({ photo, labelText: { text: LABEL, ms: 900 } });
+      expect(result.textRecord).toBeUndefined();
+      expect(state.requests).toHaveLength(1);
+      expect(state.uploads[0]!.text).toMatchObject({ result: "miss" });
+    }
+  });
+
+  it("the lookup not deployed or failing only means the model reads; the CELLR text match still works", async () => {
+    for (const records of ["unavailable", "throws"] as const) {
+      const { service, state } = setup({ text: [], records });
+      const result = await service.scan({ photo, labelText: { text: LABEL, ms: 900 } });
+      expect(result.textRecord).toBeUndefined();
+      expect(state.requests).toHaveLength(1);
+      expect(state.uploads[0]!.text).toMatchObject({ result: "miss" });
+    }
+  });
+
+  it("no text read: no record lookup at all", async () => {
+    const { service, state } = setup({ text: [], records: [rec()] });
+    await service.scan({ photo, labelText: { text: "", ms: 900 } });
+    expect(state.recordLookups).toBe(0);
+    expect(state.requests).toHaveLength(1);
   });
 });

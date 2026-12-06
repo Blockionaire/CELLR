@@ -99,7 +99,29 @@ export const useSetActiveHousehold = () =>
   useMutation({
     mutationFn: (householdId: string) => api.put<Me>("/households/active", { householdId }),
   });
-export const useSignOut = () => useMutation({ mutationFn: () => api.post("/auth/sign-out") });
+/**
+ * Lets go of every Bulk Scan batch kept on this device (photos not yet read, and what was read). Called wherever a
+ * session ends on purpose: signing out, here and in the admin, and deleting the account. Never fails its caller.
+ */
+export const forgetDeviceBatches = (): Promise<void> =>
+  Promise.all([
+    import("@/features/scan/session-store").then((store) => store.deleteAllSessions()),
+    // …and which of a batch's wines still wait for their AI profile (ids and states only)
+    import("@/features/scan/enrichment-store").then((store) => store.clearEnrichment()),
+  ])
+    .then(() => undefined)
+    .catch(() => undefined);
+
+export const useSignOut = () =>
+  useMutation({
+    mutationFn: async () => {
+      const done = await api.post("/auth/sign-out");
+      // An unfinished Bulk Scan batch (its photos and answers) is kept on the device: it goes with the session, so
+      // the next person on this phone finds nothing of it. Never stops the sign-out.
+      await forgetDeviceBatches();
+      return done;
+    },
+  });
 
 export const useUpdateHousehold = () =>
   useAccountMutation((input: { id: string; patch: UpdateHousehold }) =>
@@ -158,7 +180,8 @@ export const useDeleteAccount = () =>
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email }),
       }).then(async (response) => {
-        if (response.ok) return;
+        // the account is gone: so is an unfinished Bulk Scan batch kept on this device
+        if (response.ok) return forgetDeviceBatches();
         const json = (await response.json().catch(() => null)) as {
           error?: { code?: ErrorCode; message?: string };
         } | null;

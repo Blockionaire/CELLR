@@ -78,7 +78,7 @@ test.describe("one camera for the whole visit", () => {
       await expect(view).toHaveAttribute("data-state", "live");
       await expect.poll(picture).toEqual([true]);
     }
-    for (const mode of ["Same wine", "Batch", "Single bottle"]) {
+    for (const mode of ["Bulk", "Single"]) {
       await page.getByRole("radio", { name: mode }).click();
       await expect.poll(picture).toEqual([true]);
     }

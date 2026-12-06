@@ -110,7 +110,8 @@ export function checkHumanDishes(value: unknown): HumanDish[] {
   const ids = new Set<string>();
   const out = value as HumanDish[];
   out.forEach((d, i) => {
-    const at = `dish ${i + 1} (${d?.id ?? "no id"})`;
+    // By position and id only when the id is a template id (hh-x-07, hh-d-07): a written id could name the dish.
+    const at = /^hh-[xd]-\d{2}$/.test(d?.id ?? "") ? `dish ${i + 1} (${d.id})` : `dish ${i + 1}`;
     if (!/^hh-[a-z0-9-]{2,60}$/.test(d?.id ?? ""))
       problems.push(`${at}: id must look like "hh-kale-stamppot"`);
     if (ids.has(d.id)) problems.push(`${at}: id used twice`);
@@ -128,7 +129,8 @@ export function checkHumanDishes(value: unknown): HumanDish[] {
     }
     for (const k of ["good", "ok"] as const)
       for (const w of d[k] ?? [])
-        if (!WINE_KEYS.has(w)) problems.push(`${at}: "${w}" in ${k} is not a benchmark wine`);
+        // The key itself is not printed: a label of a blind dish, even mistyped, says too much.
+        if (!WINE_KEYS.has(w)) problems.push(`${at}: a key in ${k} is not a benchmark wine`);
   });
   if (problems.length > 0) throw new Error(`human holdout:\n- ${problems.join("\n- ")}`);
   return out;

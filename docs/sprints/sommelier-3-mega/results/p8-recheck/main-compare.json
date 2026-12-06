@@ -1,0 +1,62 @@
+{
+  "set": "main",
+  "a": {
+    "engine": "v1plus-ai:none",
+    "runs": 1,
+    "leftOut": 0
+  },
+  "b": {
+    "engine": "v1plus-ai:check",
+    "runs": 1,
+    "leftOut": 0
+  },
+  "measures": {
+    "first": {
+      "diff": -0.04032258064516129,
+      "low": -0.11764705882352941,
+      "high": 0.038461538461538464,
+      "scenarios": 124,
+      "clusters": 100,
+      "runsA": 1,
+      "runsB": 1
+    },
+    "noPoor": {
+      "diff": -0.024193548387096774,
+      "low": -0.072,
+      "high": 0.024193548387096774,
+      "scenarios": 124,
+      "clusters": 100,
+      "runsA": 1,
+      "runsB": 1
+    },
+    "useful": {
+      "diff": -0.024193548387096774,
+      "low": -0.07086614173228346,
+      "high": 0.02381428571428573,
+      "scenarios": 124,
+      "clusters": 100,
+      "runsA": 1,
+      "runsB": 1
+    },
+    "poorOfOffered": {
+      "diff": 0.015453873546999938,
+      "low": -0.03346259347817188,
+      "high": 0.06515532074431557,
+      "scenarios": 124,
+      "clusters": 100,
+      "runsA": 1,
+      "runsB": 1,
+      "undefinedDraws": 0
+    },
+    "goodOfOffered": {
+      "diff": -0.02754820936639124,
+      "low": -0.10337017902198731,
+      "high": 0.04502718543767104,
+      "scenarios": 124,
+      "clusters": 100,
+      "runsA": 1,
+      "runsB": 1,
+      "undefinedDraws": 0
+    }
+  }
+}

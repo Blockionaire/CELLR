@@ -37,6 +37,56 @@ export const BottlePhotoFieldsSchema = z.object({
   consent: z.literal("true", { error: "Tick the box to let CELLR use your photo." }),
 });
 
+/** The three places of a contribution. The database stores each photo's role (20261211000061). */
+export const BOTTLE_PHOTO_ROLES = ["front", "back", "extra"] as const;
+export type BottlePhotoRole = (typeof BOTTLE_PHOTO_ROLES)[number];
+
+/**
+ * The roles a client sent with its photos, checked: one per photo, each of front, back and extra at most once, and
+ * exactly one front. `null`: the client sent none (an app from before roles: the order is all it says, and no role
+ * is stored). "invalid": anything else, which is refused; a role is never guessed.
+ */
+export function parsePhotoRoles(
+  values: unknown[],
+  photos: number,
+): BottlePhotoRole[] | null | "invalid" {
+  if (values.length === 0) return null;
+  if (values.length !== photos) return "invalid";
+  const roles = values.filter((v): v is BottlePhotoRole =>
+    (BOTTLE_PHOTO_ROLES as readonly unknown[]).includes(v),
+  );
+  if (roles.length !== photos || new Set(roles).size !== roles.length) return "invalid";
+  return roles.includes("front") ? roles : "invalid";
+}
+
+/**
+ * Why a contribution, or its withdrawal, was refused, where the reason is worth its own sentence. The server sends
+ * the English sentence; the app recognises it (`bottlePhotoRefusal`) and shows its own translation.
+ *  - duplicate: the same photo twice in one contribution;
+ *  - rejectedBefore: exactly this photo was sent for this wine before and could not be used;
+ *  - notWithdrawable: nothing is waiting any more (it was used for the picture, or already reviewed and rejected);
+ *  - pointsUnclear: it earned points that cannot be taken back with certainty, so it is not withdrawn in the app;
+ *  - withdrawUnavailable: this deployment cannot withdraw yet (the database step is not taken).
+ */
+export const BOTTLE_PHOTO_REFUSALS = {
+  duplicate: "That is the same photo twice. Choose a different one for each place.",
+  rejectedBefore:
+    "You sent exactly this photo of this wine before, and we couldn't use it then. A new photo is very welcome.",
+  notWithdrawable:
+    "These photos can't be withdrawn any more: they were already used for this wine's picture, or there is nothing waiting.",
+  pointsUnclear:
+    "These photos can't be withdrawn here, because the points they earned can't be taken back automatically. Write to us and we will remove them for you.",
+  withdrawUnavailable:
+    "Withdrawing photos isn't available yet. Write to us and we will remove them for you.",
+} as const;
+export type BottlePhotoRefusal = keyof typeof BOTTLE_PHOTO_REFUSALS;
+
+/** Which known refusal a server sentence is, if any. */
+export const bottlePhotoRefusal = (message: string | null | undefined): BottlePhotoRefusal | null =>
+  (Object.keys(BOTTLE_PHOTO_REFUSALS) as BottlePhotoRefusal[]).find(
+    (k) => BOTTLE_PHOTO_REFUSALS[k] === message,
+  ) ?? null;
+
 /**
  * What sending a photo gave back: the points it earned (0 when this wine was already rewarded) and my total, or null
  * when the total could not be read just now (the photo is sent all the same).
@@ -241,7 +291,50 @@ export const ContributionStateSchema = z.object({
   /** What the points ledger actually holds for this person for this wine (0 or the one-time reward). */
   points: z.number().int().min(0),
 });
-export type ContributionState = z.infer<typeof ContributionStateSchema>;
+export type ContributionState = z.infer<typeof ContributionStateSchema> & {
+  /**
+   * My own contribution for this wine that is waiting or was used, when the database can say (20261211000061): its
+   * id, what THAT contribution earned (`points` above is what the ledger holds for the wine), when it was sent, and
+   * whether I can still withdraw it. Absent: none, or not known.
+   */
+  mine?: ActiveContribution;
+};
+
+export const ActiveContributionSchema = z.object({
+  id: z.uuid(),
+  points: z.number().int().min(0),
+  sentAt: z.string(),
+  withdrawable: z.boolean(),
+});
+export type ActiveContribution = z.infer<typeof ActiveContributionSchema>;
+
+/** What withdrawing a contribution did: which one went, and the points that went with it. */
+export interface BottlePhotoWithdrawal {
+  id: string;
+  points: number;
+  /** My total afterwards, or null when it could not be read just now. */
+  total: number | null;
+}
+
+/**
+ * The retention report for raw photos (a dry run; nothing is removed by reading it). `configured`: the periods set
+ * in the database, null = keep. `due`: what is past a configured period now. `preview`: what would be past the
+ * periods asked about.
+ */
+const RetentionCountsSchema = z.object({
+  rejected: z.number().int(),
+  published: z.number().int(),
+  photos: z.number().int(),
+});
+export const BottlePhotoRetentionReportSchema = z.object({
+  configured: z.object({
+    rejectedDays: z.number().int().nullable(),
+    publishedDays: z.number().int().nullable(),
+  }),
+  due: RetentionCountsSchema,
+  preview: RetentionCountsSchema,
+});
+export type BottlePhotoRetentionReport = z.infer<typeof BottlePhotoRetentionReportSchema>;
 
 /** The one wine Home may invite the person to picture (see bottle_photo_invite). */
 export interface BottlePhotoInvite {
@@ -284,9 +377,21 @@ export const BottlePhotoDetailSchema = BottlePhotoRowSchema.extend({
   photoPath: z.string(),
   /** Every photo of the contribution, in the order sent (one for contributions from before Sprint R). */
   photos: z
-    .object({ position: z.number().int(), width: z.number().int(), height: z.number().int() })
+    .object({
+      position: z.number().int(),
+      width: z.number().int(),
+      height: z.number().int(),
+      /** As the sender placed it; null or absent for a photo sent without roles (read the position instead). */
+      role: z.enum(BOTTLE_PHOTO_ROLES).nullish(),
+      /** How many photos of OTHER contributions have exactly these bytes (0 where the database cannot say). */
+      duplicates: z.number().int().default(0),
+      /** The earliest other contribution with these bytes, to look at. */
+      duplicateOf: z.uuid().nullish(),
+    })
     .array()
     .default([]),
+  /** When the raw photos were removed by the retention purge (then `photos` is empty); absent or null: they are there. */
+  photosPurgedAt: z.string().nullish(),
   related: z
     .object({ id: z.uuid(), status: z.enum(BOTTLE_PHOTO_STATUSES), createdAt: z.string() })
     .array(),

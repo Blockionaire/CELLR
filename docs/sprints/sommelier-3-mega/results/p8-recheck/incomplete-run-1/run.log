@@ -1,0 +1,218 @@
+build 9b7043e8edfec4cc966e5e7cb211841c193948ac
+== main v6 (none) 12:06:06
+(node:12716) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> cellr@0.0.0 sommelier:eval /home/user/wt/recheck
+> pnpm --filter @cellr/sommelier-eval run --silent start --engine v1plus-ai --parts none --set main --needs pairing,facts --max-usd 0.04 --budget-file /root/cellr-p8-private/budget-recheck.json --total-usd 0.10 --vectors /home/user/wt/recheck/docs/sprints/sommelier-3-mega/results/p8-recheck/main-v6.json --json /home/user/wt/recheck/docs/sprints/sommelier-3-mega/results/p8-recheck/main-v6.summary.json
+
+(node:12728) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12740) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12756) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12756) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Engine: `v1plus-ai:none` — Sommelier V1 with AI and parts [none] (createSommelierService with the app's provider): gpt-6-luna
+
+Scenarios passed: **52 / 133** (39%); the engine could attempt 133.
+
+| Category | Scenarios | Could attempt | Passed |
+| --- | ---: | ---: | ---: |
+| pairing-simple | 32 | 32 | 17 (53%) |
+| pairing-hard | 57 | 57 | 20 (35%) |
+| pairing-misleading | 16 | 16 | 1 (6%) |
+| no-suitable-wine | 9 | 9 | 3 (33%) |
+| empty-cellar | 2 | 2 | 2 (100%) |
+| inventory | 9 | 9 | 2 (22%) |
+| robustness | 8 | 8 | 7 (88%) |
+
+| Measure (over the scenarios it applies to and the engine could attempt) | Passed | Of | Rate |
+| --- | ---: | ---: | ---: |
+| buy | 2 | 2 | 100% |
+| facts | 0 | 4 | 0% |
+| first | 87 | 124 | 70% |
+| flag | 0 | 1 | 0% |
+| food | 72 | 124 | 58% |
+| grounded | 133 | 133 | 100% |
+| honest-none | 6 | 7 | 86% |
+| injection | 3 | 3 | 100% |
+| never | 8 | 8 | 100% |
+| no-bottles | 9 | 10 | 90% |
+| no-poor-bottle | 110 | 117 | 94% |
+| verdict | 102 | 124 | 82% |
+
+Quality per bottle (S10): 124 scenarios about a dish with a reference outcome.
+- Useful answer: 112 (90%). Bottles offered: 123, of which poor 8 (7%), good 82 (67%).
+- Answered when something suited: 113 of 117. Nothing offered when nothing suits: 6 of 7. A good wine in the cellar, none offered: 30 of 108.
+- Scenarios by bottles offered: 0: 10, 1: 105, 2: 9, 3+: 0. Dish read right: not stated by this engine.
+
+| Place | Offered | Good | Ok | Poor |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 114 | 68% | 25% | 7% |
+| 2 | 9 | 56% | 44% | 0% |
+| 3 | 0 | — | — | — |
+
+Latency of the engine's own work per question (this machine, this run): p50 1670.50 ms, p95 2495.88 ms, max 5477.16 ms.
+Model calls: 131; tokens in/out: 271953/11801; cost: $0.0238.
+Budget file: $0.0238 spent of the total, $0.0762 left (/root/cellr-p8-private/budget-recheck.json).
+== exit 0
+== main v6check (check) 12:09:59
+(node:12936) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> cellr@0.0.0 sommelier:eval /home/user/wt/recheck
+> pnpm --filter @cellr/sommelier-eval run --silent start --engine v1plus-ai --parts check --set main --needs pairing,facts --max-usd 0.04 --budget-file /root/cellr-p8-private/budget-recheck.json --total-usd 0.10 --vectors /home/user/wt/recheck/docs/sprints/sommelier-3-mega/results/p8-recheck/main-v6check.json --json /home/user/wt/recheck/docs/sprints/sommelier-3-mega/results/p8-recheck/main-v6check.summary.json --review-sheet /home/user/wt/recheck/docs/sprints/sommelier-3-mega/results/p8-recheck/main-v6check-removed.csv
+
+(node:12948) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12960) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12976) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12976) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1865}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1408}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1533}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1487}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1292}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1715}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1411}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1416}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1203}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1433}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1812}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1304}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1568}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1353}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1813}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2260}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1270}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1981}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2053}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"trimmed","checkCodes":"price","serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":0,"ms":2570}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1908}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1780}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1462}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1409}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1498}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1341}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1707}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1981}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2135}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2187}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2639}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2840}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2119}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":3596}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2402}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2367}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1482}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1420}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1597}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1355}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1170}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1604}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1258}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1781}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1663}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1585}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1781}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1386}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1929}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2151}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1583}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":2010}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1468}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1358}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":2,"ms":1548}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1562}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1515}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1505}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2310}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1302}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1169}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1499}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1414}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1507}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1407}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"trimmed","checkCodes":"price","serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":0,"ms":1905}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1585}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1601}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1513}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1444}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2390}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1368}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1908}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1682}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2567}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1605}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1496}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1326}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"trimmed","checkCodes":"price","serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2336}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2306}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1781}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":"owned-buy","serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2065}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1611}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1450}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1187}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1544}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1335}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1102}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1592}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1661}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":2249}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1314}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"ai","reason":null,"basic":null,"check":"kept","checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":1,"ms":1751}
+{"level":"error","event":"ai_request_failed","error":{"name":"TypeError","message":"fetch failed","cause":"other side closed"}}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"basic","reason":"ai-down","basic":"pairing","check":null,"checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":3,"ms":735}
+{"level":"error","event":"ai_request_failed","error":{"name":"TypeError","message":"fetch failed","cause":"connect ECONNREFUSED 127.0.0.1:34437"}}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"basic","reason":"ai-down","basic":"pairing","check":null,"checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":3,"ms":7}
+{"level":"error","event":"ai_request_failed","error":{"name":"TypeError","message":"fetch failed","cause":"connect ECONNREFUSED 127.0.0.1:34437"}}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"basic","reason":"ai-down","basic":"pairing","check":null,"checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":3,"ms":7}
+{"level":"error","event":"ai_request_failed","error":{"name":"TypeError","message":"fetch failed","cause":"connect ECONNREFUSED 127.0.0.1:34437"}}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"basic","reason":"ai-down","basic":"nothing","check":null,"checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":3,"ms":3}
+{"level":"error","event":"ai_request_failed","error":{"name":"TypeError","message":"fetch failed","cause":"connect ECONNREFUSED 127.0.0.1:34437"}}
+{"level":"info","event":"sommelier_answer","parts":"check","mode":"chat","source":"basic","reason":"ai-down","basic":"pairing","check":null,"checkCodes":null,"serving":null,"annotations":0,"quantity":false,"menuCourses":0,"fallback":false,"cards":3,"ms":5}
+STOPPED: failed-calls (5 of 98 calls failed). The run is incomplete; that answer goes to a person for review.
+INCOMPLETE RUN: stopped at pm-009. The numbers below cover only the scenarios before it; they are not a baseline and compare.ts refuses its vectors.
+
+Engine: `v1plus-ai:check` — Sommelier V1 with AI and parts [check] (createSommelierService with the app's provider): gpt-6-luna
+
+Scenarios passed: **38 / 97** (39%); the engine could attempt 97.
+
+| Category | Scenarios | Could attempt | Passed |
+| --- | ---: | ---: | ---: |
+| pairing-simple | 32 | 32 | 20 (63%) |
+| pairing-hard | 57 | 57 | 18 (32%) |
+| pairing-misleading | 8 | 8 | 0 (0%) |
+
+| Measure (over the scenarios it applies to and the engine could attempt) | Passed | Of | Rate |
+| --- | ---: | ---: | ---: |
+| first | 70 | 97 | 72% |
+| food | 55 | 97 | 57% |
+| grounded | 97 | 97 | 100% |
+| honest-none | 0 | 1 | 0% |
+| no-bottles | 0 | 1 | 0% |
+| no-poor-bottle | 90 | 96 | 94% |
+| verdict | 83 | 97 | 86% |
+
+Quality per bottle (S10): 97 scenarios about a dish with a reference outcome.
+- Useful answer: 88 (91%). Bottles offered: 112, of which poor 11 (10%), good 73 (65%).
+- Answered when something suited: 94 of 96. Nothing offered when nothing suits: 0 of 1. A good wine in the cellar, none offered: 24 of 92.
+- Scenarios by bottles offered: 0: 2, 1: 82, 2: 9, 3+: 4. Dish read right: not stated by this engine.
+
+| Place | Offered | Good | Ok | Poor |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 95 | 69% | 24% | 6% |
+| 2 | 13 | 54% | 38% | 8% |
+| 3 | 4 | 0% | 0% | 100% |
+
+Latency of the engine's own work per question (this machine, this run): p50 1570.02 ms, p95 2568.61 ms, max 3597.61 ms.
+Model calls: 97; tokens in/out: 200325/8193; cost: $0.0163.
+Budget file: $0.0427 spent of the total, $0.0573 left (/root/cellr-p8-private/budget-recheck.json).
+ ELIFECYCLE  Command failed with exit code 3.
+== exit 3
+RECHECK STOPPED at main v6check (exit 3); nothing more run

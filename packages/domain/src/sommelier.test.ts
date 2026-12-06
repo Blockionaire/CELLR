@@ -5,6 +5,7 @@ import {
   cellarDigest,
   checkSommelierAnswer,
   detectIntent,
+  itemForRef,
   shortlistForQuestion,
   worthOpening,
 } from "./sommelier";
@@ -209,6 +210,46 @@ describe("what the model says is checked", () => {
         digest,
       )!.verdict,
     ).toBe("partial");
+  });
+
+  it("finds a wine whatever brackets, spaces or case its ref is written with; an unknown one stays unknown", () => {
+    const ref = refOf(1);
+    for (const form of [
+      ref,
+      `[[${ref}]]`,
+      `[${ref}]`,
+      ` [[ ${ref} ]] `,
+      ref.toUpperCase(),
+      `[[${ref.toUpperCase()}]]`,
+    ])
+      expect(itemForRef(digest, form)).toBe(items[1]);
+    for (const form of ["", "[[]]", "[]", "[[deadbeef]]", "[deadbeef]", "zzzzzz", "[[../../etc]]"])
+      expect(itemForRef(digest, form)).toBeNull();
+  });
+
+  it("gives a ref written in brackets or another case the same card as the bare ref", () => {
+    const ref = refOf(1);
+    const bare = checkSommelierAnswer({ answer: "Open it.", bottle_refs: [ref] }, digest)!;
+    expect(bare.bottles.map((b) => b.producer)).toEqual(["Bollinger"]);
+    for (const form of [`[[${ref}]]`, `[${ref}]`, ` [[ ${ref} ]] `, ref.toUpperCase()])
+      expect(checkSommelierAnswer({ answer: "Open it.", bottle_refs: [form] }, digest)).toEqual(
+        bare,
+      );
+    // Every form of one wine is still one card; an unknown ref in brackets is still no card.
+    const mixed = checkSommelierAnswer(
+      {
+        answer: "Open it.",
+        bottle_refs: [
+          "[[deadbeef]]",
+          `[[${ref}]]`,
+          ref,
+          `[${ref.toUpperCase()}]`,
+          `[[${refOf(0)}]]`,
+        ],
+      },
+      digest,
+    )!;
+    expect(mixed.bottles.map((b) => b.producer)).toEqual(["Bollinger", "Château Margaux"]);
   });
 
   it("says nothing rather than something empty", () => {

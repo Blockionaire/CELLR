@@ -1,6 +1,8 @@
 import "server-only";
 import {
+  shownInConversation,
   sommelierQuestionKind,
+  withoutInvalidInteractive,
   type AskSommelier,
   type RateSommelierAnswer,
   type SommelierAnswer,
@@ -15,6 +17,10 @@ export interface SommelierChatDeps {
   ask: (
     request: AskSommelier,
     observe: { model: (id: string) => void },
+    context?: {
+      /** The kept conversation's wines, read only when a question points back at one. */
+      shown?: () => Promise<{ cards: string[]; asked: boolean } | null>;
+    },
   ) => Promise<SommelierAnswer>;
   /** Reads, deletes and ratings as the signed-in person (row-level security). */
   repo: SommelierConversationRepository;
@@ -45,14 +51,20 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
       // Already answered (a retry of a question that did reach us): the kept answer, no second call. Only from the
       // live conversation in this household (the database decides what is alive and theirs).
       const kept = await deps.repo.findExchange(householdId, questionId).catch(() => null);
+      // An `interactive` part is checked wherever a kept answer is replayed: never unchecked data on the screen.
       if (kept)
         return {
-          ...kept.answer,
+          ...withoutInvalidInteractive(kept.answer),
           saved: { conversationId: kept.conversationId, messageId: kept.messageId },
         };
 
       let model: string | null = null;
-      const answer = await deps.ask(request, { model: (id) => (model = id) });
+      // "Hoeveel heb ik hiervan?": the wines this conversation is about, from the server's own kept copy (read as the
+      // person, in this household), only when the question needs them. The sommelier checks every id against the
+      // household's cellar.
+      const shown = async () =>
+        shownInConversation(await deps.repo.current(householdId), request.messages);
+      const answer = await deps.ask(request, { model: (id) => (model = id) }, { shown });
       const question = request.messages.at(-1)!.text;
       const saved = await deps
         .record({
@@ -67,7 +79,8 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
       if (!saved) return { ...answer, saved: null };
       const ref = { conversationId: saved.conversationId, messageId: saved.messageId };
       // The same question reached us twice at once and the other one was kept first: that is the answer.
-      if (saved.replayed && saved.answer) return { ...saved.answer, saved: ref };
+      if (saved.replayed && saved.answer)
+        return { ...withoutInvalidInteractive(saved.answer), saved: ref };
       return { ...answer, saved: ref };
     },
 
