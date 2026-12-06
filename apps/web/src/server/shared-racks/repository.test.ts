@@ -16,6 +16,7 @@ type Answer = { data: unknown; error: DbError | null };
 
 const RACK = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
+const USER2 = "66666666-6666-4666-8666-666666666666";
 const BOTTLE = "33333333-3333-4333-8333-333333333333";
 const PLACEMENT = "44444444-4444-4444-8444-444444444444";
 const INVITATION = "55555555-5555-4555-8555-555555555555";
@@ -193,7 +194,7 @@ describe("the history", () => {
     occurred_at: "2026-11-23T10:00:00+00:00",
     actor_id: USER,
     actor_name: "Cy",
-    owner_id: null as unknown as string,
+    owner_id: USER2,
     owner_name: "Bob",
     subject_id: null as unknown as string,
     subject_name: null as unknown as string,
@@ -221,8 +222,7 @@ describe("the history", () => {
       type: "bottle_moved",
       occurredAt: "2026-11-23T10:00:00+00:00",
       actor: { userId: USER, name: "Cy" },
-      // the owner's account is gone: the name as it read stays
-      owner: { userId: null, name: "Bob" },
+      owner: { userId: USER2, name: "Bob" },
       subject: null,
       placementId: PLACEMENT,
       bottleId: null,
@@ -236,6 +236,29 @@ describe("the history", () => {
       from: { row: 1, col: 1, index: 1 },
       to: { row: 2, col: 2, index: 1 },
       detail: null,
+    });
+  });
+
+  it("a deleted account is still the owner or the subject of its line, without id or name (ADR-010 §15)", () => {
+    const gone = { owner_id: null as unknown as string, owner_name: null as unknown as string };
+    expect(toEvent({ ...row, ...gone })).toMatchObject({ owner: { userId: null, name: null } });
+    expect(
+      toEvent({
+        ...row,
+        ...gone,
+        event_type: "member_joined",
+        actor_id: null as unknown as string,
+        actor_name: null as unknown as string,
+      }),
+    ).toMatchObject({
+      actor: { userId: null, name: null },
+      owner: null,
+      subject: { userId: null, name: null },
+    });
+    // a line that is about nobody by its kind has no owner or subject
+    expect(toEvent({ ...row, ...gone, event_type: "rack_renamed" })).toMatchObject({
+      owner: null,
+      subject: null,
     });
   });
 

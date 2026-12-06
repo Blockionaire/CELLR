@@ -446,9 +446,9 @@ export interface SharedRackEventView {
    * that household who is not in the rack has no actor here (both fields null): see `sharedRackEventByHousehold`.
    */
   actor: SharedRackPerson;
-  /** Whose bottle it was (bottle events). */
+  /** Whose bottle it was: on every bottle event (both fields null once that account is deleted), else null. */
   owner: SharedRackPerson | null;
-  /** Whom it is about (membership events). */
+  /** Whom it is about: on every membership event (both fields null once that account is deleted), else null. */
   subject: SharedRackPerson | null;
   placementId: string | null;
   /** Only on my own bottles. */
