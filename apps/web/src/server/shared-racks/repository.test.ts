@@ -545,6 +545,18 @@ describe("errors", () => {
             wine: { producer: "P", name: "W", year: 2019 },
           },
         ],
+        requests: [
+          {
+            kind: "erasure",
+            rack_id: null,
+            status: "granted",
+            received_at: "e",
+            due_at: "f",
+            decided_at: "g",
+            closed_at: null,
+            cutoff: "g",
+          },
+        ],
         history: [
           {
             rack_id: RACK,
@@ -571,6 +583,17 @@ describe("errors", () => {
         },
       ],
       bottles: [{ producer: "P", wine: "W", vintage: 2019, rack: null, spot: null, placedAt: "c" }],
+      requests: [
+        {
+          kind: "erasure",
+          rackId: null,
+          status: "granted",
+          receivedAt: "e",
+          dueAt: "f",
+          decidedAt: "g",
+          closedAt: null,
+        },
+      ],
       historyTruncated: false,
       history: [
         {
@@ -589,6 +612,7 @@ describe("errors", () => {
     expect(toSharedRacksExport(null)).toEqual({
       memberships: [],
       bottles: [],
+      requests: [],
       historyTruncated: false,
       history: [],
     });

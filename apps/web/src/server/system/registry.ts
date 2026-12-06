@@ -1346,11 +1346,20 @@ const components = [
     status: "implemented",
     summary: "Racks, members, invitations, occupancy, history (private schema)",
     responsibility:
-      "Five tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle) and shared_rack_events (append-only). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Because the tables are private they are not in the generated inventory (which lists the public schema).",
+      "Seven tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle), shared_rack_events (append-only, with exceptions that prove themselves from the data), shared_rack_privacy_requests (the operator's register of privacy requests, no free text) and shared_rack_retention_runs (counts per retention run, 90 days). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Placements are operational data kept while the bottle stands; the history, ended memberships and invitations are historical data with their own periods (daily retention, ADR-010 §15). Because the tables are private they are not in the generated inventory (which lists the public schema).",
     inputs: [],
     outputs: [],
     sources: [M + "20261216000066_shared_racks.sql"],
     tables: [],
+    risks: [
+      {
+        id: "R-SR-PRIV-1",
+        severity: "medium",
+        title: "Retention periods and legal bases are product proposals, not yet confirmed",
+        detail:
+          "30 days (invitations), 12 months (ended memberships), 36 months (identifiable history), 24 months after an archived rack settled, 24 months for closed privacy requests: proposed by the product owner and documented in SHARED-RACKS-PRIVACY-ASSESSMENT.md with the balancing test; confirmation by the owner and a lawyer is open. Shared Racks stays closed until then.",
+      },
+    ],
   },
   {
     id: "data-sommelier",
@@ -1445,7 +1454,8 @@ const components = [
     name: "Postgres pg_cron",
     layer: "platform",
     status: "implemented",
-    summary: "Purges: scan reads, conversations, health history, scan sessions",
+    summary:
+      "Purges: scan reads, conversations, health history, scan sessions, shared racks retention",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1454,11 +1464,13 @@ const components = [
       M + "20261123000046_sommelier_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
+      M + "20261216000066_shared_racks.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
       "health-samples-purge",
       "scan-sessions-purge",
+      "shared-racks-retention",
       "sommelier-conversations-purge",
     ],
     risks: [
@@ -2095,6 +2107,32 @@ const edges: SystemEdge[] = [
     "tables in the private schema",
     ev(M + "20261216000066_shared_racks.sql", "create table private.shared_rack_placements"),
   ),
+  // Scheduled by the migration where pg_cron exists; whether a hosted database has run it is not visible here.
+  edge(
+    "pg-cron",
+    "data-shared-racks",
+    "ops",
+    "daily retention: deletes old invitations, ended memberships, settled archived racks and closed privacy requests; anonymises history after 36 months; never a bottle",
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "cron.schedule('shared-racks-retention', '29 4 * * *', 'select private.shared_rack_retention()')",
+    ),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create function private.shared_rack_retention(p_batch int default 5000) returns jsonb",
+    ),
+  ),
+  edge(
+    "privileged-ops",
+    "data-shared-racks",
+    "data-read",
+    "System › Health: counts only of the retention's runs, what is overdue and the privacy requests (service role)",
+    web("server/privileged/shared-racks-privacy.ts", 'db.rpc("admin_shared_racks_privacy")'),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create function public.admin_shared_racks_privacy()",
+    ),
+  ),
   edge(
     "github-actions",
     "data-shared-racks",
@@ -2102,6 +2140,7 @@ const edges: SystemEdge[] = [
     "permission suite and the rack under concurrency",
     ev(".github/workflows/ci.yml", "bash scripts/db-shared-racks-concurrency.sh"),
     ev("supabase/tests/99_shared_racks.test.sql", "every permission boundary"),
+    ev("supabase/tests/99_shared_racks_privacy.test.sql", "the privacy requests register"),
   ),
 
   // Households, account, auth
@@ -2813,6 +2852,7 @@ const edges: SystemEdge[] = [
     "request",
     "admin reads and decisions",
     web("server/admin/service.ts", "@/server/privileged/admin"),
+    web("server/admin/service.ts", "@/server/privileged/shared-racks-privacy"),
   ),
   edge(
     "admin-service",
@@ -3485,7 +3525,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.4",
+  version: "1.23.5",
   reviewedOn: "2026-12-06",
   repository: "Blockionaire/CELLR",
   components,

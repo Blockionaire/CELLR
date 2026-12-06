@@ -92,6 +92,19 @@ export interface ExportV2SharedRacks {
     placedAt: string | null;
   }>;
   /**
+   * My own privacy requests about shared racks (ADR-010 §15): which right, which rack (null: all of mine), where it
+   * stands and when. Kept 24 months after it was closed or refused.
+   */
+  requests: Array<{
+    kind: string;
+    rackId: string | null;
+    status: string;
+    receivedAt: string;
+    dueAt: string;
+    decidedAt: string | null;
+    closedAt: string | null;
+  }>;
+  /**
    * EVERY line of a rack's history in which I acted, owned the bottle or was the one it was about, whenever it was
    * written (also from an earlier stay, and about my bottle after I left), oldest first. At most the newest 5000:
    * `historyTruncated` says when there are more (one export is one document).

@@ -126,7 +126,8 @@ const list = (value: unknown): Record<string, unknown>[] =>
 
 /**
  * Pure: public.my_shared_rack_export() in the export's words (export version 2, `sharedRacks`). Only what the database
- * gave: the person's own memberships, their households' bottles in a rack, and every line about them.
+ * gave: the person's own memberships, their households' bottles in a rack, their own privacy requests about shared
+ * racks, and every line about them.
  */
 export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
   const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
@@ -153,6 +154,15 @@ export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
         placedAt: text(b.placed_at),
       };
     }),
+    requests: list(d.requests).map((q) => ({
+      kind: String(q.kind),
+      rackId: text(q.rack_id),
+      status: String(q.status),
+      receivedAt: String(q.received_at),
+      dueAt: String(q.due_at),
+      decidedAt: text(q.decided_at),
+      closedAt: text(q.closed_at),
+    })),
     historyTruncated: d.history_truncated === true,
     history: list(d.history).map((e) => ({
       rackId: String(e.rack_id),
@@ -425,6 +435,8 @@ export function createSharedRacksRepository(db: Db): SharedRacksRepository {
         rackName: b.rack_name ?? null,
         spot: spotOf(b.loc_row ?? null, b.loc_col ?? null, b.loc_index ?? null),
         placedAt: b.placed_at ?? null,
+        rackArchivedAt: b.rack_archived_at ?? null,
+        archivedLong: b.archived_long === true,
       }));
     },
 

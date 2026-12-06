@@ -30,6 +30,11 @@ export const EXPECTED_CRON_JOBS = [
     name: "scan-sessions-purge",
     purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
   },
+  {
+    name: "shared-racks-retention",
+    purpose:
+      "Shared Racks retention: deletes old invitations, ended memberships and settled archived racks, anonymises history after 36 months",
+  },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
 ] as const;
 
