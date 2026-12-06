@@ -687,20 +687,38 @@ begin
     test.count_of(format($q$select 1 from public.shared_rack_invitations(%L) where status not in ('pending', 'expired')$q$, rack)) = 0);
   perform test.rec('cancel an invitation answered before she joined: not_found (Ann is told already_declined)',
     public.shared_rack_cancel_invitation(inv4) ->> 'outcome' = 'not_found');
-  perform test.rec('invite someone who said no to this rack before she joined: refused as not_now, never "they declined"',
-    public.shared_rack_invite(rack, test.uid(4)) ->> 'outcome' = 'not_now'
-    and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and invited_user_id = %L and status = 'pending'$q$, rack, test.uid(4))) = 0);
+  j := public.shared_rack_invite(rack, test.uid(4));
+  perform test.rec('invite someone who said no to this rack before she joined: invited, as any invitation (the past is not told)',
+    j ->> 'outcome' = 'invited'
+    and test.count_of(format($q$select 1 from public.shared_rack_invitations(%L) where id = %L and status = 'pending'$q$, rack, j ->> 'invitation_id')) = 1);
+  perform test.rec('...but HELD: the person who said no sees it only once their week of quiet is over',
+    test.sr_count(format($q$select 1 from private.shared_rack_invitations i where i.id = %L and i.visible_from > now()
+       and i.visible_from = (select max(d.responded_at) + interval '7 days' from private.shared_rack_invitations d
+                              where d.rack_id = %L and d.invited_user_id = %L and d.status = 'declined')$q$, j ->> 'invitation_id', rack, test.uid(4))) = 1);
+  perform test.as_user(4);
+  perform test.rec('...Dee is not shown it, and cannot answer it, within the week',
+    test.count_of(format('select 1 from public.my_shared_rack_invitations() where id = %L', j ->> 'invitation_id')) = 0
+    and public.shared_rack_respond_invitation((j ->> 'invitation_id')::uuid, true) ->> 'outcome' = 'not_found'
+    and test.count_of(format('select 1 from public.shared_racks(%L)', rack)) = 0);
+  perform test.su();
+  update private.shared_rack_invitations set visible_from = now() - interval '1 second' where id = (j ->> 'invitation_id')::uuid;
+  perform test.as_user(4);
+  perform test.rec('...once the week is over it is there like any invitation',
+    test.count_of(format('select 1 from public.my_shared_rack_invitations() where id = %L', j ->> 'invitation_id')) = 1);
   perform test.as_user(1);
-  perform test.rec('...where Ann, who sent that invitation, is told what happened',
+  perform test.rec('...where Ann, who sent the declined one, is told what happened to hers, and that an invitation is open now',
     public.shared_rack_cancel_invitation(inv4) ->> 'outcome' = 'already_declined'
-    and public.shared_rack_invite(rack, test.uid(4)) ->> 'outcome' = 'recently_declined');
+    and public.shared_rack_invite(rack, test.uid(4)) ->> 'outcome' = 'already_invited');
   perform test.rec('Eve is a member again, and the bottle goes back home', public.shared_rack_set_member_role(rack, test.uid(5), 'member') ->> 'outcome' = 'changed'
     and test.take_out(rack, (select placement_id from public.shared_rack_bottles(rack) where bottle_id = bz), 3, 2) = 'taken_out');
   perform test.as_user(5);
   perform test.rec('...she leaves: who invited her is no longer kept, and no invitation by or for her stays open in this rack',
     public.shared_rack_leave(rack) ->> 'outcome' = 'left'
     and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = ''left'' and invited_by is null and ended_at is not null', rack, test.uid(5))) = 1
-    and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and status = 'pending' and (invited_by = %L or invited_user_id = %L)$q$, rack, test.uid(5), test.uid(5))) = 0);
+    and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and status = 'pending' and (invited_by = %L or invited_user_id = %L)$q$, rack, test.uid(5), test.uid(5))) = 0
+    -- the invitation she sent (cancelled when she stopped being an owner) no longer says who sent it
+    and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and invited_by = %L and status in ('cancelled', 'accepted')$q$, rack, test.uid(5))) = 0
+    and test.sr_val(format('select invited_by is null and status = ''cancelled'' from private.shared_rack_invitations where id = %L', j ->> 'invitation_id'))::boolean);
   perform test.rec('...and her line of leaving falls inside her time in the rack (her own export reads that time)',
     test.sr_count(format($q$select 1 from private.shared_rack_events e join private.shared_rack_members m on m.rack_id = e.rack_id and m.user_id = %L
        where e.rack_id = %L and e.event_type = 'member_left' and e.subject_id = %L and e.occurred_at <= m.ended_at$q$, test.uid(5), rack, test.uid(5))) = 1);
@@ -834,8 +852,13 @@ begin
   -- ================================================================================================
   perform test.as_user(2);
   j := public.shared_rack_invite(rack, test.uid(4));        -- (Dee declined an earlier one, in this same hour)
+  perform test.rec('Bob, who joined after Dee''s no, is not told of it: his invitation is made (and held for her week)',
+    j ->> 'outcome' = 'invited'
+    and test.sr_count(format('select 1 from private.shared_rack_invitations where id = %L and visible_from > now()', j ->> 'invitation_id')) = 1);
   perform test.su();
   update private.shared_rack_invitations set responded_at = now() - interval '8 days' where rack_id = rack and invited_user_id = test.uid(4) and status = 'declined';
+  -- (Bob joined after Dee's no: his first invitation above was made and held, not refused; it is taken back here)
+  update private.shared_rack_invitations set status = 'cancelled', responded_at = now() where rack_id = rack and invited_user_id = test.uid(4) and status = 'pending';
   perform test.as_user(2);
   j := public.shared_rack_invite(rack, test.uid(4)); inv4 := (j ->> 'invitation_id')::uuid;
   perform test.rec('after a week someone who declined can be asked again', j ->> 'outcome' = 'invited');
@@ -1100,9 +1123,9 @@ begin
     jsonb_array_length(j -> 'memberships') = test.sr_count(format('select 1 from private.shared_rack_members where user_id = %L', test.uid(2)))
     and exists (select 1 from jsonb_array_elements(j -> 'memberships') ms
                  where ms ->> 'rack_id' = rack::text and ms ->> 'role' = 'owner' and ms ->> 'status' = 'active' and ms ->> 'rack' = 'Office rack 2'));
-  perform test.rec('...the lines in which he acted, owned the bottle or was the one it was about, inside his time',
-    jsonb_array_length(j -> 'history') = test.sr_count(format($q$select 1 from private.shared_rack_events e join private.shared_rack_members m on m.rack_id = e.rack_id and m.user_id = %1$L
-       where %1$L in (e.actor_id, e.owner_id, e.subject_id) and e.occurred_at >= m.joined_at and (m.ended_at is null or e.occurred_at <= m.ended_at)$q$, test.uid(2)))
+  perform test.rec('...EVERY line in which he acted, owned the bottle or was the one it was about, whenever it was written',
+    jsonb_array_length(j -> 'history') = test.sr_count(format('select 1 from private.shared_rack_events e where %L in (e.actor_id, e.owner_id, e.subject_id)', test.uid(2)))
+    and (j ->> 'history_truncated')::boolean = false
     and jsonb_array_length(j -> 'history') > 5
     and not exists (select 1 from jsonb_array_elements(j -> 'history') e
                      where not ((e ->> 'as_actor')::boolean or (e ->> 'as_owner')::boolean or (e ->> 'as_subject')::boolean)));
@@ -1111,10 +1134,40 @@ begin
     and position(test.uid(4)::text in j::text) = 0 and j::text !~ '(Ann|Cy|Dee|Eve|Ida)');
   perform test.as_user(9);
   j := public.my_shared_rack_export();
-  perform test.rec('Ida''s export: the rack she left, by its name as it read when she left; only her last stay''s lines',
+  perform test.rec('Ida''s export (joined, left, joined again, left): the rack by its name when she left, and EVERY line about her, of both stays (review run 8, S-1)',
     (select ms ->> 'status' = 'left' and ms ->> 'rack' = 'Office rack' and ms ->> 'ended_at' is not null
        from jsonb_array_elements(j -> 'memberships') ms where ms ->> 'rack_id' = rack::text)
-    and (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(j -> 'history') e) = array['member_joined', 'member_left']);
+    and jsonb_array_length(j -> 'history') = test.sr_count(format('select 1 from private.shared_rack_events e where %L in (e.actor_id, e.owner_id, e.subject_id)', test.uid(9)))
+    and (select count(*) from jsonb_array_elements(j -> 'history') e where e ->> 'type' = 'member_joined') = 2
+    and (select count(*) from jsonb_array_elements(j -> 'history') e where e ->> 'type' = 'member_left') = 2
+    and (select count(*) from jsonb_array_elements(j -> 'history') e where e ->> 'type' = 'member_role_changed' and (e ->> 'as_subject')::boolean) = 2
+    and position(test.uid(1)::text in j::text) = 0 and j::text !~ '(Ann|Bob|Cy)');
+  -- the reviewer's case: someone joins, places, takes out, leaves, joins again
+  perform test.as_user(2);
+  rack3 := (test.new_rack('Rejoin rack', 2, 2) ->> 'rack_id')::uuid;
+  inv2 := (public.shared_rack_invite(rack3, test.uid(9)) ->> 'invitation_id')::uuid;
+  perform test.as_user(9);
+  insert into public.bottles (household_id, vintage_id)
+    select household_id, v from public.household_members where user_id = test.uid(9) limit 1 returning id into bx;
+  perform test.rec('Ida joins Bob''s rack and places a bottle',
+    public.shared_rack_respond_invitation(inv2, true) ->> 'outcome' = 'accepted' and test.place(rack3, bx, 1, 1) = 'placed');
+  select placement_id into px from public.shared_rack_bottles(rack3) where is_mine;
+  perform test.rec('...takes it out and leaves', test.take_out(rack3, px, 1, 1) = 'taken_out'
+    and public.shared_rack_leave(rack3) ->> 'outcome' = 'left');
+  perform test.as_user(2);
+  inv2 := (public.shared_rack_invite(rack3, test.uid(9)) ->> 'invitation_id')::uuid;
+  perform test.as_user(9);
+  perform test.rec('...and joins again', public.shared_rack_respond_invitation(inv2, true) ->> 'outcome' = 'accepted');
+  perform test.rec('...her export still has all five lines of that rack, and nobody else in them',
+    (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e
+          where e ->> 'rack_id' = rack3::text) = array['member_joined', 'bottle_placed', 'bottle_taken_out', 'member_left', 'member_joined']
+    and position(test.uid(2)::text in public.my_shared_rack_export()::text) = 0);
+  perform test.rec('...the newest lines only when asked for fewer, and said so (an export is one document; at most 5000 lines)',
+    jsonb_array_length(public.my_shared_rack_export(2) -> 'history') = 2
+    and (public.my_shared_rack_export(2) ->> 'history_truncated')::boolean
+    and (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export(2) -> 'history') e)
+        = array['member_left', 'member_joined']
+    and not (public.my_shared_rack_export() ->> 'history_truncated')::boolean);
   perform test.as_anon();
   perform test.rec('anon cannot ask for anyone''s export', test.denied('select public.my_shared_rack_export()'));
 end $$;

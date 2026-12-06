@@ -123,7 +123,6 @@ export const KNOWN_MESSAGES = {
   "We couldn't find that person.": "sharedRackPersonMissing",
   "They're already in this rack.": "sharedRackAlreadyMember",
   "They declined a little while ago. Try again later.": "sharedRackRecentlyDeclined",
-  "You can't invite this person to this rack right now. Try again later.": "sharedRackNotNow",
   "You already have three open invitations to this person. Wait for an answer first.":
     "sharedRackPersonLimit",
   "This rack is full.": "sharedRackFull",

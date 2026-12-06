@@ -33,7 +33,7 @@
 --   drop trigger bottles_shared_rack_update on public.bottles; drop trigger bottles_shared_rack_delete on public.bottles;
 --   drop function public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
 --     public.shared_rack_events(uuid, uuid, integer, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
---     public.my_shared_rack_invitations(), public.my_shared_rack_bottles(), public.my_shared_rack_export(),
+--     public.my_shared_rack_invitations(), public.my_shared_rack_bottles(), public.my_shared_rack_export(int),
 --     public.shared_rack_create(text, public.location_kind, text, text, smallint, smallint, smallint, jsonb),
 --     public.shared_rack_rename(uuid, text),
 --     public.shared_rack_save_layout(uuid, public.location_kind, text, text, smallint, smallint, smallint, jsonb, bigint),
@@ -112,6 +112,9 @@ create table private.shared_rack_invitations (
   status          text not null default 'pending' check (status in ('pending', 'accepted', 'declined', 'cancelled')),
   created_at      timestamptz not null default now(),
   expires_at      timestamptz not null default now() + interval '14 days',
+  -- shown to the person asked from this moment on: later than its making only when they said no to this rack, before
+  -- the inviter joined it, less than a week ago (the week of quiet holds without telling the inviter; ADR-010 §6)
+  visible_from    timestamptz not null default now(),
   responded_at    timestamptz,
   constraint shared_rack_invitations_responded check ((status = 'pending') = (responded_at is null))
 );
@@ -444,6 +447,11 @@ create function private.shared_rack_end_membership(p_rack uuid, p_user uuid, p_s
   update private.shared_rack_invitations
      set status = 'cancelled', responded_at = now()
    where rack_id = p_rack and status = 'pending' and (invited_by = p_user or invited_user_id = p_user);
+  -- who sent the invitations that are no longer open goes too; a decline keeps its inviter for its week of quiet
+  -- (it is what protects the person who said no from being asked again by them, for any rack)
+  update private.shared_rack_invitations
+     set invited_by = null
+   where rack_id = p_rack and invited_by = p_user and status in ('cancelled', 'accepted');
 $$;
 
 -- An account that is deleted takes its membership rows along (the foreign key). This writes that a member's account
@@ -715,6 +723,7 @@ create function public.my_shared_rack_invitations()
     from private.shared_rack_invitations i
     join private.shared_racks r on r.id = i.rack_id
    where i.invited_user_id = auth.uid() and i.status = 'pending' and i.expires_at > now()
+     and i.visible_from <= now()
      and r.archived_at is null
    order by i.created_at desc, i.id
 $$;
@@ -747,15 +756,23 @@ create function public.my_shared_rack_bottles()
             case when a.yes then p.loc_col end, case when a.yes then p.loc_index end, b.id
 $$;
 
--- MY DATA IN SHARED RACKS, for my own export (right of access and portability, ADR-010 §15). Only what is about me,
--- and only what I could see myself:
+-- MY DATA IN SHARED RACKS, for my own export (right of access and portability, ADR-010 §15). Only what is about me:
 --   memberships  every rack I am or was in: role, status, when (this membership) began and ended, and the rack's name
 --                as it read when I left (a rack renamed after I left is not followed);
 --   bottles      my own households' bottles that stand in a shared rack (as my_shared_rack_bottles shows them);
---   history      the lines in which I am the actor, the owner or the subject, inside my time in that rack: what
---                happened, when, to which wine, from and to which spot. Never another person's name or id.
-create function public.my_shared_rack_export() returns jsonb
+--   history      EVERY line in which I am the actor, the owner or the subject, whenever it was written (also from an
+--                earlier stay, and about my bottle after I left): what happened, when, in which rack, to which wine,
+--                from and to which spot, and which of the three I was. Never another person's id or name.
+--                The newest `p_history_limit` lines (1..5000, default 5000) with `history_truncated` when there are
+--                more: one export is one document, read at once.
+create function public.my_shared_rack_export(p_history_limit int default 5000) returns jsonb
   language sql stable security definer set search_path = '' as $$
+  with lim as (select least(greatest(coalesce(p_history_limit, 5000), 1), 5000) as n),
+  mine as (
+    select e.* from private.shared_rack_events e
+     where auth.uid() in (e.actor_id, e.owner_id, e.subject_id)
+     order by e.seq desc
+     limit (select n + 1 from lim))
   select case when auth.uid() is null then null else jsonb_build_object(
     'memberships', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -789,12 +806,8 @@ create function public.my_shared_rack_export() returns jsonb
                'to', case when e.to_row is not null then jsonb_build_object(
                        'shelf', e.to_row, 'position', e.to_col, 'index', e.to_index) end)
              order by e.seq)
-        from private.shared_rack_members m
-        join private.shared_rack_events e
-          on e.rack_id = m.rack_id and e.occurred_at >= m.joined_at
-         and (m.ended_at is null or e.occurred_at <= m.ended_at)
-       where m.user_id = auth.uid()
-         and auth.uid() in (e.actor_id, e.owner_id, e.subject_id)), '[]'::jsonb)) end
+        from (select * from mine order by seq desc limit (select n from lim)) e), '[]'::jsonb),
+    'history_truncated', (select count(*) from mine) > (select n from lim)) end
 $$;
 
 -- ---- 6. Writing -----------------------------------------------------------------------------------------------------
@@ -925,6 +938,7 @@ end $$;
 create function public.shared_rack_invite(p_rack uuid, p_user uuid) returns jsonb
   language plpgsql volatile security definer set search_path = '' as $$
 declare uid uuid := auth.uid(); me text; r private.shared_racks; inv private.shared_rack_invitations; v_id uuid;
+        v_hold timestamptz;
 begin
   if uid is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
   if not private.consume_rate_limit(uid, 'shared_rack_invite', 30, interval '1 hour') then
@@ -954,9 +968,11 @@ begin
   end if;
   -- Someone who said no is not asked again for a week: not for this rack by anyone, and not by this person for ANY
   -- rack (a new rack with a new name is not a way around a no).
-  -- The refusal must stay (it protects the person asked), but it says that a no was given only when the caller could
-  -- know it: a no to their own invitation, or to one sent at or after their joining. Otherwise it is 'not_now', which
-  -- says nothing about what happened before they joined (ADR-010 §6).
+  -- The protection must stay, but the inviter is told that a no was given only when they could know it: a no to
+  -- their own invitation, or to one sent at or after their joining. A no from before their joining is not told at all:
+  -- the invitation is made as any other, and HELD: the person asked sees it only once their week of quiet is over
+  -- (`visible_from`). So nothing in the answer, the rack's list or anywhere else says what happened before the
+  -- inviter joined, and the person who said no is not asked again within the week (ADR-010 §6).
   select i.* into inv from private.shared_rack_invitations i
    where i.invited_user_id = p_user and i.status = 'declined'
      and (i.rack_id = p_rack or i.invited_by = uid)
@@ -966,11 +982,14 @@ begin
                                           where m.rack_id = p_rack and m.user_id = uid), false) desc
    limit 1;
   if found then
-    return jsonb_build_object('outcome',
-      case when coalesce(inv.invited_by = uid
-                         or inv.created_at >= (select m.joined_at from private.shared_rack_members m
-                                                where m.rack_id = p_rack and m.user_id = uid), false)
-           then 'recently_declined' else 'not_now' end);
+    if coalesce(inv.invited_by = uid
+                or inv.created_at >= (select m.joined_at from private.shared_rack_members m
+                                       where m.rack_id = p_rack and m.user_id = uid), false) then
+      return jsonb_build_object('outcome', 'recently_declined');
+    end if;
+    select max(i.responded_at) + interval '7 days' into v_hold from private.shared_rack_invitations i
+     where i.invited_user_id = p_user and i.status = 'declined' and i.rack_id = p_rack
+       and i.responded_at > now() - interval '7 days';
   end if;
   -- ...and one person does not fill another's list: at most three open invitations from me to them, over all racks.
   if (select count(*) from private.shared_rack_invitations i
@@ -985,8 +1004,8 @@ begin
        where i.rack_id = p_rack and i.status = 'pending' and i.expires_at > now()) >= 20 then
     return jsonb_build_object('outcome', 'too_many');
   end if;
-  insert into private.shared_rack_invitations (rack_id, invited_user_id, invited_by)
-  values (p_rack, p_user, uid) returning id into v_id;
+  insert into private.shared_rack_invitations (rack_id, invited_user_id, invited_by, visible_from)
+  values (p_rack, p_user, uid, greatest(now(), coalesce(v_hold, now()))) returning id into v_id;
   return jsonb_build_object('outcome', 'invited', 'invitation_id', v_id);
 end $$;
 
@@ -1007,6 +1026,8 @@ begin
   select * into inv from private.shared_rack_invitations i
    where i.id = p_invitation and i.invited_user_id = uid for update;
   if not found then return jsonb_build_object('outcome', 'not_found'); end if;
+  -- held back for the week of quiet: not there yet for the person asked
+  if inv.visible_from > now() then return jsonb_build_object('outcome', 'not_found'); end if;
   if inv.status <> 'pending' then
     return jsonb_build_object('outcome', 'already_' || inv.status, 'rack_id',
                               case when inv.status = 'accepted' then inv.rack_id end);
@@ -1327,7 +1348,7 @@ end $$;
 revoke all on function
   public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
   public.shared_rack_events(uuid, uuid, int, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
-  public.my_shared_rack_invitations(), public.my_shared_rack_bottles(), public.my_shared_rack_export(),
+  public.my_shared_rack_invitations(), public.my_shared_rack_bottles(), public.my_shared_rack_export(int),
   public.shared_rack_create(text, public.location_kind, text, text, smallint, smallint, smallint, jsonb),
   public.shared_rack_rename(uuid, text),
   public.shared_rack_save_layout(uuid, public.location_kind, text, text, smallint, smallint, smallint, jsonb, bigint),
@@ -1341,7 +1362,7 @@ revoke all on function
 grant execute on function
   public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
   public.shared_rack_events(uuid, uuid, int, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
-  public.my_shared_rack_invitations(), public.my_shared_rack_bottles(), public.my_shared_rack_export(),
+  public.my_shared_rack_invitations(), public.my_shared_rack_bottles(), public.my_shared_rack_export(int),
   public.shared_rack_create(text, public.location_kind, text, text, smallint, smallint, smallint, jsonb),
   public.shared_rack_rename(uuid, text),
   public.shared_rack_save_layout(uuid, public.location_kind, text, text, smallint, smallint, smallint, jsonb, bigint),

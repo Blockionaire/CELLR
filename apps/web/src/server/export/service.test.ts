@@ -431,6 +431,7 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
         },
       ],
       bottles: [],
+      historyTruncated: false,
       history: [],
     };
     let asked = 0;

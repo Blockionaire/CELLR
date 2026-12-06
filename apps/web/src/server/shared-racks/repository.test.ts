@@ -571,6 +571,7 @@ describe("errors", () => {
         },
       ],
       bottles: [{ producer: "P", wine: "W", vintage: 2019, rack: null, spot: null, placedAt: "c" }],
+      historyTruncated: false,
       history: [
         {
           rackId: RACK,
@@ -585,6 +586,12 @@ describe("errors", () => {
         },
       ],
     });
-    expect(toSharedRacksExport(null)).toEqual({ memberships: [], bottles: [], history: [] });
+    expect(toSharedRacksExport(null)).toEqual({
+      memberships: [],
+      bottles: [],
+      historyTruncated: false,
+      history: [],
+    });
+    expect(toSharedRacksExport({ history_truncated: true }).historyTruncated).toBe(true);
   });
 });
