@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { ThumbsDown, ThumbsUp, type LucideIcon } from "lucide-react";
-import { ReservedNote } from "@/features/cellar/reserved-note";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,8 +19,6 @@ import {
   BUDGET_EUROS,
   BUDGETS,
   ERROR_MESSAGES,
-  formatVintage,
-  type BottleAnnotation,
   type Budget,
   type BuySuggestion,
   type PairingVerdict,
@@ -29,9 +27,6 @@ import {
   type SommelierConversationView,
   type SommelierRating,
 } from "@cellr/domain";
-import { placeLine } from "@/features/cellar/wine-visuals";
-import { PhasePill } from "@/features/tonight/pick-bits";
-import { WinePicture } from "@/features/cellar/wine-picture";
 import { errorMessage } from "@/lib/api";
 import { Button, buttonStyles } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -39,9 +34,16 @@ import { EmptyState } from "@/ui/empty-state";
 import { plainSentence } from "./plain-sentence";
 import { PlanView } from "./plan-view";
 import { buyPriceLabel, checkNote, checkSentence } from "./check-sentence";
-import { AnnotationView } from "./annotation-view";
+import { BottleCard } from "./bottle-card";
+import {
+  InteractiveCard,
+  InteractiveCounted,
+  interactivePart,
+  type InteractiveTurn,
+} from "./interactive/interactive-answer";
 import { servingNote } from "./annotation-lines";
 import { QuantityView } from "./quantity-view";
+import { MenuView } from "./menu-view";
 import { cn } from "@/ui/cn";
 import { ChevronRightIcon, ScanIcon } from "@/ui/icons";
 import { PageHeader } from "@/ui/page-header";
@@ -56,7 +58,15 @@ import {
   useNewConversation,
   useRateAnswer,
 } from "./hooks";
-import { chatExpired, EMPTY_CHAT, newQuestionId, spoken, type ChatState, type Turn } from "./turns";
+import {
+  chatExpired,
+  EMPTY_CHAT,
+  newQuestionId,
+  shownCards,
+  spoken,
+  type ChatState,
+  type Turn,
+} from "./turns";
 
 const CHIPS = ["tonight", "steak", "peak", "guests", "fish", "keep"] as const;
 /** Questions that lean on the person's own taste (shown while it is in use). */
@@ -65,15 +75,20 @@ const PERSONAL_CHIPS = ["love", "new", "match"] as const;
 const EMPTY_CHIPS = ["bottles", "space"] as const;
 /** On a phone, this many example questions show; the rest wait behind "More ideas". */
 const SHOWN_ON_PHONE = 2;
+/** A wait this long gets a second, calmer line under "Thinking…". */
+const STILL_WORKING_AFTER_MS = 8000;
 
 /** The general sommelier: anything about the cellar. Its conversation is kept (see sommelier-conversation.ts). */
 export function SommelierScreen({
   hasBottles,
   conversation,
+  interactive = false,
 }: {
   hasBottles: boolean;
   /** The kept conversation, read with the page; left out when it could not be, and the screen reads it itself. */
   conversation?: SommelierConversationView | undefined;
+  /** The switch `sommelier_interactive`: answers that carry the app's counted facts are drawn with them. */
+  interactive?: boolean | undefined;
 }) {
   const t = useTranslations("sommelier");
   return (
@@ -84,6 +99,7 @@ export function SommelierScreen({
       chips={CHIPS.map((id) => t(`chips.${id}`))}
       hasBottles={hasBottles}
       conversation={conversation}
+      interactive={interactive}
     />
   );
 }
@@ -140,6 +156,7 @@ export function SommelierChat({
   hasBottles,
   initialQuestion,
   conversation,
+  interactive = false,
 }: {
   mode: "chat" | "tonight";
   title: string;
@@ -151,6 +168,11 @@ export function SommelierChat({
   initialQuestion?: string | undefined;
   /** The general chat's kept conversation, as the page read it. */
   conversation?: SommelierConversationView | undefined;
+  /**
+   * The switch `sommelier_interactive` (the general chat only; Tonight never draws it): an answer that carries a
+   * sound `interactive` part is drawn with the interactive components, every other answer exactly as before.
+   */
+  interactive?: boolean | undefined;
 }) {
   const t = useTranslations("sommelier");
   const te = useTranslations();
@@ -190,6 +212,7 @@ export function SommelierChat({
   const [personal, setPersonal] = useState(true);
   const [moreIdeas, setMoreIdeas] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const newest = useRef<HTMLLIElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
   // Opened again after the kept conversation's 7 days (the app stayed open): its old copy goes, unseen and unsent.
@@ -198,10 +221,23 @@ export function SommelierChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on arrival only
   }, []);
 
-  // Keep the newest words in view.
+  // Keep the newest words in view, only when the conversation moves on (a reader who scrolled up stays put): a
+  // question and the wait at the end; a new answer as well, unless it is taller than the screen, which is then
+  // shown from its top (on a phone, a menu with its cards would otherwise open at its last line).
+  const waiting = pending || turns.at(-1)?.role === "user";
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns.length, pending]);
+    const answer = waiting ? null : newest.current;
+    if (answer && answer.getBoundingClientRect().top < 0) answer.scrollIntoView({ block: "start" });
+  }, [turns.length, waiting]);
+
+  // The question box grows with its question, up to its maximum height (about four lines); beyond that it scrolls.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
 
   // What an answer without words of its own says: the plain answer's sentence, or, for an AI answer whose words the
   // check replaced (V1+ `check`), the sentence made from its cards. It is also what goes along as the chat so far.
@@ -231,9 +267,13 @@ export function SommelierChat({
       // is stale, and is not sent.
       const latest = history.findLast((x) => x.role === "sommelier");
       const lastPlan = latest?.role === "sommelier" ? latest.answer.plan : null;
+      // The wines on the latest answer's cards, for a follow-up that points back at "this wine": a hint only (the
+      // server prefers its kept conversation and checks every id against the cellar).
+      const shown = shownCards(history);
       const { saved, ...reply } = await ask.mutateAsync({
         messages,
         ...(lastPlan ? { state: lastPlan.state } : {}),
+        ...(shown.length > 0 ? { shown } : {}),
         mode,
         budget: mode === "tonight" ? budget : null,
         personal,
@@ -467,7 +507,7 @@ export function SommelierChat({
         <div role="log" aria-label={t("conversation")} aria-live="polite">
           <ol className="flex flex-col gap-5">
             {turns.map((turn, i) => (
-              <li key={i}>
+              <li key={i} ref={i === turns.length - 1 ? newest : undefined} className="scroll-mt-4">
                 {turn.role === "user" && <UserBubble text={turn.text} />}
                 {turn.role === "sommelier" && (
                   <Answer
@@ -477,6 +517,20 @@ export function SommelierChat({
                     emphasis={emphasisOf(turns[i - 1])}
                     // A quick answer belongs to the last question asked back, not to an older one.
                     onReply={turn === turns.at(-1) ? (text) => void send(text) : undefined}
+                    // Interactive UX: only in the general chat, and only where the switch is on.
+                    interactive={
+                      interactive && mode === "chat"
+                        ? {
+                            newest: turn === turns.at(-1),
+                            // Brought back from the kept conversation, or no longer the latest: its numbers
+                            // are those of when it was counted, and it says so.
+                            older: turn !== turns.at(-1) || turn.restored === true,
+                            // Not while a question is on its way (it would not be sent).
+                            onAsk:
+                              pending || restoring ? undefined : (text: string) => void send(text),
+                          }
+                        : null
+                    }
                     feedback={
                       kept && turn.id ? (
                         <AnswerFeedback messageId={turn.id} rating={turn.rating ?? null} />
@@ -499,18 +553,7 @@ export function SommelierChat({
                 )}
               </li>
             ))}
-            {pending && (
-              <li role="status">
-                <span className="inline-flex items-center gap-2.5 rounded-full bg-surface py-2 pl-4 pr-5 text-small text-ink-2 ring-1 ring-hairline">
-                  <span aria-hidden="true" className="flex items-center gap-1">
-                    <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse" />
-                    <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:200ms]" />
-                    <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:400ms]" />
-                  </span>
-                  <span className="motion-safe:animate-pulse">{t("thinking")}</span>
-                </span>
-              </li>
-            )}
+            {pending && <Waiting />}
           </ol>
         </div>
         <div ref={end} className="scroll-mb-44" />
@@ -530,7 +573,7 @@ export function SommelierChat({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
-              className="max-h-32 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-body text-ink placeholder:text-ink-3 focus-visible:outline-none"
+              className="max-h-29 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-body text-ink placeholder:text-ink-3 focus-visible:outline-none"
             />
             <Button
               type="submit"
@@ -549,8 +592,11 @@ export function SommelierChat({
 }
 
 /** The sentence of an answer that has no words of its own (see `basicSentence`). */
-const unworded = (a: SommelierAnswer, t: Parameters<typeof plainSentence>[1]) =>
-  a.source === "ai" ? checkSentence(a, t) : plainSentence(a, t);
+const unworded = (
+  a: SommelierAnswer,
+  t: Parameters<typeof plainSentence>[1],
+  stock: Parameters<typeof plainSentence>[2] = {},
+) => (a.source === "ai" ? checkSentence(a, t) : plainSentence(a, t, stock));
 /** What the question before an answer asked about its wines, for the cards' facts (see annotationEmphasis). */
 const emphasisOf = (turn: Turn | undefined) =>
   turn?.role === "user" ? annotationEmphasis(turn.text) : null;
@@ -583,6 +629,36 @@ function PurchaseCheckEntry() {
       </span>
       <ChevronRightIcon size={18} className="shrink-0 text-ink-3" />
     </Link>
+  );
+}
+
+/**
+ * The sommelier at work. A long wait gets a second, calmer line, said once (the status is a polite live region); it
+ * goes with the answer or the error, when this goes.
+ */
+function Waiting() {
+  const t = useTranslations("sommelier");
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLong(true), STILL_WORKING_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <li role="status">
+      <span className="inline-flex items-center gap-2.5 rounded-full bg-surface py-2 pl-4 pr-5 text-small text-ink-2 ring-1 ring-hairline">
+        <span aria-hidden="true" className="flex items-center gap-1">
+          <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse" />
+          <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:200ms]" />
+          <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:400ms]" />
+        </span>
+        <span className="motion-safe:animate-pulse">{t("thinking")}</span>
+      </span>
+      {long && (
+        <p data-testid="still-working" className="mt-2 pl-4 text-small text-ink-3">
+          {t("stillWorking")}
+        </p>
+      )}
+    </li>
   );
 }
 
@@ -621,33 +697,58 @@ function UserBubble({ text }: { text: string }) {
  * An answer arrives in its parts, one after the other: the sommelier's words, then the bottles it points at,
  * then what to buy. Each part is shown as soon as it is there (nothing is held back to look like typing).
  */
-function Answer({
+export function Answer({
   answer,
   emphasis = null,
   feedback,
   onReply,
+  interactive = null,
 }: {
   answer: SommelierAnswer;
   emphasis?: "serving" | "keeping" | null;
   feedback?: ReactNode;
   onReply?: ((text: string) => void) | undefined;
+  /** Where this answer stands in an interactive chat; null: the switch is off (or this is Tonight). */
+  interactive?: InteractiveTurn | null;
 }) {
   const t = useTranslations("sommelier");
   let i = 0;
+  // Interactive UX: the app's counted facts, when the switch is on and the answer carries a sound part. Otherwise
+  // null, and everything below is drawn exactly as before.
+  const part = interactive ? interactivePart(answer) : null;
+  // Arriving, an answer's parts rise in one after the other. Brought back from the kept conversation (or no longer
+  // the latest) an interactive answer is simply there: its entrance is not played again (backlog S2-33). Any other
+  // answer (the switch off, no part) as before.
+  const reveal = part && interactive?.older ? undefined : "reveal";
   const note = checkNote(answer.check, t);
   // The app's serving facts lead: when a sentence of the model's differed from them and was left out, say so.
   const served = servingNote(answer.servingCheck, t);
   // Sommelier V1+ (`annotate`, `quantities`): the app's own facts for the cards, when the answer carries them.
   const annotationOf = (vintageId: string) =>
     answer.annotations?.find((a) => a.vintageId === vintageId) ?? null;
-  const card = (bottle: SommelierBottle, first: boolean) => (
-    <BottleCard
-      bottle={bottle}
-      first={first}
-      annotation={annotationOf(bottle.vintageId)}
-      emphasis={emphasis}
-    />
-  );
+  const card = (bottle: SommelierBottle, first: boolean) => {
+    const legacy = (
+      <BottleCard
+        bottle={bottle}
+        first={first}
+        annotation={annotationOf(bottle.vintageId)}
+        emphasis={emphasis}
+      />
+    );
+    return part && interactive ? (
+      <InteractiveCard
+        part={part}
+        answer={answer}
+        bottle={bottle}
+        first={first}
+        emphasis={emphasis}
+        turn={interactive}
+        legacy={legacy}
+      />
+    ) : (
+      legacy
+    );
+  };
   const quantity = answer.quantity ? (
     <QuantityView
       quantity={answer.quantity}
@@ -673,13 +774,29 @@ function Answer({
           onReply={onReply}
         />
         {quantity}
-        <div className="flex items-center justify-end gap-3 px-1">{feedback}</div>
+        {/* The engines answered because V1 had no model (the `fallback` part): say so, as a plain answer does. */}
+        <div
+          className={cn(
+            "flex items-center gap-3 px-1",
+            answer.reason ? "justify-between" : "justify-end",
+          )}
+        >
+          {answer.reason && (
+            <p className="text-caption text-ink-3" data-testid="answer-reason">
+              {t(`reason.${answer.reason}`)}
+            </p>
+          )}
+          {feedback}
+        </div>
       </div>
     );
   return (
     <div className="flex flex-col gap-3">
       <div
-        className="reveal max-w-[92%] rounded-[22px] rounded-bl-[8px] bg-surface px-5 py-4 shadow-raised ring-1 ring-hairline"
+        className={cn(
+          reveal,
+          "max-w-[92%] rounded-[22px] rounded-bl-[8px] bg-surface px-5 py-4 shadow-raised ring-1 ring-hairline",
+        )}
         style={{ "--i": i++ } as React.CSSProperties}
       >
         <p
@@ -697,7 +814,9 @@ function Answer({
         <p className="whitespace-pre-wrap font-display text-title text-ink">
           <span className="sr-only">{t("sommelier")}: </span>
           {answer.check?.text === "replaced" || answer.text === null
-            ? unworded(answer, t)
+            ? // Drawn with the planner beside it: one wording for one verdict (what is sent on as the chat so far
+              // stays the plain sentence, `basicSentence`).
+              unworded(answer, t, { possibly: part !== null })
             : answer.text}
         </p>
         {note && (
@@ -711,12 +830,24 @@ function Answer({
           </p>
         )}
       </div>
-      {answer.bottles.length > 0 && (
+      {/* V1+ `menu`: the wines are shown with their course, in the order of the meal, instead of as a plain list. */}
+      {answer.menu && (
+        <div className={reveal} style={{ "--i": i++ + 1 } as React.CSSProperties}>
+          <MenuView
+            menu={answer.menu}
+            card={(vintageId, first) => {
+              const bottle = answer.bottles.find((b) => b.vintageId === vintageId);
+              return bottle ? card(bottle, first) : null;
+            }}
+          />
+        </div>
+      )}
+      {!answer.menu && answer.bottles.length > 0 && (
         <ul className="flex flex-col gap-2.5">
           {answer.bottles.map((b, n) => (
             <li
               key={b.vintageId}
-              className="reveal"
+              className={reveal}
               style={{ "--i": i++ + 1 } as React.CSSProperties}
             >
               {card(b, n === 0)}
@@ -725,15 +856,16 @@ function Answer({
         </ul>
       )}
       {quantity && (
-        <div className="reveal" style={{ "--i": i++ + 1 } as React.CSSProperties}>
+        <div className={reveal} style={{ "--i": i++ + 1 } as React.CSSProperties}>
           {quantity}
         </div>
       )}
       {answer.buy && answer.buy.length > 0 && (
-        <div className="reveal" style={{ "--i": i++ + 2 } as React.CSSProperties}>
+        <div className={reveal} style={{ "--i": i++ + 2 } as React.CSSProperties}>
           <BuyList items={answer.buy} checked={answer.check !== undefined} />
         </div>
       )}
+      {part && interactive?.older && <InteractiveCounted part={part} />}
       <div className="flex items-center justify-between gap-3 px-1">
         <p className="text-caption text-ink-3">
           {answer.source === "ai" ? t("aiNote") : answer.reason ? t(`reason.${answer.reason}`) : ""}
@@ -814,95 +946,6 @@ function RateButton({
         fillOpacity={pressed ? 0.2 : undefined}
       />
     </button>
-  );
-}
-
-/**
- * A bottle from the cellar the sommelier points at: the wine as itself (its label photo when there is one),
- * where it is, and the way from the advice to the glass — "take this bottle" opens it on its own page.
- */
-function BottleCard({
-  bottle,
-  first,
-  annotation = null,
-  emphasis = null,
-}: {
-  bottle: SommelierBottle;
-  first: boolean;
-  annotation?: BottleAnnotation | null;
-  emphasis?: "serving" | "keeping" | null;
-}) {
-  const t = useTranslations("sommelier");
-  const locale = useLocale();
-  const where = placeLine(bottle.region, bottle.countryCode, locale);
-  return (
-    <article className="relative flex gap-4 rounded-card bg-surface p-3 pr-4 shadow-raised ring-1 ring-hairline">
-      <WinePicture
-        wine={{ ...bottle, image: bottle.image ?? null }}
-        className="h-28 w-[4.75rem] shrink-0 rounded-[14px]"
-        bottleClassName="h-[84%]"
-      />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <p className="truncate text-caption font-medium uppercase tracking-[0.12em] text-bronze">
-          {bottle.producer}
-        </p>
-        <h3 className="font-display text-title leading-snug text-ink">
-          <Link href={`/cellar/${bottle.vintageId}`} className="after:absolute after:inset-0">
-            {bottle.wineName}
-          </Link>
-        </h3>
-        <p className="text-small text-ink-2">
-          <span className="tnum">{formatVintage(bottle.year)}</span>
-          {where && <span> · {where}</span>}
-        </p>
-        <ReservedNote reserved={bottle.reserved} count={bottle.count} className="mt-1" />
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption text-ink-2">
-          <PhasePill phase={bottle.drinkPhase} />
-          <span className="inline-flex items-center gap-1">
-            <PinIcon />
-            {bottle.places[0] ?? t("noPlace")}
-          </span>
-          <span>{t("bottles", { count: bottle.count })}</span>
-        </p>
-        {annotation && (
-          <div className="mt-2 border-t border-hairline pt-2">
-            <AnnotationView annotation={annotation} emphasis={emphasis} />
-          </div>
-        )}
-        <Link
-          href={`/cellar/${bottle.vintageId}?pick=1`}
-          className={buttonStyles({
-            variant: first ? "primary" : "secondary",
-            size: "sm",
-            className: "relative z-10 mt-3 self-start",
-          })}
-        >
-          {t("takeThis")}
-          <ChevronRightIcon size={16} />
-        </Link>
-      </div>
-    </article>
-  );
-}
-
-function PinIcon() {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-      className="text-bronze"
-    >
-      <path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11Z" />
-      <circle cx="12" cy="10" r="2.3" />
-    </svg>
   );
 }
 

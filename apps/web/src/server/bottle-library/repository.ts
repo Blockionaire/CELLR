@@ -1,10 +1,14 @@
 import "server-only";
-import type {
-  BottleArtRef,
-  BottlePhotoInvite,
-  ContributionState,
-  ContributionStatus,
-  WineType,
+import {
+  BOTTLE_PHOTO_REFUSALS,
+  DomainError,
+  type ActiveContribution,
+  type BottleArtRef,
+  type BottlePhotoInvite,
+  type BottlePhotoRole,
+  type ContributionState,
+  type ContributionStatus,
+  type WineType,
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
@@ -16,9 +20,33 @@ export interface BottleLibraryRepository {
    */
   submit(input: {
     vintageId: string;
-    photos: { path: string; width: number; height: number }[];
+    /**
+     * `role` and `sha256` (of the cleaned bytes) are stored and checked by the database since 20261211000061: roles
+     * (exactly one front, each at most once), the same bytes twice, and the sender's own rejected photo of this wine
+     * sent again. A database without that step ignores both keys and records the photos by position, as before.
+     */
+    photos: {
+      path: string;
+      width: number;
+      height: number;
+      role?: BottlePhotoRole;
+      sha256?: string;
+    }[];
     consent: boolean;
   }): Promise<{ id: string; points: number }>;
+  /**
+   * My own waiting or used contribution per wine (only wines I can see, only where I have one). Null when the
+   * database step (20261211000061) has not been taken yet: then nothing is known, and nothing can be withdrawn.
+   */
+  active(wineIds: string[]): Promise<Map<string, ActiveContribution> | null>;
+  /**
+   * Withdraws my own contribution that is still pending or approved: its rows go and the points it earned are taken
+   * back, in one step in the database. Gives the files for the server to remove. "missing": the database step is not
+   * taken yet (nothing changed).
+   */
+  withdraw(
+    submissionId: string,
+  ): Promise<{ id: string; points: number; paths: string[] } | "missing">;
   /** My points (what the ledger holds for me). */
   points(): Promise<number>;
   /**
@@ -43,6 +71,22 @@ export interface BottleLibraryRepository {
 const notThere = (e: { code?: string }) =>
   isMissingTable(e) || e.code === "PGRST202" || e.code === "42883";
 
+/** The refusals of sending and withdrawing that have their own sentence; everything else: `mapDbError`. */
+function mapPhotoError(error: { code?: string; message?: string }): DomainError {
+  switch (error.message) {
+    case "duplicate_photo":
+      return new DomainError("UPLOAD_REJECTED", BOTTLE_PHOTO_REFUSALS.duplicate);
+    case "photo_rejected_before":
+      return new DomainError("UPLOAD_REJECTED", BOTTLE_PHOTO_REFUSALS.rejectedBefore);
+    case "not_withdrawable":
+      return new DomainError("CONFLICT", BOTTLE_PHOTO_REFUSALS.notWithdrawable);
+    case "points_not_reversible":
+      return new DomainError("CONFLICT", BOTTLE_PHOTO_REFUSALS.pointsUnclear);
+    default:
+      return mapDbError(error);
+  }
+}
+
 /** The library as the signed-in person: row-level security and the storage policy apply to every read. */
 export function createBottleLibraryRepository(db: Db): BottleLibraryRepository {
   return {
@@ -52,9 +96,49 @@ export function createBottleLibraryRepository(db: Db): BottleLibraryRepository {
         p_photos: photos,
         p_consent: consent,
       });
-      if (error) throw mapDbError(error);
+      if (error) throw mapPhotoError(error);
       const result = data as { id: string; points: number };
       return { id: result.id, points: Number(result.points) || 0 };
+    },
+
+    async active(wineIds) {
+      const found = new Map<string, ActiveContribution>();
+      const ids = [...new Set(wineIds)].slice(0, 100);
+      if (ids.length === 0) return found;
+      const { data, error } = await db.rpc("bottle_photo_active", {
+        p_wine_ids: ids,
+      });
+      if (error && notThere(error)) return null;
+      if (error) throw mapDbError(error);
+      type Row = {
+        wine_id: string;
+        submission_id: string;
+        points: number;
+        sent_at: string;
+        withdrawable: boolean;
+      };
+      for (const r of (data ?? []) as Row[])
+        found.set(r.wine_id, {
+          id: r.submission_id,
+          points: Number(r.points) || 0,
+          sentAt: r.sent_at,
+          withdrawable: r.withdrawable === true,
+        });
+      return found;
+    },
+
+    async withdraw(submissionId) {
+      const { data, error } = await db.rpc("withdraw_bottle_photos", {
+        p_submission_id: submissionId,
+      });
+      if (error && notThere(error)) return "missing";
+      if (error) throw mapPhotoError(error);
+      const result = data as { id: string; points: number; paths: unknown };
+      return {
+        id: result.id,
+        points: Number(result.points) || 0,
+        paths: Array.isArray(result.paths) ? result.paths.map(String) : [],
+      };
     },
 
     async status(wineIds) {

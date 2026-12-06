@@ -1,0 +1,16 @@
+# Deviations of the STAGING database from the repository: only the hosted Supabase platform objects, the same nine
+# lines (and hashes) as production-accepted.txt. Verified 2026-12-04 by the owner after migrations 0062 and 0063:
+# 591 object groups identical, these nine differing, each hash checked against production-accepted.txt. Staging has
+# none of production's four functions reformatted on paste (it was built from the migration files), so
+# production-accepted.txt would fail on staging ("absent from the target"); use this file there:
+#   bash scripts/migration-audit/compare.sh --target "$STAGING_DATABASE_URL" --accept scripts/migration-audit/staging-accepted.txt
+# Format: <kind>|<group>|<target hash>|<reason>; "?" = may be absent (platform object). A changed hash fails again.
+?function|public.rls_auto_enable|c9b4ee595652|Supabase platform: the ensure_rls event trigger's function
+?schema|extensions|f83d351450c1|Supabase platform: anon has USAGE on the extensions schema
+?extension|pg_cron|31648562b5d9|Supabase platform: pg_cron lives in pg_catalog (job verified separately)
+?default_acl|public.S.postgres|d41d8cd98f00|Supabase platform: explicit, empty default privileges (same effect)
+?default_acl|public.f.postgres|d41d8cd98f00|Supabase platform: explicit, empty default privileges (same effect)
+?default_acl|public.r.postgres|d41d8cd98f00|Supabase platform: explicit, empty default privileges (same effect)
+?default_acl|storage.S.postgres|610c7502844f|Supabase platform: storage schema defaults
+?default_acl|storage.f.postgres|c85e4029bd99|Supabase platform: storage schema defaults
+?default_acl|storage.r.postgres|e1c80de2e973|Supabase platform: storage schema defaults

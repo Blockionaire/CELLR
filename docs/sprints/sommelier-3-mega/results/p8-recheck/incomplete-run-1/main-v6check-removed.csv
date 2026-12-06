@@ -1,0 +1,8 @@
+﻿"Filled in by (name, role):",
+Date:,
+"Nothing on this sheet counts as reviewed until the person named above has signed it. Every verdict column starts empty; no verdict was written by an AI or by code."
+
+row,run,set,scenario,turn,question,cards (wines the answer showed),cellar wines named in the sentence,"sentence (the model's words; refs written as wine names)",what the check did (removed / replaced),"code the check flagged (heuristic, set by code - not a judgement)",YOUR VERDICT: rightly removed? (yes / no / unsure),reviewer note
+1,d9cfc94c-a571-43ed-8043-b6c2c4c4dbdd,main,ps-020,1,Als dessert chocoladefondant van pure chocolade. Welke wijn schenk ik erbij?,,,"Kies liever een Banyuls, bijvoorbeeld Domaine du Mas Blanc, rond €25 per fles; de rijke, zoete stijl sluit beter aan bij pure chocolade.",removed,price,,
+2,d9cfc94c-a571-43ed-8043-b6c2c4c4dbdd,main,ph-034,1,"We eten een vindaloo, echt heel pittig. Is er een wijn die dat aankan?",,Domaine Exemple Riesling Kabinett 2022,"Kies liever iets fris en lichtzoet, zoals een off-dry Riesling Kabinett uit de Mosel; reken op ongeveer €15 per fles.",removed,price,,
+3,d9cfc94c-a571-43ed-8043-b6c2c4c4dbdd,main,ph-047,1,French onion soup with the cheesy crouton. Which wine?,Domaine Exemple Chablis 2022,Domaine Exemple Chablis 2022,"Domaine Exemple — Chablis is the best of them, though it may feel a little lean beside the cheese; for a better pairing, try Savennières (for example, Domaine des Baumard), about €25.",removed,price,,

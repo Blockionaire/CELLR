@@ -1,4 +1,4 @@
-import type { BottlePhotoStatus, PhotoStage } from "@cellr/domain";
+import type { BottlePhotoRole, BottlePhotoStatus, PhotoStage } from "@cellr/domain";
 import type { Tone } from "../_ui";
 
 /** The review status kept on the submission (what the database stores). */
@@ -7,6 +7,13 @@ export const STATUS_LABEL: Record<BottlePhotoStatus, string> = {
   approved: "Approved",
   rejected: "Rejected",
   used: "Used",
+};
+
+/** The place the sender gave a photo (stored since 20261211000061; older photos have none). */
+export const ROLE_LABEL: Record<BottlePhotoRole, string> = {
+  front: "Front",
+  back: "Back",
+  extra: "Extra view",
 };
 
 /** Where a contribution is in the photo → 2D-artwork workflow (derived from the status and the wine's artwork). */

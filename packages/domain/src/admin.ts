@@ -158,6 +158,15 @@ export const summarizeRecognitionCache = (c: AdminRecognitionCache) => ({
 
 const Ms = Count.nullable();
 
+/** What people did with a proposal made without the model, judged from the bottles saved with that photo. */
+const RecognitionOutcomes = z.object({
+  accepted: Count,
+  yearChanged: Count,
+  yearFilled: Count,
+  differentWine: Count,
+  unsaved: Count,
+});
+
 /**
  * Database-first recognition (Sprint S), from the scan photos of a window: which path answered, how long the phone's
  * OCR and the server's lookup took, what the vision reads of label photos measured in the same window, and what
@@ -180,25 +189,50 @@ export const AdminRecognitionPathsSchema = z.object({
     costedCalls: Count,
     avgCostUsdMicro: Ms,
   }),
-  outcomes: z.object({
-    accepted: Count,
-    yearChanged: Count,
-    yearFilled: Count,
-    differentWine: Count,
-    unsaved: Count,
+  outcomes: RecognitionOutcomes,
+  // 20261213000063 (the record path and the app's photo-to-proposal times); zero / empty before it
+  recordHits: Count.default(0),
+  recordHitsWithYear: Count.default(0),
+  recordOutcomes: RecognitionOutcomes.default({
+    accepted: 0,
+    yearChanged: 0,
+    yearFilled: 0,
+    differentWine: 0,
+    unsaved: 0,
   }),
+  endToEnd: z
+    .object({
+      readings: Count,
+      timed: Count,
+      avgMs: Ms,
+      p50Ms: Ms,
+      p90Ms: Ms,
+      p95Ms: Ms,
+      ocrAvgMs: Ms,
+      requestAvgMs: Ms,
+      byPath: z.partialRecord(
+        z.enum(["photo_cache", "label_text", "label_record", "vision", "unknown", "other"]),
+        z.object({ n: Count, p50Ms: Ms, p90Ms: Ms }),
+      ),
+    })
+    .nullable()
+    .default(null),
 });
 export type AdminRecognitionPaths = z.infer<typeof AdminRecognitionPathsSchema>;
 
 /**
- * Only measured figures. Vision calls avoided = photo-cache hits + label-text hits. The saving is those calls times
- * the measured average known cost of a label read in the same window (null without one): an estimate, labelled so.
- * Rates are null without a denominator. A text match "saved" = bottles were added with that photo.
+ * Only measured figures. Vision calls avoided = photo-cache hits + label-text hits (a CELLR wine) + record hits (a
+ * source's record, 20261213000063). The saving is those calls times the measured average known cost of a label read in
+ * the same window (null without one): an ESTIMATE, labelled so. The actual cost is the MEASURED known cost of the label
+ * reads that were made (costed calls times their average). Rates are null without a denominator. A proposal "saved" =
+ * bottles were added with that photo.
  */
 export const summarizeRecognitionPaths = (p: AdminRecognitionPaths) => {
-  const avoided = p.cacheHits + p.textHits;
+  const avoided = p.cacheHits + p.textHits + p.recordHits;
   const saved =
     p.outcomes.accepted + p.outcomes.yearChanged + p.outcomes.yearFilled + p.outcomes.differentWine;
+  const r = p.recordOutcomes;
+  const recordSaved = r.accepted + r.yearChanged + r.yearFilled + r.differentWine;
   const readByModel = Math.max(0, p.scans - avoided);
   return {
     ...p,
@@ -206,11 +240,56 @@ export const summarizeRecognitionPaths = (p: AdminRecognitionPaths) => {
     readByModel,
     fallbackRate: shareOf(readByModel, p.scans),
     textHitRate: shareOf(p.textHits, p.textAttempts),
+    recordHitRate: shareOf(p.recordHits, p.textAttempts),
     estimatedSavingsUsdMicro:
       p.vision.avgCostUsdMicro === null ? null : Math.round(avoided * p.vision.avgCostUsdMicro),
+    measuredVisionCostUsdMicro:
+      p.vision.avgCostUsdMicro === null
+        ? null
+        : Math.round(p.vision.costedCalls * p.vision.avgCostUsdMicro),
     savedMatches: saved,
     rejectionRate: shareOf(p.outcomes.differentWine, saved),
     yearCorrectionRate: shareOf(p.outcomes.yearChanged, saved),
+    recordSaved,
+    recordRejectionRate: shareOf(r.differentWine, recordSaved),
+    recordYearCorrectionRate: shareOf(r.yearChanged, recordSaved),
+  };
+};
+
+export type RecognitionPathsSummary = ReturnType<typeof summarizeRecognitionPaths>;
+
+/**
+ * This period against the one before it, of the same length (the "before / after" of a change such as switching the
+ * record path on). Only figures both periods measured; a share is compared in percentage points.
+ */
+export const compareRecognitionPeriods = (
+  now: RecognitionPathsSummary,
+  before: RecognitionPathsSummary | null,
+) => {
+  if (!before) return null;
+  const delta = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+  return {
+    scans: { now: now.scans, before: before.scans },
+    fallbackRate: {
+      now: now.fallbackRate,
+      before: before.fallbackRate,
+      delta: delta(now.fallbackRate, before.fallbackRate),
+    },
+    p50Ms: {
+      now: now.endToEnd?.p50Ms ?? null,
+      before: before.endToEnd?.p50Ms ?? null,
+      delta: delta(now.endToEnd?.p50Ms ?? null, before.endToEnd?.p50Ms ?? null),
+    },
+    p90Ms: {
+      now: now.endToEnd?.p90Ms ?? null,
+      before: before.endToEnd?.p90Ms ?? null,
+      delta: delta(now.endToEnd?.p90Ms ?? null, before.endToEnd?.p90Ms ?? null),
+    },
+    rejectionRate: {
+      now: now.rejectionRate,
+      before: before.rejectionRate,
+      delta: delta(now.rejectionRate, before.rejectionRate),
+    },
   };
 };
 

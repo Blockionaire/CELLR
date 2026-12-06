@@ -14,6 +14,15 @@ export const POST = authed<Params>(async ({ ctx, params }) =>
   servicesFor(ctx).insights.generate(uuidParam(params.vintageId)),
 );
 
+/**
+ * PATCH → the profile from what already exists (the household's own, or the shared profile of this exact wine and
+ * vintage, which is then kept for the household). Never asks the AI and never counts against the hourly allowance:
+ * an answer without a profile means "nothing to reuse", and POST is the paid way to have one written.
+ */
+export const PATCH = authed<Params>(async ({ ctx, params }) =>
+  servicesFor(ctx).insights.reuse(uuidParam(params.vintageId)),
+);
+
 /** PUT { myValueCents } → the household's own value per bottle (null clears it). */
 export const PUT = authed<Params>(async ({ request, ctx, params }) => {
   const { myValueCents } = await readJson(request, SaveMyValueSchema);

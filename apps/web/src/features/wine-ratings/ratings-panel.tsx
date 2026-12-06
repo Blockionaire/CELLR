@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
+  checkedRatingWeights,
   ERROR_MESSAGES,
+  PublishReviewSchema,
   REPORT_REASONS,
   REVIEW_BODY_MAX,
   selectRatings,
@@ -18,7 +20,7 @@ import {
   type VintageFilter,
   type WineRatingsData,
 } from "@cellr/domain";
-import { api, errorMessage } from "@/lib/api";
+import { api, checkMessage, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { cn } from "@/ui/cn";
@@ -102,6 +104,8 @@ export function RatingsPanel({
   const one = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const whole = new Intl.NumberFormat(locale);
   const { score } = selection;
+  // the weights the server scored with (an older answer without them: the defaults)
+  const weights = checkedRatingWeights(data.weights);
   const total = score.external.count + score.cellr.count;
   const rows = starRows(
     selection.externalDistribution.map((n, i) => n + (selection.cellrDistribution[i] ?? 0)),
@@ -338,7 +342,9 @@ export function RatingsPanel({
               ))}
             </ul>
           )}
-          <p className="mt-3 text-[0.75rem] text-ink-3">{t("weightNote")}</p>
+          <p className="mt-3 text-[0.75rem] text-ink-3">
+            {t("weightNote", { weight: weights.cellr, cap: weights.externalCap })}
+          </p>
         </div>
       )}
 
@@ -549,7 +555,13 @@ function PublishSheet({
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (consent && chosen) publish.mutate();
+          if (!consent || !chosen) return;
+          // the same text rule as the server's (review-text.ts), checked here first so that a link or an address is
+          // refused with its own message; the server would answer only "something doesn't look right"
+          const check = PublishReviewSchema.safeParse({ body, consent: true });
+          if (!check.success) return setError(checkMessage(check.error.issues, (k) => te(k)));
+          setError(null);
+          publish.mutate();
         }}
       >
         {tastings.length > 1 && (
