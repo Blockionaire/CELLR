@@ -235,6 +235,24 @@ select test.rec('E revoked member can withdraw own bottle', public.shared_rack_w
 select test.as_user(4);
 select test.rec('E stranger cannot withdraw someone else''s bottle', public.shared_rack_withdraw_bottle(qa.b(1)) ->> 'outcome' = 'not_found');
 
+-- Member 2 is asked back, puts a bottle in and moves member 1's: a living, ACTIVE member named in the history again
+-- (their earlier lines no longer name them: a removal clears them from the rack's history, owner decision 2026-12-06)
+select test.su();
+select test.rec('E removal: no line of R names member 2 any more, and none is gone',
+  (select count(*) from private.shared_rack_events where rack_id = qa.ru('R') and test.uid(2) in (actor_id, owner_id, subject_id)) = 0
+  and (select count(*) from private.shared_rack_events where rack_id = qa.ru('R') and event_type in ('member_joined', 'bottle_placed', 'bottle_moved', 'member_removed', 'bottle_withdrawn')) = 6);
+do $$
+declare j jsonb;
+begin
+  perform test.as_user(1);
+  j := public.shared_rack_invite(qa.ru('R'), test.uid(2));
+  perform test.as_user(2);
+  perform test.rec('setup: member 2 back in R, a bottle placed, member 1''s moved',
+    public.shared_rack_respond_invitation((j ->> 'invitation_id')::uuid, true) ->> 'outcome' = 'accepted'
+    and public.shared_rack_place(qa.ru('R'), qa.u(2), 3::smallint, 3::smallint, 1::smallint) ->> 'outcome' = 'placed'
+    and public.shared_rack_move(qa.ru('R'), qa.ru('p1'), 2::smallint, 1::smallint, 1::smallint, 3::smallint, 4::smallint, 1::smallint) ->> 'outcome' = 'moved');
+end $$;
+
 -- ---- G. history append-only, as the table owner (superuser here) ---------------------------------------------------
 select test.su();
 select qa.refused('G1 superuser UPDATE of an event refused', 'update private.shared_rack_events set actor_name = ''forged''');
@@ -247,7 +265,7 @@ select qa.refused('G4 deleting a rack is impossible while it has history', forma
 select qa.refused('G5 a LIVING account''s name cannot be cleared', format('update private.shared_rack_events set actor_name = null where actor_id = %L', test.uid(1)));
 select qa.refused('G5 ...not together with its reference either', format('update private.shared_rack_events set actor_id = null, actor_name = null where actor_id = %L', test.uid(1)));
 select qa.refused('G5 ...not as owner or subject', format('update private.shared_rack_events set owner_name = null where owner_id = %L', test.uid(1)));
-select qa.refused('G5 ...not a subject either', format('update private.shared_rack_events set subject_id = null, subject_name = null where subject_id = %L', test.uid(2)));
+select qa.refused('G5 ...not a subject either (an active member of the rack)', format('update private.shared_rack_events set subject_id = null, subject_name = null where subject_id = %L', test.uid(2)));
 select qa.refused('G5 an update that changes nothing is no exception', 'update private.shared_rack_events set actor_name = actor_name');
 select test.rec('G5 the trigger cannot be called directly', test.error_of('select private.shared_rack_events_append_only()') like '%can only be called as triggers');
 select test.as_user(1);
@@ -259,7 +277,8 @@ select qa.refused('G5 a line naming someone without an account cannot be written
 -- trigger off with session_replication_role, deletes user 2, and switches them on again): the exception is narrow
 -- even then.
 select test.rec('G6 setup: user 2 is named in the history',
-  (select count(*) from private.shared_rack_events where actor_id = test.uid(2) and actor_name is not null) >= 2);
+  (select count(*) from private.shared_rack_events where actor_id = test.uid(2) and actor_name is not null) >= 3
+  and (select count(*) from private.shared_rack_events where actor_id = test.uid(2) and owner_id = test.uid(1)) = 1);
 set local session_replication_role = replica;
 delete from auth.users where id = test.uid(2);
 set local session_replication_role = origin;
@@ -290,6 +309,179 @@ select test.rec('G6 ...and took the names along although it did not ask: no line
   and exists (select 1 from private.shared_rack_events where 'Person 1' in (actor_name, owner_name, subject_name)));
 select qa.refused('G6 ...and once cleared, a line is closed again: nothing more changes',
   format($q$update private.shared_rack_events set actor_name = null where rack_id = %L$q$, qa.ru('R')));
+
+-- Every column outside what an exception may change, changed together with a change the exception allows (`allowed`)
+-- on the lines `lines` selects: each such update must be refused BY THE APPEND-ONLY TRIGGER (not by something else).
+create function qa.columns_closed(allowed text, lines text) returns boolean language plpgsql as $$
+declare c text; e text; ok boolean := true;
+begin
+  foreach c in array array[
+    'id = gen_random_uuid()', 'rack_id = ' || quote_literal(qa.ru('R2')), 'event_type = ''member_role_changed''',
+    'placement_id = gen_random_uuid()', 'wine = ''{"name": "Forged"}''',
+    'from_row = 1, from_col = 1, from_index = 1', 'to_row = to_row + 1', 'to_col = to_col + 1', 'to_index = to_index + 1'] loop
+    e := test.error_of(format('update private.shared_rack_events set %s, %s where %s', allowed, c, lines));
+    if e not like '%shared_rack_events_append_only%' then
+      ok := false; raise notice 'INFO column change "%" was not refused by the trigger: %', c, coalesce(nullif(e, ''), 'it went through');
+    end if;
+  end loop;
+  return ok;
+end $$;
+grant execute on function qa.columns_closed(text, text) to public;
+
+-- ---- G7. the departure exception (owner decision 2026-12-06): a line forgets someone no longer in ITS rack ------------
+-- Member 5 joins R and R2 and acts in both. The database owner then ends their membership of R BY HAND, without the
+-- clearing a departure does, so the lines still name them: what may and may not be done to those lines.
+do $$
+declare j jsonb;
+begin
+  perform test.as_user(1);
+  j := public.shared_rack_invite(qa.ru('R'), test.uid(5));
+  perform test.as_user(5);
+  perform test.rec('G7 setup: member 5 joins R', public.shared_rack_respond_invitation((j ->> 'invitation_id')::uuid, true) ->> 'outcome' = 'accepted');
+  perform test.as_user(3);
+  j := public.shared_rack_invite(qa.ru('R2'), test.uid(5));
+  perform test.as_user(5);
+  perform test.rec('G7 setup: ...and R2, places a bottle in R and moves member 1''s',
+    public.shared_rack_respond_invitation((j ->> 'invitation_id')::uuid, true) ->> 'outcome' = 'accepted'
+    and public.shared_rack_place(qa.ru('R'), qa.u(5), 1::smallint, 3::smallint, 1::smallint) ->> 'outcome' = 'placed'
+    and public.shared_rack_move(qa.ru('R'), qa.ru('p1'), 3::smallint, 4::smallint, 1::smallint, 1::smallint, 4::smallint, 1::smallint) ->> 'outcome' = 'moved');
+end $$;
+select test.su();
+update private.shared_rack_members set status = 'left', ended_at = now() where rack_id = qa.ru('R') and user_id = test.uid(5);
+select test.rec('G7 setup: three lines of R and one of R2 name member 5, who is now in R2 only',
+  (select count(*) from private.shared_rack_events where rack_id = qa.ru('R') and actor_id = test.uid(5)) = 3
+  and (select count(*) from private.shared_rack_events where rack_id = qa.ru('R2') and actor_id = test.uid(5)) = 1);
+select qa.refused('G7 a line of a rack they are STILL in cannot forget them',
+  format($q$update private.shared_rack_events set actor_id = null, actor_name = null, subject_id = null, subject_name = null where rack_id = %L and actor_id = %L$q$, qa.ru('R2'), test.uid(5)));
+select qa.refused('G7 ...nor the lines of both racks in one update',
+  format($q$update private.shared_rack_events set actor_id = null where actor_id = %L$q$, test.uid(5)));
+select test.rec('G7 forgetting them AND changing any other column is refused: id, rack, type, placement, wine, either spot',
+  qa.columns_closed('actor_id = null', format($q$rack_id = %L and actor_id = %L and event_type = 'bottle_placed'$q$, qa.ru('R'), test.uid(5))));
+select qa.refused('G7 forgetting them AND changing anything else is refused',
+  format($q$update private.shared_rack_events set actor_id = null, to_row = 2 where rack_id = %L and actor_id = %L and to_row is not null$q$, qa.ru('R'), test.uid(5)));
+select qa.refused('G7 ...dropping the bottle with it is refused (that is for a line past 36 months only)',
+  format($q$update private.shared_rack_events set actor_id = null, bottle_id = null where rack_id = %L and actor_id = %L and bottle_id is not null$q$, qa.ru('R'), test.uid(5)));
+select qa.refused('G7 ...so is moving its time to the start of its day',
+  format($q$update private.shared_rack_events set actor_id = null, occurred_at = date_trunc('day', occurred_at, 'UTC') where rack_id = %L and actor_id = %L$q$, qa.ru('R'), test.uid(5)));
+select qa.refused('G7 ...replacing their name with another',
+  format($q$update private.shared_rack_events set actor_name = 'Someone else' where rack_id = %L and actor_id = %L$q$, qa.ru('R'), test.uid(5)));
+select qa.refused('G7 ...clearing the name but keeping the reference',
+  format($q$update private.shared_rack_events set actor_name = null where rack_id = %L and actor_id = %L$q$, qa.ru('R'), test.uid(5)));
+select qa.refused('G7 ...pointing the line at someone else',
+  format($q$update private.shared_rack_events set actor_id = %L where rack_id = %L and actor_id = %L$q$, test.uid(4), qa.ru('R'), test.uid(5)));
+select qa.refused('G7 ...forgetting someone who is still in R in the same update (member 1, whose bottle they moved)',
+  format($q$update private.shared_rack_events set actor_id = null, owner_id = null where rack_id = %L and actor_id = %L and owner_id = %L$q$, qa.ru('R'), test.uid(5), test.uid(1)));
+select test.rec('G7 forgetting ONLY the person who left, in ONLY that rack, goes through',
+  test.error_of(format($q$update private.shared_rack_events
+       set actor_id = case when actor_id = %1$L then null else actor_id end,
+           owner_id = case when owner_id = %1$L then null else owner_id end,
+           subject_id = case when subject_id = %1$L then null else subject_id end
+     where rack_id = %2$L and %1$L in (actor_id, owner_id, subject_id)$q$, test.uid(5), qa.ru('R'))) = '');
+-- (a statement of its own: one SELECT reads the snapshot it started with)
+select test.rec('G7 ...no line of R names them any more, R2 still does, and member 1 is still named where they moved the bottle',
+  not exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R') and test.uid(5) in (actor_id, owner_id, subject_id))
+  and not exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R') and 'Person 5' in (actor_name, owner_name, subject_name))
+  and exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R2') and actor_id = test.uid(5) and actor_name = 'Person 5')
+  and exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R') and event_type = 'bottle_moved' and actor_id is null and owner_id = test.uid(1) and owner_name = 'Person 1'));
+select qa.refused('G7 ...and a reference once cleared is never set again',
+  format($q$update private.shared_rack_events set actor_id = %L where rack_id = %L and event_type = 'member_joined' and actor_id is null$q$, test.uid(5), qa.ru('R')));
+select test.rec('G7 the placement of their bottle still names them: it still stands there',
+  exists (select 1 from private.shared_rack_placements where rack_id = qa.ru('R') and bottle_id = qa.u(5) and owner_user_id = test.uid(5) and owner_name = 'Person 5'));
+
+-- ---- G8. the ageing exception: only on a line older than 36 months, and only the four things the retention does -------
+set local session_replication_role = replica;      -- (the database owner makes some lines of R old, by hand)
+update private.shared_rack_events set occurred_at = occurred_at - interval '37 months'
+ where rack_id = qa.ru('R') and event_type in ('rack_created', 'bottle_placed');
+set local session_replication_role = origin;
+select test.rec('G8 setup: old lines in R that still name member 1 and carry a bottle id and a rack name',
+  exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R') and occurred_at < now() - interval '36 months' and actor_id = test.uid(1) and bottle_id is not null)
+  and exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R') and event_type = 'rack_created' and detail ? 'name' and occurred_at < now() - interval '36 months'));
+select test.rec('G8 an old line: dropping its bottle AND changing any other column is refused: id, rack, type, placement, wine, either spot',
+  qa.columns_closed('bottle_id = null', format($q$rack_id = %L and event_type = 'bottle_placed' and occurred_at < now() - interval '36 months'$q$, qa.ru('R'))));
+select qa.refused('G8 an old line: the wine cannot change',
+  format($q$update private.shared_rack_events set wine = '{}' where rack_id = %L and event_type = 'bottle_placed' and occurred_at < now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...nor its spot, its placement or its type',
+  format($q$update private.shared_rack_events set to_col = to_col + 1, placement_id = gen_random_uuid() where rack_id = %L and event_type = 'bottle_placed' and occurred_at < now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...its time only to the start of its day: not a day earlier',
+  format($q$update private.shared_rack_events set occurred_at = date_trunc('day', occurred_at, 'UTC') - interval '1 day' where rack_id = %L and occurred_at < now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...and not later',
+  format($q$update private.shared_rack_events set occurred_at = occurred_at + interval '1 hour' where rack_id = %L and occurred_at < now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...its bottle id only to nothing, never to another',
+  format($q$update private.shared_rack_events set bottle_id = gen_random_uuid() where rack_id = %L and bottle_id is not null and occurred_at < now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...the detail of a bottle line not at all',
+  format($q$update private.shared_rack_events set detail = '{"x": 1}' where rack_id = %L and event_type = 'bottle_placed' and occurred_at < now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...and of a rack_created line only by dropping the name, not by writing another',
+  format($q$update private.shared_rack_events set detail = '{"name": "Forged"}' where rack_id = %L and event_type = 'rack_created'$q$, qa.ru('R')));
+select qa.refused('G8 a line YOUNGER than 36 months: no bottle id dropped',
+  format($q$update private.shared_rack_events set bottle_id = null where rack_id = %L and bottle_id is not null and occurred_at > now() - interval '36 months'$q$, qa.ru('R')));
+select qa.refused('G8 ...no time moved to the start of its day',
+  format($q$update private.shared_rack_events set occurred_at = date_trunc('day', occurred_at, 'UTC') where rack_id = %L and occurred_at > now() - interval '36 months' and occurred_at <> date_trunc('day', occurred_at, 'UTC')$q$, qa.ru('R')));
+select qa.refused('G8 ...no active member forgotten',
+  format($q$update private.shared_rack_events set owner_id = null where rack_id = %L and owner_id = %L and occurred_at > now() - interval '36 months'$q$, qa.ru('R'), test.uid(1)));
+select test.rec('G8 exactly what the retention does to an old line goes through: nobody, no bottle, the day, no rack name',
+  test.error_of(format($q$update private.shared_rack_events
+       set actor_id = null, owner_id = null, subject_id = null, bottle_id = null,
+           occurred_at = date_trunc('day', occurred_at, 'UTC'),
+           detail = case when event_type in ('rack_created', 'rack_renamed') then nullif(detail - array['name', 'from', 'to'], '{}'::jsonb) else detail end
+     where rack_id = %L and occurred_at < now() - interval '36 months'$q$, qa.ru('R'))) = '');
+select test.rec('G8 ...and that is all that changed: what happened, the wine, the spot and the placement are there',
+  not exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R') and occurred_at < now() - interval '36 months'
+                    and (actor_id is not null or actor_name is not null or owner_id is not null or owner_name is not null or bottle_id is not null
+                         or occurred_at <> date_trunc('day', occurred_at, 'UTC') or detail ? 'name'))
+  and (select count(*) from private.shared_rack_events where rack_id = qa.ru('R') and event_type = 'bottle_placed' and placement_id is not null and to_row is not null and wine is not null and occurred_at < now() - interval '36 months') >= 3);
+
+-- ---- G9. purging a rack: only a rack archived, empty, and SETTLED (emptied) more than 24 months ago; TRUNCATE never ------
+do $$
+declare j jsonb; r3 uuid;
+begin
+  perform test.as_user(4);
+  r3 := (public.shared_rack_create('Old rack', 'rack', 'rack_classic', 'depth', 2::smallint, 2::smallint, 1::smallint, null) ->> 'rack_id')::uuid;
+  perform test.rec('G9 setup: a rack of member 4 with a bottle in it, archived',
+    public.shared_rack_place(r3, qa.u(4), 1::smallint, 1::smallint, 1::smallint) ->> 'outcome' = 'placed'
+    and public.shared_rack_set_archived(r3, true) ->> 'outcome' = 'archived');
+  perform test.su(); insert into qa.r values ('R3', r3::text);
+end $$;
+set local session_replication_role = replica;      -- (all of it made 25 months old, by hand)
+update private.shared_racks set archived_at = archived_at - interval '25 months' where id = qa.ru('R3');
+update private.shared_rack_events set occurred_at = occurred_at - interval '25 months' where rack_id = qa.ru('R3');
+set local session_replication_role = origin;
+select qa.refused('G9 a rack archived long ago, quiet, but with a bottle still in it: its history cannot be deleted',
+  format('delete from private.shared_rack_events where rack_id = %L', qa.ru('R3')));
+select test.rec('G9 ...and the retention leaves it alone',
+  (private.shared_rack_retention() ->> 'racks')::int = 0);
+select test.rec('G9 ...whole: an archived rack with a bottle in it is never purged, the bottle never released',
+  exists (select 1 from private.shared_racks where id = qa.ru('R3'))
+  and exists (select 1 from private.shared_rack_placements where rack_id = qa.ru('R3') and bottle_id = qa.u(4)));
+do $$
+begin
+  perform test.as_user(4);
+  perform test.rec('G9 setup: its owner takes the bottle out (an archived rack lets bottles out)',
+    public.shared_rack_take_out(qa.ru('R3'), (select placement_id from public.shared_rack_bottles(qa.ru('R3'))), 1::smallint, 1::smallint, 1::smallint) ->> 'outcome' = 'taken_out');
+  perform test.su();
+end $$;
+select test.rec('G9 ...taking the last bottle out settled it, now (the clock starts here, not at archiving)',
+  exists (select 1 from private.shared_racks where id = qa.ru('R3') and settled_at > now() - interval '1 hour'
+                                               and archived_at < now() - interval '24 months'));
+select qa.refused('G9 archived 25 months ago, empty, but settled just now: refused',
+  format('delete from private.shared_rack_events where rack_id = %L', qa.ru('R3')));
+update private.shared_racks set settled_at = now() - interval '1 month' where id = qa.ru('R3');
+select qa.refused('G9 settled only a month ago: refused',
+  format('delete from private.shared_rack_events where rack_id = %L', qa.ru('R3')));
+select qa.refused('G9 a settled time cannot be given to a rack that is not archived (R)',
+  format('update private.shared_racks set settled_at = now() - interval ''25 months'' where id = %L', qa.ru('R')));
+update private.shared_racks set settled_at = now() - interval '25 months' where id = qa.ru('R3');
+select qa.refused('G9 a rack that is not archived: refused (R)', format('delete from private.shared_rack_events where rack_id = %L', qa.ru('R')));
+select qa.refused('G9 one statement over a purgeable rack AND another: refused as a whole',
+  format('delete from private.shared_rack_events where rack_id in (%L, %L)', qa.ru('R3'), qa.ru('R')));
+select qa.refused('G9 TRUNCATE is refused, also when every rack could go', 'truncate private.shared_rack_events');
+select test.rec('G9 archived, empty, settled 25 months ago: the retention deletes it',
+  (private.shared_rack_retention() ->> 'racks')::int = 1);
+select test.rec('G9 ...whole, and only it; the bottle that stood in it is still its household''s',
+  not exists (select 1 from private.shared_racks where id = qa.ru('R3'))
+  and not exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R3'))
+  and not exists (select 1 from private.shared_rack_members where rack_id = qa.ru('R3'))
+  and exists (select 1 from private.shared_racks where id = qa.ru('R'))
+  and exists (select 1 from public.bottles where id = qa.u(4) and status = 'in_cellar'));
 
 -- ---- H. deletions: the account of user 3 (sole owner of R2 and of household 3) ---------------------------------
 select qa.snap('events_before', 'select count(*) as n from private.shared_rack_events');

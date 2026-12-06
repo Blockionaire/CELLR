@@ -132,6 +132,7 @@
     "admin_remove_catalog_label",
     "admin_review_bottle_photo",
     "admin_shared_profiles",
+    "admin_shared_racks_privacy",
     "admin_unpublish_bottle_art",
     "admin_unpublish_catalog_label",
     "admin_user_directory",
@@ -292,6 +293,7 @@
     { "name": "catalog-scan-reads-purge", "schedule": "*/15 * * * *" },
     { "name": "health-samples-purge", "schedule": "23 4 * * *" },
     { "name": "scan-sessions-purge", "schedule": "17 3 * * *" },
+    { "name": "shared-racks-retention", "schedule": "29 4 * * *" },
     { "name": "sommelier-conversations-purge", "schedule": "41 * * * *" }
   ],
   "vercelCrons": [{ "path": "/api/cron/drink-reminders", "schedule": "0 8 * * *" }],

@@ -30,6 +30,8 @@ import {
   type MasterQuery,
   type PhotoStage,
   summarizeHealth,
+  sharedRacksPrivacyAttention,
+  type SharedRacksPrivacyOps,
   type ComponentHealth,
   type HealthHistorySample,
   type HealthOverlay,
@@ -110,6 +112,7 @@ import { reasonOf, withTimeout } from "@/server/health/probes";
 import { runManualRound, type RoundResult } from "@/server/health/round";
 import { logWarn } from "@/server/log";
 import { readHealth } from "@/server/privileged/health";
+import { readSharedRacksPrivacy } from "@/server/privileged/shared-racks-privacy";
 import { assertAdmin, verifyAdmin, type AdminSession } from "./access";
 import { ModerationSchema, moderateReview, reviewQueue } from "@/server/privileged/reviews-admin";
 
@@ -308,6 +311,32 @@ export async function adminHealth(
   } catch (e) {
     const reason = reasonOf(e);
     logWarn("health_view_unavailable", { reason });
+    return { state: "unavailable", reason: reason === "timeout" ? "timeout" : "error" };
+  }
+}
+
+/** Shared Racks privacy and retention for System › Health: counts only, or why there are none. Never throws. */
+export type AdminSharedRacksPrivacyView =
+  | {
+      state: "available";
+      ops: SharedRacksPrivacyOps;
+      attention: ReturnType<typeof sharedRacksPrivacyAttention>;
+    }
+  | { state: "unavailable"; reason: "not_installed" | "not_configured" | "timeout" | "error" };
+
+export async function adminSharedRacksPrivacy(
+  session: AdminSession,
+  { timeoutMs = 4_000, now = new Date() }: { timeoutMs?: number; now?: Date } = {},
+): Promise<AdminSharedRacksPrivacyView> {
+  assertAdmin(session);
+  try {
+    const ops = await withTimeout(readSharedRacksPrivacy(session), timeoutMs);
+    if (ops === null) return { state: "unavailable", reason: "not_configured" };
+    if (ops === "missing") return { state: "unavailable", reason: "not_installed" };
+    return { state: "available", ops, attention: sharedRacksPrivacyAttention(ops, now) };
+  } catch (e) {
+    const reason = reasonOf(e);
+    logWarn("shared_racks_privacy_unavailable", { reason });
     return { state: "unavailable", reason: reason === "timeout" ? "timeout" : "error" };
   }
 }

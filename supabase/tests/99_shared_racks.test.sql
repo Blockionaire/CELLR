@@ -44,6 +44,7 @@ declare
   inv2 uuid; inv3 uuid; inv4 uuid; inv6 uuid; invx uuid;
   p1 uuid; p2 uuid; p3 uuid; px uuid; py uuid; pz uuid; b5 uuid; bz uuid; bk uuid; hk uuid; rk uuid; inv5 uuid; inv9 uuid; seq9 bigint; id9 uuid; old_id uuid; cur uuid; bx uuid; px9 uuid; rev bigint;
   j jsonb; r text; n bigint; m bigint; t text;
+  inva uuid; invb uuid; ids_before uuid[]; ids_after uuid[]; hb text; jr jsonb; joined_bob timestamptz;
   tbl text; ok boolean;
 begin
   perform test.mk_users(11);
@@ -101,7 +102,8 @@ begin
   perform test.rec('no shared-rack table is in the public schema',
     test.sr_count($q$select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
                       where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and c.relname like 'shared_rack%'$q$) = 0);
-  foreach tbl in array array['shared_racks', 'shared_rack_members', 'shared_rack_invitations', 'shared_rack_placements', 'shared_rack_events'] loop
+  foreach tbl in array array['shared_racks', 'shared_rack_members', 'shared_rack_invitations', 'shared_rack_placements', 'shared_rack_events',
+                             'shared_rack_privacy_requests', 'shared_rack_retention_runs'] loop
     ok := true;
     foreach r in array array['anon', 'authenticated', 'service_role'] loop
       ok := ok and not has_table_privilege(r, 'private.' || tbl, 'select,insert,update,delete,truncate,references,trigger')
@@ -712,6 +714,9 @@ begin
   perform test.rec('Eve is a member again, and the bottle goes back home', public.shared_rack_set_member_role(rack, test.uid(5), 'member') ->> 'outcome' = 'changed'
     and test.take_out(rack, (select placement_id from public.shared_rack_bottles(rack) where bottle_id = bz), 3, 2) = 'taken_out');
   perform test.as_user(5);
+  n := test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack));
+  m := test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack, test.uid(5)));
+  perform test.rec('setup: before she leaves, the rack''s history names her in three lines (joined, made owner, made member)', m = 3);
   perform test.rec('...she leaves: who invited her is no longer kept, and no invitation by or for her stays open in this rack',
     public.shared_rack_leave(rack) ->> 'outcome' = 'left'
     and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = ''left'' and invited_by is null and ended_at is not null', rack, test.uid(5))) = 1
@@ -719,9 +724,21 @@ begin
     -- the invitation she sent (cancelled when she stopped being an owner) no longer says who sent it
     and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and invited_by = %L and status in ('cancelled', 'accepted')$q$, rack, test.uid(5))) = 0
     and test.sr_val(format('select invited_by is null and status = ''cancelled'' from private.shared_rack_invitations where id = %L', j ->> 'invitation_id'))::boolean);
-  perform test.rec('...and her line of leaving falls inside her time in the rack (her own export reads that time)',
-    test.sr_count(format($q$select 1 from private.shared_rack_events e join private.shared_rack_members m on m.rack_id = e.rack_id and m.user_id = %L
-       where e.rack_id = %L and e.event_type = 'member_left' and e.subject_id = %L and e.occurred_at <= m.ended_at$q$, test.uid(5), rack, test.uid(5))) = 1);
+  -- departure anonymisation (owner decision 2026-12-06, ADR-010 §15)
+  perform test.rec('...and the rack forgets her: every line is still there (one more, her leaving), none names her, her leaving included',
+    test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack)) = n + 1
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack, test.uid(5))) = 0
+    and test.sr_val(format('select jsonb_agg(to_jsonb(e))::text from private.shared_rack_events e where rack_id = %L', rack)) !~ 'Eve'
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'member_left'
+       and actor_id is null and actor_name is null and subject_id is null and subject_name is null$q$, rack)) >= 1
+    and test.sr_count('select 1 from private.shared_rack_events where (actor_id is null and actor_name is not null) or (owner_id is null and owner_name is not null) or (subject_id is null and subject_name is not null)') = 0);
+  perform test.rec('...who she put in or removed, and the bottles she put there, no longer say it was her',
+    test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id <> %L and %L in (ended_by, invited_by)', rack, test.uid(5), test.uid(5))) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_placements where rack_id = %L and placed_by = %L', rack, test.uid(5))) = 0);
+  perform test.rec('...her own export no longer has the lines of this rack (she was told to export before leaving)',
+    not exists (select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e where e ->> 'rack_id' = rack::text)
+    and exists (select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'memberships') ms
+                 where ms ->> 'rack_id' = rack::text and ms ->> 'status' = 'left'));
 
   -- ================================================================================================
   -- 11. What a plain member may not do
@@ -748,6 +765,16 @@ begin
   perform test.rec('their bottle still stands in the rack, under their name, as someone who is no longer a member',
     test.count_of(format($q$select 1 from public.shared_rack_bottles(%L) where placement_id = %L and owner_name = 'Cy' and owner_user_id = %L and not owner_is_member$q$, rack, p3, test.uid(3))) = 1
     and test.count_of(format('select 1 from public.shared_rack_members(%L)', rack)) = 2);
+  -- departure anonymisation (owner decision 2026-12-06): the bottle above is the one thing that still names him
+  perform test.rec('...but the rack''s history forgets him: in what the members read, no line names him, not even his removal',
+    test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100) where %L in (actor_id, owner_id, subject_id)', rack, test.uid(3))) = 0
+    and (select jsonb_agg(to_jsonb(x))::text from public.shared_rack_events(rack, null, 100) x) !~ 'Cy'
+    and test.count_of(format($q$select 1 from public.shared_rack_events(%L, null, 100) where event_type = 'member_removed' and actor_name = 'Ann' and subject_id is null and subject_name is null$q$, rack)) = 1
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, p_owner => %L)', rack, test.uid(3))) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, p_actor => %L)', rack, test.uid(3))) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack, test.uid(3))) = 0);
+  perform test.rec('...his bottle is still followed by its placement, through lines that no longer say whose it was',
+    test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, p_placement => %L) where owner_id is null', rack, p3)) >= 1);
   perform test.as_user(3);
   perform test.rec('the removed member reads nothing any more',
     test.count_of('select 1 from public.shared_racks(null, true)') = 0
@@ -775,11 +802,12 @@ begin
   perform test.as_user(1);
   perform test.rec('...not even the owner of the rack, as a bottle (taking it out is the rack''s way)', public.shared_rack_withdraw_bottle(b3) ->> 'outcome' = 'not_found');
   perform test.as_user(3);
+  -- (a former member is not named in the rack's history again: the line says whose household, not who)
   perform test.rec('its owner withdraws it without access to the rack', public.shared_rack_withdraw_bottle(b3) ->> 'outcome' = 'withdrawn'
     and public.shared_rack_withdraw_bottle(b3) ->> 'outcome' = 'not_placed'
     and test.sr_count(format('select 1 from private.shared_rack_placements where id = %L', p3)) = 0
     and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_withdrawn' and bottle_id = %L
-         and actor_id is null and actor_name is null and detail ->> 'by' = 'owners_household' and owner_id = %L and owner_name = 'Cy'$q$, rack, b3, test.uid(3))) = 1);
+         and actor_id is null and actor_name is null and detail ->> 'by' = 'owners_household' and owner_id is null and owner_name is null$q$, rack, b3)) = 1);
   perform test.as_user(1);
   j := public.shared_rack_invite(rack, test.uid(3));
   perform test.as_user(3);
@@ -817,7 +845,9 @@ begin
   perform test.rec('...and is now the last owner', public.shared_rack_leave(rack) ->> 'outcome' = 'last_owner');
   select placement_id into px from public.shared_rack_bottles(rack) where (loc_row, loc_col) = (2, 1);
   perform test.rec('an owner of the rack records taking the former member''s bottle out', test.take_out(rack, px, 2, 1) = 'taken_out'
-    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_taken_out' and owner_id = %L and owner_name = 'Ann' and actor_id = %L$q$, rack, test.uid(1), test.uid(2))) = 1
+    -- (Ann has left: the line says who took it out, and that it was a former member's bottle, not whose)
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_taken_out' and owner_id is null and owner_name is null and actor_id = %L and actor_name = 'Bob'$q$, rack, test.uid(2))) = 1
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack, test.uid(1))) = 0
     and test.sr_count(format($q$select 1 from public.bottles where id = %L and status = 'in_cellar' and household_id = %L$q$, b1b, h1)) = 1);
   perform test.as_user(3);
   perform test.rec('a plain member leaves freely', public.shared_rack_leave(rack) ->> 'outcome' = 'left');
@@ -1134,15 +1164,15 @@ begin
     and position(test.uid(4)::text in j::text) = 0 and j::text !~ '(Ann|Cy|Dee|Eve|Ida)');
   perform test.as_user(9);
   j := public.my_shared_rack_export();
-  perform test.rec('Ida''s export (joined, left, joined again, left): the rack by its name when she left, and EVERY line about her, of both stays (review run 8, S-1)',
+  perform test.rec('Ida''s export (joined, left, joined again, left): the rack by its name when she left, and no line of it: a rack she left names her nowhere (owner decision 2026-12-06)',
     (select ms ->> 'status' = 'left' and ms ->> 'rack' = 'Office rack' and ms ->> 'ended_at' is not null
        from jsonb_array_elements(j -> 'memberships') ms where ms ->> 'rack_id' = rack::text)
     and jsonb_array_length(j -> 'history') = test.sr_count(format('select 1 from private.shared_rack_events e where %L in (e.actor_id, e.owner_id, e.subject_id)', test.uid(9)))
-    and (select count(*) from jsonb_array_elements(j -> 'history') e where e ->> 'type' = 'member_joined') = 2
-    and (select count(*) from jsonb_array_elements(j -> 'history') e where e ->> 'type' = 'member_left') = 2
-    and (select count(*) from jsonb_array_elements(j -> 'history') e where e ->> 'type' = 'member_role_changed' and (e ->> 'as_subject')::boolean) = 2
+    and not exists (select 1 from jsonb_array_elements(j -> 'history') e where e ->> 'rack_id' = rack::text)
+    and test.sr_count(format('select 1 from private.shared_rack_events e where e.rack_id = %L and %L in (e.actor_id, e.owner_id, e.subject_id)', rack, test.uid(9))) = 0
     and position(test.uid(1)::text in j::text) = 0 and j::text !~ '(Ann|Bob|Cy)');
-  -- the reviewer's case: someone joins, places, takes out, leaves, joins again
+  -- the reviewer's case of run 8 (joins, places, takes out, leaves, joins again), under the owner's GO of 2026-12-06:
+  -- what she did before she left is no longer hers in the rack's history; what she does after joining again is
   perform test.as_user(2);
   rack3 := (test.new_rack('Rejoin rack', 2, 2) ->> 'rack_id')::uuid;
   inv2 := (public.shared_rack_invite(rack3, test.uid(9)) ->> 'invitation_id')::uuid;
@@ -1152,23 +1182,212 @@ begin
   perform test.rec('Ida joins Bob''s rack and places a bottle',
     public.shared_rack_respond_invitation(inv2, true) ->> 'outcome' = 'accepted' and test.place(rack3, bx, 1, 1) = 'placed');
   select placement_id into px from public.shared_rack_bottles(rack3) where is_mine;
-  perform test.rec('...takes it out and leaves', test.take_out(rack3, px, 1, 1) = 'taken_out'
-    and public.shared_rack_leave(rack3) ->> 'outcome' = 'left');
+  perform test.rec('...takes it out', test.take_out(rack3, px, 1, 1) = 'taken_out');
+  perform test.rec('...before she leaves, her export has her lines of that rack',
+    (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e
+      where e ->> 'rack_id' = rack3::text) = array['member_joined', 'bottle_placed', 'bottle_taken_out']);
+  perform test.rec('...she leaves', public.shared_rack_leave(rack3) ->> 'outcome' = 'left');
   perform test.as_user(2);
+  perform test.rec('...Bob still reads all four lines, and none says it was her',
+    test.count_of(format('select 1 from public.shared_rack_events(%L) where event_type in (''member_joined'', ''bottle_placed'', ''bottle_taken_out'', ''member_left'')', rack3)) = 4
+    and test.count_of(format('select 1 from public.shared_rack_events(%L) where %L in (actor_id, owner_id, subject_id) or ''Ida'' in (actor_name, owner_name, subject_name)', rack3, test.uid(9))) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, p_placement => %L) where actor_id is null and owner_id is null', rack3, px)) = 2);
   inv2 := (public.shared_rack_invite(rack3, test.uid(9)) ->> 'invitation_id')::uuid;
   perform test.as_user(9);
   perform test.rec('...and joins again', public.shared_rack_respond_invitation(inv2, true) ->> 'outcome' = 'accepted');
-  perform test.rec('...her export still has all five lines of that rack, and nobody else in them',
+  perform test.rec('...her export has the rack again, and only what happened since (nothing comes back)',
     (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e
-          where e ->> 'rack_id' = rack3::text) = array['member_joined', 'bottle_placed', 'bottle_taken_out', 'member_left', 'member_joined']
+          where e ->> 'rack_id' = rack3::text) = array['member_joined']
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack3, test.uid(9))) = 1
     and position(test.uid(2)::text in public.my_shared_rack_export()::text) = 0);
+  perform test.rec('...she puts the bottle in again', test.place(rack3, bx, 2, 2) = 'placed');
+  perform test.rec('...and takes it out again', test.take_out(rack3, (select placement_id from public.shared_rack_bottles(rack3) where is_mine), 2, 2) = 'taken_out');
   perform test.rec('...the newest lines only when asked for fewer, and said so (an export is one document; at most 5000 lines)',
     jsonb_array_length(public.my_shared_rack_export(2) -> 'history') = 2
     and (public.my_shared_rack_export(2) ->> 'history_truncated')::boolean
     and (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export(2) -> 'history') e)
-        = array['member_left', 'member_joined']
+        = array['bottle_placed', 'bottle_taken_out']
+    and jsonb_array_length(public.my_shared_rack_export(100000) -> 'history') = 3
     and not (public.my_shared_rack_export() ->> 'history_truncated')::boolean);
+  -- the operator's export for an access request: the same document, for any person, without a limit
+  j := public.my_shared_rack_export();
+  perform test.su();
+  perform test.rec('the operator''s export (SQL editor) is the person''s own export, and has no limit',
+    private.shared_rack_export(test.uid(9)) = j
+    and jsonb_array_length(private.shared_rack_export(test.uid(9), 1) -> 'history') = 1
+    and (private.shared_rack_export(test.uid(9), 1) ->> 'history_truncated')::boolean
+    and not (private.shared_rack_export(test.uid(9)) ->> 'history_truncated')::boolean
+    and private.shared_rack_export(null) is null);
+  perform test.su();
+  perform test.as_user(9);
+  perform test.rec('...and nobody signed in can call it, or the private list of bottles behind it',
+    test.denied(format('select private.shared_rack_export(%L)', test.uid(2)))
+    and test.denied(format('select * from private.shared_rack_bottles_of(%L)', test.uid(2))));
   perform test.as_anon();
   perform test.rec('anon cannot ask for anyone''s export', test.denied('select public.my_shared_rack_export()'));
+
+  -- ================================================================================================
+  -- 20. Retention (owner decisions 2026-12-06, ADR-010 §15): private.shared_rack_retention(), daily by pg_cron
+  -- ================================================================================================
+  perform test.su();
+  perform test.rec('nobody signed in, and not the service role, can run the retention or a removal on request',
+    (select bool_and(not has_function_privilege(r2, f, 'execute'))
+       from unnest(array['anon', 'authenticated', 'service_role']) r2,
+            unnest(array['private.shared_rack_retention(int)', 'private.shared_rack_remove_person(uuid, uuid)',
+                         'private.shared_rack_request_open(uuid, text, uuid, timestamptz)',
+                         'private.shared_rack_request_decide(uuid, boolean)', 'private.shared_rack_request_close(uuid)',
+                         'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)']) f));
+  if to_regclass('cron.job') is not null then
+    perform test.rec('the retention is scheduled daily', test.sr_count(
+      $q$select 1 from cron.job where jobname = 'shared-racks-retention' and schedule = '29 4 * * *' and active$q$) = 1);
+  else
+    perform test.rec('(pg_cron is not here: the migration skipped the job with a warning; the schedule is checked on a real Supabase stack)', true);
+  end if;
+  -- the week of quiet after a no, on day 6, day 8 and after 30 days, with the retention running in between
+  perform test.as_user(2);
+  inva := (public.shared_rack_invite(rack3, test.uid(4)) ->> 'invitation_id')::uuid;
+  perform test.as_user(4);
+  perform test.rec('Dee says no to Bob''s rack', public.shared_rack_respond_invitation(inva, false) ->> 'outcome' = 'declined');
+  perform test.su();
+  hb := (select md5(coalesce(jsonb_agg(to_jsonb(b) order by b.id)::text, '')) from public.bottles b);
+  perform private.shared_rack_retention();
+  update private.shared_rack_invitations set responded_at = now() - interval '6 days' where id = inva;
+  perform private.shared_rack_retention();
+  perform test.as_user(2);
+  perform test.rec('day 6: the retention kept the no, and it still holds', public.shared_rack_invite(rack3, test.uid(4)) ->> 'outcome' = 'recently_declined'
+    and test.sr_count(format('select 1 from private.shared_rack_invitations where id = %L', inva)) = 1);
+  perform test.su();
+  update private.shared_rack_invitations set responded_at = now() - interval '8 days' where id = inva;
+  perform private.shared_rack_retention();
+  perform test.as_user(2);
+  j := public.shared_rack_invite(rack3, test.uid(4)); invb := (j ->> 'invitation_id')::uuid;
+  perform test.rec('day 8: the week is over, she may be asked again; the old no is still kept (30 days)', j ->> 'outcome' = 'invited'
+    and test.sr_count(format('select 1 from private.shared_rack_invitations where id = %L', inva)) = 1);
+  perform test.as_user(4);
+  perform test.rec('...she says no again', public.shared_rack_respond_invitation(invb, false) ->> 'outcome' = 'declined');
+  perform test.as_user(2);
+  perform test.rec('...and that no holds a week again', public.shared_rack_invite(rack3, test.uid(4)) ->> 'outcome' = 'recently_declined');
+  perform test.su();
+  update private.shared_rack_invitations set responded_at = now() - interval '31 days' where id in (inva, invb);
+  jr := private.shared_rack_retention();
+  perform test.rec('after 30 days both answered invitations are deleted, and only those that old',
+    (jr ->> 'invitations')::int >= 2
+    and test.sr_count(format('select 1 from private.shared_rack_invitations where id in (%L, %L)', inva, invb)) = 0
+    and test.sr_count($q$select 1 from private.shared_rack_invitations where status <> 'pending' and responded_at < now() - interval '30 days'$q$) = 0
+    and test.sr_count($q$select 1 from private.shared_rack_invitations where status <> 'pending'$q$) > 0);
+  perform test.as_user(2);
+  perform test.rec('...she may be asked again (the no was over long before it was deleted)', public.shared_rack_invite(rack3, test.uid(4)) ->> 'outcome' = 'invited');
+  -- memberships that ended: 12 months
+  perform test.su();
+  update private.shared_rack_members set ended_at = now() - interval '13 months' where rack_id = rack and user_id = test.uid(1);
+  update private.shared_rack_members set ended_at = now() - interval '11 months' where rack_id = rack and user_id = test.uid(3);
+  jr := private.shared_rack_retention();
+  perform test.rec('an ended membership goes after 12 months, one of 11 months stays, an active one is never touched',
+    (jr ->> 'memberships')::int = 1
+    and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id = %L', rack, test.uid(1))) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = ''left''', rack, test.uid(3))) = 1
+    and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = ''active''', rack, test.uid(2))) = 1);
+  perform test.as_user(1);
+  perform test.rec('...Ann''s export no longer has that membership', not exists (
+    select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'memberships') ms where ms ->> 'rack_id' = rack::text));
+  -- history older than 36 months: Bob's own time in the rack and all its lines are moved back by hand (as if three years
+  -- went by), so that his window starts in the middle of a day that is now 37 months ago
+  perform test.su();
+  set local session_replication_role = replica;
+  update private.shared_rack_events set occurred_at = occurred_at - interval '37 months' where rack_id = rack;
+  update private.shared_rack_members set joined_at = joined_at - interval '37 months' where rack_id = rack and user_id = test.uid(2);
+  set local session_replication_role = origin;
+  select joined_at into joined_bob from private.shared_rack_members where rack_id = rack and user_id = test.uid(2);
+  -- (the window, as public.shared_rack_events reads it; that function shows at most 100 lines a page)
+  ids_before := array(select e.id from private.shared_rack_events e where e.rack_id = rack and e.occurred_at >= joined_bob);
+  n := test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack));
+  perform test.rec('setup: Bob''s window holds lines that still name people, bottles, the minute and the rack''s names',
+    cardinality(ids_before) > 10 and joined_bob <> date_trunc('day', joined_bob, 'UTC')
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and actor_name = 'Bob' and bottle_id is not null$q$, rack)) > 0
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'rack_renamed' and detail ? 'to'$q$, rack)) > 0);
+  jr := private.shared_rack_retention();
+  perform test.rec('after 36 months a line no longer says who, which bottle, or the minute; the rack''s names are dropped',
+    (jr ->> 'history_lines')::int >= n
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack)) = n
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L
+         and (actor_id is not null or actor_name is not null or owner_id is not null or owner_name is not null
+              or subject_id is not null or subject_name is not null or bottle_id is not null
+              or occurred_at <> date_trunc('day', occurred_at, 'UTC')
+              or (event_type in ('rack_created', 'rack_renamed') and detail ?| array['name', 'from', 'to']))$q$, rack)) = 0);
+  perform test.rec('...what stays: what happened, the day, the wine, the spots, the placement (the history still replays into the occupancy)',
+    test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_placed' and placement_id is not null and to_row is not null and wine ->> 'name' = 'Office Red'$q$, rack)) > 0
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'rack_renamed' and detail is null$q$, rack)) > 0
+    and (select coalesce(jsonb_agg(x order by x), '[]') from (
+           select distinct on (e.placement_id) jsonb_build_array(e.placement_id, e.to_row, e.to_col, e.to_index) x, e.event_type
+             from private.shared_rack_events e where e.rack_id = rack and e.placement_id is not null
+            order by e.placement_id, e.seq desc) z where z.event_type in ('bottle_placed', 'bottle_moved'))
+        = (select coalesce(jsonb_agg(jsonb_build_array(p.id, p.loc_row, p.loc_col, p.loc_index) order by jsonb_build_array(p.id, p.loc_row, p.loc_col, p.loc_index)), '[]')
+             from private.shared_rack_placements p where p.rack_id = rack));
+  ids_after := array(select e.id from private.shared_rack_events e where e.rack_id = rack and e.occurred_at >= joined_bob);
+  perform test.rec('...a line can only LEAVE a member''s window (the start of its day is earlier), never enter it',
+    ids_after <@ ids_before and cardinality(ids_after) < cardinality(ids_before));
+  perform test.rec('...the bottles that stand there still say whose they are (placements are not history)',
+    test.sr_count(format($q$select 1 from private.shared_rack_placements where rack_id = %L and owner_user_id = %L and owner_name = 'Bob'$q$, rack, test.uid(2))) > 0);
+  perform test.rec('...no bottle of anyone''s was touched by any of it',
+    hb = (select md5(coalesce(jsonb_agg(to_jsonb(b) order by b.id)::text, '')) from public.bottles b));
+  perform test.as_user(2);
+  perform test.rec('...Bob reads the lines left in his window without a name, and his export has none of them',
+    test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)) = least(cardinality(ids_after), 100)
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100) where actor_name is not null or owner_name is not null or subject_name is not null or bottle_id is not null', rack)) = 0
+    and not exists (select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e where e ->> 'rack_id' = rack::text));
+  perform test.su();
+  jr := private.shared_rack_retention();
+  perform test.rec('the retention is idempotent: a second run finds nothing to do',
+    jr = '{"invitations": 0, "memberships": 0, "history_lines": 0, "racks_settled": 0, "racks": 0, "requests": 0}'::jsonb);
+  -- a rack that may go whole: archived, empty, SETTLED more than 24 months ago (the red team and
+  -- 99_shared_racks_privacy test each condition on its own)
+  set local session_replication_role = replica;
+  update private.shared_racks set archived_at = archived_at - interval '25 months', settled_at = settled_at - interval '25 months' where id = rack2;
+  update private.shared_rack_events set occurred_at = occurred_at - interval '25 months' where rack_id = rack2;
+  set local session_replication_role = origin;
+  perform test.rec('setup: the Garage rack is archived, empty, settled, and has history and members',
+    test.sr_count(format('select 1 from private.shared_racks where id = %L and settled_at < now() - interval ''24 months''', rack2)) = 1
+    and test.sr_count(format('select 1 from private.shared_rack_placements where rack_id = %L', rack2)) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack2)) > 5);
+  jr := private.shared_rack_retention();
+  perform test.rec('settled 24 months ago: the rack goes whole, with its history, members and invitations',
+    (jr ->> 'racks')::int = 1
+    and test.sr_count(format('select 1 from private.shared_racks where id = %L', rack2)) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack2)) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L', rack2)) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_invitations where rack_id = %L', rack2)) = 0
+    and test.sr_count(format('select 1 from private.shared_racks where id = %L', rack)) = 1
+    and test.sr_count(format('select 1 from private.shared_racks where id = %L', rk)) = 1);
+
+  -- ================================================================================================
+  -- 21. An operator's removal (SQL editor): NOT how an erasure or objection is answered (99_shared_racks_privacy),
+  --     but when a person asks to be taken out and cannot do it themselves, or when it is necessary
+  -- ================================================================================================
+  perform test.rec('Ida is in the Rejoin rack, Bob owns it alone', test.sr_count(format($q$select 1 from private.shared_rack_members where rack_id = %L and status = 'active'$q$, rack3)) = 2);
+  jr := private.shared_rack_remove_person(test.uid(9), rack3);
+  perform test.rec('removed on request: her membership ends, and the rack forgets her as on any departure',
+    jr = '{"racks_left": 1, "racks_archived": 0}'::jsonb
+    and test.sr_count(format($q$select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = 'removed' and ended_by is null$q$, rack3, test.uid(9))) = 1
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack3, test.uid(9))) = 0
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'member_removed' and actor_id is null and subject_id is null and detail ->> 'reason' = 'request'$q$, rack3)) = 1);
+  perform test.as_user(9);
+  perform test.rec('...she reads nothing of it any more', test.count_of(format('select 1 from public.shared_racks(%L)', rack3)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L)', rack3)) = 0);
+  perform test.su();
+  select count(*) into m from private.shared_rack_placements where owner_user_id = test.uid(2);
+  jr := private.shared_rack_remove_person(test.uid(2));
+  perform test.rec('Bob removed from every rack: where he was the last owner the rack is archived, nobody made owner',
+    (jr ->> 'racks_left')::int >= 2 and (jr ->> 'racks_archived')::int >= 1
+    and test.sr_count(format($q$select 1 from private.shared_rack_members where user_id = %L and status = 'active'$q$, test.uid(2))) = 0
+    and test.sr_count(format($q$select 1 from private.shared_racks where id = %L and archived_at is not null$q$, rack3)) = 1
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'rack_archived' and actor_id is null and detail ->> 'reason' = 'last_owner_removed'$q$, rack3)) = 1
+    and test.sr_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(2))) = 0);
+  perform test.rec('...his bottles that still stand keep his name (whose to hand back), and are his household''s, untouched',
+    m > 0 and test.sr_count(format($q$select 1 from private.shared_rack_placements where owner_user_id = %L and owner_name = 'Bob'$q$, test.uid(2))) = m
+    and hb = (select md5(coalesce(jsonb_agg(to_jsonb(b) order by b.id)::text, '')) from public.bottles b));
+  perform test.rec('...a second call changes nothing', private.shared_rack_remove_person(test.uid(2)) = '{"racks_left": 0, "racks_archived": 0}'::jsonb);
+  perform test.as_user(2);
+  perform test.rec('...he can still take his bottles home (withdraw), as any former member',
+    public.shared_rack_withdraw_bottle((select bottle_id from public.my_shared_rack_bottles() where not has_access limit 1)) ->> 'outcome' = 'withdrawn');
 end $$;
 rollback;

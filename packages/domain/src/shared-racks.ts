@@ -387,6 +387,47 @@ export interface MySharedRackBottleView {
   spot: SharedRackSpot | null;
   /** When it was put there: only when that was at or after my own joining while I have access (else null). */
   placedAt: string | null;
+  /** When the rack was archived: only while I have access (else null). */
+  rackArchivedAt: string | null;
+  /**
+   * The rack has been archived for 12 months or more while this bottle still stands in it: the reminder to take it home
+   * (ADR-010 §15). Given with or without access; computed by the database, never stored, never pushed.
+   */
+  archivedLong: boolean;
+}
+
+/** One reminder: `count` bottles of mine still stand in a rack archived 12 months or more. */
+export interface ArchivedRackReminder {
+  /** Null: a rack I am no longer in (its name is then not mine to see). */
+  rackId: string | null;
+  rackName: string | null;
+  count: number;
+}
+
+/**
+ * Pure: the reminders for MY bottles left in long-archived racks, one per rack I can see and one for all the racks I
+ * left, in a stable order (named racks by name, then the unnamed one). Only my own households' bottles are ever in
+ * the input, so a reminder never names or counts anyone else.
+ */
+export function archivedRackReminders(
+  bottles: readonly MySharedRackBottleView[],
+): ArchivedRackReminder[] {
+  const byRack = new Map<string, ArchivedRackReminder>();
+  for (const b of bottles) {
+    if (!b.archivedLong) continue;
+    const id = b.hasAccess ? b.rackId : null;
+    const key = id ?? "";
+    const cur = byRack.get(key);
+    if (cur) cur.count += 1;
+    else byRack.set(key, { rackId: id, rackName: id ? b.rackName : null, count: 1 });
+  }
+  return [...byRack.values()].sort((a, b) =>
+    a.rackId === null
+      ? 1
+      : b.rackId === null
+        ? -1
+        : (a.rackName ?? "").localeCompare(b.rackName ?? "") || a.rackId.localeCompare(b.rackId),
+  );
 }
 
 // ---- History ------------------------------------------------------------------------------------------------------
@@ -655,3 +696,63 @@ export interface SharedRackMoveResult {
 
 /** What the Shared Racks API answers on a database without its step (migration 0066). */
 export const SHARED_RACKS_NOT_SET_UP = "Shared racks aren't set up on this server yet.";
+
+// ---- The operator's view of privacy and retention (System › Health) -------------------------------------------------
+
+const count = z.number().int().nonnegative();
+
+/**
+ * public.admin_shared_racks_privacy() (0066, section 8), for the admin portal: COUNTS ONLY. Strict: a key the database
+ * adds is refused here rather than shown unread, so nothing but counts and two moments can ever reach the page.
+ */
+export const SharedRacksPrivacyOpsSchema = z.strictObject({
+  lastRun: z
+    .strictObject({
+      ranAt: z.string(),
+      invitations: count,
+      memberships: count,
+      historyLines: count,
+      racksSettled: count,
+      racks: count,
+      requests: count,
+    })
+    .nullable(),
+  runs90d: count,
+  overdue: z.strictObject({
+    invitations: count,
+    memberships: count,
+    historyLines: count,
+    racksUnsettled: count,
+    racks: count,
+    requests: count,
+  }),
+  archivedWithBottles: z.strictObject({ racks: count, bottles: count }),
+  requests: z.strictObject({
+    open: count,
+    pastDue: count,
+    nearestDue: z.string().nullable(),
+    objections: count,
+    restrictions: count,
+  }),
+});
+export type SharedRacksPrivacyOps = z.infer<typeof SharedRacksPrivacyOpsSchema>;
+
+/** How long the retention may go without a run before the view says so: it runs daily (shared-racks-retention). */
+export const SHARED_RACKS_RETENTION_LATE_HOURS = 36;
+
+/**
+ * Pure: what needs an operator's attention, worst first. `late` when the retention has not run for 36 hours (or never),
+ * `overdue` when it ran but left work older than its period, `pastDue` when a privacy request is past its month.
+ */
+export function sharedRacksPrivacyAttention(
+  o: SharedRacksPrivacyOps,
+  now: Date,
+): Array<"requests_past_due" | "retention_late" | "retention_behind"> {
+  const out: Array<"requests_past_due" | "retention_late" | "retention_behind"> = [];
+  if (o.requests.pastDue > 0) out.push("requests_past_due");
+  const ran = o.lastRun ? Date.parse(o.lastRun.ranAt) : NaN;
+  if (!Number.isFinite(ran) || now.getTime() - ran > SHARED_RACKS_RETENTION_LATE_HOURS * 3_600_000)
+    out.push("retention_late");
+  if (Object.values(o.overdue).some((n) => n > 0)) out.push("retention_behind");
+  return out;
+}

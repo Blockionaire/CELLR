@@ -3432,6 +3432,7 @@ export type Database = {
         Args: { p_from: string; p_now?: string; p_to: string };
         Returns: Json;
       };
+      admin_shared_racks_privacy: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_unpublish_bottle_art: { Args: { p_art: string }; Returns: boolean };
       admin_unpublish_catalog_label: {
         Args: { p_actor: string; p_label: string };
@@ -3901,6 +3902,7 @@ export type Database = {
       my_shared_rack_bottles: {
         Args: Record<PropertyKey, never>;
         Returns: {
+          archived_long: boolean;
           bottle_id: string;
           has_access: boolean;
           loc_col: number;
@@ -3908,6 +3910,7 @@ export type Database = {
           loc_row: number;
           placed_at: string;
           placement_id: string;
+          rack_archived_at: string;
           rack_id: string;
           rack_name: string;
         }[];

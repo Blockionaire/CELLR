@@ -3,6 +3,10 @@ import { defaultStorageConfig } from "./storage-config";
 import {
   SHARED_RACK_ENDING_EVENTS,
   SHARED_RACK_EVENT_TYPES,
+  archivedRackReminders,
+  sharedRacksPrivacyAttention,
+  SharedRacksPrivacyOpsSchema,
+  type MySharedRackBottleView,
   SharedRackCreateSchema,
   SharedRackEventsQuerySchema,
   SharedRackLayoutSchema,
@@ -420,5 +424,112 @@ describe("replaying a history", () => {
         newestFirst([placed("a", spot(1, 1)), moved("a", spot(4, 4), spot(2, 2))]),
       ),
     ).toBeNull();
+  });
+});
+
+describe("the reminder for bottles left in a long-archived rack", () => {
+  const mine = (over: Partial<MySharedRackBottleView> = {}): MySharedRackBottleView => ({
+    bottleId: "b",
+    placementId: "p",
+    hasAccess: true,
+    rackId: ID,
+    rackName: "Office rack",
+    spot: { row: 1, col: 1, index: 1 },
+    placedAt: null,
+    rackArchivedAt: "2025-10-01T00:00:00Z",
+    archivedLong: true,
+    ...over,
+  });
+
+  it("counts my bottles per rack archived 12 months or more, and nothing else", () => {
+    expect(
+      archivedRackReminders([
+        mine(),
+        mine({ bottleId: "b2" }),
+        mine({ rackId: OTHER, rackName: "Attic", archivedLong: false }),
+      ]),
+    ).toEqual([{ rackId: ID, rackName: "Office rack", count: 2 }]);
+  });
+
+  it("puts the racks I left together, without a name, after the named ones", () => {
+    expect(
+      archivedRackReminders([
+        mine({ hasAccess: false, rackId: null, rackName: null, rackArchivedAt: null }),
+        mine({ rackId: OTHER, rackName: "Attic" }),
+        mine({ hasAccess: false, rackId: null, rackName: null, rackArchivedAt: null }),
+        mine(),
+      ]),
+    ).toEqual([
+      { rackId: OTHER, rackName: "Attic", count: 1 },
+      { rackId: ID, rackName: "Office rack", count: 1 },
+      { rackId: null, rackName: null, count: 2 },
+    ]);
+  });
+
+  it("gives nothing when no rack is long archived", () => {
+    expect(archivedRackReminders([mine({ archivedLong: false })])).toEqual([]);
+    expect(archivedRackReminders([])).toEqual([]);
+  });
+});
+
+describe("the operator's view of privacy and retention", () => {
+  const ops = {
+    lastRun: {
+      ranAt: "2026-12-06T04:29:00Z",
+      invitations: 1,
+      memberships: 0,
+      historyLines: 12,
+      racksSettled: 0,
+      racks: 0,
+      requests: 0,
+    },
+    runs90d: 40,
+    overdue: {
+      invitations: 0,
+      memberships: 0,
+      historyLines: 0,
+      racksUnsettled: 0,
+      racks: 0,
+      requests: 0,
+    },
+    archivedWithBottles: { racks: 1, bottles: 3 },
+    requests: {
+      open: 1,
+      pastDue: 0,
+      nearestDue: "2026-12-20T00:00:00Z",
+      objections: 0,
+      restrictions: 1,
+    },
+  };
+  const now = new Date("2026-12-06T12:00:00Z");
+
+  it("takes counts and two moments, and refuses anything more", () => {
+    expect(SharedRacksPrivacyOpsSchema.parse(ops)).toEqual(ops);
+    expect(SharedRacksPrivacyOpsSchema.safeParse({ ...ops, rackNames: ["Office"] }).success).toBe(
+      false,
+    );
+    expect(
+      SharedRacksPrivacyOpsSchema.safeParse({ ...ops, requests: { ...ops.requests, userId: ID } })
+        .success,
+    ).toBe(false);
+    expect(SharedRacksPrivacyOpsSchema.safeParse({ ...ops, runs90d: -1 }).success).toBe(false);
+  });
+
+  it("says what needs attention, worst first", () => {
+    expect(sharedRacksPrivacyAttention(ops, now)).toEqual([]);
+    expect(
+      sharedRacksPrivacyAttention(
+        {
+          ...ops,
+          lastRun: null,
+          overdue: { ...ops.overdue, historyLines: 2 },
+          requests: { ...ops.requests, pastDue: 1 },
+        },
+        now,
+      ),
+    ).toEqual(["requests_past_due", "retention_late", "retention_behind"]);
+    expect(sharedRacksPrivacyAttention(ops, new Date("2026-12-07T17:00:00Z"))).toEqual([
+      "retention_late",
+    ]);
   });
 });
