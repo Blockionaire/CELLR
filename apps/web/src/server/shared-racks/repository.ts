@@ -79,6 +79,14 @@ const spotOf = (
 
 const personOf = (id: string | null, name: string | null): SharedRackPerson | null =>
   id === null && name === null ? null : { userId: id, name };
+/**
+ * Someone a line is ABOUT by its kind (the owner of a bottle, the subject of a membership change) is always there,
+ * also when their account was deleted and the line no longer says who (both null: "a former member", ADR-010 §15).
+ */
+const presentPerson = (id: string | null, name: string | null): SharedRackPerson => ({
+  userId: id,
+  name,
+});
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const count = (value: unknown): number | null =>
@@ -109,8 +117,12 @@ export function toEvent(r: EventRecord): SharedRackEventView | null {
     type: r.event_type as SharedRackEventType,
     occurredAt: r.occurred_at,
     actor: { userId: r.actor_id ?? null, name: r.actor_name ?? null },
-    owner: personOf(r.owner_id ?? null, r.owner_name ?? null),
-    subject: personOf(r.subject_id ?? null, r.subject_name ?? null),
+    owner: r.event_type.startsWith("bottle_")
+      ? presentPerson(r.owner_id ?? null, r.owner_name ?? null)
+      : personOf(r.owner_id ?? null, r.owner_name ?? null),
+    subject: r.event_type.startsWith("member_")
+      ? presentPerson(r.subject_id ?? null, r.subject_name ?? null)
+      : personOf(r.subject_id ?? null, r.subject_name ?? null),
     placementId: r.placement_id ?? null,
     bottleId: r.bottle_id ?? null,
     wine: toWineSnapshot(r.wine),
