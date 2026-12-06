@@ -186,7 +186,7 @@ describe("leaving", () => {
 
 describe("a line of history", () => {
   const event = (over: Partial<SharedRackEventView>): SharedRackEventView => ({
-    seq: 1,
+    id: "e-1",
     type: "bottle_moved",
     occurredAt: "2026-11-23T10:00:00Z",
     actor: { userId: BOB, name: "Bob" },
@@ -299,7 +299,7 @@ describe("the words of the history", () => {
             { reason: "owner_account_deleted" },
           ]) {
             const { key } = eventLine({
-              seq: 1,
+              id: "e-1",
               type,
               occurredAt: "2026-11-23T10:00:00Z",
               actor: mine,

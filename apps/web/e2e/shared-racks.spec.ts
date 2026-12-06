@@ -767,6 +767,80 @@ test("an account that is deleted: its lines stay, its name does not; the screen 
   await ann.close();
 });
 
+test("joining a rack with bottles in it: they stand there, whose they are; how they came there is from before (owner decision 6, review S-1)", async ({
+  browser,
+  request,
+}, info) => {
+  const ann = await arriveAs(browser, request, info, "Ann", { webgl: false });
+  await ann.bottles("Ann Riesling");
+  // Pat has a rack already, with a bottle in it that Pat put there and moved, before Ann is invited
+  const patEmail = uniqueEmail("pat");
+  const pat = await apiClient(request, patEmail);
+  await pat.call("post", "/households", { name: `Home ${stamp()}` }, 201);
+  await sql(
+    "update public.profiles set display_name = 'Pat' where id = (select id from auth.users where email = $1)",
+    [patEmail],
+  );
+  const wine = (
+    await pat.call<{ id: string }>("post", "/wines", { ...wineBody, name: "Pat Pinot" }, 201)
+  ).body;
+  const [patBottle] = (
+    await pat.call<{ bottleIds: string[] }>(
+      "post",
+      "/bottles",
+      { wineId: wine.id, year: 2019, quantity: 1, locationId: null },
+      201,
+    )
+  ).body.bottleIds;
+  const rackName = `Pat rack ${info.project.name} ${stamp()}`;
+  const rack = (
+    await pat.call<{ id: string }>(
+      "post",
+      "/shared-racks",
+      { name: rackName, ...RACK_LAYOUT(2, 3) },
+      201,
+    )
+  ).body.id;
+  const placed = (
+    await pat.call<{ placementId: string }>(
+      "post",
+      `/shared-racks/${rack}/bottles`,
+      { bottleId: patBottle, to: { row: 1, col: 1, index: 1 } },
+      201,
+    )
+  ).body.placementId;
+  await pat.call(
+    "post",
+    `/shared-racks/${rack}/bottles/${placed}/move`,
+    { from: { row: 1, col: 1, index: 1 }, to: { row: 2, col: 2, index: 1 } },
+    200,
+  );
+  const invitation = (
+    await pat.call<{ invitationId: string }>(
+      "post",
+      `/shared-racks/${rack}/invitations`,
+      { userId: ann.userId },
+      201,
+    )
+  ).body.invitationId;
+  await ann.call("post", `/shared-racks/invitations/${invitation}`, { accept: true }, 200);
+
+  await openRack(ann.page, rackName);
+  await chooseBottle(ann.page, "2:2");
+  const chosen = ann.page.getByTestId("shared-rack-chosen");
+  // where and whose: yes; who put it there, and when: "before you joined", calmly
+  await expect(chosen).toContainText("Pat Pinot");
+  await expect(chosen.getByText("Pat", { exact: true }).first()).toBeVisible();
+  await expect(chosen).toContainText("Before you joined");
+  await ann.page.getByTestId("shared-rack-activity-open").click();
+  await focusInSheet(ann.page);
+  const events = ann.page.getByTestId("shared-rack-event");
+  await expect(events).toHaveCount(1);
+  await expect(ann.page.getByTestId("shared-rack-activity")).not.toContainText("Pat Pinot");
+  await ann.page.keyboard.press("Escape");
+  await ann.close();
+});
+
 for (const [name, base] of [
   ["not switched on", APP_URL],
   // (playwright.config.ts names one OTHER person in CELLR_SHARED_RACKS_PILOT_USER_IDS there: the closed production

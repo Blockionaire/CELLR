@@ -3417,6 +3417,7 @@
       "ownerGone": "Een oud-lid (het account is verwijderd; de fles blijft van dat huishouden)",
       "factPlaced": "Hier neergezet door",
       "placedBy": "{name} · {date}",
+      "placedBeforeJoining": "Voordat je erbij kwam",
       "factVintage": "Jaargang",
       "factKind": "Soort",
       "factFormat": "Fles",

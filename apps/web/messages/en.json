@@ -3417,6 +3417,7 @@
       "ownerGone": "A former member (their account was deleted; the bottle is still their household’s)",
       "factPlaced": "Put here by",
       "placedBy": "{name} · {date}",
+      "placedBeforeJoining": "Before you joined",
       "factVintage": "Vintage",
       "factKind": "Kind",
       "factFormat": "Bottle",

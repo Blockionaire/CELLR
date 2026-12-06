@@ -800,7 +800,7 @@ export function ActivitySheet({
             <ol className="flex flex-col gap-3" aria-label={t("activity.listLabel")}>
               {events.map((e) => (
                 <li
-                  key={e.seq}
+                  key={e.id}
                   data-testid="shared-rack-event"
                   data-type={e.type}
                   className="flex flex-col"

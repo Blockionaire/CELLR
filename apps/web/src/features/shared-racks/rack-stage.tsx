@@ -367,10 +367,13 @@ export function SharedRackStage({
       ],
       [
         t("stage.factPlaced"),
-        t("stage.placedBy", {
-          name: b.placedBy ?? personName(b.owner, words),
-          date: when.format(new Date(b.placedAt)),
-        }),
+        // who put it there and when is history: the server says it only from my own joining (owner decision 6)
+        b.placedAt
+          ? t("stage.placedBy", {
+              name: b.placedBy ?? personName(b.owner, words),
+              date: when.format(new Date(b.placedAt)),
+            })
+          : t("stage.placedBeforeJoining"),
       ],
       [t("stage.factVintage"), formatVintage(b.year)],
       [t("stage.factKind"), tTypes(b.type)],

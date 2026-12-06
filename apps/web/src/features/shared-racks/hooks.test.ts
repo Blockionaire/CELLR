@@ -34,8 +34,9 @@ describe("shared rack queries", () => {
 
   it("asks for a page of history with only the filters that are set", () => {
     expect(eventsPath("r1", {}, null)).toBe("/shared-racks/r1/events?limit=30");
-    expect(eventsPath("r1", { owner: "o", actor: "a", placement: "p" }, 120, 10)).toBe(
-      "/shared-racks/r1/events?limit=10&before=120&owner=o&actor=a&placement=p",
+    // the cursor is the last line's id (no number: review N-1)
+    expect(eventsPath("r1", { owner: "o", actor: "a", placement: "p" }, "e-9", 10)).toBe(
+      "/shared-racks/r1/events?limit=10&before=e-9&owner=o&actor=a&placement=p",
     );
     expect(eventsPath("r1", { owner: undefined }, null)).toBe("/shared-racks/r1/events?limit=30");
   });

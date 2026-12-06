@@ -130,11 +130,11 @@ export interface EventFilter {
 export const eventsPath = (
   rackId: string,
   filter: EventFilter,
-  before: number | null,
+  before: string | null,
   limit = 30,
 ) => {
   const query = new URLSearchParams({ limit: String(limit) });
-  if (before !== null) query.set("before", String(before));
+  if (before !== null) query.set("before", before);
   if (filter.owner) query.set("owner", filter.owner);
   if (filter.actor) query.set("actor", filter.actor);
   if (filter.placement) query.set("placement", filter.placement);
@@ -147,7 +147,7 @@ export const useSharedRackEvents = (rackId: string, filter: EventFilter, enabled
     queryKey: sharedRackEventsKey(rackId, filter),
     queryFn: ({ pageParam }) =>
       api.get<SharedRackEventsView>(eventsPath(rackId, filter, pageParam)),
-    initialPageParam: null as number | null,
+    initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
     enabled,
     retry: false,

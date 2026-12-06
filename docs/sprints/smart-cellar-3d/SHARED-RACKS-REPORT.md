@@ -76,7 +76,7 @@ path id that is not one is 404.
 | `POST /shared-racks/:id/bottles`                       | `{ bottleId, to: spot }` (strict)                    | 201 `{ placementId, outcome: "placed" \| "already_there", to }`      | 404 not my bottle; 422 unknown field, not a spot of the rack; 409 taken (retryable), not in the cellar, already in a rack, archived                                                                                      |
 | `POST /shared-racks/:id/bottles/:placementId/move`     | `{ from: spot, to: spot }` (strict)                  | 200 `{ placementId, outcome: "moved" \| "already_there", from, to }` | 409 stale, gone, taken (retryable), archived; 422 not a spot of the rack                                                                                                                                                 |
 | `POST /shared-racks/:id/bottles/:placementId/take-out` | `{ from: spot }` (strict)                            | 200 `{ placementId, outcome: "taken_out" }`                          | 403 a plain member and someone else's bottle ("Only the bottle's owner or an owner of this rack can take it out."); 409 stale, gone                                                                                      |
-| `GET /shared-racks/:id/events`                         | `?before&limit(1..100)&owner&actor&placement&bottle` | 200 `{ events: SharedRackEventView[], nextBefore }` newest first     | 422 a bad query. `bottle` answers only for a bottle of my own household. Only lines from my own latest joining onwards                                                                                                   |
+| `GET /shared-racks/:id/events`                         | `?before&limit(1..100)&owner&actor&placement&bottle` | 200 `{ events: SharedRackEventView[], nextBefore }` newest first     | 422 a bad query (`before` is a line's id). `bottle` answers only for a bottle of my own household. Only lines from my own latest joining onwards                                                                         |
 | `GET /shared-racks/bottles`                            |                                                      | 200 `{ bottles: MySharedRackBottleView[] }` (my households' bottles) |                                                                                                                                                                                                                          |
 | `DELETE /shared-racks/bottles/:bottleId`               |                                                      | 204 (the owner's side: withdraw, with or without access to the rack) | 404 not my bottle; 409 not in a rack                                                                                                                                                                                     |
 
@@ -90,10 +90,11 @@ The types are in `packages/domain/src/shared-racks.ts`. For the UI and the 3D vi
   `permissions` (`sharedRackPermissions`). `resolveSharedRack(view)` gives the `ResolvedStorage` the existing renderer
   draws from.
 - `SharedRackBottleView`: `placementId` (the handle for every member), `bottleId` (**only** for the bottle's own
-  household, else null), `row`/`col`/`index`, `owner { userId, name, isMember }`, `mine`, `placedBy`, `placedAt`,
+  household, else null), `row`/`col`/`index`, `owner { userId, name, isMember }`, `mine`, `placedBy`, `placedAt`
+  (both, and `movedAt`, null when that happened before my own latest joining),
   `movedAt`, `producer`, `wineName`, `year`, `type`, `region`, `countryCode`, `formatMl`. No photo (`image`): the
   label is drawn from the names.
-- `SharedRackEventView`: `seq`, `type`, `occurredAt`, `actor`, `owner`, `subject`, `placementId`, `bottleId` (own
+- `SharedRackEventView`: `id` (the line's name and the paging cursor; no number), `type`, `occurredAt`, `actor`, `owner`, `subject`, `placementId`, `bottleId` (own
   bottles only), `wine` snapshot, `from`, `to`, `detail`.
 - A database without migration 0066 answers every route 404 with "Shared racks aren't set up on this server yet."
 
@@ -502,7 +503,9 @@ The foundation's changes (§10) are merged into this branch; on top of them the 
   the bottle (its owner fact, its accessible name, the list), in the take-out toast. A sentence that starts with it
   starts with a capital (`sentenceCase`). The line about a deleted account names nobody ("A member is gone: their
   account was deleted." / "Een lid is weg: het account is verwijderd.").
-- **History** says at the top that it shows what happened since one joined.
+- **History** says at the top that it shows what happened since one joined. A bottle that stood there before one
+  joined says "Before you joined" for who placed it and when (review S-1); lines are keyed and paged by their ids
+  (review N-1).
 - **The role texts** in People say who may take out what.
 - **The gate** is asked for the signed-in person on both pages (`getSharedRacksAccess(ctx.userId).open`), as the
   API asks it, so a pilot list opens the screens and the API for exactly the same people.

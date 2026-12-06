@@ -439,7 +439,7 @@ test.describe("three households, one rack", () => {
 
     // the history, chronological, with who did it and whose bottle it was
     type Event = {
-      seq: number;
+      id: string;
       type: string;
       actor: { userId: string | null; name: string | null };
       owner: { userId: string | null; name: string | null } | null;
@@ -449,7 +449,7 @@ test.describe("three households, one rack", () => {
       to: unknown;
       bottleId: string | null;
     };
-    const events = await ann.as<{ events: Event[]; nextBefore: number | null }>(
+    const events = await ann.as<{ events: Event[]; nextBefore: string | null }>(
       "get",
       `/shared-racks/${rack}/events?limit=100`,
     );
@@ -470,9 +470,33 @@ test.describe("three households, one rack", () => {
       ["bottle_taken_out", "Ann", "Bob"],
       ["bottle_opened", "Cy", "Cy"],
     ]);
-    expect(events.body.events.map((e) => e.seq)).toEqual(
-      [...events.body.events.map((e) => e.seq)].sort((x, y) => y - x),
+    // newest first, in the database's own order; and named by ids: no number that counts lines is shown (review N-1)
+    expect(events.body.events.map((e) => e.id)).toEqual(
+      (
+        await sql<{ id: string }>(
+          "select id from private.shared_rack_events where rack_id = $1 order by seq desc",
+          [rack],
+        )
+      ).map((r) => r.id),
     );
+    for (const e of events.body.events)
+      expect(Object.keys(e).sort(), "the fields of a line").toEqual(
+        [
+          "actor",
+          "bottleId",
+          "detail",
+          "from",
+          "id",
+          "occurredAt",
+          "owner",
+          "placementId",
+          "subject",
+          "to",
+          "type",
+          "wine",
+        ].sort(),
+      );
+    expect(events.text).not.toMatch(/"seq"/);
     expect(oldestFirst[6]).toMatchObject({
       from: spot(1, 1),
       to: spot(3, 3),
@@ -485,7 +509,7 @@ test.describe("three households, one rack", () => {
         .every((e) => e.owner?.userId === ann.userId),
     ).toBe(true);
     // a page at a time, and filtered
-    const page = await bob.as<{ events: Event[]; nextBefore: number | null }>(
+    const page = await bob.as<{ events: Event[]; nextBefore: string | null }>(
       "get",
       `/shared-racks/${rack}/events?limit=4`,
     );
@@ -494,8 +518,9 @@ test.describe("three households, one rack", () => {
       "get",
       `/shared-racks/${rack}/events?limit=4&before=${page.body.nextBefore}`,
     );
-    expect(next.body.events.map((e) => e.seq)).toEqual(
-      events.body.events.slice(4, 8).map((e) => e.seq),
+    expect(page.body.nextBefore).toBe(page.body.events[3]!.id);
+    expect(next.body.events.map((e) => e.id)).toEqual(
+      events.body.events.slice(4, 8).map((e) => e.id),
     );
     const byActor = await bob.as<{ events: Event[] }>(
       "get",
@@ -540,8 +565,8 @@ test.describe("three households, one rack", () => {
       type: "member_joined",
       actor: { name: "Bob" },
     });
-    expect(bobsAll.body.events.map((e) => e.seq)).toEqual(
-      events.body.events.slice(0, -1).map((e) => e.seq),
+    expect(bobsAll.body.events.map((e) => e.id)).toEqual(
+      events.body.events.slice(0, -1).map((e) => e.id),
     );
 
     // a plain member takes out their OWN bottle
@@ -1116,10 +1141,10 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
         })
       ).status,
     ).toBe(200);
-    type Event = { seq: number; type: string; subject: { userId: string | null } | null };
+    type Event = { id: string; type: string; subject: { userId: string | null } | null };
     const read = async (who: Person, query = "") =>
       (
-        await who.as<{ events: Event[]; nextBefore: number | null }>(
+        await who.as<{ events: Event[]; nextBefore: string | null }>(
           "get",
           `/shared-racks/${rack}/events${query}`,
         )
@@ -1148,7 +1173,11 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
       ["member_joined", dee.userId],
     ]);
     expect(first.nextBefore).toBeNull();
-    const joined = first.events[0]!.seq;
+    const joined = first.events[0]!.id;
+    const [{ id: before }] = (await sql<{ id: string }>(
+      "select id from private.shared_rack_events where rack_id = $1 and event_type = 'rack_created'",
+      [rack],
+    )) as [{ id: string }];
     // the rack owner, there from the start, sees it all
     expect((await read(ann, "?limit=100")).events.length).toBeGreaterThanOrEqual(7);
     // no filter, no page, no lookup reaches before her joining
@@ -1160,10 +1189,46 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
       `?placement=${a.body.placementId}`,
       `?placement=${b.body.placementId}`,
       `?before=${joined}`,
-      `?before=1`,
+      `?before=${before}`,
+      `?before=3f0e1c62-58a7-4a39-9d0b-7a4f2a1c9e10`,
       `?before=${joined}&limit=100`,
     ])
       expect((await read(dee, query)).events, query).toEqual([]);
+    // the rack as it stands: Ann's bottle, where and whose; not who put it there, when, or when it was moved (review S-1)
+    type Seen = Shown & {
+      placedBy: string | null;
+      placedAt: string | null;
+      movedAt: string | null;
+    };
+    const standing = async () =>
+      (await dee.as<{ bottles: Seen[] }>("get", `/shared-racks/${rack}/bottles`)).body.bottles;
+    expect(await standing()).toEqual([
+      expect.objectContaining({
+        placementId: a.body.placementId,
+        row: 2,
+        col: 2,
+        owner: { userId: ann.userId, name: "Ann", isMember: true },
+        placedBy: null,
+        placedAt: null,
+        movedAt: null,
+      }),
+    ]);
+    // ...nor when the others joined, nor when the rack was made
+    const people = await dee.as<{ members: Array<{ isMe: boolean; joinedAt: string | null }> }>(
+      "get",
+      `/shared-racks/${rack}/members`,
+    );
+    expect(people.body.members.map((m) => [m.isMe, m.joinedAt === null])).toEqual([
+      [false, true],
+      [false, true],
+      [true, false],
+    ]);
+    expect(
+      (await dee.as<{ createdAt: string | null }>("get", `/shared-racks/${rack}`)).body.createdAt,
+    ).toBeNull();
+    expect(
+      (await ann.as<{ createdAt: string | null }>("get", `/shared-racks/${rack}`)).body.createdAt,
+    ).not.toBeNull();
     // ...and no answer says that Bob's bottle was ever here: not "gone" (409), but not found, as any id
     expect(
       (
@@ -1198,6 +1263,10 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
     expect((await shown(dee, rack)).map((s) => [s.wineName, s.owner.name])).toEqual([
       ["Ann Riesling", "Ann"],
     ]);
+    // ...its move after her joining is shown, its placing before is not
+    expect(await standing()).toEqual([
+      expect.objectContaining({ placedBy: null, placedAt: null, movedAt: expect.any(String) }),
+    ]);
 
     // she leaves; something happens while she is away; she comes back: from her LATEST joining only
     expect((await dee.as("post", `/shared-racks/${rack}/leave`)).status).toBe(204);
@@ -1207,7 +1276,13 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
     await invite();
     const back = await read(dee, "?limit=100");
     expect(back.events.map((e) => e.type)).toEqual(["member_joined"]);
-    expect(back.events[0]!.seq).toBeGreaterThan(joined);
+    // the window starts again: the move during her first stay is history now
+    expect(await standing()).toEqual([
+      expect.objectContaining({ placedBy: null, placedAt: null, movedAt: null }),
+    ]);
+    expect(back.events[0]!.id).not.toBe(joined);
+    // a number would have said how many lines there were before: there is none to read (review N-1)
+    expect((await dee.as("get", `/shared-racks/${rack}/events?before=1`)).status).toBe(422);
     expect((await read(dee, `?placement=${a.body.placementId}`)).events).toEqual([]);
   });
 });

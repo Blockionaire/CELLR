@@ -504,7 +504,7 @@ export function createSharedRacksService({ repo, access }: SharedRacksDeps) {
       const [, events] = await Promise.all([view(id), repo.events(id, query)]);
       const last = events.at(-1);
       // a full page may have more behind it; a short one is the end
-      return { events, nextBefore: last && events.length >= query.limit ? last.seq : null };
+      return { events, nextBefore: last && events.length >= query.limit ? last.id : null };
     },
 
     /** Which bottles of my own households stand in a shared rack (for my own cellar's screens). */

@@ -212,12 +212,15 @@ export interface SharedRackView {
   free: number;
   arrangementKnown: boolean;
   fallbacks: StorageFallback[];
-  /** Goes up with every change of the rack. A layout save may send it back (If-Match). */
+  /**
+   * The rack's version: a new opaque token with every change (not a count). A layout save may send it back (If-Match).
+   */
   revision: string;
   memberCount: number;
   /** Bottles in it that are mine (I put them there). */
   myBottleCount: number;
-  createdAt: string;
+  /** When the rack was made: only when that was at or after my own (latest) joining, else null (history). */
+  createdAt: string | null;
   permissions: SharedRackPermissions;
 }
 
@@ -257,7 +260,7 @@ export interface StoredSharedRack {
   memberCount: number;
   bottleCount: number;
   myBottleCount: number;
-  createdAt: string;
+  createdAt: string | null;
 }
 
 /** Pure: a stored rack as the API shows it. All interpreting is `resolveStorage`'s. */
@@ -307,7 +310,8 @@ export interface SharedRackMemberView {
   displayName: string | null;
   handle: string | null;
   role: SharedRackRole;
-  joinedAt: string;
+  /** When they joined: only when that was at or after my own (latest) joining, else null (history). */
+  joinedAt: string | null;
   /** Bottles in the rack that are this person's. */
   bottleCount: number;
   isMe: boolean;
@@ -351,8 +355,12 @@ export interface SharedRackBottleView {
   owner: SharedRackPerson & { isMember: boolean };
   /** I put it there. */
   mine: boolean;
+  /**
+   * Who put it there and when, and when it was last moved: HISTORY, so given only when it happened at or after my own
+   * (latest) joining (owner decision 2026-12-06); null for a bottle that already stood there: it simply stands there.
+   */
   placedBy: string | null;
-  placedAt: string;
+  placedAt: string | null;
   movedAt: string | null;
   producer: string;
   wineName: string;
@@ -437,8 +445,11 @@ export interface SharedRackWineSnapshot {
 }
 
 export interface SharedRackEventView {
-  /** The order, and the paging cursor (`before`). */
-  seq: number;
+  /**
+   * The line's name, and the paging cursor (`before`). Says nothing about order or count: lines are given newest
+   * first, and no number that counts lines (of this rack or any other) is ever shown.
+   */
+  id: string;
   type: SharedRackEventType;
   occurredAt: string;
   /**
@@ -471,24 +482,24 @@ export const sharedRackEventByHousehold = (event: Pick<SharedRackEventView, "det
 export interface SharedRackEventsView {
   /** Newest first. */
   events: SharedRackEventView[];
-  /** Pass as `before` for the next (older) page; null when there is none. */
-  nextBefore: number | null;
+  /** Pass as `before` for the next (older) page (an event id); null when there is none. */
+  nextBefore: string | null;
 }
 
 /**
- * Replays a history (in any order: it is sorted by `seq`) into the occupancy it describes: placement → spot.
+ * Replays a history, in the order the API gives it (newest first), into the occupancy it describes: placement → spot.
  * Returns null when the history contradicts itself (a move from where the bottle was not, a second bottle on a
  * spot, an ending of something that was not there): a lost or doubled line. The database's concurrency rehearsal
  * holds the real history to the same rule.
  */
 export function replaySharedRackEvents(
-  events: readonly Pick<SharedRackEventView, "seq" | "type" | "placementId" | "from" | "to">[],
+  events: readonly Pick<SharedRackEventView, "type" | "placementId" | "from" | "to">[],
 ): Map<string, SharedRackSpot> | null {
   const key = (s: SharedRackSpot) => `${s.row}:${s.col}:${s.index}`;
   const same = (a: SharedRackSpot, b: SharedRackSpot) => key(a) === key(b);
   const where = new Map<string, SharedRackSpot>();
   const taken = new Set<string>();
-  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+  for (const e of [...events].reverse()) {
     if (!e.type.startsWith("bottle_")) continue;
     if (!e.placementId) return null;
     const now = where.get(e.placementId);
@@ -611,10 +622,8 @@ export const SharedRackBottlesQuerySchema = z.strictObject({ owner: optionalUuid
  * filter and the cursor work inside that window.
  */
 export const SharedRackEventsQuerySchema = z.strictObject({
-  before: z.preprocess(
-    (v) => (v === null || v === "" ? undefined : v),
-    z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
-  ),
+  /** The id of the last line of the page before (`nextBefore`). */
+  before: optionalUuid,
   limit: z.preprocess(
     (v) => (v === null || v === "" ? undefined : v),
     z.coerce.number().int().min(1).max(SHARED_RACK_LIMITS.eventsPerPage).default(50),

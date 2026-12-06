@@ -66,7 +66,7 @@ export function toStoredRack(r: RackRecord): StoredSharedRack {
     memberCount: r.member_count,
     bottleCount: r.bottle_count,
     myBottleCount: r.my_bottle_count,
-    createdAt: r.created_at,
+    createdAt: r.created_at ?? null,
   };
 }
 
@@ -113,7 +113,7 @@ export function toEvent(r: EventRecord): SharedRackEventView | null {
       ? (r.detail as Record<string, unknown>)
       : null;
   return {
-    seq: Number(r.seq),
+    id: r.id,
     type: r.event_type as SharedRackEventType,
     occurredAt: r.occurred_at,
     actor: { userId: r.actor_id ?? null, name: r.actor_name ?? null },
@@ -266,7 +266,7 @@ export function createSharedRacksRepository(db: Db): SharedRacksRepository {
         displayName: m.display_name ?? null,
         handle: m.handle ?? null,
         role: (m.role === "owner" ? "owner" : "member") satisfies SharedRackRole,
-        joinedAt: m.joined_at,
+        joinedAt: m.joined_at ?? null,
         bottleCount: m.bottle_count,
         isMe: m.is_me === true,
       }));
@@ -291,7 +291,7 @@ export function createSharedRacksRepository(db: Db): SharedRacksRepository {
         },
         mine: b.is_mine === true,
         placedBy: b.placed_by_name ?? null,
-        placedAt: b.placed_at,
+        placedAt: b.placed_at ?? null,
         movedAt: b.moved_at ?? null,
         producer: b.producer,
         wineName: b.wine_name,

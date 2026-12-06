@@ -30,6 +30,9 @@ create function test.new_rack(name text, r int default 5, c int default 12, k in
   $$ select public.shared_rack_create(name, 'rack', 'rack_classic', 'depth', r::smallint, c::smallint, k::smallint, null) $$;
 create function test.layout(rack uuid, r int, c int, k int default 1, rev bigint default null) returns text language sql as
   $$ select public.shared_rack_save_layout(rack, 'rack', 'rack_classic', 'depth', r::smallint, c::smallint, k::smallint, null, rev) ->> 'outcome' $$;
+-- The internal order of a line of history (never shown by the API: the public name of a line is its id).
+create function test.ev_seq(p uuid) returns bigint language sql stable security definer as
+  $$ select seq from private.shared_rack_events where id = p $$;
 grant execute on all functions in schema test to public;
 
 do $$
@@ -39,7 +42,7 @@ declare
   rack uuid; rack2 uuid; rack3 uuid; rack4 uuid; deep uuid; ghost constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
   b1 uuid; b1b uuid; b2 uuid; b2b uuid; b2c uuid; b2d uuid; b2e uuid; b3 uuid; b4 uuid; b7 uuid; lone uuid;
   inv2 uuid; inv3 uuid; inv4 uuid; inv6 uuid; invx uuid;
-  p1 uuid; p2 uuid; p3 uuid; px uuid; py uuid; pz uuid; b5 uuid; inv9 uuid; seq9 bigint;
+  p1 uuid; p2 uuid; p3 uuid; px uuid; py uuid; pz uuid; b5 uuid; inv9 uuid; seq9 bigint; id9 uuid; old_id uuid; cur uuid; bx uuid; px9 uuid; rev bigint;
   j jsonb; r text; n bigint; m bigint; t text;
   tbl text; ok boolean;
 begin
@@ -480,12 +483,14 @@ begin
   select count(*) into n from public.shared_rack_events(rack, null, 100);
   perform test.rec('a member reads the whole history, newest first',
     n = test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L', rack))
-    and (select array_agg(seq) from public.shared_rack_events(rack, null, 100))
-        = (select array_agg(seq order by seq desc) from public.shared_rack_events(rack, null, 100))
-    and (select event_type from public.shared_rack_events(rack, null, 100) order by seq limit 1) = 'rack_created');
-  select min(seq) into m from public.shared_rack_events(rack, null, 3);
-  perform test.rec('a page at a time', test.count_of(format('select 1 from public.shared_rack_events(%L, null, 3)', rack)) = 3
-    and (select max(seq) from public.shared_rack_events(rack, m, 3)) < m
+    and (select array_agg(test.ev_seq(id)) from public.shared_rack_events(rack, null, 100))
+        = (select array_agg(test.ev_seq(id) order by test.ev_seq(id) desc) from public.shared_rack_events(rack, null, 100))
+    and (select event_type from public.shared_rack_events(rack, null, 100) order by test.ev_seq(id) limit 1) = 'rack_created');
+  select id into cur from public.shared_rack_events(rack, null, 3) order by test.ev_seq(id) limit 1;
+  perform test.rec('a page at a time, the cursor being the last line''s id', test.count_of(format('select 1 from public.shared_rack_events(%L, null, 3)', rack)) = 3
+    and (select max(test.ev_seq(id)) from public.shared_rack_events(rack, cur, 3)) < test.ev_seq(cur)
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, %L, 3)', rack, cur)) = 3
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, gen_random_uuid(), 100)', rack)) = 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100000)', rack)) = least(n, 100)
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 0)', rack)) = 1);
   perform test.rec('filtered by owner, by actor and by bottle',
@@ -503,13 +508,20 @@ begin
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, null, null, %L)', rack, b1)) = 0);
   perform test.as_user(1);
   perform test.rec('one bottle followed through the rack by a placement of it: placed, moved, taken out, placed again (twice), opened',
-    (select array_agg(event_type order by seq) from public.shared_rack_events(rack, null, 100, null, null, p2))
+    (select array_agg(event_type order by test.ev_seq(id)) from public.shared_rack_events(rack, null, 100, null, null, p2))
       = array['bottle_placed', 'bottle_moved', 'bottle_moved', 'bottle_moved', 'bottle_taken_out',
               'bottle_placed', 'bottle_taken_out', 'bottle_placed', 'bottle_opened']);
   perform test.rec('the bottle id is given on my own bottles only',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100) where bottle_id is not null and owner_id is distinct from %L', rack, test.uid(1))) = 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100) where bottle_id = %L', rack, b1)) = 2);
   select jsonb_agg(to_jsonb(x)) into j from public.shared_rack_events(rack, null, 100) x;
+  perform test.rec('no line shows a number that counts anything: no seq, only an id (owner decision 6; review N-1)',
+    (select array_agg(k order by k collate "C") from jsonb_object_keys(j -> 0) k) = array[
+      'actor_id', 'actor_name', 'bottle_id', 'detail', 'event_type', 'from_col', 'from_index', 'from_row', 'id',
+      'occurred_at', 'owner_id', 'owner_name', 'placement_id', 'subject_id', 'subject_name', 'to_col', 'to_index',
+      'to_row', 'wine']
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100) x where test.ev_seq(x.id) is not null', rack))
+      = test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)));
   perform test.rec('the history holds nothing private either', j::text !~ 'SECRET' and j::text !~ '98765'
     and position(h2::text in j::text) = 0 and position(loc2::text in j::text) = 0 and position(b2::text in j::text) = 0);
   perform test.rec('...and its wine snapshot is the label''s names only: no picture, no ids',
@@ -542,9 +554,11 @@ begin
   perform test.as_user(9);
   perform test.rec('Ida joins a rack with a long history', public.shared_rack_respond_invitation(inv9, true) ->> 'outcome' = 'accepted');
   seq9 := test.sr_val(format($q$select max(seq) from private.shared_rack_events where rack_id = %L and event_type = 'member_joined' and subject_id = %L$q$, rack, test.uid(9)))::bigint;
+  id9 := test.sr_val(format('select id from private.shared_rack_events where seq = %s', seq9))::uuid;
+  old_id := test.sr_val(format($q$select id from private.shared_rack_events where rack_id = %L and event_type = 'rack_created'$q$, rack))::uuid;
   perform test.rec('...she sees the line that says she joined, and nothing before it',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)) = 1
-    and (select seq = seq9 and event_type = 'member_joined' from public.shared_rack_events(rack, null, 100))
+    and (select id = id9 and event_type = 'member_joined' from public.shared_rack_events(rack, null, 100))
     and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and seq < %s', rack, seq9)) > 20);
   perform test.rec('...not by owner, actor, placement or her own bottle id: every filter answers inside her window only',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, %L)', rack, test.uid(2))) = 0
@@ -552,11 +566,21 @@ begin
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, %L)', rack, test.uid(1))) = 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, null, %L)', rack, p2)) = 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, null, %L)', rack, p1)) = 0);
-  perform test.rec('...not by paging: a cursor at or before her joining gives nothing older',
-    test.count_of(format('select 1 from public.shared_rack_events(%L, %s, 100)', rack, seq9)) = 0
-    and test.count_of(format('select 1 from public.shared_rack_events(%L, %s, 100)', rack, seq9 - 3)) = 0
-    and test.count_of(format('select 1 from public.shared_rack_events(%L, 1, 100)', rack)) = 0
-    and test.count_of(format('select 1 from public.shared_rack_events(%L, 9223372036854775807, 100)', rack)) = 1);
+  perform test.rec('...not by paging: her own first line as the cursor gives nothing older, a line from before her time gives nothing at all',
+    test.count_of(format('select 1 from public.shared_rack_events(%L, %L, 100)', rack, id9)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, %L, 100)', rack, old_id)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, gen_random_uuid(), 100)', rack)) = 0);
+  -- the rack as it stands (S-1 of the review): every bottle, where it is and whose; how it came there only from her joining
+  perform test.rec('...the bottle that stood there before she joined: where and whose, not who put it there, when, or when it was moved',
+    test.count_of(format($q$select 1 from public.shared_rack_bottles(%L) where placement_id = %L and (loc_row, loc_col) = (5, 12)
+       and owner_name = 'Cy' and owner_user_id = %L and placed_by_name is null and placed_at is null and moved_at is null$q$, rack, p3, test.uid(3))) = 1
+    and test.count_of(format('select 1 from public.shared_rack_bottles(%L) where placed_at is not null or placed_by_name is not null or moved_at is not null', rack)) = 0);
+  perform test.rec('...the people: who is in it and in which role, not when those before her joined',
+    test.count_of(format('select 1 from public.shared_rack_members(%L)', rack)) = 4
+    and test.count_of(format('select 1 from public.shared_rack_members(%L) where joined_at is not null', rack)) = 1
+    and test.count_of(format('select 1 from public.shared_rack_members(%L) where is_me and joined_at is not null', rack)) = 1);
+  perform test.rec('...the rack: not when it was made or last changed, and its version is a token, not a count',
+    (select created_at is null and updated_at is null and revision > 0 from public.shared_racks(rack)));
   perform test.rec('...and no answer says that a bottle from before her time was ever here: not_found, as for any id',
     test.move(rack, p2, 2, 2, 3, 3) = 'not_found' and test.take_out(rack, p2, 2, 2) = 'not_found'
     and test.move(rack, gen_random_uuid(), 2, 2, 3, 3) = 'not_found');
@@ -568,9 +592,9 @@ begin
     and public.shared_rack_rename(rack, 'Office rack') ->> 'outcome' = 'renamed');
   perform test.as_user(9);
   perform test.rec('...in order, newest first',
-    (select array_agg(event_type order by seq desc) from public.shared_rack_events(rack, null, 100))
+    (select array_agg(event_type order by test.ev_seq(id) desc) from public.shared_rack_events(rack, null, 100))
       = (select array_agg(event_type) from public.shared_rack_events(rack, null, 100))
-    and (select array_agg(event_type order by seq) from public.shared_rack_events(rack, null, 100))
+    and (select array_agg(event_type order by test.ev_seq(id)) from public.shared_rack_events(rack, null, 100))
       = array['member_joined', 'rack_renamed', 'rack_renamed']
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, %L)', rack, test.uid(1))) = 2);
   perform test.as_user(1);
@@ -579,10 +603,25 @@ begin
   perform test.as_user(9);
   perform test.rec('...four lines, the role change the newest',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)) = 4
-    and (select min(seq) from public.shared_rack_events(rack, null, 100)) = seq9
+    and (select min(test.ev_seq(id)) from public.shared_rack_events(rack, null, 100)) = seq9
+    and (select updated_at is not null and created_at is null from public.shared_racks(rack))
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, %L)', rack, test.uid(2))) = 0);
+  perform test.rec('...as an owner she sees the open invitations, and none answered before she joined',
+    test.count_of(format($q$select 1 from public.shared_rack_invitations(%L) where status not in ('pending', 'expired')$q$, rack)) = 0);
   perform test.as_user(1);
+  perform test.rec('...where Ann, there from the start, sees those answered before too',
+    test.count_of(format($q$select 1 from public.shared_rack_invitations(%L) where status not in ('pending', 'expired')$q$, rack)) > 0);
   perform test.rec('...and back to member', public.shared_rack_set_member_role(rack, test.uid(9), 'member') ->> 'outcome' = 'changed');
+  -- after her joining: a move of the old bottle, and a new bottle
+  insert into public.bottles (household_id, vintage_id) values (h1, v) returning id into bx;
+  perform test.rec('Ann moves the old bottle and puts a new one in, after Ida joined',
+    test.move(rack, p3, 5, 12, 5, 11) = 'moved' and test.move(rack, p3, 5, 11, 5, 12) = 'moved'
+    and test.place(rack, bx, 3, 1) = 'placed');
+  perform test.as_user(9);
+  perform test.rec('...she sees when the old bottle was moved, still not when or by whom it was placed; the new one in full',
+    test.count_of(format($q$select 1 from public.shared_rack_bottles(%L) where placement_id = %L and moved_at is not null and placed_at is null and placed_by_name is null$q$, rack, p3)) = 1
+    and test.count_of(format($q$select 1 from public.shared_rack_bottles(%L) where (loc_row, loc_col) = (3, 1) and placed_by_name = 'Ann' and placed_at is not null and moved_at is null$q$, rack)) = 1);
+  select placement_id into px9 from public.shared_rack_bottles(rack) where (loc_row, loc_col) = (3, 1);
   perform test.as_user(9);
   perform test.rec('she leaves', public.shared_rack_leave(rack) ->> 'outcome' = 'left');
   perform test.as_user(1);
@@ -594,14 +633,19 @@ begin
   perform test.rec('she accepts a new invitation', public.shared_rack_respond_invitation(inv9, true) ->> 'outcome' = 'accepted');
   perform test.rec('back again, she sees from her LATEST joining: not her first stay, not the time away',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)) = 1
-    and (select event_type = 'member_joined' and subject_id = test.uid(9) and seq > seq9 from public.shared_rack_events(rack, null, 100))
-    and test.count_of(format('select 1 from public.shared_rack_events(%L, %s, 100)', rack, seq9 + 1)) = 0
+    and (select event_type = 'member_joined' and subject_id = test.uid(9) and test.ev_seq(id) > seq9 from public.shared_rack_events(rack, null, 100))
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, %L, 100)', rack, id9)) = 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, %L)', rack, test.uid(9))) = 1);
   perform test.rec('...her count of history is exactly the lines from that moment on',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack))
       = test.sr_count(format($q$select 1 from private.shared_rack_events e join private.shared_rack_members m on m.rack_id = e.rack_id
                                  where e.rack_id = %L and m.user_id = %L and e.occurred_at >= m.joined_at$q$, rack, test.uid(9))));
+  perform test.rec('...and the rack''s past is closed again: the move and the new bottle from her first stay say nothing of how or when',
+    test.count_of(format('select 1 from public.shared_rack_bottles(%L) where placed_at is not null or placed_by_name is not null or moved_at is not null', rack)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_bottles(%L) where placement_id = %L and owner_name = ''Ann''', rack, px9)) = 1);
   perform test.rec('she leaves again (the rack is as it was for what follows)', public.shared_rack_leave(rack) ->> 'outcome' = 'left');
+  perform test.as_user(1);
+  perform test.rec('...and Ann takes the new bottle out again', test.take_out(rack, px9, 3, 1) = 'taken_out');
 
   -- ================================================================================================
   -- 11. What a plain member may not do
@@ -712,8 +756,8 @@ begin
   select revision into m from public.shared_racks(rack);
   perform test.rec('a save against an older version of the rack is refused', test.layout(rack, 6, 12, 1, m - 1) = 'stale'
     and test.count_of(format('select 1 from public.shared_racks(%L) where grid_rows = 5 and revision = %s', rack, m)) = 1);
-  perform test.rec('a save against the current one goes through, and the version moves on', test.layout(rack, 6, 12, 1, m) = 'saved'
-    and test.count_of(format('select 1 from public.shared_racks(%L) where grid_rows = 6 and revision = %s', rack, m + 1)) = 1);
+  perform test.rec('a save against the current one goes through, and the version changes (to a token that counts nothing)', test.layout(rack, 6, 12, 1, m) = 'saved'
+    and test.count_of(format('select 1 from public.shared_racks(%L) where grid_rows = 6 and revision <> %s and revision <> %s', rack, m, m + 1)) = 1);
   perform test.rec('a layout past the limits is an error', test.denied(format('select test.layout(%L, 31, 12)', rack)));
   perform test.su();
   perform test.rec('the tables refuse it themselves, whoever writes: depth, shrinking under a bottle, a spot outside, a second bottle on a spot',

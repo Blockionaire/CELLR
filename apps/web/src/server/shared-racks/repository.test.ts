@@ -17,6 +17,7 @@ type Answer = { data: unknown; error: DbError | null };
 const RACK = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const USER2 = "66666666-6666-4666-8666-666666666666";
+const EVENT = "77777777-7777-4777-8777-777777777777";
 const BOTTLE = "33333333-3333-4333-8333-333333333333";
 const PLACEMENT = "44444444-4444-4444-8444-444444444444";
 const INVITATION = "55555555-5555-4555-8555-555555555555";
@@ -189,7 +190,7 @@ describe("the projection", () => {
 
 describe("the history", () => {
   const row = {
-    seq: 41,
+    id: EVENT,
     event_type: "bottle_moved",
     occurred_at: "2026-11-23T10:00:00+00:00",
     actor_id: USER,
@@ -218,7 +219,7 @@ describe("the history", () => {
 
   it("is read with its people, its wine as it was and its whole spots", () => {
     expect(toEvent(row)).toEqual({
-      seq: 41,
+      id: EVENT,
       type: "bottle_moved",
       occurredAt: "2026-11-23T10:00:00+00:00",
       actor: { userId: USER, name: "Cy" },
@@ -281,13 +282,13 @@ describe("the history", () => {
 
   it("sends only the filters that were given", async () => {
     const { repo, calls } = fakeDb({
-      shared_rack_events: ok([row, { ...row, seq: 40, event_type: "from_the_future" }]),
+      shared_rack_events: ok([row, { ...row, id: PLACEMENT, event_type: "from_the_future" }]),
     });
     expect(await repo.events(RACK, { limit: 50 })).toHaveLength(1);
-    await repo.events(RACK, { limit: 20, before: 41, owner: USER, placement: PLACEMENT });
+    await repo.events(RACK, { limit: 20, before: EVENT, owner: USER, placement: PLACEMENT });
     expect(calls.map((c) => c.args)).toEqual([
       { p_rack: RACK, p_limit: 50 },
-      { p_rack: RACK, p_limit: 20, p_before: 41, p_owner: USER, p_placement: PLACEMENT },
+      { p_rack: RACK, p_limit: 20, p_before: EVENT, p_owner: USER, p_placement: PLACEMENT },
     ]);
   });
 });
