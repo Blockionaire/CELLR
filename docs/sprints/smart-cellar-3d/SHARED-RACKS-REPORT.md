@@ -306,3 +306,41 @@ the newest 5000 with `historyTruncated`; an invitation that a later owner sends 
 joining is made and held for the week of quiet instead of refused (`not_now` is gone); leaving also clears who sent
 the invitations that are no longer open. Tests: SQL §10c, §15, §19 (the reviewer's rejoin case, truncation), the API
 spec (held invitation, export across a rejoin).
+
+## 13. Privacy, retention and anonymisation (owner GO and amendment, 2026-12-06)
+
+Built in migration 0066 itself (applied nowhere); ADR-010 §15 is rewritten for it, the notice is
+`SHARED-RACKS-PRIVACY.md` (short layer and full text, NL/EN, with a table of where the code makes each sentence true),
+and the legal assessment is the new `SHARED-RACKS-PRIVACY-ASSESSMENT.md` (per-category table, balancing test with
+art. 21, DPIA screening, roles, the runbook for requests, residual identifiers; open points marked
+**[CONFIRM: owner]** / **[CONFIRM: lawyer]**).
+
+- **Departure anonymisation.** Leaving or being removed clears the person from every line of that rack in the same
+  transaction; no later line names them (`shared_rack_named`, race-free with `FOR SHARE`); coming back restores
+  nothing. A standing bottle keeps its owner until it comes out. `shared_racks.created_by` is gone (the
+  `rack_created` line says who made it, and forgets them like every line).
+- **Retention** `private.shared_rack_retention()`, daily pg_cron job `shared-racks-retention` (04:29 UTC; skipped with
+  a warning without pg_cron): invitations 30 days after the answer or the expiry, ended memberships 12 months, history
+  anonymised after 36 months in every rack, archived racks SETTLED (`settled_at`: the last bottle out) and deleted 24
+  months later, closed or refused privacy requests 24 months, run counts 90 days. Bounded, idempotent, counts only.
+- **Archived racks** stay readable and let bottles out; place and move answer `archived` and the table refuses an
+  insert. A bottle still in a rack archived for 12 months gives a computed reminder (`archived_long`); no push (a
+  later option).
+- **Privacy requests**: `private.shared_rack_privacy_requests` (no free text), private functions to open, decide and
+  close (idempotent); access and portability (the operator export without limit), rectification (resync of name
+  snapshots), erasure and objection (anonymise up to a cutoff; an upheld objection also stops new lines naming them),
+  restriction (masked in the reads for others). None ends a membership. Each exception of the append-only trigger
+  proves itself from the register, the membership, the account or the line's age.
+- **Operator view**: `public.admin_shared_racks_privacy()` (service role), a section of System › Health (counts only,
+  strict schema); the job is in the health catalogue.
+
+**Results on the foundation branch** (throwaway databases only):
+
+| What                                                            | Result                                                                                                                        |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `bash scripts/db-test.sh`                                       | 2646 passed, 0 failed, 0 errors (shared racks: main + red team 429, privacy 87)                                               |
+| `db-shared-racks-concurrency.sh`                                | passed, with step 3b (leaving) and the new step 3c (an objection granted against the person, an owner and an opening at home) |
+| `db-shared-racks-roundtrip.sh`, `db-smart-cellar-upgrade.sh`    | passed; 82 constraints and indexes identical after dump and restore                                                           |
+| `pnpm db:types:check`                                           | up to date                                                                                                                    |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` | clean (the two known lint warnings in untouched files); domain 2515, web 2747 (13 skipped), scripts 75 + 316 + 91 + 134       |
+| `pnpm architecture:inventory`, `vitest run src/server/system`   | regenerated; passed (register 1.23.5)                                                                                         |
