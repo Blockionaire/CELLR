@@ -304,7 +304,7 @@ const components = [
     status: "gated",
     summary: "One rack, several households, every bottle its own owner",
     responsibility:
-      "A physical rack shared by people of different households (ADR-010): racks, members and invitations per person, the bottles in it as a narrow projection, placing, moving and taking out, and an append-only history. Every call runs as the signed-in person through one database function, which takes the person from the session and checks their active membership itself; the service passes no identity. A plain member takes out only their own bottles; an owner of the rack anyone's (owner decision 2026-12-06). A member reads history only from their own latest joining onwards. When an account is deleted the history keeps its lines but clears that person's references and names together (the one exception of the append-only trigger). Closed unless CELLR_SHARED_RACKS is 1: on `next dev` and Vercel previews for everyone; on production only the closed pilot, for the people in CELLR_SHARED_RACKS_PILOT_USER_IDS on the authorized production release, decided per request from the signed-in user (lib/shared-racks-gate.ts). With the list unset (as merged) every route answers 404 on production.",
+      "A physical rack shared by people of different households (ADR-010): racks, members and invitations per person, the bottles in it as a narrow projection, placing, moving and taking out, and an append-only history. Every call runs as the signed-in person through one database function, which takes the person from the session and checks their active membership itself; the service passes no identity. A plain member takes out only their own bottles; an owner of the rack anyone's (owner decision 2026-12-06). A member reads history only from their own latest joining onwards, also who placed or moved a bottle and when, when others joined and when the rack was made; lines are named by random ids and the rack's version is a random token, so no number counts anything. When an account is deleted the history keeps its lines but clears that person's references and names together (the one exception of the append-only trigger). Closed unless CELLR_SHARED_RACKS is 1: on `next dev` and Vercel previews for everyone; on production only the closed pilot, for the people in CELLR_SHARED_RACKS_PILOT_USER_IDS on the authorized production release, decided per request from the signed-in user (lib/shared-racks-gate.ts). With the list unset (as merged) every route answers 404 on production.",
     inputs: ["Verified user", "Storage config", "A bottle of the person's own household"],
     outputs: [
       "Rack, member and invitation views",
@@ -3477,7 +3477,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.1",
+  version: "1.23.2",
   reviewedOn: "2026-12-06",
   repository: "Blockionaire/CELLR",
   components,

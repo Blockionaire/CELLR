@@ -706,8 +706,8 @@ describe("reading", () => {
     countryCode: null,
     formatMl: 750,
   });
-  const event = (seq: number): SharedRackEventView => ({
-    seq,
+  const event = (n: number): SharedRackEventView => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
     type: "bottle_placed",
     occurredAt: "2026-11-23T10:00:00Z",
     actor: { userId: USER, name: "Bob" },
@@ -739,7 +739,7 @@ describe("reading", () => {
     expect(
       (await createSharedRacksService({ repo: full.repo, access: OPEN }).events(RACK, { limit: 3 }))
         .nextBefore,
-    ).toBe(7);
+    ).toBe(event(7).id);
     const short = fakeRepo({ events: [event(9), event(8)] });
     expect(
       (

@@ -327,17 +327,19 @@ describe("what the API takes", () => {
     ).toEqual({ limit: 50 });
     expect(
       SharedRackEventsQuerySchema.parse({
-        before: "120",
+        before: OTHER,
         limit: "20",
         owner: ID,
         actor: "",
         placement: OTHER,
         bottle: null,
       }),
-    ).toEqual({ before: 120, limit: 20, owner: ID, placement: OTHER });
+    ).toEqual({ before: OTHER, limit: 20, owner: ID, placement: OTHER });
     expect(SharedRackEventsQuerySchema.safeParse({ limit: "101" }).success).toBe(false);
     expect(SharedRackEventsQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
     expect(SharedRackEventsQuerySchema.safeParse({ before: "abc" }).success).toBe(false);
+    // the cursor is a line's id, never a number (a number would count lines: review N-1)
+    expect(SharedRackEventsQuerySchema.safeParse({ before: "120" }).success).toBe(false);
     expect(SharedRackEventsQuerySchema.safeParse({ owner: "not-an-id" }).success).toBe(false);
   });
 });
@@ -364,57 +366,59 @@ describe("the vocabulary of the history", () => {
 });
 
 describe("replaying a history", () => {
+  // as the API gives it: newest first (lines are named by an id; no number orders or counts them outside)
   const spot = (row: number, col: number) => ({ row, col, index: 1 });
-  const placed = (seq: number, placementId: string, to: ReturnType<typeof spot>) =>
-    ({ seq, type: "bottle_placed", placementId, from: null, to }) as const;
-  const moved = (
-    seq: number,
-    placementId: string,
-    from: ReturnType<typeof spot>,
-    to: ReturnType<typeof spot>,
-  ) => ({ seq, type: "bottle_moved", placementId, from, to }) as const;
-  const ended = (seq: number, placementId: string, from: ReturnType<typeof spot>) =>
-    ({ seq, type: "bottle_taken_out", placementId, from, to: null }) as const;
+  const placed = (placementId: string, to: ReturnType<typeof spot>) =>
+    ({ type: "bottle_placed", placementId, from: null, to }) as const;
+  const moved = (placementId: string, from: ReturnType<typeof spot>, to: ReturnType<typeof spot>) =>
+    ({ type: "bottle_moved", placementId, from, to }) as const;
+  const ended = (placementId: string, from: ReturnType<typeof spot>) =>
+    ({ type: "bottle_taken_out", placementId, from, to: null }) as const;
+  const newestFirst = <T>(oldestFirst: T[]) => [...oldestFirst].reverse();
 
-  it("gives the occupancy the history describes, in whatever order the lines arrive", () => {
-    const history = [
-      ended(5, "b", spot(2, 2)),
-      placed(1, "a", spot(1, 1)),
-      { seq: 3, type: "member_joined", placementId: null, from: null, to: null } as const,
-      moved(4, "a", spot(1, 1), spot(3, 3)),
-      placed(2, "b", spot(2, 2)),
-      placed(6, "c", spot(1, 1)),
-    ];
+  it("gives the occupancy the history describes, read newest first as the API answers", () => {
+    const history = newestFirst([
+      placed("a", spot(1, 1)),
+      placed("b", spot(2, 2)),
+      { type: "member_joined", placementId: null, from: null, to: null } as const,
+      moved("a", spot(1, 1), spot(3, 3)),
+      ended("b", spot(2, 2)),
+      placed("c", spot(1, 1)),
+    ]);
     expect([...(replaySharedRackEvents(history) ?? [])]).toEqual([
       ["a", spot(3, 3)],
       ["c", spot(1, 1)],
     ]);
+    // the same lines in the wrong order do not replay
+    expect(replaySharedRackEvents([...history].reverse())).toBeNull();
   });
 
   it("notices a lost line, a doubled line and a bottle on a taken spot", () => {
-    expect(replaySharedRackEvents([moved(2, "a", spot(1, 1), spot(2, 2))])).toBeNull();
+    expect(replaySharedRackEvents([moved("a", spot(1, 1), spot(2, 2))])).toBeNull();
     expect(
-      replaySharedRackEvents([
-        placed(1, "a", spot(1, 1)),
-        ended(2, "a", spot(1, 1)),
-        ended(3, "a", spot(1, 1)),
-      ]),
+      replaySharedRackEvents(
+        newestFirst([placed("a", spot(1, 1)), ended("a", spot(1, 1)), ended("a", spot(1, 1))]),
+      ),
     ).toBeNull();
     expect(
-      replaySharedRackEvents([placed(1, "a", spot(1, 1)), placed(2, "a", spot(2, 2))]),
+      replaySharedRackEvents(newestFirst([placed("a", spot(1, 1)), placed("a", spot(2, 2))])),
     ).toBeNull();
     expect(
-      replaySharedRackEvents([placed(1, "a", spot(1, 1)), placed(2, "b", spot(1, 1))]),
+      replaySharedRackEvents(newestFirst([placed("a", spot(1, 1)), placed("b", spot(1, 1))])),
     ).toBeNull();
     expect(
-      replaySharedRackEvents([
-        placed(1, "a", spot(1, 1)),
-        placed(2, "b", spot(2, 2)),
-        moved(3, "a", spot(1, 1), spot(2, 2)),
-      ]),
+      replaySharedRackEvents(
+        newestFirst([
+          placed("a", spot(1, 1)),
+          placed("b", spot(2, 2)),
+          moved("a", spot(1, 1), spot(2, 2)),
+        ]),
+      ),
     ).toBeNull();
     expect(
-      replaySharedRackEvents([placed(1, "a", spot(1, 1)), moved(2, "a", spot(4, 4), spot(2, 2))]),
+      replaySharedRackEvents(
+        newestFirst([placed("a", spot(1, 1)), moved("a", spot(4, 4), spot(2, 2))]),
+      ),
     ).toBeNull();
   });
 });

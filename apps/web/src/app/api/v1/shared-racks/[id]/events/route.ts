@@ -5,9 +5,9 @@ import { servicesFor } from "@/server/services";
 type Params = { id: string };
 
 /**
- * GET ?before=<seq>&limit=<1..100>&owner=<userId>&actor=<userId>&placement=<placementId>&bottle=<bottleId>
+ * GET ?before=<eventId>&limit=<1..100>&owner=<userId>&actor=<userId>&placement=<placementId>&bottle=<bottleId>
  * → { events, nextBefore }: the rack's history, newest first, a page at a time (`nextBefore` is the next page's
- * `before`, or null). Each event names who did it, whose bottle it was and the wine as it read then, with the spot it
+ * `before`: the id of the page's last line, or null). Lines are named by ids; no number counts them. Each event names who did it, whose bottle it was and the wine as it read then, with the spot it
  * came from and went to. `placement` follows one bottle through the rack, also across being taken out and put back.
  * Only what happened from the caller's own (latest) joining onwards, for owners too (owner decision 2026-12-06).
  * The history is append-only: no line is ever removed; when an account is deleted, its references and names in it are

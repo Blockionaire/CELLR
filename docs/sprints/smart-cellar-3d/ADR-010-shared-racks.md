@@ -103,8 +103,9 @@ it is.
 ## 5. The projection: what is shared and what is not
 
 `shared_rack_bottles(rack)` returns, per placement: the placement id, the whole spot, the owner (user id, display
-name, whether still a member), whether it is the caller's, who placed it and when, and of the wine: producer, name,
-vintage year, type (colour), region, country code and bottle format.
+name, whether still a member), whether it is the caller's, and of the wine: producer, name, vintage year, type
+(colour), region, country code and bottle format. Who placed it, when, and when it was last moved are history: they are
+given only when that happened at or after the caller's own latest joining, and are null otherwise (§6).
 
 Members see each other's display name and account name (`@name`), nothing else of a profile.
 
@@ -124,7 +125,8 @@ across households would need a new decision (§10).
 
 ## 6. History
 
-`private.shared_rack_events`: `seq` (identity; the order and the paging cursor), rack, type, `occurred_at`
+`private.shared_rack_events`: `seq` (identity; the order, inside the database only), `id` (a random uuid: a line's
+public name and the paging cursor), rack, type, `occurred_at`
 (`clock_timestamp()`), actor, bottle owner, subject (for membership events), placement id, bottle id, from and to
 spot, and **snapshots**: the actor's, owner's and subject's display names (each only next to the reference to an
 existing account: a check constraint per pair), the wine as it read then, and a small `detail` object (a reason, a
@@ -138,8 +140,25 @@ bottle), to the paging cursor and to the lookup of a placement; `shared_rack_mov
 `gone` only for a placement the caller's own window knows of (otherwise `not_found`, as for any id), so no answer or
 count says anything about the time before. Owners are not excepted: nothing an owner does needs the earlier lines
 (managing people and the layout reads the rack as it is now), and an exception would make the rule depend on a role
-that can be handed over. The rack as it stands (the projection, the members) is shown in full: the bottles that are
-there are physical facts, whoever put them there and when.
+that can be handed over.
+
+The same window holds for everything else a member reads (review S-1 and N-1, 2026-12-06):
+
+- **What a new member sees of the rack as it stands, in full:** the rack (name, layout, look, whether archived), which
+  bottles stand where, whose each is (the owner's account and current name, and whether they are still a member),
+  each label (producer, wine, vintage, colour, region, country, format), who is a member now and in which role, the
+  counts of members and bottles, and, for an owner, the open invitations.
+- **What is history, and so shown only when it happened at or after their joining** (null otherwise): who placed a
+  bottle and when, when it was last moved (`shared_rack_bottles`); when another member joined
+  (`shared_rack_members`; those who joined before are listed after the owners in no order that says when); when the
+  rack was made and last changed (`shared_racks`); invitations that were answered or cancelled (`shared_rack_invitations`,
+  for owners; open ones are the present and always shown).
+- **No number counts anything.** A line of history is named by a random `id`, never by `seq` (one sequence for all
+  racks: it would count lines of other racks and lines from before someone joined); the cursor is that id, and a
+  cursor outside the caller's window gives nothing. The rack's `revision` (the If-Match of a layout save) is a new
+  random value on every change, not a counter.
+- What stays outside the window on purpose: `my_shared_rack_bottles` gives the time a bottle of MY OWN household was
+  put in a rack (that household's own fact), and `occurred_at` of lines inside the window.
 
 Types: `rack_created`, `rack_renamed`, `rack_layout_changed`, `rack_archived`, `rack_restored`, `member_joined`,
 `member_left`, `member_removed`, `member_role_changed`, `bottle_placed`, `bottle_moved`, `bottle_taken_out` (a member,
@@ -194,6 +213,10 @@ Pending invitations issued by someone who stops being an owner are cancelled. Ar
   nobody is made owner behind their back, and a rack nobody is left in does not stay looking as if it were in use.
   Bottles of households that are deleted with the account end their placements through the bottle trigger; a bottle
   whose household lives on (shared with someone else) stays where it stands, with no owner and no name in the rack.
+  Only an owner of the rack can record taking such a bottle out (it is nobody's in the rack any more). **If the
+  deleted account was the last owner** (the rack is then archived), no member can record its taking-out at all: only
+  the bottle's own household can end it, by withdrawing it or by using the bottle in their own cellar. Accepted as low
+  impact: the rack is archived, and the bottle's household keeps full control of it (review N-3, 2026-12-06).
   Every line of history stays; the references to that person and their names are cleared together (§6, §15).
   Deleting an account is never blocked by a shared rack.
 
@@ -382,8 +405,11 @@ advises CELLR on privacy; it is **not legal advice**, and it claims nothing beyo
 - The write budgets count requests per person in `private.rate_events` (existing table; it goes with the account and
   old rows are pruned).
 
-Only the rack's active members read any of it, each only the history from their own latest joining (§6), through
-the functions of §4; nothing is exposed to the API roles directly.
+Only the rack's active members read any of it, through the functions of §4; nothing is exposed to the API roles
+directly. Each member reads the history (the lines, and who placed or moved a bottle and when, when others joined,
+when the rack was made or changed, invitations already answered) only from their own latest joining. Of the present
+state they see, in full: which bottles stand where, whose each bottle is (the owner's current name), the labels, the
+current members and their roles (§6).
 
 **Purpose and legal basis.** The purpose is the function the members use: several people of different households
 sharing one physical rack and knowing what is in it, whose each bottle is, and what happened to it. The likely

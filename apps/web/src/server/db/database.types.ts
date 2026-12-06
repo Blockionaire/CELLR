@@ -4077,7 +4077,7 @@ export type Database = {
       shared_rack_events: {
         Args: {
           p_actor?: string;
-          p_before?: number;
+          p_before?: string;
           p_bottle?: string;
           p_limit?: number;
           p_owner?: string;
@@ -4093,11 +4093,11 @@ export type Database = {
           from_col: number;
           from_index: number;
           from_row: number;
+          id: string;
           occurred_at: string;
           owner_id: string;
           owner_name: string;
           placement_id: string;
-          seq: number;
           subject_id: string;
           subject_name: string;
           to_col: number;

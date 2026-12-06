@@ -32,7 +32,7 @@
 -- Rollback (only for a database on which no shared rack was ever used; it drops the history with everything else):
 --   drop trigger bottles_shared_rack_update on public.bottles; drop trigger bottles_shared_rack_delete on public.bottles;
 --   drop function public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
---     public.shared_rack_events(uuid, bigint, integer, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
+--     public.shared_rack_events(uuid, uuid, integer, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
 --     public.my_shared_rack_invitations(), public.my_shared_rack_bottles(),
 --     public.shared_rack_create(text, public.location_kind, text, text, smallint, smallint, smallint, jsonb),
 --     public.shared_rack_rename(uuid, text),
@@ -65,8 +65,9 @@ create table private.shared_racks (
   grid_cols      smallint not null check (grid_cols between 1 and 30),
   cell_capacity  smallint not null default 1 check (cell_capacity between 1 and 16),
   appearance     jsonb,
-  -- goes up by one with every change of the row: what a layout save is compared against, inside its transaction
-  revision       bigint not null default 1,
+  -- a new random value with every change of the row: what a layout save is compared against, inside its transaction.
+  -- Random, not a counter, so that it says nothing about how often the rack changed before someone joined (ADR-010 §6)
+  revision       bigint not null default (1 + floor(random() * 999999999999998))::bigint,
   created_by     uuid references auth.users on delete set null,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
@@ -139,7 +140,8 @@ create table private.shared_rack_placements (
   owner_name    text check (char_length(owner_name) <= 60),
   wine          jsonb not null check (jsonb_typeof(wine) = 'object' and pg_column_size(wine) < 2048),
   placed_by     uuid references auth.users on delete set null,
-  placed_at     timestamptz not null default now(),
+  -- the moment itself (as every line of history and every joining), so it compares exactly with a member's joining
+  placed_at     timestamptz not null default clock_timestamp(),
   moved_at      timestamptz,
   constraint shared_rack_placements_bottle unique (bottle_id),
   constraint shared_rack_placements_spot unique (rack_id, loc_row, loc_col, loc_index),
@@ -150,7 +152,7 @@ create index shared_rack_placements_owner_idx on private.shared_rack_placements 
 comment on table private.shared_rack_placements is
   'Where a bottle stands in a shared rack: unique per whole spot (rack, row, col, index) and per bottle. The bottle itself stays a public.bottles row of its owner''s household.';
 
--- What happened, for good. `seq` is the order and the paging cursor. The names and the wine are SNAPSHOTS: the
+-- What happened, for good. `seq` is the order (internal); `id` is the line's public name and the paging cursor. The names and the wine are SNAPSHOTS: the
 -- history reads the same after a bottle is deleted or a member has left. When an ACCOUNT is deleted, the line stays
 -- (what happened to which bottle, when) but no longer says who: the reference and the name snapshot of that person
 -- are cleared together (owner decision 2026-12-06, ADR-010 §15).
@@ -158,7 +160,10 @@ comment on table private.shared_rack_placements is
 -- with the name next to each reference, is the one change the append-only trigger lets through (section 2).
 -- placement_id and bottle_id are plain ids on purpose: what they point at is deleted in the ordinary course.
 create table private.shared_rack_events (
+  -- the order, inside the database only: one sequence for all racks, so it is never shown (it would count lines of
+  -- other racks and lines from before someone joined). A line is named outside by `id`, which says nothing.
   seq          bigint generated always as identity primary key,
+  id           uuid not null default gen_random_uuid(),
   rack_id      uuid not null references private.shared_racks,
   event_type   text not null check (event_type in (
                  'rack_created', 'rack_renamed', 'rack_layout_changed', 'rack_archived', 'rack_restored',
@@ -187,7 +192,8 @@ create table private.shared_rack_events (
   -- name together with the reference. So no line of history can ever name someone whose account is gone.
   constraint shared_rack_events_actor_named check (actor_id is not null or actor_name is null),
   constraint shared_rack_events_owner_named check (owner_id is not null or owner_name is null),
-  constraint shared_rack_events_subject_named check (subject_id is not null or subject_name is null)
+  constraint shared_rack_events_subject_named check (subject_id is not null or subject_name is null),
+  constraint shared_rack_events_id unique (id)
 );
 create index shared_rack_events_rack_idx on private.shared_rack_events (rack_id, seq desc);
 create index shared_rack_events_bottle_idx on private.shared_rack_events (rack_id, bottle_id, seq desc)
@@ -209,12 +215,16 @@ revoke all on private.shared_racks, private.shared_rack_members, private.shared_
 
 -- ---- 2. Rules the tables keep themselves, whoever writes ---------------------------------------------------------
 
--- A rack row counts its own changes.
+-- A rack row gets a new version with every change: a random one, never the one it had (an opaque token, not a count).
 create function private.shared_rack_touch() returns trigger
   language plpgsql set search_path = '' as $$
 begin
-  new.updated_at := now();
-  new.revision := old.revision + 1;
+  -- the moment itself, not the transaction's start: compared with a member's joining (ADR-010 §6)
+  new.updated_at := clock_timestamp();
+  loop
+    new.revision := (1 + floor(random() * 999999999999998))::bigint;
+    exit when new.revision <> old.revision;
+  end loop;
   return new;
 end $$;
 create trigger shared_racks_touch before update on private.shared_racks
@@ -536,8 +546,12 @@ create function public.shared_racks(p_rack uuid default null, p_include_archived
                  revision bigint, archived_at timestamptz, created_at timestamptz, updated_at timestamptz,
                  my_role text, member_count int, bottle_count int, my_bottle_count int)
   language sql stable security definer set search_path = '' as $$
+  -- when the rack was made and last changed only when that was at or after my own joining: before it is history
+  -- (ADR-010 §6); the version is an opaque token, not a count
   select r.id, r.name, r.kind::text, r.template, r.slot_semantics, r.grid_rows, r.grid_cols, r.cell_capacity,
-         r.appearance, r.revision, r.archived_at, r.created_at, r.updated_at, m.role,
+         r.appearance, r.revision, r.archived_at,
+         case when r.created_at >= m.joined_at then r.created_at end,
+         case when r.updated_at >= m.joined_at then r.updated_at end, m.role,
          (select count(*)::int from private.shared_rack_members x where x.rack_id = r.id and x.status = 'active'),
          (select count(*)::int from private.shared_rack_placements p where p.rack_id = r.id),
          (select count(*)::int from private.shared_rack_placements p
@@ -550,21 +564,25 @@ create function public.shared_racks(p_rack uuid default null, p_include_archived
    order by r.created_at, r.id
 $$;
 
--- The people of a rack: only those who are in it now.
+-- The people of a rack: only those who are in it now. When someone joined is said only when it was at or after my
+-- own (latest) joining: before that it is history (ADR-010 §6). Owners first, then by joining (those before me
+-- together, in no order that says anything), then by name.
 create function public.shared_rack_members(p_rack uuid)
   returns table (user_id uuid, display_name text, handle text, role text, joined_at timestamptz,
                  bottle_count int, is_me boolean)
   language sql stable security definer set search_path = '' as $$
-  select m.user_id, pr.display_name, pr.handle, m.role, m.joined_at,
+  select m.user_id, pr.display_name, pr.handle, m.role,
+         case when m.joined_at >= me.joined_at then m.joined_at end,
          (select count(*)::int from private.shared_rack_placements p
            where p.rack_id = m.rack_id and p.owner_user_id = m.user_id),
          m.user_id = auth.uid()
-    from private.shared_rack_members m
+    from private.shared_rack_members me
+    join private.shared_rack_members m on m.rack_id = me.rack_id and m.status = 'active'
     join public.profiles pr on pr.id = m.user_id
-   where m.rack_id = p_rack and m.status = 'active'
-     and exists (select 1 from private.shared_rack_members me
-                  where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active')
-   order by (m.role = 'owner') desc, m.joined_at, m.user_id
+   where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active'
+   order by (m.role = 'owner') desc,
+            case when m.joined_at >= me.joined_at then m.joined_at end nulls first,
+            lower(coalesce(pr.display_name, pr.handle, '')), m.user_id
 $$;
 
 -- THE PROJECTION: what someone standing at the rack sees of each bottle, and nothing more.
@@ -572,6 +590,9 @@ $$;
 -- price, where or when it was bought, a note, a rating, a photo, the household, a private place, or the ids of the
 -- wine and vintage. Only bottles WITH A PLACEMENT IN THIS RACK are joined at all.
 -- bottle_id is given only to the bottle's own household; everyone else has the placement id to point at it.
+-- WHO PUT IT THERE AND WHEN, AND WHEN IT WAS LAST MOVED, are history: given only when that happened at or after the
+-- caller's own (latest) joining (owner decision 2026-12-06, ADR-010 §6). A bottle that was there before simply stands
+-- there: where, whose (the owner is the present state) and its label, nothing about how it came to be there.
 create function public.shared_rack_bottles(p_rack uuid, p_owner uuid default null)
   returns table (placement_id uuid, bottle_id uuid, loc_row smallint, loc_col smallint, loc_index smallint,
                  owner_user_id uuid, owner_name text, owner_is_member boolean, is_mine boolean,
@@ -587,21 +608,24 @@ create function public.shared_rack_bottles(p_rack uuid, p_owner uuid default nul
          exists (select 1 from private.shared_rack_members m
                   where m.rack_id = p.rack_id and m.user_id = p.owner_user_id and m.status = 'active'),
          p.owner_user_id is not distinct from auth.uid(),
-         private.shared_rack_person_name(p.placed_by), p.placed_at, p.moved_at,
+         case when p.placed_at >= me.joined_at then private.shared_rack_person_name(p.placed_by) end,
+         case when p.placed_at >= me.joined_at then p.placed_at end,
+         case when p.moved_at >= me.joined_at then p.moved_at end,
          prod.name, w.name, v.year, w.wine_type::text, w.region, w.country_code, b.format_ml
-    from private.shared_rack_placements p
+    from private.shared_rack_members me
+    join private.shared_rack_placements p on p.rack_id = me.rack_id
     join public.bottles b on b.id = p.bottle_id
     join public.wine_vintages v on v.id = b.vintage_id
     join public.wines w on w.id = v.wine_id
     join public.producers prod on prod.id = w.producer_id
-   where p.rack_id = p_rack
+   where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active'
      and (p_owner is null or p.owner_user_id = p_owner)
-     and exists (select 1 from private.shared_rack_members me
-                  where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active')
    order by p.loc_row, p.loc_col, p.loc_index
 $$;
 
--- The history of a rack, newest first, a page at a time (`p_before`: the seq of the last row of the page before).
+-- The history of a rack, newest first, a page at a time (`p_before`: the id of the last line of the page before; a
+-- line that is not in the caller's window gives nothing). No number is shown that counts anything: lines are named by
+-- an `id` that says nothing, never by the internal `seq` (one sequence for all racks).
 -- FROM THE CALLER'S OWN JOINING ONWARDS (owner decision 2026-12-06, ADR-010 §6): only lines that happened at or after
 -- the caller's CURRENT membership began are returned, to every member, owners included; someone who left and came
 -- back sees from their latest joining. Every filter, the cursor and the placement lookup work inside that window, so
@@ -609,22 +633,24 @@ $$;
 -- `p_placement` follows one bottle through the rack, also across being taken out and put back.
 -- bottle_id is given only on the caller's own bottles.
 create function public.shared_rack_events(
-  p_rack uuid, p_before bigint default null, p_limit int default 50,
+  p_rack uuid, p_before uuid default null, p_limit int default 50,
   p_owner uuid default null, p_actor uuid default null, p_placement uuid default null, p_bottle uuid default null
-) returns table (seq bigint, event_type text, occurred_at timestamptz,
+) returns table (id uuid, event_type text, occurred_at timestamptz,
                  actor_id uuid, actor_name text, owner_id uuid, owner_name text, subject_id uuid, subject_name text,
                  placement_id uuid, bottle_id uuid, wine jsonb,
                  from_row smallint, from_col smallint, from_index smallint,
                  to_row smallint, to_col smallint, to_index smallint, detail jsonb)
   language sql stable security definer set search_path = '' as $$
-  select e.seq, e.event_type, e.occurred_at, e.actor_id, e.actor_name, e.owner_id, e.owner_name,
+  select e.id, e.event_type, e.occurred_at, e.actor_id, e.actor_name, e.owner_id, e.owner_name,
          e.subject_id, e.subject_name, e.placement_id,
          case when e.owner_id = auth.uid() then e.bottle_id end,
          e.wine, e.from_row, e.from_col, e.from_index, e.to_row, e.to_col, e.to_index, e.detail
     from private.shared_rack_members me
     join private.shared_rack_events e on e.rack_id = me.rack_id and e.occurred_at >= me.joined_at
    where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active'
-     and (p_before is null or e.seq < p_before)
+     and (p_before is null
+          or e.seq < (select x.seq from private.shared_rack_events x
+                       where x.id = p_before and x.rack_id = p_rack and x.occurred_at >= me.joined_at))
      and (p_owner is null or e.owner_id = p_owner)
      and (p_actor is null or e.actor_id = p_actor)
      -- by bottle id only for a bottle of the caller's own (anyone else's bottle is followed by a placement id):
@@ -644,7 +670,8 @@ create function public.shared_rack_events(
    limit least(greatest(coalesce(p_limit, 50), 1), 100)
 $$;
 
--- The invitations of a rack, for its owners only. `status` says 'expired' for a pending one past its date.
+-- The invitations of a rack, for its owners only: the open ones, and those answered or cancelled that were sent at or
+-- after the caller's own joining (ADR-010 §6). `status` says 'expired' for a pending one past its date.
 create function public.shared_rack_invitations(p_rack uuid)
   returns table (id uuid, invited_user_id uuid, invited_name text, invited_handle text, invited_by_name text,
                  status text, created_at timestamptz, expires_at timestamptz, responded_at timestamptz)
@@ -657,7 +684,9 @@ create function public.shared_rack_invitations(p_rack uuid)
    where i.rack_id = p_rack
      and exists (select 1 from private.shared_rack_members me
                   where me.rack_id = p_rack and me.user_id = auth.uid()
-                    and me.status = 'active' and me.role = 'owner')
+                    and me.status = 'active' and me.role = 'owner'
+                    -- an open one is the present; an answered one only when it was sent at or after my joining
+                    and (i.status = 'pending' or i.created_at >= me.joined_at))
    order by i.created_at desc, i.id
    limit 200
 $$;
@@ -1127,7 +1156,7 @@ begin
     return jsonb_build_object('outcome', 'taken');
   end if;
   update private.shared_rack_placements
-     set loc_row = p_to_row, loc_col = p_to_col, loc_index = p_to_index, moved_at = now()
+     set loc_row = p_to_row, loc_col = p_to_col, loc_index = p_to_index, moved_at = clock_timestamp()
    where id = p.id;
   perform private.shared_rack_log(p_rack, 'bottle_moved', uid,
     p_owner => p.owner_user_id, p_owner_name => p.owner_name,
@@ -1209,7 +1238,7 @@ end $$;
 -- here would refuse it anyway).
 revoke all on function
   public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
-  public.shared_rack_events(uuid, bigint, int, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
+  public.shared_rack_events(uuid, uuid, int, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
   public.my_shared_rack_invitations(), public.my_shared_rack_bottles(),
   public.shared_rack_create(text, public.location_kind, text, text, smallint, smallint, smallint, jsonb),
   public.shared_rack_rename(uuid, text),
@@ -1223,7 +1252,7 @@ revoke all on function
   from public, anon, authenticated, service_role;
 grant execute on function
   public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
-  public.shared_rack_events(uuid, bigint, int, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
+  public.shared_rack_events(uuid, uuid, int, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
   public.my_shared_rack_invitations(), public.my_shared_rack_bottles(),
   public.shared_rack_create(text, public.location_kind, text, text, smallint, smallint, smallint, jsonb),
   public.shared_rack_rename(uuid, text),
