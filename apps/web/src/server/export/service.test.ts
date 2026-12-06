@@ -417,4 +417,45 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
     await expect(service.everythingV2()).rejects.toMatchObject({ code: "VALIDATION" });
     expect(read).toBe(false);
   });
+
+  it("shared racks (ADR-010 §15): the person's own data where Shared Racks is open for them; absent elsewhere; never in version 1", async () => {
+    const mine = {
+      memberships: [
+        {
+          rackId: "r1",
+          rack: "Office rack",
+          role: "member" as const,
+          status: "active" as const,
+          joinedAt: "2026-12-01T10:00:00Z",
+          endedAt: null,
+        },
+      ],
+      bottles: [],
+      history: [],
+    };
+    let asked = 0;
+    const open = createExportService(
+      deps({
+        repo: repoWith([bottle({ index: 1 })]),
+        smartPlaces: async () => [smartPlace()],
+        sharedRacks: async () => {
+          asked += 1;
+          return mine;
+        },
+      }),
+    );
+    expect((await open.everythingV2()).sharedRacks).toEqual(mine);
+    const v1 = await open.everything();
+    expect(v1).not.toHaveProperty("sharedRacks");
+    expect(asked).toBe(1);
+    // where it is closed for this person the file reads exactly as before: no key at all
+    const closed = await createExportService(
+      deps({
+        repo: repoWith([bottle({ index: 1 })]),
+        smartPlaces: async () => [smartPlace()],
+        sharedRacks: null,
+      }),
+    ).everythingV2();
+    expect(closed).not.toHaveProperty("sharedRacks");
+  });
 });

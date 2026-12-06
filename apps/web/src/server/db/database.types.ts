@@ -3912,6 +3912,7 @@ export type Database = {
           rack_name: string;
         }[];
       };
+      my_shared_rack_export: { Args: Record<PropertyKey, never>; Returns: Json };
       my_shared_rack_invitations: {
         Args: Record<PropertyKey, never>;
         Returns: {

@@ -217,6 +217,15 @@ Pending invitations issued by someone who stops being an owner are cancelled. Ar
   deleted account was the last owner** (the rack is then archived), no member can record its taking-out at all: only
   the bottle's own household can end it, by withdrawing it or by using the bottle in their own cellar. Accepted as low
   impact: the rack is archived, and the bottle's household keeps full control of it (review N-3, 2026-12-06).
+- **An archived rack whose last owner is gone stays archived and read-only.** Nobody can restore it: restoring is an
+  owner's, and no one is made owner behind anyone's back (owner decision 2; no claim or promotion is built). Each
+  household takes its own bottles home: the remaining members take out their own (allowed in an archived rack) and
+  may leave; every other bottle is withdrawn by its own household, which is always possible without being in the rack.
+  **No placement can be stuck:** a bottle always belongs to a household, a household without people is deleted (and
+  its bottles with it, each ending its placement with a line of history), and every person of a bottle's household
+  can withdraw it (`shared_rack_withdraw_bottle` needs no rack membership and works in an archived rack). Proved in
+  `99_shared_racks.test.sql` §16 and §16b (with an invariant over every placement) and the API spec ("no bottle is
+  ever stuck").
   Every line of history stays; the references to that person and their names are cleared together (§6, §15).
   Deleting an account is never blocked by a shared rack.
 
@@ -288,8 +297,8 @@ service role and the database owner (operators), who are trusted as everywhere i
 - No swap of two bottles in one step (two moves through a free spot do it).
 - No label photos across households (owner decision 2026-12-06: not in V1), no shared art by wine id.
 - No push notifications for invitations or activity.
-- The export does not yet say that a bottle stands in a shared rack (it is exported as a bottle without a place),
-  and rack history is not part of a personal export.
+- Export version 1 does not say that a bottle stands in a shared rack (it is exported as a bottle without a place).
+  Version 2 does, where Shared Racks is open for the person, in its own `sharedRacks` section (§15).
 
 ## 11. Alternatives rejected
 
@@ -389,7 +398,8 @@ advises CELLR on privacy; it is **not legal advice**, and it claims nothing beyo
 **What personal data a shared rack holds.**
 
 - Membership (`private.shared_rack_members`): the person's account id, role, status, when the current membership
-  began and ended, who ended it and who invited them (account ids). No name is copied here.
+  began and ended, who ended it, and while they are a member who invited them (account ids; cleared when they leave
+  or are removed). No name is copied here.
 - Invitations (`private.shared_rack_invitations`): the invited person's and the inviter's account ids, status and
   dates. A declined invitation is kept (it is what makes the 7-day quiet work).
 - Placements (`private.shared_rack_placements`): whose bottle it is in the rack (account id and a snapshot of their
@@ -411,6 +421,28 @@ when the rack was made or changed, invitations already answered) only from their
 state they see, in full: which bottles stand where, whose each bottle is (the owner's current name), the labels, the
 current members and their roles (§6).
 
+**Every read, and what a member who joined late sees** (final hardening A, 2026-12-06). "The window" is from the
+caller's current membership's `joined_at` (clock time, taken behind the rack's lock when they accept). Each row is
+tested in `supabase/tests/99_shared_racks.test.sql` (§10b, §10c) and `e2e/shared-racks-api.spec.ts` ("history from
+one's joining onwards").
+
+| Read (function · route)                                                                      | What a new member sees                                                                                              | Why it reveals nothing from before the window                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shared_racks` · `GET /shared-racks`, `/:id`                                                 | name, layout, look, archived or not, its role, counts of members and bottles now; `createdAt` only if in the window | counts are of the present; `created_at`/`updated_at` null when before; `revision` is a random token, not a count                                                                                   |
+| `shared_rack_members` · `GET /:id/members`                                                   | every current member, role, bottles each has there now; `joinedAt` only for those who joined in the window          | `joined_at` null when before; those before are listed after the owners in name order, so the order says nothing about when                                                                         |
+| `shared_rack_bottles` · `GET /:id/bottles` (also `?owner=`)                                  | every bottle standing there, spot, owner (now), label                                                               | who placed it, `placed_at`, `moved_at` null when before; the owner filter selects current bottles only                                                                                             |
+| `shared_rack_events` · `GET /:id/events` (`owner`, `actor`, `placement`, `bottle`, `before`) | the lines in the window, newest first                                                                               | every filter, the placement lookup and the cursor run inside the window; a line is named by a random id (no `seq`); a cursor outside the window gives nothing; a full last page says nothing older |
+| `shared_rack_invitations` · `GET /:id/invitations` (owners)                                  | the open invitations; answered or cancelled ones only if sent in the window                                         | answered invitations from before are left out                                                                                                                                                      |
+| `my_shared_rack_bottles` · `GET /shared-racks/bottles`                                       | my households' bottles in a rack, rack and spot while I am a member                                                 | `placed_at` null when before my joining (someone of my household may have put it there earlier); ordered by rack and spot, never by time                                                           |
+| `my_shared_rack_invitations` · `GET /shared-racks/invitations`                               | invitations to me: rack name, who asked                                                                             | not a member yet: nothing of the rack is shown                                                                                                                                                     |
+| `my_shared_rack_export` · `GET /export?version=2`                                            | my own memberships, bottles, and lines about me in my own time                                                      | lines only inside each of my memberships' windows; no other person's id or name                                                                                                                    |
+| move / take-out answers                                                                      | `stale` (with where it stands now), `forbidden`, `gone`                                                             | `gone` only for a placement the window knows of; otherwise `not_found`, as for any id                                                                                                              |
+| invite / cancel answers (owners)                                                             | why an invitation cannot be sent or cancelled                                                                       | a decline the caller could not know is `not_now` (never "they declined"); cancelling an invitation answered before the window is `not_found`                                                       |
+
+What is not removed: how long a read takes still grows with the size of the rack's whole history (no constant-time
+guarantee was built; it is not a practical channel at these sizes), and a refusal for cooling-off (`not_now`) has to
+exist at all to protect the person asked.
+
 **Purpose and legal basis.** The purpose is the function the members use: several people of different households
 sharing one physical rack and knowing what is in it, whose each bottle is, and what happened to it. The likely
 legal basis is the performance of the service the user signs up to use (GDPR art. 6(1)(b)), and, for showing the
@@ -428,6 +460,12 @@ given to users does not yet describe shared racks and would need to before any o
   name without the account; a line about their departure names nobody;
 - a bottle of a household that lives on stays where it stands, with no owner and no name in the rack.
 
+**On leaving or being removed** (the living person's side). The membership ends (status, time), who invited them is
+cleared, and every open invitation in that rack sent by them or to them is cancelled: nothing that identifies them
+and is not the rack's history stays open. Their placed bottles stay theirs and stay where they stand (§7). Their
+name stays in the rack's history while their account exists: whether to anonymise it on leaving is an owner
+decision (below).
+
 **What is retained, and why.** The lines themselves stay: what happened to which bottle, where and when. They are
 the rack's physical record for the people still using it (where is my bottle, who moved it), and removing lines
 would make the history contradict the rack (the occupancy is replayable from it). What stays is not anonymous in
@@ -439,19 +477,44 @@ make the other members forget. Copies of deleted data remain in database backups
 current plan, `docs/BACKUP-RECOVERY.md`), as for every other table.
 
 **Retention.** We know of no statutory obligation for CELLR to retain this data (it is not bookkeeping or
-transaction data); the owner should confirm that. There is also no retention limit: racks are archived, never
-deleted, and their history is kept for as long as the rack exists. A rule such as "the history of a rack archived
-for N years is deleted" would be a new, proven exception to the append-only trigger and is not built.
+transaction data); the owner should confirm that. Today nothing is purged: racks are archived, never deleted, and
+their history is kept for as long as the rack exists. **Proposal for the owner** (nothing destructive is built; a
+decision becomes a new migration with its own proven exception to the append-only trigger):
+
+- history of a rack archived for 24 months: deleted with the rack (nobody can use it any more);
+- in a rack in use: lines older than 36 months reduced to what happened to which bottle (names already gone where an
+  account was deleted), or kept as the rack's record — the owner chooses;
+- declined and cancelled invitations: deleted after 30 days (the 7-day quiet needs them only that long);
+- membership rows of people who left: kept while the rack exists (they make "asked again" work), or deleted after 12
+  months.
+
+**The personal export (right of access and portability): built.** Export version 2 (`GET /export?version=2`, only
+where Shared Racks is open for the person; version 1 unchanged) carries `sharedRacks`: every rack they are or were in
+(role, status, when it began and ended, the rack's name as it read when they left), their households' bottles that
+stand in a rack (rack and spot while they are a member), and the history lines in which they are the actor, the
+owner or the subject, inside their own time in that rack, without anyone else's id or name
+(`public.my_shared_rack_export()`). Only the last membership of a rack is dated (a membership row is reused when
+someone comes back); earlier stays are in the lines.
+
+**Decisions for the owner** (questions, not legal advice; the full list with the privacy text is in
+`SHARED-RACKS-PRIVACY.md`):
+
+1. The legal basis per purpose (performance of the service; legitimate interest for showing a member's actions to the
+   other members).
+2. Retention periods (the proposal above), and whether CELLR has any obligation to keep this data.
+3. **Erasure on leaving**: anonymise a person's name in a rack's history when they leave or are removed, while the
+   account stays? For: data minimisation; the person is gone from that rack. Against: the remaining members lose who
+   moved or took out their bottles (the record's purpose); it is a second exception to the append-only trigger, and
+   "leave and come back" would erase one's own past. Not built.
+4. Whether a DPIA is needed (history of who handled whose bottles, between private persons).
+5. The roles for a rack shared between private persons in an office: is CELLR the only controller, and does the
+   household exemption apply to the members among themselves?
+6. The privacy information users receive (a ready text is in `SHARED-RACKS-PRIVACY.md`).
 
 **Gaps, honestly.**
 
-- **Export (right of access and portability).** The personal export (`server/export`) does not include shared-rack
-  data: not one's memberships, not the history lines about one, not where one's bottle stands in a rack (it is
-  exported as a bottle without a place; first-run report §7.6). A member can read what the screens and
-  `GET /api/v1/shared-racks/*` show them (history from their own joining only), which is not a complete answer to an
-  access request; such a request would today be answered by an operator from the database.
-- **Erasure without deleting the account.** Leaving a rack does not remove one's name from its history (the account
-  still exists). There is no self-service path to erase it while keeping the account, and the append-only trigger
-  refuses every operator edit of a living account's name by design; honouring such a request would need a new,
-  proven exception.
-- **Privacy information** for users does not mention shared racks yet (see above).
+- **Erasure without deleting the account** has no self-service path; the append-only trigger refuses every operator
+  edit of a living account's name by design (decision 3).
+- **Privacy information** for users does not mention shared racks until the owner publishes the text.
+- The export covers what is about the person; it does not reproduce other members' lines a person could see in the
+  app (those are other people's data).

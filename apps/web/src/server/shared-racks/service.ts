@@ -45,6 +45,7 @@ export const SHARED_RACK_MESSAGES = {
   personNotFound: "We couldn't find that person.",
   alreadyMember: "They're already in this rack.",
   recentlyDeclined: "They declined a little while ago. Try again later.",
+  notNow: "You can't invite this person to this rack right now. Try again later.",
   personLimit: "You already have three open invitations to this person. Wait for an answer first.",
   full: "This rack is full.",
   tooManyInvitations: "There are too many open invitations. Cancel one first.",
@@ -334,6 +335,9 @@ export function createSharedRacksService({ repo, access }: SharedRacksDeps) {
           throw new DomainError("CONFLICT", M.alreadyMember);
         case "recently_declined":
           throw new DomainError("CONFLICT", M.recentlyDeclined);
+        case "not_now":
+          // a cooling-off from before my joining: refused, without saying that someone declined (ADR-010 §6)
+          throw new DomainError("CONFLICT", M.notNow);
         case "person_limit":
           throw new DomainError("CONFLICT", M.personLimit);
         case "full":

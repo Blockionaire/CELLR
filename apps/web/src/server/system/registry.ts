@@ -2618,6 +2618,14 @@ const edges: SystemEdge[] = [
   ),
   wired("svc-export", "svc-wishlist", "wishlist", "wishlist: () => wishlist.list()"),
   edge(
+    "svc-export",
+    "data-shared-racks",
+    "data-read",
+    "export version 2: the person's own shared-rack data (memberships, own bottles, lines about them), only where the Shared Racks gate is open for them (ADR-010 §15)",
+    web(SERVICES, "? () => createSharedRacksRepository(ctx.db).myExport()"),
+    web("server/shared-racks/repository.ts", '.rpc("my_shared_rack_export"'),
+  ),
+  edge(
     "svc-feedback",
     "data-ops",
     "data-write",
@@ -3477,7 +3485,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.2",
+  version: "1.23.3",
   reviewedOn: "2026-12-06",
   repository: "Blockionaire/CELLR",
   components,

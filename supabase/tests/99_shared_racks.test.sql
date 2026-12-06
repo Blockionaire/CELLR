@@ -2,7 +2,7 @@
 -- People: 1 Ann (owner of the rack), 2 Bob and 3 Cy (members, each with a household of their own), 4 Dee (never a
 -- member: the one who knows every id), 5 Eve (in Ann's HOUSEHOLD, not in the rack), 6 Fay (an invitation that
 -- expires), 7 Gus (a second rack, deleted accounts), 8 Hal (alone in a rack, then gone), 9 Ida (joins late: what history
--- a new member sees).
+-- a new member sees), 10 Kit and 11 Lou (one household; Kit alone in a rack, then gone: who can still end a placement).
 begin;
 
 -- Reading the private tables for an assertion, whoever the test is acting as at that moment.
@@ -42,11 +42,11 @@ declare
   rack uuid; rack2 uuid; rack3 uuid; rack4 uuid; deep uuid; ghost constant uuid := 'bbbbbbbb-0000-0000-0000-000000000001';
   b1 uuid; b1b uuid; b2 uuid; b2b uuid; b2c uuid; b2d uuid; b2e uuid; b3 uuid; b4 uuid; b7 uuid; lone uuid;
   inv2 uuid; inv3 uuid; inv4 uuid; inv6 uuid; invx uuid;
-  p1 uuid; p2 uuid; p3 uuid; px uuid; py uuid; pz uuid; b5 uuid; inv9 uuid; seq9 bigint; id9 uuid; old_id uuid; cur uuid; bx uuid; px9 uuid; rev bigint;
+  p1 uuid; p2 uuid; p3 uuid; px uuid; py uuid; pz uuid; b5 uuid; bz uuid; bk uuid; hk uuid; rk uuid; inv5 uuid; inv9 uuid; seq9 bigint; id9 uuid; old_id uuid; cur uuid; bx uuid; px9 uuid; rev bigint;
   j jsonb; r text; n bigint; m bigint; t text;
   tbl text; ok boolean;
 begin
-  perform test.mk_users(9);
+  perform test.mk_users(11);
   perform test.as_user(1); h1 := public.create_household('Ann home'); code := public.create_invite(h1);
   update public.profiles set display_name = 'Ann' where id = auth.uid();
   perform test.as_user(2); h2 := public.create_household('Bob home');
@@ -314,7 +314,7 @@ begin
                       where n.nspname = 'public' and (p.proname like 'shared\_rack%' or p.proname like 'my\_shared\_rack%')
                         and a ~ '(image|photo|picture|label|path|url|file)'$q$) = 0
     and test.sr_count($q$select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                      where n.nspname = 'public' and (p.proname like 'shared\_rack%' or p.proname like 'my\_shared\_rack%')$q$) = 21);
+                      where n.nspname = 'public' and (p.proname like 'shared\_rack%' or p.proname like 'my\_shared\_rack%')$q$) = 22);
   perform test.rec('filtered by owner', test.count_of(format('select 1 from public.shared_rack_bottles(%L, %L)', rack, test.uid(2))) = 1
     and test.count_of(format('select 1 from public.shared_rack_bottles(%L, %L)', rack, test.uid(4))) = 0);
   perform test.rec('a bottle that is NOT in the rack is not in the projection, whoever owns it',
@@ -648,6 +648,64 @@ begin
   perform test.rec('...and Ann takes the new bottle out again', test.take_out(rack, px9, 3, 1) = 'taken_out');
 
   -- ================================================================================================
+  -- 10c. Nothing before one's joining, read by read (scope A of the final hardening, ADR-010 §15 table). Eve (of Ann's
+  --      household) joins late; a bottle of her own household was put in before she joined, by Ann.
+  -- ================================================================================================
+  perform test.as_user(1);
+  insert into public.bottles (household_id, vintage_id) values (h1, v) returning id into bz;
+  perform test.rec('Ann puts a bottle of the household she shares with Eve in, before Eve is in the rack', test.place(rack, bz, 3, 2) = 'placed');
+  inv5 := (public.shared_rack_invite(rack, test.uid(5)) ->> 'invitation_id')::uuid;
+  perform test.as_user(5);
+  perform test.rec('Eve joins', public.shared_rack_respond_invitation(inv5, true) ->> 'outcome' = 'accepted');
+  perform test.rec('shared_racks: the counts are the present; when it was made or changed is not said',
+    (select created_at is null and updated_at is null and my_role = 'member'
+            and member_count = (select count(*) from public.shared_rack_members(rack))
+            and bottle_count = test.count_of(format('select 1 from public.shared_rack_bottles(%L)', rack))
+       from public.shared_racks(rack)));
+  perform test.rec('shared_rack_members: who and in which role; when only for herself',
+    test.count_of(format('select 1 from public.shared_rack_members(%L) where joined_at is not null and not is_me', rack)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_members(%L) where is_me and joined_at is not null', rack)) = 1);
+  perform test.rec('shared_rack_bottles: every bottle where it stands and whose; nothing of how it came there',
+    test.count_of(format('select 1 from public.shared_rack_bottles(%L)', rack)) = test.sr_count(format('select 1 from private.shared_rack_placements where rack_id = %L', rack))
+    and test.count_of(format('select 1 from public.shared_rack_bottles(%L) where placed_at is not null or placed_by_name is not null or moved_at is not null', rack)) = 0
+    and test.count_of(format($q$select 1 from public.shared_rack_bottles(%L) where (loc_row, loc_col) = (3, 2) and owner_name = 'Ann' and bottle_id = %L$q$, rack, bz)) = 1);
+  perform test.rec('my_shared_rack_bottles: her household''s bottle in the rack, where it stands, not when it was put there',
+    test.count_of(format('select 1 from public.my_shared_rack_bottles() where bottle_id = %L and has_access and (loc_row, loc_col) = (3, 2) and placed_at is null', bz)) = 1);
+  perform test.rec('shared_rack_events: her own joining only, whatever filter: owner, actor, placement, her household''s bottle, a cursor',
+    test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)) = 1
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, %L)', rack, test.uid(1))) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, %L)', rack, test.uid(1))) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, null, %L)', rack, p3)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, null, null, null, %L)', rack, bz)) = 0
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, %L, 100)', rack, old_id)) = 0);
+  perform test.rec('write answers: a placement that ended before she joined is not_found (never gone), as any id',
+    test.move(rack, p2, 2, 2, 3, 3) = 'not_found' and test.take_out(rack, p2, 2, 2) = 'not_found');
+  perform test.as_user(1);
+  perform test.rec('Ann makes Eve an owner (manager)', public.shared_rack_set_member_role(rack, test.uid(5), 'owner') ->> 'outcome' = 'changed');
+  perform test.as_user(5);
+  perform test.rec('shared_rack_invitations: the open ones; none answered before she joined',
+    test.count_of(format($q$select 1 from public.shared_rack_invitations(%L) where status not in ('pending', 'expired')$q$, rack)) = 0);
+  perform test.rec('cancel an invitation answered before she joined: not_found (Ann is told already_declined)',
+    public.shared_rack_cancel_invitation(inv4) ->> 'outcome' = 'not_found');
+  perform test.rec('invite someone who said no to this rack before she joined: refused as not_now, never "they declined"',
+    public.shared_rack_invite(rack, test.uid(4)) ->> 'outcome' = 'not_now'
+    and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and invited_user_id = %L and status = 'pending'$q$, rack, test.uid(4))) = 0);
+  perform test.as_user(1);
+  perform test.rec('...where Ann, who sent that invitation, is told what happened',
+    public.shared_rack_cancel_invitation(inv4) ->> 'outcome' = 'already_declined'
+    and public.shared_rack_invite(rack, test.uid(4)) ->> 'outcome' = 'recently_declined');
+  perform test.rec('Eve is a member again, and the bottle goes back home', public.shared_rack_set_member_role(rack, test.uid(5), 'member') ->> 'outcome' = 'changed'
+    and test.take_out(rack, (select placement_id from public.shared_rack_bottles(rack) where bottle_id = bz), 3, 2) = 'taken_out');
+  perform test.as_user(5);
+  perform test.rec('...she leaves: who invited her is no longer kept, and no invitation by or for her stays open in this rack',
+    public.shared_rack_leave(rack) ->> 'outcome' = 'left'
+    and test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = ''left'' and invited_by is null and ended_at is not null', rack, test.uid(5))) = 1
+    and test.sr_count(format($q$select 1 from private.shared_rack_invitations where rack_id = %L and status = 'pending' and (invited_by = %L or invited_user_id = %L)$q$, rack, test.uid(5), test.uid(5))) = 0);
+  perform test.rec('...and her line of leaving falls inside her time in the rack (her own export reads that time)',
+    test.sr_count(format($q$select 1 from private.shared_rack_events e join private.shared_rack_members m on m.rack_id = e.rack_id and m.user_id = %L
+       where e.rack_id = %L and e.event_type = 'member_left' and e.subject_id = %L and e.occurred_at <= m.ended_at$q$, test.uid(5), rack, test.uid(5))) = 1);
+
+  -- ================================================================================================
   -- 11. What a plain member may not do
   -- ================================================================================================
   perform test.as_user(2);
@@ -936,6 +994,47 @@ begin
     and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_withdrawn' and bottle_id = %L
        and actor_id is null and actor_name is null and owner_id is null and owner_name is null and detail ->> 'by' = 'owners_household'$q$, rack2, b5)) = 1);
 
+  perform test.as_user(4);
+  perform test.rec('...and leaves the archived rack: nobody is in it any more', public.shared_rack_leave(rack2) ->> 'outcome' = 'left'
+    and test.sr_count(format($q$select 1 from private.shared_rack_members where rack_id = %L and status = 'active'$q$, rack2)) = 0);
+
+  -- ================================================================================================
+  -- 16b. No bottle is ever stuck (scope B): the last manager's account goes, their household lives on, and nobody is
+  --      left in the rack. The bottle's own household can always end its stay.
+  -- ================================================================================================
+  perform test.as_user(10); hk := public.create_household('Kit home'); code := public.create_invite(hk);
+  update public.profiles set display_name = 'Kit' where id = auth.uid();
+  perform test.as_user(11); perform public.join_household(code);
+  perform test.su();
+  update public.household_members set role = 'owner' where household_id = hk and user_id = test.uid(11);  -- (Kit may go)
+  perform test.as_user(10);
+  insert into public.bottles (household_id, vintage_id) values (hk, v) returning id into bk;
+  rk := (test.new_rack('Kit rack', 2, 2) ->> 'rack_id')::uuid;
+  perform test.rec('Kit, alone in a rack of his own, puts a bottle of his household in', test.place(rk, bk, 1, 1) = 'placed');
+  perform test.su();
+  perform test.rec('Kit''s account is deleted; his household (Lou) lives on', test.error_of(format('delete from auth.users where id = %L', test.uid(10))) = ''
+    and (select household_id = hk from public.bottles where id = bk));
+  perform test.rec('...the rack is archived with nobody in it, and the bottle still stands there, nobody''s in the rack',
+    test.sr_count(format('select 1 from private.shared_racks where id = %L and archived_at is not null', rk)) = 1
+    and test.sr_count(format($q$select 1 from private.shared_rack_members where rack_id = %L and status = 'active'$q$, rk)) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_placements where rack_id = %L and bottle_id = %L and owner_user_id is null', rk, bk)) = 1);
+  perform test.as_user(11);
+  perform test.rec('Lou (his household, never in the rack) is told it stands in a rack he cannot open',
+    test.count_of(format('select 1 from public.my_shared_rack_bottles() where bottle_id = %L and not has_access and rack_id is null', bk)) = 1
+    and test.count_of(format('select 1 from public.shared_racks(%L)', rk)) = 0);
+  perform test.rec('...and takes it home: withdrawn, the rack told by "the household", the bottle his household''s, untouched',
+    public.shared_rack_withdraw_bottle(bk) ->> 'outcome' = 'withdrawn'
+    and test.sr_count(format('select 1 from private.shared_rack_placements where bottle_id = %L', bk)) = 0
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_withdrawn' and bottle_id = %L and actor_id is null and owner_id is null and detail ->> 'by' = 'owners_household'$q$, rk, bk)) = 1
+    and (select status = 'in_cellar' and household_id = hk from public.bottles where id = bk));
+  perform test.rec('...the archived rack stays archived: nobody can restore it (no claim, no promotion; owner decision 2)',
+    public.shared_rack_set_archived(rk, false) ->> 'outcome' = 'not_found'
+    and test.sr_count(format('select 1 from private.shared_racks where id = %L and archived_at is not null', rk)) = 1);
+  perform test.su();
+  perform test.rec('INVARIANT: every bottle standing in any rack belongs to a household with at least one person in it, who can withdraw it',
+    test.sr_count($q$select 1 from private.shared_rack_placements p join public.bottles b on b.id = p.bottle_id
+                      where not exists (select 1 from public.household_members m where m.household_id = b.household_id)$q$) = 0);
+
   -- ================================================================================================
   -- 17. Budgets
   -- ================================================================================================
@@ -991,5 +1090,32 @@ begin
     test.take_out(deep, pz, 2, 1, 2) = 'taken_out'
     and test.count_of(format('select 1 from public.shared_rack_bottles(%L) where loc_index > 1', deep)) = 0
     and test.count_of(format('select 1 from public.shared_rack_bottles(%L)', deep)) = 3);
+
+  -- ================================================================================================
+  -- 19. My own export (scope C1): only what is about me, only what I could see, never anyone else's name or id
+  -- ================================================================================================
+  perform test.as_user(2);
+  j := public.my_shared_rack_export();
+  perform test.rec('Bob''s export: his memberships, with role, status and times',
+    jsonb_array_length(j -> 'memberships') = test.sr_count(format('select 1 from private.shared_rack_members where user_id = %L', test.uid(2)))
+    and exists (select 1 from jsonb_array_elements(j -> 'memberships') ms
+                 where ms ->> 'rack_id' = rack::text and ms ->> 'role' = 'owner' and ms ->> 'status' = 'active' and ms ->> 'rack' = 'Office rack 2'));
+  perform test.rec('...the lines in which he acted, owned the bottle or was the one it was about, inside his time',
+    jsonb_array_length(j -> 'history') = test.sr_count(format($q$select 1 from private.shared_rack_events e join private.shared_rack_members m on m.rack_id = e.rack_id and m.user_id = %1$L
+       where %1$L in (e.actor_id, e.owner_id, e.subject_id) and e.occurred_at >= m.joined_at and (m.ended_at is null or e.occurred_at <= m.ended_at)$q$, test.uid(2)))
+    and jsonb_array_length(j -> 'history') > 5
+    and not exists (select 1 from jsonb_array_elements(j -> 'history') e
+                     where not ((e ->> 'as_actor')::boolean or (e ->> 'as_owner')::boolean or (e ->> 'as_subject')::boolean)));
+  perform test.rec('...and nobody else in it: no other person''s id or name',
+    position(test.uid(1)::text in j::text) = 0 and position(test.uid(3)::text in j::text) = 0
+    and position(test.uid(4)::text in j::text) = 0 and j::text !~ '(Ann|Cy|Dee|Eve|Ida)');
+  perform test.as_user(9);
+  j := public.my_shared_rack_export();
+  perform test.rec('Ida''s export: the rack she left, by its name as it read when she left; only her last stay''s lines',
+    (select ms ->> 'status' = 'left' and ms ->> 'rack' = 'Office rack' and ms ->> 'ended_at' is not null
+       from jsonb_array_elements(j -> 'memberships') ms where ms ->> 'rack_id' = rack::text)
+    and (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(j -> 'history') e) = array['member_joined', 'member_left']);
+  perform test.as_anon();
+  perform test.rec('anon cannot ask for anyone''s export', test.denied('select public.my_shared_rack_export()'));
 end $$;
 rollback;
