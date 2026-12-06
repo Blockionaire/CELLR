@@ -304,7 +304,7 @@ const components = [
     status: "gated",
     summary: "One rack, several households, every bottle its own owner",
     responsibility:
-      "A physical rack shared by people of different households (ADR-010): racks, members and invitations per person, the bottles in it as a narrow projection, placing, moving and taking out, and an append-only history. Every call runs as the signed-in person through one database function, which takes the person from the session and checks their active membership itself; the service passes no identity. Closed unless CELLR_SHARED_RACKS is 1 on `next dev` or a Vercel preview; there is no production clause (lib/shared-racks-gate.ts), so on production every route answers 404 whatever is set.",
+      "A physical rack shared by people of different households (ADR-010): racks, members and invitations per person, the bottles in it as a narrow projection, placing, moving and taking out, and an append-only history. Every call runs as the signed-in person through one database function, which takes the person from the session and checks their active membership itself; the service passes no identity. A plain member takes out only their own bottles; an owner of the rack anyone's (owner decision 2026-12-06). A member reads history only from their own latest joining onwards. When an account is deleted the history keeps its lines but clears that person's references and names together (the one exception of the append-only trigger). Closed unless CELLR_SHARED_RACKS is 1: on `next dev` and Vercel previews for everyone; on production only the closed pilot, for the people in CELLR_SHARED_RACKS_PILOT_USER_IDS on the authorized production release, decided per request from the signed-in user (lib/shared-racks-gate.ts). With the list unset (as merged) every route answers 404 on production.",
     inputs: ["Verified user", "Storage config", "A bottle of the person's own household"],
     outputs: [
       "Rack, member and invitation views",
@@ -335,7 +335,12 @@ const components = [
       {
         name: "CELLR_SHARED_RACKS",
         kind: "env",
-        note: "1: open on `next dev` and Vercel previews only, writing only to a database known not to be production; never production (not authorised, no release clause exists)",
+        note: "1: open on `next dev` and Vercel previews for everyone signed in, writing only to a database known not to be production; on production only the closed pilot below. Unset: closed everywhere, the pilot included (the kill switch).",
+      },
+      {
+        name: "CELLR_SHARED_RACKS_PILOT_USER_IDS",
+        kind: "env",
+        note: "The closed production pilot (owner decision 2026-12-06): Supabase Auth user ids, comma-separated, at most 50; unset, empty or one malformed entry = nobody, no wildcard (the admin and scanner-beta list rules). Opens shared racks on the authorized production release (CELLR_SMART_CELLAR_PRODUCTION_DATABASE) only for those people, with CELLR_SHARED_RACKS=1, decided per request from the session's user on the server. Everyone else on production: 404, nothing rendered or downloaded. Whether and with which ids it is set in any deployment is the owner's decision and cannot be read from the repository.",
       },
     ],
     risks: [
@@ -344,7 +349,7 @@ const components = [
         severity: "low",
         title: "No production release yet",
         detail:
-          "The database step (migration 0066), the API and the screens (features/shared-racks, mounted in the cellar's 3D view through lazy stubs, only where the gate is open) are built and tested. Whether the migration is applied anywhere but a throwaway database, and any production release, are the owner's decisions and cannot be read from the repository (docs/MIGRATIONS.md, ADR-010 §9).",
+          "The database step (migration 0066), the API and the screens (features/shared-racks, mounted in the cellar's 3D view through lazy stubs, only where the gate is open) are built and tested. A closed production pilot path exists in code (CELLR_SHARED_RACKS_PILOT_USER_IDS on the authorized release, decided per signed-in user for the API and the pages alike) and is closed while that list is unset. Whether the migration is applied anywhere but a throwaway database, whether the pilot is opened and for whom, and any wider release, are the owner's decisions and cannot be read from the repository (docs/MIGRATIONS.md, ADR-010 §9).",
       },
     ],
   },
@@ -2039,7 +2044,7 @@ const edges: SystemEdge[] = [
     web("features/cellar/smart-cellar-3d.tsx", 'from "@/features/shared-racks/lazy"'),
     web(
       "app/(app)/cellar/[vintageId]/page.tsx",
-      "<SharedRacksGate open={getSharedRacksAccess().open}>",
+      "<SharedRacksGate open={getSharedRacksAccess(ctx.userId).open}>",
     ),
   ),
   edge(
@@ -2053,8 +2058,8 @@ const edges: SystemEdge[] = [
     "svc-shared-racks",
     "runtime-config",
     "control",
-    "CELLR_SHARED_RACKS",
-    web(SERVICES, "getSharedRacksAccess()"),
+    "CELLR_SHARED_RACKS, CELLR_SHARED_RACKS_PILOT_USER_IDS (per signed-in user)",
+    web(SERVICES, "getSharedRacksAccess(ctx.userId)"),
   ),
   edge(
     "data-shared-racks",

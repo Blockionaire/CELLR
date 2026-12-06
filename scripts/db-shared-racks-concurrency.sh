@@ -5,7 +5,9 @@
 #
 #   1. 24 sessions of three people put a bottle each on ONE spot at once: exactly one is placed, the others get the
 #      clean answer 'taken' (never an error). And 12 sessions put the SAME bottle on different spots: one is placed.
-#   2. A move against a taking-out of the same bottle, 30 times: exactly one of the two happens.
+#   2. A move against a taking-out of the same bottle, 30 times: exactly one of the two happens. And a manager's
+#      taking-out of someone else's bottle against their being made a plain member, 20 times: the taking-out either
+#      came first or is refused ('forbidden'), never applied after the demotion (owner decision 2026-12-06).
 #   3. A change racing a removal, each made to wait for the other, both orders: a change that came first is kept; a
 #      change that comes after the removal COMMITTED is refused. The same with the member's transaction opened under
 #      REPEATABLE READ before the removal (its own view still says "member"): refused, never applied.
@@ -18,7 +20,8 @@
 #      goes through (never refused, never a deadlock), and the history is in order.
 #   6. A smaller layout against a bottle being put on the last shelf, both orders and 30 times freely: never a
 #      bottle outside the rack.
-#   7. Nine sessions of three people hammer one rack (place, move, take out, at random, 40 requests each).
+#   7. Nine sessions of three people hammer one rack (place, move, take out, at random, 40 requests each). A plain
+#      member who picks someone else's bottle to take out is told 'forbidden', and nothing is written.
 # After every step, and at the end:
 #   - no spot holds two bottles, no bottle stands on two spots, no bottle is outside its rack;
 #   - no bottle is in a rack AND in a private place, or in a rack and not in the cellar;
@@ -163,15 +166,17 @@ invariants "step 1"
 echo "• 24 sessions of three people on one spot: 1 placed, 23 told it is taken; one bottle sent to 12 spots at once: on one"
 
 # ---- 2. A move against a taking-out ----------------------------------------------------------------------------------
+# (person 2, a plain member, moves; person 3 takes out their own bottle: who may take out is the bottle's owner or an
+# owner of the rack, owner decision 2026-12-06)
 moved=0; taken=0
 for round in $(seq 1 30); do
   b=$(bottle 3); P=$(as 3 "select public.shared_rack_place('$RACK', '$b', 4::smallint, 1::smallint, 1::smallint) ->> 'placement_id'")
   rm -f "$OUT"/m-*
-  as 1 "$(rpc "shared_rack_move('$RACK', '$P', 4::smallint, 1::smallint, 1::smallint, 4::smallint, 2::smallint, 1::smallint)")" >"$OUT/m-a" &
-  as 2 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 1::smallint, 1::smallint)")" >"$OUT/m-b" & wait
+  as 2 "$(rpc "shared_rack_move('$RACK', '$P', 4::smallint, 1::smallint, 1::smallint, 4::smallint, 2::smallint, 1::smallint)")" >"$OUT/m-a" &
+  as 3 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 1::smallint, 1::smallint)")" >"$OUT/m-b" & wait
   a=$(cat "$OUT/m-a"); t=$(cat "$OUT/m-b")
   case "$a/$t" in
-    moved/stale) moved=$((moved + 1)); [ "$(as 2 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 2::smallint, 1::smallint)")")" = taken_out ] || fail "round $round: the moved bottle could not be taken out from where it is" ;;
+    moved/stale) moved=$((moved + 1)); [ "$(as 3 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 2::smallint, 1::smallint)")")" = taken_out ] || fail "round $round: the moved bottle could not be taken out from where it is" ;;
     gone/taken_out) taken=$((taken + 1)) ;;
     *) fail "round $round: a move against a taking-out answered $a / $t" ;;
   esac
@@ -179,6 +184,30 @@ for round in $(seq 1 30); do
 done
 invariants "step 2"
 echo "• 30 moves racing 30 takings-out of the same bottle: $moved times the move came first (the taking-out was told 'stale'), $taken times the taking-out (the move was told 'gone'), never both"
+first=0; refused=0
+[ "$(as 2 "$(rpc "shared_rack_take_out('$RACK', '$(as 3 "select public.shared_rack_place('$RACK', '$(bottle 3)', 4::smallint, 5::smallint, 1::smallint) ->> 'placement_id'")', 4::smallint, 5::smallint, 1::smallint)")")" = forbidden ] \
+  || fail "a plain member could take out someone else's bottle"
+P=$(su "select id from private.shared_rack_placements where rack_id = '$RACK' and (loc_row, loc_col) = (4, 5)")
+[ "$(as 3 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 5::smallint, 1::smallint)")")" = taken_out ] || fail "the owner of a bottle could not take it out"
+for round in $(seq 1 20); do
+  budget
+  [ "$(as 1 "$(rpc "shared_rack_set_member_role('$RACK', test.uid(2), 'owner')")")" = changed ] || fail "round $round: could not make person 2 an owner"
+  b=$(bottle 3); P=$(as 3 "select public.shared_rack_place('$RACK', '$b', 4::smallint, 3::smallint, 1::smallint) ->> 'placement_id'")
+  as 2 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 3::smallint, 1::smallint)")" >"$OUT/d-a" &
+  as 1 "$(rpc "shared_rack_set_member_role('$RACK', test.uid(2), 'member')")" >"$OUT/d-b" & wait
+  case "$(cat "$OUT/d-a")/$(cat "$OUT/d-b")" in
+    taken_out/changed) first=$((first + 1))
+      [ "$(su "select count(*) from private.shared_rack_events e where e.rack_id = '$RACK' and e.placement_id = '$P' and e.event_type = 'bottle_taken_out' and e.actor_id = test.uid(2)
+                 and e.seq < (select max(x.seq) from private.shared_rack_events x where x.rack_id = '$RACK' and x.event_type = 'member_role_changed' and x.subject_id = test.uid(2))")" = 1 ] \
+        || fail "round $round: a taking-out by a manager is not before their demotion in the history" ;;
+    forbidden/changed) refused=$((refused + 1))
+      [ "$(su "select count(*) from private.shared_rack_placements where id = '$P'")" = 1 ] || fail "round $round: refused, and yet taken out"
+      [ "$(as 3 "$(rpc "shared_rack_take_out('$RACK', '$P', 4::smallint, 3::smallint, 1::smallint)")")" = taken_out ] || fail "round $round: its owner could not take it out" ;;
+    *) fail "round $round: a taking-out against a demotion answered $(cat "$OUT/d-a") / $(cat "$OUT/d-b")" ;;
+  esac
+done
+invariants "step 2b"
+echo "• a manager taking out someone else's bottle while being made a plain member, 20 times: $first times the taking-out came first, $refused times it was refused ('forbidden', nothing written); a plain member is always refused"
 
 # ---- 3. A change racing a removal ------------------------------------------------------------------------------------
 removed_seq() { su "select coalesce(max(seq), 0) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'member_removed' and subject_id = test.uid(3)"; }
@@ -371,11 +400,11 @@ placed=$(count_of 'h-*' 'place:placed'); moved=$(count_of 'h-*' 'move:moved'); t
 [ $(($(events bottle_taken_out) - before_taken)) = "$taken" ] || fail "answered 'taken_out' $taken times, but the history has $(($(events bottle_taken_out) - before_taken)) lines"
 # 'place:already_there' is a clean answer too: two sessions of one person picked the same bottle and the same spot,
 # and the second found it already standing there (a repeat that writes nothing and no history line).
-unknown=$(cat "$OUT"/h-* | grep -vcE '^(place:(placed|taken|no_bottle|already_placed|already_there)|move:(moved|taken|stale|gone|already_there)|take:(taken_out|stale|gone)|idle:empty)$' || true)
+unknown=$(cat "$OUT"/h-* | grep -vcE '^(place:(placed|taken|no_bottle|already_placed|already_there)|move:(moved|taken|stale|gone|already_there)|take:(taken_out|stale|gone|forbidden)|idle:empty)$' || true)
 [ "$unknown" = 0 ] || fail "the hammer got $unknown answers that are not one of the clean ones: $(cat "$OUT"/h-* | sort | uniq -c | tr '\n' ' ')"
 [ "$(su "select count(*) from private.shared_rack_placements where rack_id = '$RACK'")" = $((placed - taken)) ] || fail "the rack does not hold placed minus taken-out bottles"
 invariants "step 7"
-echo "• 9 sessions of three people, 360 requests on one rack: $placed placed, $moved moved, $taken taken out, the rest clean refusals ($(cat "$OUT"/h-* | grep -cE ':(taken|stale|gone|already_placed|already_there)$' || true)); every answer has its one line of history, and the history replays to exactly the occupancy"
+echo "• 9 sessions of three people, 360 requests on one rack: $placed placed, $moved moved, $taken taken out, the rest clean refusals ($(cat "$OUT"/h-* | grep -cE ':(taken|stale|gone|already_placed|already_there|forbidden)$' || true)); every answer has its one line of history, and the history replays to exactly the occupancy"
 
 # ---- 8. Control: the replay sees a lost line -------------------------------------------------------------------------
 su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;

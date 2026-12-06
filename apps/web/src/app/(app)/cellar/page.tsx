@@ -25,7 +25,7 @@ export default async function CellarPage() {
   const view = parseViewMode(store.get(CELLAR_VIEW_COOKIE)?.value);
   // Whether the 3D view may use the new storage renderer: the server's decision, never the browser's.
   // Shared racks (ADR-010): the server's decision, for the screens deep inside that say where a bottle stands
-  const sharedRacks = getSharedRacksAccess().open;
+  const sharedRacks = getSharedRacksAccess(ctx.userId).open;
   return (
     <SharedRacksGate open={sharedRacks}>
       <CellarScreen

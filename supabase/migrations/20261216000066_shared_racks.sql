@@ -91,8 +91,8 @@ create table private.shared_rack_members (
   user_id      uuid not null references auth.users on delete cascade,
   role         text not null check (role in ('owner', 'member')),
   status       text not null default 'active' check (status in ('active', 'left', 'removed')),
-  -- the person's name when they joined: read only when the account is gone and nothing else can say who it was
-  display_name text check (char_length(display_name) <= 60),
+  -- (no name is kept here: a member is named from their profile while the account exists, and not at all after;
+  -- ADR-010 §15.) joined_at is when the CURRENT membership began: history is shown from here on (ADR-010 §6).
   joined_at    timestamptz not null default now(),
   ended_at     timestamptz,
   ended_by     uuid references auth.users on delete set null,
@@ -125,6 +125,7 @@ create index shared_rack_invitations_user_idx
 --                   trigger below lets it change to NULL only (the account was deleted), never to someone else.
 --   placed_by       who put it there (the same person today; kept apart because it is a different fact).
 --   owner_name, wine   as they read when it was placed: for the history, and for when nothing live can be read.
+--                   The name is kept only while the account exists: it is cleared with owner_user_id (ADR-010 §15).
 -- ON DELETE CASCADE from the bottle is a backstop only: the trigger on bottles (section 4) ends the placement and
 -- writes the event before the row goes. It makes sure a shared rack can never stand in the way of deleting a bottle.
 create table private.shared_rack_placements (
@@ -141,16 +142,20 @@ create table private.shared_rack_placements (
   placed_at     timestamptz not null default now(),
   moved_at      timestamptz,
   constraint shared_rack_placements_bottle unique (bottle_id),
-  constraint shared_rack_placements_spot unique (rack_id, loc_row, loc_col, loc_index)
+  constraint shared_rack_placements_spot unique (rack_id, loc_row, loc_col, loc_index),
+  -- a name only next to the account it names: when the account is deleted, its name goes with it (ADR-010 §15)
+  constraint shared_rack_placements_owner_named check (owner_user_id is not null or owner_name is null)
 );
 create index shared_rack_placements_owner_idx on private.shared_rack_placements (owner_user_id);
 comment on table private.shared_rack_placements is
   'Where a bottle stands in a shared rack: unique per whole spot (rack, row, col, index) and per bottle. The bottle itself stays a public.bottles row of its owner''s household.';
 
 -- What happened, for good. `seq` is the order and the paging cursor. The names and the wine are SNAPSHOTS: the
--- history reads the same after a bottle is deleted, a member has left and an account is gone.
--- The three references to a person are ON DELETE SET NULL, so the history never blocks deleting an account; that
--- is the one change the append-only trigger lets through (section 2).
+-- history reads the same after a bottle is deleted or a member has left. When an ACCOUNT is deleted, the line stays
+-- (what happened to which bottle, when) but no longer says who: the reference and the name snapshot of that person
+-- are cleared together (owner decision 2026-12-06, ADR-010 §15).
+-- The three references to a person are ON DELETE SET NULL, so the history never blocks deleting an account; that,
+-- with the name next to each reference, is the one change the append-only trigger lets through (section 2).
 -- placement_id and bottle_id are plain ids on purpose: what they point at is deleted in the ordinary course.
 create table private.shared_rack_events (
   seq          bigint generated always as identity primary key,
@@ -176,7 +181,13 @@ create table private.shared_rack_events (
   constraint shared_rack_events_from_whole
     check ((from_row is null) = (from_col is null) and (from_row is null) = (from_index is null)),
   constraint shared_rack_events_to_whole
-    check ((to_row is null) = (to_col is null) and (to_row is null) = (to_index is null))
+    check ((to_row is null) = (to_col is null) and (to_row is null) = (to_index is null)),
+  -- A NAME ONLY NEXT TO THE ACCOUNT IT NAMES (owner decision 2026-12-06, ADR-010 §15). A name is written only
+  -- with a reference to an account that exists, and when that account is deleted the append-only trigger clears the
+  -- name together with the reference. So no line of history can ever name someone whose account is gone.
+  constraint shared_rack_events_actor_named check (actor_id is not null or actor_name is null),
+  constraint shared_rack_events_owner_named check (owner_id is not null or owner_name is null),
+  constraint shared_rack_events_subject_named check (subject_id is not null or subject_name is null)
 );
 create index shared_rack_events_rack_idx on private.shared_rack_events (rack_id, seq desc);
 create index shared_rack_events_bottle_idx on private.shared_rack_events (rack_id, bottle_id, seq desc)
@@ -247,9 +258,14 @@ begin
     if new.rack_id is distinct from old.rack_id or new.bottle_id is distinct from old.bottle_id then
       raise exception 'shared_rack_placement_immutable' using errcode = '23000';
     end if;
-    -- the owner never becomes someone else; it only becomes nobody, when the account is deleted
-    if new.owner_user_id is distinct from old.owner_user_id and new.owner_user_id is not null then
-      raise exception 'shared_rack_owner_immutable' using errcode = '23000';
+    -- the owner never becomes someone else; it only becomes nobody, when the account is deleted (the foreign key),
+    -- and then the name that identified them goes too
+    if new.owner_user_id is distinct from old.owner_user_id then
+      if new.owner_user_id is not null
+         or exists (select 1 from auth.users u where u.id = old.owner_user_id) then
+        raise exception 'shared_rack_owner_immutable' using errcode = '23000';
+      end if;
+      new.owner_name := null;
     end if;
     if (new.loc_row, new.loc_col, new.loc_index) is not distinct from (old.loc_row, old.loc_col, old.loc_index) then
       return new;
@@ -267,21 +283,42 @@ create trigger shared_rack_placements_check before insert or update on private.s
 
 -- APPEND-ONLY. Nobody holds a privilege on the history, and this refuses UPDATE, DELETE and TRUNCATE for every
 -- role there is, the owner of the table included.
--- ONE exception, which proves itself: the foreign keys to auth.users clear actor_id / owner_id / subject_id when an
--- account is deleted (so history never blocks that). An update is let through only when it changes nothing but
--- those columns, only to NULL, and only when the account they named no longer exists.
+-- ONE exception, which proves itself: deleting an account. The foreign keys to auth.users clear actor_id / owner_id /
+-- subject_id when an account is deleted (so history never blocks that), and the name snapshot next to each such
+-- reference goes with it (owner decision 2026-12-06: the line stays, it no longer says who; ADR-010 §15). An update is
+-- let through only when
+--   * it clears at least one reference, each one only to NULL and only when the account it named no longer exists
+--     (inside that account's deletion: once cleared, a reference is NULL for good, and a NULL is never set again);
+--   * a name changes only together with its own reference, and only to NULL;
+--   * nothing else in the row changes at all.
+-- The names of the references it clears are set to NULL here, whatever the update asked: the foreign key's own
+-- update asks for nothing but the reference. A living account's name and reference stay, and every other UPDATE,
+-- every DELETE and TRUNCATE is refused, for every role.
 create function private.shared_rack_events_append_only() returns trigger
   language plpgsql security definer set search_path = '' as $$
+declare actor_gone boolean; owner_gone boolean; subject_gone boolean;
 begin
-  if tg_op = 'UPDATE'
-     and (to_jsonb(new) - 'actor_id' - 'owner_id' - 'subject_id') = (to_jsonb(old) - 'actor_id' - 'owner_id' - 'subject_id')
-     and (new.actor_id is not distinct from old.actor_id
-          or (new.actor_id is null and not exists (select 1 from auth.users u where u.id = old.actor_id)))
-     and (new.owner_id is not distinct from old.owner_id
-          or (new.owner_id is null and not exists (select 1 from auth.users u where u.id = old.owner_id)))
-     and (new.subject_id is not distinct from old.subject_id
-          or (new.subject_id is null and not exists (select 1 from auth.users u where u.id = old.subject_id))) then
-    return new;
+  if tg_op = 'UPDATE' then
+    actor_gone := old.actor_id is not null and new.actor_id is null
+                  and not exists (select 1 from auth.users u where u.id = old.actor_id);
+    owner_gone := old.owner_id is not null and new.owner_id is null
+                  and not exists (select 1 from auth.users u where u.id = old.owner_id);
+    subject_gone := old.subject_id is not null and new.subject_id is null
+                    and not exists (select 1 from auth.users u where u.id = old.subject_id);
+    if (actor_gone or owner_gone or subject_gone)
+       and (to_jsonb(new) - array['actor_id', 'actor_name', 'owner_id', 'owner_name', 'subject_id', 'subject_name'])
+           = (to_jsonb(old) - array['actor_id', 'actor_name', 'owner_id', 'owner_name', 'subject_id', 'subject_name'])
+       and (actor_gone or new.actor_id is not distinct from old.actor_id)
+       and (owner_gone or new.owner_id is not distinct from old.owner_id)
+       and (subject_gone or new.subject_id is not distinct from old.subject_id)
+       and (new.actor_name is not distinct from old.actor_name or (actor_gone and new.actor_name is null))
+       and (new.owner_name is not distinct from old.owner_name or (owner_gone and new.owner_name is null))
+       and (new.subject_name is not distinct from old.subject_name or (subject_gone and new.subject_name is null)) then
+      if actor_gone then new.actor_name := null; end if;
+      if owner_gone then new.owner_name := null; end if;
+      if subject_gone then new.subject_name := null; end if;
+      return new;
+    end if;
   end if;
   raise exception 'shared_rack_events_append_only' using errcode = 'P0001';
 end $$;
@@ -312,9 +349,10 @@ create function private.shared_rack_wine(p_bottle uuid) returns jsonb
 $$;
 
 -- The one line of history every change writes. Each name is read NOW; the name handed in is used only when the
--- person can no longer be read (an account that is being deleted, an owner who is gone). A reference is kept only
--- to an account that exists at this moment: while an account is being deleted its household's bottles go too, and
--- the line that says so must not point at the account that is going (it would stop the deletion).
+-- account exists but its name cannot be read (no profile row). A reference, and the name next to it, is kept only for
+-- an account that exists at this moment: while an account is being deleted its household's bottles go too, and the
+-- line that says so must neither point at the account that is going (it would stop the deletion) nor name that
+-- person (owner decision 2026-12-06: a deleted account is not named in the history; ADR-010 §15).
 create function private.shared_rack_log(
   p_rack uuid, p_type text, p_actor uuid,
   p_owner uuid default null, p_owner_name text default null,
@@ -327,15 +365,14 @@ create function private.shared_rack_log(
   insert into private.shared_rack_events
     (rack_id, event_type, actor_id, actor_name, owner_id, owner_name, subject_id, subject_name,
      placement_id, bottle_id, wine, from_row, from_col, from_index, to_row, to_col, to_index, detail)
-  values
-    (p_rack, p_type,
-     (select u.id from auth.users u where u.id = p_actor),
-     coalesce(private.shared_rack_person_name(p_actor), p_actor_name),
-     (select u.id from auth.users u where u.id = p_owner),
-     coalesce(private.shared_rack_person_name(p_owner), p_owner_name),
-     (select u.id from auth.users u where u.id = p_subject),
-     coalesce(private.shared_rack_person_name(p_subject), p_subject_name),
-     p_placement, p_bottle, p_wine, p_from_row, p_from_col, p_from_index, p_to_row, p_to_col, p_to_index, p_detail)
+  select p_rack, p_type,
+         a.id, case when a.id is not null then coalesce(private.shared_rack_person_name(a.id), p_actor_name) end,
+         o.id, case when o.id is not null then coalesce(private.shared_rack_person_name(o.id), p_owner_name) end,
+         s.id, case when s.id is not null then coalesce(private.shared_rack_person_name(s.id), p_subject_name) end,
+         p_placement, p_bottle, p_wine, p_from_row, p_from_col, p_from_index, p_to_row, p_to_col, p_to_index, p_detail
+    from (select (select u.id from auth.users u where u.id = p_actor) as id) a,
+         (select (select u.id from auth.users u where u.id = p_owner) as id) o,
+         (select (select u.id from auth.users u where u.id = p_subject) as id) s
 $$;
 
 -- THE CHECK EVERY WRITE STARTS WITH. Returns the caller's role in this rack ('owner' | 'member'), or NULL when
@@ -386,17 +423,23 @@ create function private.shared_rack_cancel_invitations_by(p_rack uuid, p_user uu
    where rack_id = p_rack and invited_by = p_user and status = 'pending'
 $$;
 
--- An account that is deleted takes its membership rows along (the foreign key). This writes what happened, from
--- the name kept on the row, and, when the account was the last owner, ARCHIVES the rack: members who remain keep
--- reading it and can take their bottles out, and nobody is made owner behind their back; a rack nobody is left in
--- is not left looking as if it were in use.
+-- An account that is deleted takes its membership rows along (the foreign key). This writes that a member's account
+-- was deleted, WITHOUT naming them (owner decision 2026-12-06, ADR-010 §15), closes the invitations they sent for this
+-- rack (an invitation from someone who is gone is no invitation), and, when the account was the last owner, ARCHIVES
+-- the rack: members who remain keep reading it and can take their bottles out, and nobody is made owner behind their
+-- back; a rack nobody is left in is not left looking as if it were in use.
 -- Leaving and being removed never delete a row (they change its status), so this runs for a deleted account only.
 create function private.shared_rack_member_gone() returns trigger
   language plpgsql security definer set search_path = '' as $$
 begin
   if old.status <> 'active' then return old; end if;
   perform private.shared_rack_log(old.rack_id, 'member_removed', null,
-    p_subject_name => old.display_name, p_detail => jsonb_build_object('reason', 'account_deleted'));
+    p_detail => jsonb_build_object('reason', 'account_deleted'));
+  -- (the foreign key may already have cleared invited_by: a pending invitation without an inviter is one of theirs;
+  -- the reference is cleared here as the foreign key would, so the row never points at the account that is going)
+  update private.shared_rack_invitations
+     set status = 'cancelled', responded_at = now(), invited_by = null
+   where rack_id = old.rack_id and status = 'pending' and (invited_by = old.user_id or invited_by is null);
   if old.role = 'owner'
      and not exists (select 1 from private.shared_rack_members m
                       where m.rack_id = old.rack_id and m.user_id <> old.user_id
@@ -559,6 +602,10 @@ create function public.shared_rack_bottles(p_rack uuid, p_owner uuid default nul
 $$;
 
 -- The history of a rack, newest first, a page at a time (`p_before`: the seq of the last row of the page before).
+-- FROM THE CALLER'S OWN JOINING ONWARDS (owner decision 2026-12-06, ADR-010 §6): only lines that happened at or after
+-- the caller's CURRENT membership began are returned, to every member, owners included; someone who left and came
+-- back sees from their latest joining. Every filter, the cursor and the placement lookup work inside that window, so
+-- no filter, page or count says anything about what happened before.
 -- `p_placement` follows one bottle through the rack, also across being taken out and put back.
 -- bottle_id is given only on the caller's own bottles.
 create function public.shared_rack_events(
@@ -574,10 +621,9 @@ create function public.shared_rack_events(
          e.subject_id, e.subject_name, e.placement_id,
          case when e.owner_id = auth.uid() then e.bottle_id end,
          e.wine, e.from_row, e.from_col, e.from_index, e.to_row, e.to_col, e.to_index, e.detail
-    from private.shared_rack_events e
-   where e.rack_id = p_rack
-     and exists (select 1 from private.shared_rack_members me
-                  where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active')
+    from private.shared_rack_members me
+    join private.shared_rack_events e on e.rack_id = me.rack_id and e.occurred_at >= me.joined_at
+   where me.rack_id = p_rack and me.user_id = auth.uid() and me.status = 'active'
      and (p_before is null or e.seq < p_before)
      and (p_owner is null or e.owner_id = p_owner)
      and (p_actor is null or e.actor_id = p_actor)
@@ -588,9 +634,12 @@ create function public.shared_rack_events(
               and (e.owner_id = auth.uid()
                    or exists (select 1 from public.bottles b
                                where b.id = p_bottle and b.household_id = any (private.my_household_ids())))))
+     -- a placement is looked up only among the lines the caller may see: one from before their joining finds nothing
      and (p_placement is null
           or e.bottle_id = (select x.bottle_id from private.shared_rack_events x
-                             where x.rack_id = p_rack and x.placement_id = p_placement limit 1))
+                             where x.rack_id = p_rack and x.placement_id = p_placement
+                               and x.occurred_at >= me.joined_at
+                             limit 1))
    order by e.seq desc
    limit least(greatest(coalesce(p_limit, 50), 1), 100)
 $$;
@@ -676,8 +725,8 @@ begin
   insert into private.shared_racks (name, kind, template, slot_semantics, grid_rows, grid_cols, cell_capacity, appearance, created_by)
   values (btrim(p_name), p_kind, p_template, p_slot_semantics, p_rows, p_cols, p_cell_capacity, p_appearance, uid)
   returning id into v_rack;
-  insert into private.shared_rack_members (rack_id, user_id, role, display_name)
-  values (v_rack, uid, 'owner', private.shared_rack_person_name(uid));
+  insert into private.shared_rack_members (rack_id, user_id, role)
+  values (v_rack, uid, 'owner');
   perform private.shared_rack_log(v_rack, 'rack_created', uid, p_detail => jsonb_build_object('name', btrim(p_name)));
   return jsonb_build_object('outcome', 'created', 'rack_id', v_rack);
 end $$;
@@ -870,14 +919,17 @@ begin
        where m.user_id = uid and m.status = 'active' and x.archived_at is null) >= 20 then
     return jsonb_build_object('outcome', 'too_many_racks');
   end if;
-  insert into private.shared_rack_members (rack_id, user_id, role, display_name, invited_by)
-  values (v_rack, uid, 'member', private.shared_rack_person_name(uid), inv.invited_by)
+  -- joined NOW, behind the rack's lock (not when the transaction began): every line of history written before this
+  -- one is older, and this person's history starts with the line that says they joined (ADR-010 §6)
+  insert into private.shared_rack_members (rack_id, user_id, role, invited_by, joined_at)
+  values (v_rack, uid, 'member', inv.invited_by, clock_timestamp())
   on conflict (rack_id, user_id) do update
-     set role = 'member', status = 'active', joined_at = now(), ended_at = null, ended_by = null,
-         display_name = excluded.display_name, invited_by = excluded.invited_by;
+     set role = 'member', status = 'active', joined_at = excluded.joined_at, ended_at = null, ended_by = null,
+         invited_by = excluded.invited_by;
   update private.shared_rack_invitations set status = 'accepted', responded_at = now() where id = inv.id;
-  perform private.shared_rack_log(v_rack, 'member_joined', uid, p_subject => uid,
-    p_detail => jsonb_build_object('invited_by', private.shared_rack_person_name(inv.invited_by)));
+  -- (who invited them is not written into the history: a name there could not be taken out again when that
+  -- account is deleted, as it has no reference of its own; ADR-010 §15)
+  perform private.shared_rack_log(v_rack, 'member_joined', uid, p_subject => uid);
   return jsonb_build_object('outcome', 'accepted', 'rack_id', v_rack);
 end $$;
 
@@ -1048,8 +1100,12 @@ begin
   if r.archived_at is not null then return jsonb_build_object('outcome', 'archived'); end if;
   select * into p from private.shared_rack_placements x where x.id = p_placement and x.rack_id = p_rack for update;
   if not found then
+    -- 'gone' only for a placement the caller's own window of history knows of: never an answer about the time
+    -- before they joined
     return jsonb_build_object('outcome', case when exists (
-      select 1 from private.shared_rack_events e where e.rack_id = p_rack and e.placement_id = p_placement)
+      select 1 from private.shared_rack_events e
+        join private.shared_rack_members me on me.rack_id = e.rack_id and me.user_id = uid
+       where e.rack_id = p_rack and e.placement_id = p_placement and e.occurred_at >= me.joined_at)
       then 'gone' else 'not_found' end);
   end if;
   if (p.loc_row, p.loc_col, p.loc_index) is not distinct from (p_to_row, p_to_col, p_to_index) then
@@ -1081,8 +1137,11 @@ begin
   return jsonb_build_object('outcome', 'moved');
 end $$;
 
--- "I took this bottle out of the rack", by any member, about any bottle, only while it still stands where the
--- caller saw it. The placement ends and the history names the taker and the owner.
+-- "I took this bottle out of the rack", only while it still stands where the caller saw it. WHO MAY (owner decision
+-- 2026-12-06, ADR-010 §4): the bottle's owner in the rack, or an owner (manager) of the rack. A plain member may take
+-- out only their own bottles: anyone else's answers 'forbidden' and changes nothing. A non-member is answered
+-- 'not_found', exactly as for an id that does not exist. The placement ends and the history names the taker and the
+-- owner.
 -- IT IS NOT "CONSUMED": the bottle's own record (status, household, everything private) is not touched at all. It
 -- shows in its owner's cellar without a place, and what became of it is for the owner to say, in their own cellar.
 -- Works in an archived rack too: bottles must always be able to come out.
@@ -1097,9 +1156,16 @@ begin
   if me is null then return jsonb_build_object('outcome', 'not_found'); end if;
   select * into p from private.shared_rack_placements x where x.id = p_placement and x.rack_id = p_rack for update;
   if not found then
+    -- 'gone' only for a placement the caller's own window of history knows of: never an answer about the time
+    -- before they joined
     return jsonb_build_object('outcome', case when exists (
-      select 1 from private.shared_rack_events e where e.rack_id = p_rack and e.placement_id = p_placement)
+      select 1 from private.shared_rack_events e
+        join private.shared_rack_members me on me.rack_id = e.rack_id and me.user_id = uid
+       where e.rack_id = p_rack and e.placement_id = p_placement and e.occurred_at >= me.joined_at)
       then 'gone' else 'not_found' end);
+  end if;
+  if me <> 'owner' and p.owner_user_id is distinct from uid then
+    return jsonb_build_object('outcome', 'forbidden');
   end if;
   if (p.loc_row, p.loc_col, p.loc_index) is distinct from (p_from_row, p_from_col, p_from_index) then
     return jsonb_build_object('outcome', 'stale', 'row', p.loc_row, 'col', p.loc_col, 'index', p.loc_index);

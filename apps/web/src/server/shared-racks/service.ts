@@ -68,6 +68,7 @@ export const SHARED_RACK_MESSAGES = {
   bottleUnavailable: "That bottle is no longer in the cellar.",
   alreadyPlaced: "That bottle is already in a shared rack. Take it out first.",
   notPlaced: "That bottle isn't in a shared rack.",
+  takeOutNotYours: "Only the bottle's owner or an owner of this rack can take it out.",
 } as const;
 
 const M = SHARED_RACK_MESSAGES;
@@ -468,6 +469,9 @@ export function createSharedRacksService({ repo, access }: SharedRacksDeps) {
 
     /**
      * Records that I took a bottle out of the rack: the placement ends and the history names me and its owner.
+     * WHO MAY (owner decision 2026-12-06): the bottle's owner, or an owner of the rack. A plain member who asks about
+     * someone else's bottle is refused (403, said as that: it is not "not found", they can see the bottle); the
+     * database decides it (`shared_rack_take_out` answers 'forbidden'), this only says it plainly.
      * It is NOT consumed: the owner's bottle is not touched, and what became of it is theirs to say.
      */
     async takeOut(
@@ -484,12 +488,17 @@ export function createSharedRacksService({ repo, access }: SharedRacksDeps) {
           throw new DomainError("CONFLICT", M.stale);
         case "gone":
           throw new DomainError("CONFLICT", M.gone);
+        case "forbidden":
+          throw new DomainError("FORBIDDEN", M.takeOutNotYours);
         case "not_found":
           throw refuse(answer.outcome);
       }
     },
 
-    /** The history of a rack, newest first, a page at a time. */
+    /**
+     * The history of a rack, newest first, a page at a time: from the caller's own (latest) joining onwards, for
+     * every member, owners too (owner decision 2026-12-06). The database draws that line; nothing here widens it.
+     */
     async events(id: string, query: SharedRackEventsQuery): Promise<SharedRackEventsView> {
       requireOpen();
       const [, events] = await Promise.all([view(id), repo.events(id, query)]);

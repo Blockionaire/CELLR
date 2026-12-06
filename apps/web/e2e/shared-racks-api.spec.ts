@@ -18,7 +18,8 @@ import {
  *
  * The three test servers (playwright.config.ts) are the states of the switch:
  *   3100  CELLR_SHARED_RACKS unset                       closed: 404, as if the API did not exist
- *   3101  "1", on an unmarked production build           closed all the same: never on production
+ *   3101  "1", on an unmarked production build           closed all the same: never on production; also for
+ *         (and a pilot list)                            the pilot's own listed person (not the authorized release)
  *   3102  "1", on a Vercel preview (the local stack)     open, and writing
  * Not a browser test: the phone project would only run the same requests again.
  */
@@ -26,6 +27,8 @@ test.skip(({ isMobile }) => isMobile, "HTTP only: the desktop project");
 test.setTimeout(120_000);
 
 const UNSET = APP_URL;
+/** The one person playwright.config.ts names in CELLR_SHARED_RACKS_PILOT_USER_IDS (on the production build only). */
+const PILOT_ID = "00000000-0000-4000-8000-0000005a1107";
 const PRODUCTION_BUILD = FEATURES_URL;
 const OPEN = PREVIEW_URL;
 
@@ -232,6 +235,38 @@ test.describe("the switch", () => {
     expect(anonymous.status()).toBe(401);
   });
 
+  test("the closed production pilot: a listed person gets nothing on a build that is not the authorized release, and nobody else does either", async ({
+    request,
+  }) => {
+    // playwright.config.ts lists exactly this person in CELLR_SHARED_RACKS_PILOT_USER_IDS on the production build
+    // (3101). The pilot opens only on the AUTHORIZED production release (a Vercel production deployment declaring its
+    // production database), which a local server can never be: so 404 there, for the listed person too.
+    const email = "shared-racks-pilot@cellr.invalid";
+    await sql("insert into auth.users (id, email) values ($1, $2) on conflict do nothing", [
+      PILOT_ID,
+      email,
+    ]);
+    const pilot = await sessionToken(email);
+    const ann = await person(request, "Ann");
+    const rack = await rackOf(ann, []);
+    for (const token of [pilot, ann.token])
+      for (const [method, path, data] of [
+        ["get", "/shared-racks"],
+        ["post", "/shared-racks", { name: "Pilot rack", ...RACK_5X12 }],
+        ["get", "/shared-racks/invitations"],
+        ["get", "/shared-racks/bottles"],
+        ["get", `/shared-racks/${rack}`],
+        ["get", `/shared-racks/${rack}/events`],
+      ] as Array<[Method, string, unknown?]>)
+        expect(
+          (await call(request, PRODUCTION_BUILD, token, method, path, data)).status,
+          `${token === pilot ? "pilot" : "not listed"} ${method} ${path}`,
+        ).toBe(404);
+    // the preview is unchanged by the list: open for the listed person and for anyone else
+    expect((await call(request, OPEN, pilot, "get", "/shared-racks")).status).toBe(200);
+    expect((await ann.as("get", "/shared-racks")).status).toBe(200);
+  });
+
   test("the preview server says what it offers", async ({ request }) => {
     const ann = await person(request, "Ann");
     const list = await ann.as("get", "/shared-racks");
@@ -358,8 +393,24 @@ test.describe("three households, one rack", () => {
       loc_col: 4,
     });
 
-    // Cy takes Bob's bottle out: recorded, and NOT consumed
-    const out = await cy.as(
+    // Cy, a plain member, may not take Bob's bottle out (owner decision 2026-12-06): 403, said as that, nothing changed
+    const refused = await cy.as<{ error: { code: string; message: string } }>(
+      "post",
+      `/shared-racks/${rack}/bottles/${b.body.placementId}/take-out`,
+      { from: spot(1, 2) },
+    );
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatchObject({
+      code: "FORBIDDEN",
+      message: "Only the bottle's owner or an owner of this rack can take it out.",
+    });
+    expect((await shown(ann, rack)).map((s) => s.wineName)).toEqual([
+      "Bob Barolo",
+      "Ann Riesling",
+      "Cy Chenin",
+    ]);
+    // Ann, an owner of the rack, takes Bob's bottle out: recorded, and NOT consumed
+    const out = await ann.as(
       "post",
       `/shared-racks/${rack}/bottles/${b.body.placementId}/take-out`,
       {
@@ -416,7 +467,7 @@ test.describe("three households, one rack", () => {
       ["bottle_placed", "Cy", "Cy"],
       ["bottle_moved", "Bob", "Ann"],
       ["bottle_moved", "Cy", "Ann"],
-      ["bottle_taken_out", "Cy", "Bob"],
+      ["bottle_taken_out", "Ann", "Bob"],
       ["bottle_opened", "Cy", "Cy"],
     ]);
     expect(events.body.events.map((e) => e.seq)).toEqual(
@@ -452,7 +503,6 @@ test.describe("three households, one rack", () => {
     );
     expect(byActor.body.events.map((e) => e.type)).toEqual([
       "bottle_opened",
-      "bottle_taken_out",
       "bottle_moved",
       "bottle_placed",
       "member_joined",
@@ -481,6 +531,29 @@ test.describe("three households, one rack", () => {
         .body.events,
     ).toEqual([]);
     expect((await bob.as("get", `/shared-racks/${rack}/events?limit=1000`)).status).toBe(422);
+    // Bob joined after Ann made the rack: his history starts with his joining (owner decision 2026-12-06)
+    const bobsAll = await bob.as<{ events: Event[] }>(
+      "get",
+      `/shared-racks/${rack}/events?limit=100`,
+    );
+    expect(bobsAll.body.events.at(-1)).toMatchObject({
+      type: "member_joined",
+      actor: { name: "Bob" },
+    });
+    expect(bobsAll.body.events.map((e) => e.seq)).toEqual(
+      events.body.events.slice(0, -1).map((e) => e.seq),
+    );
+
+    // a plain member takes out their OWN bottle
+    const again = await place(bob, rack, bobBottle!, spot(1, 2));
+    expect(again.status).toBe(201);
+    expect(
+      (
+        await bob.as("post", `/shared-racks/${rack}/bottles/${again.body.placementId}/take-out`, {
+          from: spot(1, 2),
+        })
+      ).status,
+    ).toBe(200);
   });
 
   test("two people place into the same spot at the same moment: one gets it, the other a clean conflict", async ({
@@ -535,6 +608,14 @@ test.describe("what stays private", () => {
       "update public.bottles set purchase_price_cents = 987654, currency = 'EUR', purchased_from = 'ANNSECRETSHOP', notes = 'ANNSECRETNOTE' where id = any($1::uuid[])",
       [[inRack, atHome]],
     );
+    // ...with a label photo of her own: label photos are not shared in V1 (owner decision 2026-12-06)
+    const [photo] = await sql<{ id: string }>(
+      `insert into public.bottle_images (household_id, side, original_path, web_path, width, height, source)
+       values ($1::uuid, 'front', $2 || '/labels/ANNPHOTO-orig.jpg', $2 || '/labels/ANNPHOTO-web.jpg', 600, 800, 'user_upload')
+       returning id`,
+      [ann.householdId, ann.householdId],
+    );
+    await sql("update public.bottles set front_image_id = $1 where id = $2", [photo!.id, inRack]);
     const placed = await place(ann, rack, inRack!, spot(2, 2));
     expect(placed.status).toBe(201);
     const [annWine] = await sql<{ vintage_id: string; wine_id: string }>(
@@ -567,6 +648,9 @@ test.describe("what stays private", () => {
       "ANNSECRET",
       "987654",
       "ANNPRIVATE",
+      "ANNPHOTO",
+      "/labels/",
+      photo!.id,
       ann.householdId,
       privatePlace.body.id,
       inRack!,
@@ -999,6 +1083,132 @@ test.describe("losing access", () => {
     expect(
       (await bob.as<{ archived: boolean }>("post", `/shared-racks/${rack}/restore`)).body.archived,
     ).toBe(false);
+  });
+});
+
+test.describe("history from one's joining onwards (owner decision 2026-12-06)", () => {
+  test("someone who joins later sees nothing from before, by any filter, page or answer; after leaving and coming back, from the latest joining", async ({
+    request,
+  }) => {
+    const [ann, bob, dee] = await Promise.all([
+      person(request, "Ann"),
+      person(request, "Bob"),
+      person(request, "Dee"),
+    ]);
+    const rack = await rackOf(ann, [bob]);
+    const [annBottle] = await ann.bottles(1, "Ann Riesling");
+    const [bobBottle] = await bob.bottles(1, "Bob Barolo");
+    const a = await place(ann, rack, annBottle!, spot(1, 1));
+    const b = await place(bob, rack, bobBottle!, spot(1, 2));
+    expect(
+      (
+        await bob.as("post", `/shared-racks/${rack}/bottles/${a.body.placementId}/move`, {
+          from: spot(1, 1),
+          to: spot(2, 2),
+        })
+      ).status,
+    ).toBe(200);
+    // Bob's bottle is taken out (by the rack's owner) before Dee is in the rack
+    expect(
+      (
+        await ann.as("post", `/shared-racks/${rack}/bottles/${b.body.placementId}/take-out`, {
+          from: spot(1, 2),
+        })
+      ).status,
+    ).toBe(200);
+    type Event = { seq: number; type: string; subject: { userId: string | null } | null };
+    const read = async (who: Person, query = "") =>
+      (
+        await who.as<{ events: Event[]; nextBefore: number | null }>(
+          "get",
+          `/shared-racks/${rack}/events${query}`,
+        )
+      ).body;
+
+    const invite = async () => {
+      const invited = await ann.as<{ invitationId: string }>(
+        "post",
+        `/shared-racks/${rack}/invitations`,
+        {
+          userId: dee.userId,
+        },
+      );
+      expect(invited.status).toBe(201);
+      expect(
+        (
+          await dee.as("post", `/shared-racks/invitations/${invited.body.invitationId}`, {
+            accept: true,
+          })
+        ).status,
+      ).toBe(200);
+    };
+    await invite();
+    const first = await read(dee, "?limit=100");
+    expect(first.events.map((e) => [e.type, e.subject?.userId])).toEqual([
+      ["member_joined", dee.userId],
+    ]);
+    expect(first.nextBefore).toBeNull();
+    const joined = first.events[0]!.seq;
+    // the rack owner, there from the start, sees it all
+    expect((await read(ann, "?limit=100")).events.length).toBeGreaterThanOrEqual(7);
+    // no filter, no page, no lookup reaches before her joining
+    for (const query of [
+      `?owner=${bob.userId}`,
+      `?owner=${ann.userId}`,
+      `?actor=${ann.userId}`,
+      `?actor=${bob.userId}`,
+      `?placement=${a.body.placementId}`,
+      `?placement=${b.body.placementId}`,
+      `?before=${joined}`,
+      `?before=1`,
+      `?before=${joined}&limit=100`,
+    ])
+      expect((await read(dee, query)).events, query).toEqual([]);
+    // ...and no answer says that Bob's bottle was ever here: not "gone" (409), but not found, as any id
+    expect(
+      (
+        await dee.as("post", `/shared-racks/${rack}/bottles/${b.body.placementId}/move`, {
+          from: spot(1, 2),
+          to: spot(3, 3),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await ann.as("post", `/shared-racks/${rack}/bottles/${b.body.placementId}/move`, {
+          from: spot(1, 2),
+          to: spot(3, 3),
+        })
+      ).status,
+    ).toBe(409);
+    // what happens after she joined, she sees, and Ann's bottle (placed before) can be followed from then on
+    expect(
+      (
+        await ann.as("post", `/shared-racks/${rack}/bottles/${a.body.placementId}/move`, {
+          from: spot(2, 2),
+          to: spot(3, 3),
+        })
+      ).status,
+    ).toBe(200);
+    expect((await read(dee)).events.map((e) => e.type)).toEqual(["bottle_moved", "member_joined"]);
+    expect((await read(dee, `?placement=${a.body.placementId}`)).events.map((e) => e.type)).toEqual(
+      ["bottle_moved"],
+    );
+    // the current rack is the rack: the bottle placed before her time is there, with its owner
+    expect((await shown(dee, rack)).map((s) => [s.wineName, s.owner.name])).toEqual([
+      ["Ann Riesling", "Ann"],
+    ]);
+
+    // she leaves; something happens while she is away; she comes back: from her LATEST joining only
+    expect((await dee.as("post", `/shared-racks/${rack}/leave`)).status).toBe(204);
+    expect(
+      (await ann.as("patch", `/shared-racks/${rack}`, { name: `Renamed ${stamp()}` })).status,
+    ).toBe(200);
+    await invite();
+    const back = await read(dee, "?limit=100");
+    expect(back.events.map((e) => e.type)).toEqual(["member_joined"]);
+    expect(back.events[0]!.seq).toBeGreaterThan(joined);
+    expect((await read(dee, `?placement=${a.body.placementId}`)).events).toEqual([]);
   });
 });
 

@@ -1079,6 +1079,7 @@
       "sharedRackAlreadyPlaced": "That bottle is already in a shared rack. Take it out first.",
       "sharedRackInvitationMissing": "That invitation is no longer there.",
       "sharedRackNotPlaced": "That bottle isn't in a shared rack.",
+      "sharedRackTakeOutNotYours": "Only the bottle's owner or an owner of this rack can take it out.",
       "sharedRackMissing": "We couldn't find that shared rack.",
       "sharedRackAlreadyMember": "They're already in this rack.",
       "sharedRackInviteSelf": "You can't invite yourself.",

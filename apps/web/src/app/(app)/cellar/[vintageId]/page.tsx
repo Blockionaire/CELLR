@@ -37,12 +37,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function VintagePage({ params, searchParams }: Props) {
   const { vintageId } = await params;
   const { rate, pick, where } = await searchParams;
-  const [detail, me] = await Promise.all([load(vintageId, rate), getPageMe()]);
-  if (!detail) return null;
+  const [detail, me, ctx] = await Promise.all([
+    load(vintageId, rate),
+    getPageMe(),
+    getPageContext(), // (cached per request: the same session as `load`)
+  ]);
+  if (!detail || !ctx) return null;
   const currency = me?.households.find((h) => h.id === me.activeHouseholdId)?.currency ?? "EUR";
   return (
-    // Shared racks (ADR-010): the server's decision; closed, the screen is exactly as before
-    <SharedRacksGate open={getSharedRacksAccess().open}>
+    // Shared racks (ADR-010): the server's decision for this signed-in person; closed, the screen is exactly as before
+    <SharedRacksGate open={getSharedRacksAccess(ctx.userId).open}>
       <VintageScreen
         initial={detail}
         currency={currency}
