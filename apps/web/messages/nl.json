@@ -3431,7 +3431,8 @@
       "alreadyThere": "{wine} stond daar al.",
       "takenOutTheirs": "Vastgelegd: je hebt {wine} eruit gehaald. De fles blijft van {owner}, en dat staat in de geschiedenis.",
       "refreshed": "De kast is opnieuw gelezen: zo is ze nu.",
-      "gone": "Je bent geen deelnemer meer van deze kast. Er is niets gewijzigd."
+      "gone": "Je bent geen deelnemer meer van deze kast. Er is niets gewijzigd.",
+      "reminder": "{count, plural, one {# van je flessen staat} other {# van je flessen staan}} nog in deze kast, die al meer dan een jaar gearchiveerd is: neem ze mee naar huis."
     },
     "add": {
       "title": "Welke fles van jou?",
@@ -3491,7 +3492,8 @@
       "leave": "Deze kast verlaten",
       "leaveWhat": "Je kunt {rack} dan niet meer openen.",
       "leaveBottles": "Je flessen blijven van jou. Ze blijven staan tot iemand vastlegt dat ze eruit zijn gehaald; je eigen kelder blijft ze tonen, en je kunt altijd aangeven dat ze er niet meer staan.",
-      "lastOwner": "Je bent de laatste eigenaar, dus je kunt nog niet weg. Maak eerst iemand anders eigenaar, of archiveer de kast bij de instellingen."
+      "lastOwner": "Je bent de laatste eigenaar, dus je kunt nog niet weg. Maak eerst iemand anders eigenaar, of archiveer de kast bij de instellingen.",
+      "leaveForget": "De kast vergeet dan wie je was: de geschiedenis houdt wat er gebeurde, maar niet meer dat jij het was, en terugkomen brengt daar niets van terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren."
     },
     "activity": {
       "title": "Geschiedenis",
@@ -3541,7 +3543,9 @@
       "bottle_opened_household": "Iemand uit het huishouden van {owner} heeft {wine} geopend.",
       "bottle_gifted_household": "Iemand uit het huishouden van {owner} heeft {wine} weggegeven.",
       "bottle_removed_household": "Iemand uit het huishouden van {owner} heeft {wine} verwijderd uit de kelder waar ze bij hoort.",
-      "bottle_deleted_household": "Iemand uit het huishouden van {owner} heeft {wine} gewist uit de kelder waar ze bij hoort."
+      "bottle_deleted_household": "Iemand uit het huishouden van {owner} heeft {wine} gewist uit de kelder waar ze bij hoort.",
+      "member_removed_request": "Een lid is door CELLR uit de kast gehaald.",
+      "rack_archived_last_owner": "De kast is gearchiveerd: de laatste eigenaar is er door CELLR uit gehaald."
     },
     "form": {
       "template": "Soort kast",
@@ -3590,7 +3594,9 @@
       "withdraw": "Ze staat er niet meer",
       "withdrawWhat": "Je legt vast dat {wine} niet meer in die kast staat. Aan de fles zelf verandert niets: ze blijft in je kelder, zonder plek.",
       "withdrawConfirm": "Vastleggen",
-      "withdrawn": "Vastgelegd: {wine} staat niet meer in de gedeelde kast."
+      "withdrawn": "Vastgelegd: {wine} staat niet meer in de gedeelde kast.",
+      "reminder": "{count, plural, one {# fles} other {# flessen}} nog in gearchiveerde kast {rack}: neem ze mee naar huis.",
+      "reminderLeft": "{count, plural, one {# van je flessen staat} other {# van je flessen staan}} nog in een gearchiveerde kast waar je geen deelnemer (meer) van bent: neem ze mee naar huis."
     },
     "inRack": {
       "badge": "In gedeelde kast {rack} · plank {row}, plek {col}",
@@ -3603,6 +3609,62 @@
       "several": "{count} in een gedeelde kast",
       "confirmWhatSeveral": "{count} van deze flessen staan in een gedeelde kast. Als je ze hier een plek geeft, gaan ze daaruit: hun plekken daar komen vrij en de deelnemers van die kast zien dat ze naar huis zijn gegaan.",
       "confirmSeveral": "Eruit halen en hier plaatsen"
+    },
+    "privacy": {
+      "briefTitle": "Voordat je meedoet",
+      "brief": "De andere leden van de kast zien je naam, jouw flessen in de kast (wijn, jaargang, plek) en wat je in de kast doet, vanaf het moment dat zij lid werden. Je prijzen, notities, beoordelingen, foto’s, andere flessen en je huishouden blijven privé. Ga je weg, dan vergeet de kast wie je was; je flessen blijven altijd van jou. Na 36 maanden zegt de geschiedenis niet meer wie iets deed. Je kunt je gegevens exporteren en je rechten uitoefenen.",
+      "briefNote": "Dit is informatie, geen toestemming.",
+      "readAll": "Alles over privacy lezen",
+      "nameHint": "Geen persoonsgegevens in de naam: andere leden zien hem.",
+      "page": {
+        "title": "Gedeelde kasten en je privacy",
+        "intro": "Met een gedeelde kast gebruik je samen met mensen buiten je huishouden één echte wijnkast, bijvoorbeeld op kantoor. Elke fles blijft van degene van wie ze is. Dit is informatie, geen toestemming: meedoen hangt er niet van af dat je ergens mee instemt.",
+        "who": {
+          "title": "Wie is verantwoordelijk",
+          "1": "CELLR is verwerkingsverantwoordelijke voor wat het over gedeelde kasten opslaat. Gedeelde kasten zijn er in de pilot voor privépersonen, niet voor organisaties."
+        },
+        "see": {
+          "title": "Wat de andere leden van de kast zien",
+          "1": "Je naam en je accountnaam, en of je eigenaar (beheerder) of lid bent.",
+          "2": "Welke flessen in de kast staan, op welke plek, en van wie ze zijn.",
+          "3": "Van jouw flessen in de kast: producent, wijn, jaargang, soort, streek, land en flesformaat.",
+          "4": "De geschiedenis van de kast vanaf het moment dat zij lid werden: wie een fles erin zette, verplaatste of eruit haalde, en wanneer. Wat er gebeurde voordat iemand lid werd, ziet die persoon niet.",
+          "5": "Als iemand van je huishouden een fles uit de kast thuis opent, weggeeft of een eigen plek geeft, zien de leden dát het gebeurde en van wie de fles was; was dat iemand die geen lid van de kast is, dan zien ze niet wie."
+        },
+        "private": {
+          "title": "Wat privé blijft",
+          "1": "Al het andere van je kelder: prijzen, waar en wanneer je kocht, notities, beoordelingen, foto’s, je andere flessen en plekken, je huishouden en je wijngeschiedenis. Niets daarvan wordt door een gedeelde kast gelezen om te delen of ooit gewijzigd, ook niet als je weggaat of iets laat wissen."
+        },
+        "why": {
+          "title": "Waarom, en op welke grond",
+          "1": "De kast zelf (wie er lid is, welke fles waar staat en van wie): om de dienst te leveren die je gebruikt (art. 6 lid 1 sub b AVG).",
+          "2": "De geschiedenis (wie wat deed met wiens fles) en het voorkomen van misbruik: een gerechtvaardigd belang van de leden en van CELLR, afgewogen tegen jouw belangen (art. 6 lid 1 sub f AVG). Je kunt daartegen bezwaar maken (hieronder)."
+        },
+        "howLong": {
+          "title": "Hoe lang",
+          "1": "Waar je fles staat: zolang ze in de kast staat.",
+          "2": "De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut.",
+          "3": "Je lidmaatschap nadat je wegging: 12 maanden. Uitnodigingen: 30 dagen nadat ze beantwoord of verlopen zijn.",
+          "4": "Een gearchiveerde kast: 24 maanden nadat de laatste fles eruit is, verdwijnt ze helemaal, met haar geschiedenis. Staat er na 12 maanden archief nog een fles van je in, dan herinnert CELLR je eraan in je eigen kelder.",
+          "5": "Een privacyverzoek: 24 maanden nadat het is afgehandeld.",
+          "6": "Kopieën in back-ups verdwijnen na 7 dagen."
+        },
+        "leaving": {
+          "title": "Weggaan, verwijderd worden, je account verwijderen",
+          "1": "Als je weggaat of wordt verwijderd, kun je de kast niet meer zien, en vergeet de kast wie je was: in elke regel van haar geschiedenis waarin je stond, blijft staan wat er gebeurde, maar niet meer dat jij het was. Ook later noemt geen regel van die kast je nog. Kom je terug, dan komt niets daarvan terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren.",
+          "2": "Je flessen blijven altijd van jou. Een fles van je die nog in de kast staat, houdt je naam tot ze eruit is (de leden moeten weten van wie ze is); je kunt haar altijd vanuit je eigen kelder terugnemen.",
+          "3": "Als je je account verwijdert, gebeurt hetzelfde in alle kasten. Was je de laatste eigenaar, dan wordt de kast gearchiveerd; ieder huishouden neemt zijn eigen flessen terug."
+        },
+        "rights": {
+          "title": "Je rechten",
+          "1": "Elk recht staat op zichzelf; geen ervan beëindigt je lidmaatschap. Stuur je verzoek naar het privacyadres uit de privacyverklaring van CELLR; je krijgt binnen een maand antwoord.",
+          "2": "Inzage en meenemen: de export van je gegevens (versie 2) bevat je kasten, je flessen in een kast, je privacyverzoeken en elke regel van de geschiedenis die over jou gaat (de nieuwste 5000). Wil je alles, ook boven de 5000, vraag het ons.",
+          "3": "Rectificatie: je naam pas je zelf aan in je profiel; op verzoek zetten we hem ook in de geschiedenis en bij je flessen goed.",
+          "4": "Wissen terwijl je lid blijft: de regels tot dat moment zeggen niet meer dat jij het was. Wat je daarna doet, wordt weer met je naam getoond.",
+          "5": "Bezwaar: wordt het toegewezen, dan zeggen je oude regels niet meer dat jij het was, en zolang het geldt noemt ook geen nieuwe regel je. Gevolg: je export bevat dan geen regels van die kast, en de andere leden zien niet meer wat jij deed. Trek je het in, dan word je vanaf dan weer genoemd.",
+          "6": "Beperking: zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was; er wordt niets gewist, en het is terug te draaien. Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens."
+        }
+      }
     }
   }
 }

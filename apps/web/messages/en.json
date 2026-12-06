@@ -3431,7 +3431,8 @@
       "alreadyThere": "{wine} already stood there.",
       "takenOutTheirs": "Recorded: you took {wine} out. It is still {owner}’s bottle, and the history says so.",
       "refreshed": "The rack was read again: this is how it is now.",
-      "gone": "You are no longer a member of this rack. Nothing was changed."
+      "gone": "You are no longer a member of this rack. Nothing was changed.",
+      "reminder": "{count, plural, one {# of your bottles is} other {# of your bottles are}} still in this rack, archived for over a year: take them home."
     },
     "add": {
       "title": "Which bottle of yours?",
@@ -3491,7 +3492,8 @@
       "leave": "Leave this rack",
       "leaveWhat": "You will no longer be able to open {rack}.",
       "leaveBottles": "Your bottles stay yours. They stay where they stand until someone records taking them out; your own cellar keeps showing them, and you can always say they are no longer there.",
-      "lastOwner": "You are the last owner, so you can't leave yet. Make someone else an owner first, or archive the rack in its settings."
+      "lastOwner": "You are the last owner, so you can't leave yet. Make someone else an owner first, or archive the rack in its settings.",
+      "leaveForget": "The rack then forgets who you were: its history keeps what happened, but no longer that it was you, and coming back restores none of it. Your export will no longer hold those lines: export first if you want to keep them."
     },
     "activity": {
       "title": "History",
@@ -3541,7 +3543,9 @@
       "bottle_opened_household": "Someone of {owner}’s household opened {wine}.",
       "bottle_gifted_household": "Someone of {owner}’s household gave {wine} away.",
       "bottle_removed_household": "Someone of {owner}’s household removed {wine} from the cellar it belongs to.",
-      "bottle_deleted_household": "Someone of {owner}’s household deleted {wine} from the cellar it belongs to."
+      "bottle_deleted_household": "Someone of {owner}’s household deleted {wine} from the cellar it belongs to.",
+      "member_removed_request": "A member was taken out of the rack by CELLR.",
+      "rack_archived_last_owner": "The rack was archived: its last owner was taken out of it by CELLR."
     },
     "form": {
       "template": "Kind of rack",
@@ -3590,7 +3594,9 @@
       "withdraw": "It’s no longer there",
       "withdrawWhat": "You record that {wine} is no longer in that rack. The bottle itself does not change: it stays in your cellar, without a place.",
       "withdrawConfirm": "Record it",
-      "withdrawn": "Recorded: {wine} is no longer in the shared rack."
+      "withdrawn": "Recorded: {wine} is no longer in the shared rack.",
+      "reminder": "{count, plural, one {# bottle} other {# bottles}} still in archived rack {rack}: take them home.",
+      "reminderLeft": "{count, plural, one {# of your bottles is} other {# of your bottles are}} still in an archived rack you are not (or no longer) a member of: take them home."
     },
     "inRack": {
       "badge": "In shared rack {rack} · shelf {row}, spot {col}",
@@ -3603,6 +3609,62 @@
       "several": "{count} in a shared rack",
       "confirmWhatSeveral": "{count} of these bottles stand in a shared rack. Giving them a place here takes them out of it: their spots there become free, and the people of that rack see that they went home.",
       "confirmSeveral": "Take them out and place them here"
+    },
+    "privacy": {
+      "briefTitle": "Before you take part",
+      "brief": "The other members of the rack see your name, your bottles in the rack (wine, vintage, spot) and what you do in the rack, from the moment they joined. Your prices, notes, ratings, photos, other bottles and household stay private. If you leave, the rack forgets who you were; your bottles always stay yours. After 36 months the history no longer says who did something. You can export your data and use your rights.",
+      "briefNote": "This is information, not consent.",
+      "readAll": "Read everything about privacy",
+      "nameHint": "No personal details in the name: other members see it.",
+      "page": {
+        "title": "Shared racks and your privacy",
+        "intro": "A shared rack lets you use one real wine rack together with people outside your household, for example at the office. Every bottle stays the bottle of the person it belongs to. This is information, not consent: taking part does not depend on agreeing to anything.",
+        "who": {
+          "title": "Who is responsible",
+          "1": "CELLR is the controller of what it stores about shared racks. Shared racks are, in the pilot, for private persons, not for organisations."
+        },
+        "see": {
+          "title": "What the other members of the rack see",
+          "1": "Your name and account name, and whether you are an owner (manager) or a member.",
+          "2": "Which bottles stand in the rack, where, and whose they are.",
+          "3": "Of your bottles in the rack: producer, wine, vintage, colour, region, country and bottle size.",
+          "4": "The rack’s history from the moment they joined: who put a bottle in, moved it or took it out, and when. What happened before someone became a member, that person does not see.",
+          "5": "When someone of your household opens, gives away or places at home a bottle from the rack, the members see that it happened and whose bottle it was; if that was someone who is not a member of the rack, they do not see who."
+        },
+        "private": {
+          "title": "What stays private",
+          "1": "Everything else in your cellar: prices, where and when you bought, notes, ratings, photos, your other bottles and places, your household and your wine history. None of it is read to be shared or ever changed by a shared rack, also not when you leave or have something erased."
+        },
+        "why": {
+          "title": "Why, and on what basis",
+          "1": "The rack itself (who is a member, which bottle stands where and whose): to provide the service you use (art. 6(1)(b) GDPR).",
+          "2": "The history (who did what with whose bottle) and preventing abuse: a legitimate interest of the members and of CELLR, balanced against your interests (art. 6(1)(f) GDPR). You can object to it (below)."
+        },
+        "howLong": {
+          "title": "How long",
+          "1": "Where your bottle stands: as long as it stands in the rack.",
+          "2": "The history: after 36 months a line no longer says who did something, which bottle it was, or the minute.",
+          "3": "Your membership after you left: 12 months. Invitations: 30 days after they were answered or expired.",
+          "4": "An archived rack: 24 months after its last bottle came out it goes entirely, with its history. If a bottle of yours is still in it after 12 months archived, CELLR reminds you in your own cellar.",
+          "5": "A privacy request: 24 months after it was dealt with.",
+          "6": "Copies in backups are gone after 7 days."
+        },
+        "leaving": {
+          "title": "Leaving, being removed, deleting your account",
+          "1": "When you leave or are removed, you can no longer see the rack, and the rack forgets who you were: every line of its history you were in keeps what happened, but no longer that it was you. No later line of that rack names you either. If you come back, none of it comes back. Your export no longer holds those lines afterwards: export first if you want to keep them.",
+          "2": "Your bottles always stay yours. A bottle of yours that still stands in the rack keeps your name until it comes out (the members must know whose it is); you can always take it back from your own cellar.",
+          "3": "When you delete your account, the same happens in every rack. If you were the last owner, the rack is archived; each household takes its own bottles home."
+        },
+        "rights": {
+          "title": "Your rights",
+          "1": "Each right stands on its own; none of them ends your membership. Send your request to the privacy address in CELLR’s privacy statement; you get an answer within one month.",
+          "2": "Access and portability: your data export (version 2) holds your racks, your bottles in a rack, your privacy requests and every line of history about you (the newest 5000). If you want everything, also beyond 5000, ask us.",
+          "3": "Rectification: you change your name yourself in your profile; on request we also correct it in the history and on your bottles.",
+          "4": "Erasure while you stay a member: the lines up to that moment no longer say it was you. What you do afterwards is shown with your name again.",
+          "5": "Objection: if it is upheld, your past lines no longer say it was you, and while it holds no new line names you either. The consequence: your export then holds no lines of that rack, and the other members no longer see what you did. If you withdraw it, you are named again from then on.",
+          "6": "Restriction: while it holds, the other members do not see who you were in the history; nothing is erased, and it can be undone. You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens)."
+        }
+      }
     }
   }
 }

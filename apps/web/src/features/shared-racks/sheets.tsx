@@ -50,6 +50,7 @@ import {
   type EventFilter,
 } from "./hooks";
 import { PeopleIcon } from "./icons";
+import { SharedRackPrivacyBrief } from "./privacy-brief";
 import {
   bottleName,
   canLeave,
@@ -645,6 +646,7 @@ export function PeopleSheet({
                 >
                   <p>{t("people.leaveWhat", { rack: rack.name })}</p>
                   <p className="text-ink-2">{t("people.leaveBottles")}</p>
+                  <p className="text-ink-2">{t("people.leaveForget")}</p>
                 </Confirm>
               ) : (
                 <Button
@@ -970,6 +972,7 @@ function NewRackForm({
         label={t("form.name")}
         value={name}
         maxLength={60}
+        hint={t("privacy.nameHint")}
         onChange={(e) => setName(e.target.value)}
         data-testid="shared-rack-name"
       />
@@ -979,6 +982,7 @@ function NewRackForm({
           {error}
         </p>
       )}
+      <SharedRackPrivacyBrief />
       <div className="flex flex-col gap-2">
         <Button type="submit" block loading={create.isPending} data-testid="shared-rack-create">
           {t("form.create")}
@@ -1013,6 +1017,7 @@ export function SettingsSheet({
   // the fields start again from the rack whenever the rack itself changed (someone else saved it): never a stale draft
   const [seen, setSeen] = useState(rack.revision);
   const [name, setName] = useState(rack.name);
+  const renameHintId = useId();
   const [draft, setDraft] = useState<Draft>({
     template: known ? (rack.templateId as StorageTemplateId) : "rack_classic",
     rows: rack.rows,
@@ -1067,6 +1072,7 @@ export function SettingsSheet({
                 label={t("form.name")}
                 value={name}
                 maxLength={60}
+                aria-describedby={renameHintId}
                 onChange={(e) => setName(e.target.value)}
                 data-testid="shared-rack-rename"
               />
@@ -1074,6 +1080,10 @@ export function SettingsSheet({
                 {tc("save")}
               </Button>
             </form>
+            {/* under the row, so the button stays level with the field */}
+            <p id={renameHintId} className="-mt-4 text-caption text-ink-3">
+              {t("privacy.nameHint")}
+            </p>
             <section className="flex flex-col gap-3" aria-labelledby="sr-layout-h">
               <h3 id="sr-layout-h" className="font-display text-title text-ink">
                 {t("settings.layoutTitle")}
@@ -1214,6 +1224,7 @@ export function ManageSheet({
                 <h3 id="sr-inv-h" className="font-display text-title text-ink">
                   {t("manage.invitations")}
                 </h3>
+                <SharedRackPrivacyBrief />
                 <ul className="flex flex-col gap-2">
                   {invitations.data!.invitations.map((i) => (
                     <li

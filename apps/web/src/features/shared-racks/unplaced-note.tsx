@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatVintage } from "@cellr/domain";
+import { archivedRackReminders, formatVintage } from "@cellr/domain";
 import { useRacks } from "@/features/cellar/hooks";
 import { Button } from "@/ui/button";
 import { useToast } from "@/ui/toast";
@@ -33,6 +33,7 @@ export function SharedRackUnplacedNote({
   const [confirming, setConfirming] = useState<string | null>(null);
   const bottles = mine.data?.bottles ?? [];
   if (bottles.length === 0) return null;
+  const reminders = archivedRackReminders(bottles);
   const names = new Map(
     (racks.data?.unplaced ?? []).map((b) => [
       b.bottleId,
@@ -50,6 +51,18 @@ export function SharedRackUnplacedNote({
         {t("unplaced.title", { count: bottles.length })}
       </h2>
       <p className="text-small text-ink-2">{t("unplaced.what")}</p>
+      {reminders.length > 0 && (
+        // computed when it is read, never sent: my bottles in a rack archived for over a year (ADR-010 §15)
+        <ul className="flex flex-col gap-1" data-testid="shared-rack-archived-reminder">
+          {reminders.map((r) => (
+            <li key={r.rackId ?? ""} className="text-small font-medium text-ink">
+              {r.rackId === null
+                ? t("unplaced.reminderLeft", { count: r.count })
+                : t("unplaced.reminder", { count: r.count, rack: r.rackName ?? "" })}
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="flex flex-col gap-2">
         {bottles.map((b) => {
           const wine = names.get(b.bottleId) ?? t("aBottle");

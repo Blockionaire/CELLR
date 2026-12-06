@@ -432,7 +432,8 @@ This section says what the code does (migration 0066, sections 2, 3 and 8). It i
 owner and whoever advises CELLR on privacy; it is **not legal advice**. The legal assessment (balancing test, DPIA
 screening, roles, the runbook for requests, residual identifiers, and the table per data category) is in
 [`SHARED-RACKS-PRIVACY-ASSESSMENT.md`](SHARED-RACKS-PRIVACY-ASSESSMENT.md); the notice people read before they take
-part is in [`SHARED-RACKS-PRIVACY.md`](SHARED-RACKS-PRIVACY.md). Points marked **[CONFIRM: owner]** or
+part is in [`SHARED-RACKS-PRIVACY.md`](SHARED-RACKS-PRIVACY.md) (in the app: its short layer in the create and accept
+dialogs, its full text on `/shared-racks/privacy`, behind the same gate). Points marked **[CONFIRM: owner]** or
 **[CONFIRM: lawyer]** there are proposals, not settled. Shared Racks stays closed (pilot only, §9) until they are.
 
 ### 15.1 Two categories of data

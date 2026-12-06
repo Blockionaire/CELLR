@@ -66,6 +66,23 @@ test("three households share one rack: invite, place, move, take out, open at ho
     await settled(ann.page.getByRole("dialog"));
     expect(await audit(ann.page), "the shared racks sheet").toEqual([]);
     await ann.page.getByTestId("shared-rack-new").click();
+    // before the rack is made: the short privacy notice, information and not consent (nothing to tick), with the
+    // way to the full text; and the name field says the name is for everyone in the rack
+    const form = ann.page.getByTestId("shared-rack-new-form");
+    await expect(form.getByTestId("shared-rack-privacy-brief")).toContainText(
+      "Before you take part",
+    );
+    await expect(form.getByTestId("shared-rack-privacy-brief")).toContainText(
+      "This is information, not consent.",
+    );
+    await expect(form.getByTestId("shared-rack-privacy-link")).toHaveAttribute(
+      "href",
+      "/shared-racks/privacy",
+    );
+    await expect(form.getByRole("checkbox")).toHaveCount(0);
+    await expect(
+      ann.page.getByRole("textbox", { name: "Name of the rack" }),
+    ).toHaveAccessibleDescription("No personal details in the name: other members see it.");
     await ann.page.getByTestId("shared-rack-name").fill(rackName);
     await ann.page.getByTestId("shared-rack-rows").fill("2");
     await ann.page.getByTestId("shared-rack-cols").fill("3");
@@ -132,6 +149,12 @@ test("three households share one rack: invite, place, move, take out, open at ho
     await expect(bob.page.getByTestId("shared-rack-invitation")).toContainText(
       `Ann invites you to ${rackName}`,
     );
+    // before accepting: the short privacy notice, with nothing to tick next to the invitation
+    const invitations = bob.page.getByRole("region", { name: "Invitations for you" });
+    await expect(invitations.getByTestId("shared-rack-privacy-brief")).toContainText(
+      "This is information, not consent.",
+    );
+    await expect(invitations.getByRole("checkbox")).toHaveCount(0);
     await bob.page.getByTestId("shared-rack-accept").click();
     // after accepting, the rack is the place on screen, and in his row of places
     await expect(bob.page.getByTestId("shared-rack-name")).toHaveText(rackName);
@@ -151,6 +174,9 @@ test("three households share one rack: invite, place, move, take out, open at ho
     await expect(cy.page.getByTestId("shared-rack-invitation")).toContainText(
       `Ann nodigt je uit voor ${rackName}`,
     );
+    await expect(cy.page.getByTestId("shared-rack-privacy-brief")).toContainText(
+      "Voordat je meedoet",
+    );
     await cy.page.getByTestId("shared-rack-decline").click();
     await expect(cy.page.getByText("Uitnodiging afgeslagen.")).toBeVisible();
     await expect(cy.page.getByTestId("shared-rack-invitation")).toHaveCount(0);
@@ -168,6 +194,32 @@ test("three households share one rack: invite, place, move, take out, open at ho
     ).toBeVisible();
     await ann.page.keyboard.press("Escape");
     await expect(ann.page.getByTestId("shared-rack-people-open")).toBeFocused();
+  });
+
+  await test.step("the full privacy notice: in the app, behind the same gate, in English and in Dutch", async () => {
+    const page = bob.page;
+    expect((await page.goto("/shared-racks/privacy"))?.status()).toBe(200);
+    await expect(page.getByTestId("shared-racks-privacy-page")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Shared racks and your privacy" }),
+    ).toBeVisible();
+    for (const heading of [
+      "Who is responsible",
+      "What the other members of the rack see",
+      "What stays private",
+      "Why, and on what basis",
+      "How long",
+      "Leaving, being removed, deleting your account",
+      "Your rights",
+    ])
+      await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+    await expect(page.getByTestId("shared-racks-privacy-page")).toContainText("36 months");
+    expect(await audit(page), "the privacy notice").toEqual([]);
+    expect((await cy.page.goto("/shared-racks/privacy"))?.status()).toBe(200);
+    await expect(
+      cy.page.getByRole("heading", { level: 1, name: "Gedeelde kasten en je privacy" }),
+    ).toBeVisible();
+    await expect(cy.page.getByRole("heading", { level: 2, name: "Je rechten" })).toBeVisible();
   });
 
   await test.step("Ann and Bob each put a bottle of their own in; both see the same rack with the right owners", async () => {
@@ -478,18 +530,26 @@ test("three households share one rack: invite, place, move, take out, open at ho
     await note.getByTestId("shared-rack-withdraw-confirm").click();
     await expect(bob.page.getByTestId("shared-rack-unplaced-note")).toHaveCount(0);
     expect(await placements(rackId)).toEqual([]);
-    // he is no longer in the rack, so the rack's history does not name him as the one who did it: only whose
-    // bottle it was
+    // he is no longer in the rack: removing him made the rack forget him, and no later line names him either
+    // (owner GO 2026-12-06, ADR-010 §15); the line says the bottle's household said so, not whose it was
     expect((await eventTypes(rackId)).at(-1)).toEqual({
       event_type: "bottle_withdrawn",
       actor_id: null,
-      owner_id: bob.userId,
+      owner_id: null,
     });
+    expect(
+      (await eventTypes(rackId)).filter(
+        (e) => e.actor_id === bob.userId || e.owner_id === bob.userId,
+      ),
+    ).toEqual([]);
     await openRack(ann.page, rackName);
     await ann.page.getByTestId("shared-rack-activity-open").click();
     await expect(ann.page.getByTestId("shared-rack-event").first()).toHaveText(
-      /Someone of Bob’s household said .*Bob Barolo.* is no longer in the rack\./,
+      /Someone of a former member’s household said .*Bob Barolo.* is no longer in the rack\./,
     );
+    await expect(
+      ann.page.getByTestId("shared-rack-event").filter({ hasText: "Bob’s" }),
+    ).toHaveCount(0);
     await ann.page.keyboard.press("Escape");
     await expect(ann.page.getByRole("dialog")).toHaveCount(0);
     expect(
@@ -886,6 +946,19 @@ test("a rack archived because its last manager's account went: someone of the bo
     "data-access",
     "false",
   );
+  // archived just now: no reminder yet. After a year archived it reminds him, computed when read (nothing is sent),
+  // without naming a rack he is not in
+  await expect(note.getByTestId("shared-rack-archived-reminder")).toHaveCount(0);
+  await sql(
+    "update private.shared_racks set archived_at = now() - interval '13 months' where id = $1",
+    [rack],
+  );
+  await lou.page.reload();
+  await lou.page.getByRole("radio", { name: "Racks" }).click();
+  await expect(note.getByTestId("shared-rack-archived-reminder")).toHaveText(
+    "1 of your bottles is still in an archived rack you are not (or no longer) a member of: take them home.",
+  );
+  expect(await audit(lou.page), "the racks view with the reminder").toEqual([]);
   await note.getByTestId("shared-rack-withdraw").click();
   await note.getByTestId("shared-rack-withdraw-confirm").click();
   await expect(lou.page.getByTestId("shared-rack-unplaced-note")).toHaveCount(0);
@@ -969,6 +1042,9 @@ for (const [name, base] of [
       // of mine stands in a shared rack (the wine's page, its Move)
       expect(scripts.filter((text) => text.includes("shared-rack-stage"))).toEqual([]);
       expect(scripts.filter((text) => text.includes("shared-place-line"))).toEqual([]);
+      // the full privacy notice of shared racks is not there either: the page does not exist for this person
+      expect((await page.goto("/shared-racks/privacy"))?.status()).toBe(404);
+      await expect(page.getByTestId("shared-racks-privacy-page")).toHaveCount(0);
     });
   });
 

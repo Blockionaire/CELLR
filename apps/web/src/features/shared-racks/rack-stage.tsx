@@ -36,6 +36,7 @@ import { useToast } from "@/ui/toast";
 import {
   forgetSharedRack,
   useMoveBottle,
+  useMySharedBottles,
   usePlaceBottle,
   useSharedRackBottles,
   useSharedRackMembers,
@@ -195,6 +196,11 @@ export function SharedRackStage({
 
   const rack = data?.rack;
   const bottles = useMemo(() => data?.bottles ?? [], [data]);
+  // an archived rack: my bottles still in it after a year archived, computed when read (asked for only then)
+  const mine = useMySharedBottles(rack?.archived === true && !gone);
+  const leftLong = rack?.archived
+    ? (mine.data?.bottles ?? []).filter((b) => b.rackId === rackId && b.archivedLong).length
+    : 0;
   const resolved = useMemo(() => (rack ? resolveSharedRack(rack) : null), [rack]);
   const model = useMemo(() => (resolved ? buildModel(resolved) : null), [resolved]);
   const byId = useMemo(() => new Map(bottles.map((b) => [b.placementId, b])), [bottles]);
@@ -612,6 +618,11 @@ export function SharedRackStage({
       {rack.archived && (
         <p className="text-small text-ink-2" data-testid="shared-rack-archived">
           {t("stage.archivedNote")}
+        </p>
+      )}
+      {leftLong > 0 && (
+        <p className="text-small font-medium text-ink" data-testid="shared-rack-archived-reminder">
+          {t("stage.reminder", { count: leftLong })}
         </p>
       )}
       {!writes && list.data && <p className="text-small text-ink-2">{t("readOnly")}</p>}
