@@ -1,6 +1,7 @@
 import "server-only";
 import {
   isStoredAnswer,
+  withoutInvalidInteractive,
   SOMMELIER_RATINGS,
   type SavedSommelierMessage,
   type SommelierRating,
@@ -40,7 +41,8 @@ export function createSommelierConversationRepository(db: Db): SommelierConversa
       if (ratings.error) throw mapDbError(ratings.error);
       const rated = new Map(ratings.data.map((r) => [r.message_id, r.rating]));
 
-      // Each question with its answer, in order. A question whose answer cannot be drawn is left out with it.
+      // Each question with its answer, in order. A question whose answer cannot be drawn is left out with it. An
+      // `interactive` part that is no longer sound is taken off its answer; the answer (and the turn) stays.
       const answers = new Map(
         messages.data.filter((m) => m.role === "assistant").map((m) => [m.reply_to, m]),
       );
@@ -54,7 +56,7 @@ export function createSommelierConversationRepository(db: Db): SommelierConversa
         out.push({
           id: a.id,
           role: "assistant",
-          answer: a.answer,
+          answer: withoutInvalidInteractive(a.answer),
           rating: isRating(rating) ? rating : null,
         });
       }
@@ -80,7 +82,13 @@ export function createSommelierConversationRepository(db: Db): SommelierConversa
         .maybeSingle();
       if (readError) throw mapDbError(readError);
       if (!data || !isStoredAnswer(data.answer)) return null;
-      return { conversationId: conversation.id, messageId: data.id, answer: data.answer };
+      // The kept answer is the answer to a retry, also when its `interactive` part is no longer sound: it comes back
+      // without that part, and the question is never asked (or paid for) a second time because of it.
+      return {
+        conversationId: conversation.id,
+        messageId: data.id,
+        answer: withoutInvalidInteractive(data.answer),
+      };
     },
 
     async clear(userId) {

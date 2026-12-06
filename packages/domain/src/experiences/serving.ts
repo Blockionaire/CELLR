@@ -60,9 +60,14 @@ export interface ServingInput {
 function temperature(type: WineType, s: WineStructure): { min: number; max: number } {
   if (type === "sparkling")
     return s.body >= 2.5 && s.sweetness < 2 ? { min: 8, max: 10 } : { min: 6, max: 8 };
-  if (type === "dessert") return { min: 8, max: 10 };
+  // A sweet wine with bubbles (Moscato d'Asti, often filed as a dessert wine) is served as cold as sweet bubbles.
+  if (type === "dessert") return s.fizz ? { min: 6, max: 8 } : { min: 8, max: 10 };
   if (type === "fortified") {
-    if (s.sweetness < 1) return { min: 7, max: 9 }; // fino, manzanilla
+    if (s.sweetness < 1) {
+      // Dry sherry: the light, flor-aged ones (fino, manzanilla) cold; the fuller, oxidative ones (amontillado,
+      // palo cortado, dry oloroso) cool, like a tawny. Ice-cold flattens their nutty depth.
+      return s.body <= 2.5 ? { min: 7, max: 9 } : { min: 12, max: 14 };
+    }
     return s.tannin >= 3 ? { min: 16, max: 18 } : { min: 12, max: 14 }; // vintage and ruby; tawny
   }
   if (type === "rose") return { min: 8, max: 10 };
@@ -72,6 +77,9 @@ function temperature(type: WineType, s: WineStructure): { min: number; max: numb
     if (s.body >= 3.5 || s.oak >= 2) return { min: 11, max: 13 };
     return s.body <= 1.5 ? { min: 7, max: 9 } : { min: 9, max: 11 };
   }
+  // A red with bubbles is served chilled: sweet (Brachetto) as cold as sweet bubbles, dry or off-dry (Lambrusco)
+  // cool, so its fruit and its little tannin stay fresh.
+  if (s.fizz) return s.sweetness >= 2.5 ? { min: 6, max: 8 } : { min: 10, max: 12 };
   // Red, in the bands sommeliers use: light 13–15, medium 15–17, full or firm 17–18 (within the usual 16–18). A
   // full-bodied red (body 4 and up) is full whatever its tannin: a Barossa Shiraz is not served at 15. A soft red
   // a little more than light (a cru Beaujolais, a Bourgogne) sits between, at 14–16: at 17 its fruit goes flat.
@@ -87,10 +95,17 @@ function decanting(input: ServingInput, thisYear: number): DecantAdvice {
   if (type === "sparkling" || type === "rose" || type === "dessert")
     return { kind: "no", minutes: 0 };
   if (type === "fortified") {
-    // Vintage port throws a heavy sediment; the others are ready from the bottle.
-    return s.tannin >= 3.5 && s.sweetness >= 3 && age !== null && age >= 8
-      ? { kind: "sediment", minutes: 0 }
-      : { kind: "no", minutes: 0 };
+    // Vintage port is bottled unfiltered and is always decanted: a young one for its crust and for air, an older
+    // one (or one whose age is not known) gently off its sediment just before serving.
+    if (s.tannin >= 3.5 && s.sweetness >= 3)
+      return age !== null && age < 8
+        ? { kind: "air", minutes: 120 }
+        : { kind: "sediment", minutes: 0 };
+    // A late bottled vintage: an unfiltered (traditional) one throws a sediment, a filtered one does not, and the
+    // label decides which; a carafe is offered, not prescribed.
+    if (s.tannin >= 3 && s.sweetness >= 3) return { kind: "optional", minutes: 0 };
+    // The others (ruby, tawny, sherry, madeira) are ready from the bottle.
+    return { kind: "no", minutes: 0 };
   }
   if (type === "white" || type === "orange")
     return s.body >= 4 && s.oak >= 2

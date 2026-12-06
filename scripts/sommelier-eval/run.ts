@@ -9,6 +9,7 @@
  *   pnpm sommelier:eval --json out.json         write the per-scenario results (no timings: they vary per run)
  *   pnpm sommelier:eval --needs pairing,facts   only the scenarios that need no more than these capabilities
  *   pnpm sommelier:eval --engine v1-ai --estimate   what running V1 WITH its AI would cost; nothing is sent
+ *   pnpm sommelier:eval --engine v1plus-ai --parts check --estimate   the same with V1+ parts on (prompt v7)
  *
  * Nothing here calls a model or a network: the engines are run with fixed cellars and a fixed day. The one
  * exception is `--engine v1-ai` without `--estimate`, which calls the paid model and therefore refuses to run
@@ -19,6 +20,24 @@ import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { ENGINES } from "./engines";
 import { v1Ai, type V1AiRun } from "./engines/v1-ai";
+import { v1PlusAi, type ClaimsRecord, type V1PlusAiRun } from "./engines/v1plus-ai";
+import { keptSample, removedSheet, sheetDataPath } from "./review-sheet";
+import { execFileSync } from "node:child_process";
+import {
+  committedScored,
+  DEFINITIVE_NOTE,
+  DEFINITIVE_SET,
+  definitiveRefusal,
+  EXPLORATORY_NOTE,
+  EXPLORATORY_SET,
+  isDefinitive,
+  onlyResultsSince,
+  readFrozen,
+  readScored,
+  readSeal,
+  recordScoring,
+  uncommittedPaths,
+} from "./human-holdout-series";
 import { buildFixture } from "./fixtures";
 import { formatQuality, qualityRow, qualityTotals, type QualityRow } from "./quality";
 import { BudgetReached, Ledger, paidAllowed } from "./paid";
@@ -55,12 +74,26 @@ const { values: args } = parseArgs({
      * never names a scenario.
      */
     vectors: { type: "string" },
+    /** With `--engine v1plus-ai`: the V1+ parts on, as CELLR_SOMMELIER ("none": V1 itself, prompt v6). */
+    parts: { type: "string", default: "none" },
+    /**
+     * With `--engine v1plus-ai` for real, on a readable set: write every sentence the check removed or replaced, and
+     * a sample of 100 kept sentences (<file>-kept-sample.csv), for a person to judge, and the answers' sentences
+     * (<file without -removed>-sheet.json) from which review-sheets.ts draws the sheets over all runs together. Every
+     * verdict column is empty.
+     */
+    "review-sheet": { type: "string" },
+    /** The blind definitive holdout: only with this flag and --frozen-at (human-holdout-series.ts). */
+    definitive: { type: "boolean", default: false },
+    /** The commit the build was frozen at, as recorded in results/p8-build-frozen.json. */
+    "frozen-at": { type: "string" },
   },
 });
 
 let paid: V1AiRun | null = null;
+let plus: V1PlusAiRun | null = null;
 let ledger: Ledger | null = null;
-const PAID_ENGINES = new Set(["v1-ai"]);
+const PAID_ENGINES = new Set(["v1-ai", "v1plus-ai"]);
 if (PAID_ENGINES.has(args.engine!)) {
   const maxUsd = Number(args["max-usd"]);
   if (!Number.isFinite(maxUsd) || maxUsd <= 0 || maxUsd > 25) {
@@ -76,7 +109,20 @@ if (PAID_ENGINES.has(args.engine!)) {
         throw new Error("--total-usd must be a number of dollars between 0 and 25");
       ledger = Ledger.open(args["budget-file"], Math.round(totalUsd * 1e6));
     }
-    paid = v1Ai({ estimate: args.estimate!, maxUsd, ledger });
+    if (args.engine === "v1plus-ai") {
+      if (args["review-sheet"] && holdsBlind(args.set!))
+        throw new Error(
+          `"${args.set}" holds blind scenarios: no review sheet is written for it (totals only).`,
+        );
+      plus = v1PlusAi({
+        estimate: args.estimate!,
+        maxUsd,
+        ledger,
+        parts: args.parts!,
+        set: args.set!,
+      });
+      paid = plus;
+    } else paid = v1Ai({ estimate: args.estimate!, maxUsd, ledger });
   } catch (error) {
     console.error((error as Error).message);
     process.exit(2);
@@ -103,6 +149,52 @@ const scenarios = scenariosOf(args.set!).filter(
     (!args.only || s.category === args.only || s.id === args.only) &&
     (!within || s.needs.every((n) => within.has(n))),
 );
+// The blind definitive holdout: only with --definitive and the frozen build checked out, and only once per engine
+// (the scoring is recorded before the run). Its dishes are refused in any other set.
+if (args.set === DEFINITIVE_SET) {
+  const head = (() => {
+    try {
+      return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    } catch {
+      return "";
+    }
+  })();
+  const frozen = readFrozen();
+  let refusal: string | null;
+  try {
+    refusal = definitiveRefusal({
+      definitive: args.definitive!,
+      frozenAt: args["frozen-at"],
+      head,
+      onlyResultsSince: frozen ? onlyResultsSince(frozen.commit, process.cwd()) : false,
+      frozen,
+      // The working copy and HEAD's: deleting or editing the record does not give a second scoring.
+      scored: [...readScored(), ...committedScored(process.cwd())],
+      sealSha256: readSeal("definitive")?.sha256 ?? null,
+      engine: engine.name,
+      uncommitted: uncommittedPaths(process.cwd()),
+    });
+  } catch (error) {
+    refusal = (error as Error).message;
+  }
+  if (refusal) {
+    console.error(refusal);
+    process.exit(2);
+  }
+  // An estimate sends nothing and scores nothing, so it does not use the one scoring. Every other run does.
+  if (paid?.mode !== "estimate")
+    recordScoring({
+      sealSha256: readSeal("definitive")!.sha256,
+      engine: engine.name,
+      frozenAt: args["frozen-at"]!,
+      scoredOn: new Date().toISOString().slice(0, 10),
+    });
+} else if (scenarios.some((s) => isDefinitive(s.id))) {
+  console.error(
+    `"${args.set}" holds dishes of the blind definitive holdout: they are scored only in "${DEFINITIVE_SET}", once.`,
+  );
+  process.exit(2);
+}
 const cards = cardsOf(args.set!);
 const results: ScenarioResult[] = [];
 const qualityRows: QualityRow[] = [];
@@ -116,11 +208,15 @@ try {
   console.error((error as Error).message);
   process.exit(2);
 }
-const vectors = new Map<string, ScenarioVector>();
+const vectors = new Map<string, ScenarioVector & { claims?: ClaimsRecord }>();
+/** Claims of scenarios that have no vector (no dish to score): written apart, under `claims`. */
+const unscored = new Map<string, ClaimsRecord>();
 // Once unmeasured, so module loading and the first call's warm-up are not counted as latency.
 // (Never for the paid engine: a warm-up there is a call that costs money and is thrown away.)
 if (scenarios[0] && !paid) await engine.run(scenarios[0]);
 let stoppedAt: string | null = null;
+/** The stop rule that ended the run (stop-rules.ts), when one did. */
+let stoppedRule: string | null = null;
 for (const scenario of scenarios) {
   let run;
   try {
@@ -128,16 +224,29 @@ for (const scenario of scenarios) {
   } catch (error) {
     if (!(error instanceof BudgetReached)) throw error;
     stoppedAt = scenario.id;
+    stoppedRule = "budget";
+    // A blind set's scenario is never named, not even when the budget stops the run.
     console.error(
-      `Stopped before ${scenario.id}: ${error.message}. The results below are incomplete.`,
+      `Stopped before ${blind ? "a scenario of a blind set" : scenario.id}: ${error.message}. The results below are incomplete.`,
     );
     break;
   }
   // The meter also says so when the limit was reached inside the app's own call.
   if (paid?.meter.stopped) {
     stoppedAt = scenario.id;
+    stoppedRule = "budget";
     console.error(
-      `Stopped at ${scenario.id}: the spending limit was reached. That scenario and the rest are not counted.`,
+      `Stopped at ${blind ? "a scenario of a blind set" : scenario.id}: the spending limit was reached. That scenario and the rest are not counted.`,
+    );
+    break;
+  }
+  // The stop rules of the paid plan: an invented fact or a contradicted serving claim shown, another served model,
+  // too many failed calls. The answer that tripped it is not counted; a person reviews it.
+  if (plus?.monitor.stopped) {
+    stoppedAt = scenario.id;
+    stoppedRule = plus.monitor.stopped.rule;
+    console.error(
+      `STOPPED: ${stoppedRule}${blind ? "" : ` (${plus.monitor.stopped.detail})`}. The run is incomplete; that answer goes to a person for review.`,
     );
     break;
   }
@@ -150,11 +259,28 @@ for (const scenario of scenarios) {
   const row = qualityRow(scenario, card, run.answer, scored, cellarKeys);
   if (row) qualityRows.push(row);
   // Clustered by dish (keyed like the scenario, so a blind set's dishes are not named either).
-  if (row && keyOf)
-    vectors.set(
-      keyOf.key(scenario.id),
-      vectorOf(row, scored, scenario.dish ? keyOf.key(`dish:${scenario.dish}`) : undefined),
+  if (row && keyOf) {
+    const claims = plus?.records.get(scenario.id);
+    vectors.set(keyOf.key(scenario.id), {
+      ...vectorOf(row, scored, scenario.dish ? keyOf.key(`dish:${scenario.dish}`) : undefined),
+      // V1+ paid plan: what the check's rules flag (heuristics), the refs, the check's outcome, tokens per call.
+      ...(claims ? { claims } : {}),
+    });
+  } else if (keyOf && plus?.records.get(scenario.id)) {
+    // A scenario without a dish to score (a serving question of the probe): its claims are still measured.
+    unscored.set(keyOf.key(scenario.id), plus.records.get(scenario.id)!);
+  }
+}
+// At the end: the share of failed calls over the whole run, however few calls there were.
+if (plus && stoppedAt === null) {
+  plus.monitor.end();
+  if (plus.monitor.stopped) {
+    stoppedAt = "the end of the run";
+    stoppedRule = plus.monitor.stopped.rule;
+    console.error(
+      `STOPPED: ${stoppedRule} (${plus.monitor.stopped.detail}). The run is incomplete.`,
     );
+  }
 }
 const quality = qualityTotals(
   qualityRows,
@@ -179,6 +305,14 @@ if (paid?.mode === "estimate") {
   process.exit(0);
 }
 const summary = summarize(engine.name, results, answers);
+// The human holdout's first series alone is never a release measurement: every report of it says so first.
+const note =
+  args.set === EXPLORATORY_SET
+    ? EXPLORATORY_NOTE
+    : args.set === DEFINITIVE_SET
+      ? DEFINITIVE_NOTE
+      : null;
+if (note) console.log(`${note}\n`);
 if (stoppedAt !== null)
   console.log(
     `INCOMPLETE RUN: stopped at ${blind ? "a scenario of a blind set" : stoppedAt}. The numbers below cover only the scenarios before it; they are not a baseline and compare.ts refuses its vectors.\n`,
@@ -199,8 +333,17 @@ if (args.vectors && keyOf) {
     keyed: keyOf.keyed,
     salt: keyOf.fingerprint,
     incomplete: stoppedAt !== null,
+    ...(stoppedRule ? { stopped: stoppedRule } : {}),
+    ...(plus ? { servedModels: [...plus.monitor.served].sort() } : {}),
     // Sorted by key: in run order a blind set's rows would line up with the scenario list in the repository.
     rows: Object.fromEntries([...vectors].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))),
+    ...(unscored.size > 0
+      ? {
+          claims: Object.fromEntries(
+            [...unscored].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
+          ),
+        }
+      : {}),
   };
   keyOf.check();
   await writeFile(args.vectors, JSON.stringify(file) + "\n");
@@ -218,6 +361,8 @@ if (args.json) {
         }
       : {}),
     incomplete: stoppedAt !== null,
+    ...(stoppedRule ? { stopped: stoppedRule } : {}),
+    ...(note ? { part: args.set === DEFINITIVE_SET ? "definitive" : "exploratory", note } : {}),
     scenarios: summary.scenarios,
     passed: summary.passed,
     supported: summary.supported,
@@ -238,6 +383,18 @@ if (args.json) {
         }),
   };
   await writeFile(args.json, JSON.stringify(stable, null, 2) + "\n");
+}
+if (plus && args["review-sheet"] && paid?.mode === "paid") {
+  const runId = ledger?.run.id ?? "run";
+  const answers = plus.sheet.map((a) => ({ ...a, run: runId }));
+  await writeFile(args["review-sheet"], removedSheet(answers));
+  await writeFile(
+    args["review-sheet"].replace(/\.csv$/i, "") + "-kept-sample.csv",
+    keptSample(answers),
+  );
+  // Every answer's sentences, so the reviewer's sheets are drawn over all the runs together (review-sheets.ts):
+  // every removed sentence, and 100 kept ones from all of them.
+  await writeFile(sheetDataPath(args["review-sheet"]), JSON.stringify(answers) + "\n");
 }
 ledger?.end(stoppedAt === null);
 if (ledger)

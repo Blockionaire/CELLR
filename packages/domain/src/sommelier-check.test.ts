@@ -404,7 +404,8 @@ describe("buying", () => {
       },
     ]);
     expect(check("Nothing fits.", { buy }).buy[0]?.priceBand).toBeNull();
-    expect(check("Nothing fits.", { buy }).check.codes).toEqual(["price"]);
+    // V1's schema asks for the price: dropping it is by design, not a finding (a price in the words is one).
+    expect(check("Nothing fits.", { buy }).check.codes).toEqual([]);
     expect(check("Nothing fits.", { buy: [{ ...buy[0]!, price: "" }] }).check.codes).toEqual([]);
   });
 

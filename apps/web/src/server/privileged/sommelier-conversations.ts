@@ -1,5 +1,5 @@
 import "server-only";
-import { isStoredAnswer } from "@cellr/domain";
+import { isStoredAnswer, withoutInvalidInteractive } from "@cellr/domain";
 import type { ExchangeEntry, RecordedExchange } from "@/server/sommelier/types";
 import { logError } from "@/server/log";
 import { createServiceClient } from "./client";
@@ -45,7 +45,8 @@ export async function recordSommelierExchange(
       conversationId: row.conversationId,
       messageId: row.messageId,
       replayed: row.replayed === true,
-      answer: isStoredAnswer(row.answer) ? row.answer : null,
+      // A replayed answer comes back from the database: its `interactive` part is checked like any kept one.
+      answer: isStoredAnswer(row.answer) ? withoutInvalidInteractive(row.answer) : null,
     };
   } catch (error) {
     logError("sommelier_exchange_not_kept", error);

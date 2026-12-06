@@ -59,6 +59,11 @@ export interface Reservation {
   title: string;
   /** Its day, or null when no day was given. */
   on: string | null;
+  /**
+   * Which sizes the reserved bottles are (ml, how many), when known: each reservation is of one bottle
+   * (`bottle_extras.bottle_id`), and each bottle has its size. Absent: not known (the count alone).
+   */
+  formats?: Array<{ ml: number; count: number }> | undefined;
 }
 
 /** A bottle being kept for something: shown on Home when it is near, and on the wine itself. */

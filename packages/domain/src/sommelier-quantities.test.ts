@@ -426,3 +426,86 @@ describe("second review: a menu's bottles", () => {
     expect(shared).not.toHaveProperty("minimum");
   });
 });
+
+describe("bottle sizes: the need and what is free are counted in 75 cl bottles", () => {
+  const sized = (
+    vintageId: string,
+    formats: Array<{ ml: number; count: number }>,
+    reserved = 0,
+  ) => ({
+    vintageId,
+    count: formats.reduce((sum, f) => sum + f.count, 0),
+    reserved,
+    formats,
+  });
+
+  it("12 guests and six half bottles: three bottles' worth, three short", () => {
+    const q = quantityFor(dinner(12), [sized("a", [{ ml: 375, count: 6 }])], "alternatives");
+    expect(q.wines).toEqual([{ vintageId: "a", needed: 6, available: 3, short: 3 }]);
+  });
+
+  it("12 guests and three magnums: six bottles' worth, enough", () => {
+    const q = quantityFor(dinner(12), [sized("a", [{ ml: 1500, count: 3 }])], "alternatives");
+    expect(q.wines).toEqual([{ vintageId: "a", needed: 6, available: 6, short: 0 }]);
+  });
+
+  it("75 cl bottles only: the same numbers as without sizes", () => {
+    for (const guests of [1, 2, 8, 12, 25])
+      for (const [count, reserved] of [
+        [0, 0],
+        [3, 0],
+        [6, 4],
+        [2, 9],
+      ] as const)
+        expect(
+          quantityFor(dinner(guests), [sized("a", [{ ml: 750, count }], reserved)], "alternatives"),
+        ).toEqual(quantityFor(dinner(guests), [pour("a", count, reserved)], "alternatives"));
+  });
+
+  it("mixed sizes of one wine add up; reserved bottles are taken from the largest", () => {
+    const mixed = [
+      { ml: 1500, count: 1 },
+      { ml: 750, count: 2 },
+      { ml: 375, count: 3 },
+    ];
+    // 1500 + 1500 + 1125 ml = 5.5 bottles, rounded down.
+    expect(quantityFor(dinner(12), [sized("a", mixed)], "alternatives").wines[0]).toMatchObject({
+      available: 5,
+      short: 1,
+    });
+    // One reserved: the magnum is kept, 2625 ml is free.
+    expect(
+      quantityFor(dinner(12), [sized("a", mixed, 1)], "alternatives").wines[0]!.available,
+    ).toBe(3);
+    // Everything reserved, or more: none free.
+    expect(
+      quantityFor(dinner(12), [sized("a", mixed, 9)], "alternatives").wines[0]!.available,
+    ).toBe(0);
+  });
+
+  it("a menu counts sizes per wine, once per wine poured with two courses", () => {
+    const halves = sized("sweet", [{ ml: 375, count: 4 }]);
+    const q = quantityFor(
+      dinner(8),
+      [pour("white", 2), { ...halves, small: true }, pour("white", 2)],
+      "sequence",
+    );
+    expect(q.wines.find((w) => w.vintageId === "sweet")).toMatchObject({ available: 2 });
+    expect(q.wines.find((w) => w.vintageId === "white")).toMatchObject({ available: 2 });
+  });
+
+  it("nonsense sizes are read as 75 cl, and the advice still parses", () => {
+    const q = quantityFor(
+      dinner(4),
+      [
+        sized("a", [
+          { ml: Number.NaN, count: 2 },
+          { ml: -1, count: 1 },
+        ]),
+      ],
+      "alternatives",
+    );
+    expect(q.wines[0]!.available).toBe(3);
+    expect(QuantityAdviceSchema.safeParse(q).success).toBe(true);
+  });
+});

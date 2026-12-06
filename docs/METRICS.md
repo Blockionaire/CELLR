@@ -51,12 +51,19 @@ only) and shown on `/admin/sources`. Like every client event they are not sent a
 
 `scan_review_completed` (Unified Scan): once per reviewed scan that ended in bottles or a wish. `outcome` found / choose
 / new / unread (what the scan said) · `choice` match / candidate / other_wine / new_wine (how the wine was settled) ·
-`action` added / wished · `mode` single / same / batch · `vintage` dated / nv / none. With `wine_scan_completed` it
+`action` added / wished · `mode` single / batch (`same` until Scanner 2.0 removed that mode) · `vintage` dated / nv /
+none. With `wine_scan_completed` it
 gives scan conversion: readings that became bottles. Never the wine, the label text or the photo.
 
 `bottle_photo_invite` (Unified Scan): the scan review's invitation to send bottle photos. `step` shown / accepted /
-later / kept / sent / failed / not_needed · `photos` 0–3 · `wine` existing / new · `mode` single / same / batch. Invite
+later / kept / sent / failed / not_needed · `photos` 0–3 · `wine` existing / new · `mode` single / batch. Invite
 conversion = sent ÷ shown. Never a photo, a wine or the label's text.
+
+Bulk Scan (Scanner 2.0), counts and words only: `bulk_scan_completed` once per finished batch (`photos`, `wines`,
+`bottles`, `skipped`, `failed`) · `bulk_scan_added` per "add all reviewed" (`bottles` added, `failed` adds) ·
+`bulk_scan_gated` when Bulk Scan was refused by the plan (`reason` premium_required / unavailable). What a batch cost
+in readings is on its server session (`private.scan_sessions`: photos, readings, model calls, cache and text hits),
+not in these events. Never a wine, a photo, a place or a price.
 
 **Never in them:** what was typed, a wine's name or id, a source's name, a price, an advice, a person's ratings or
 preferences. **They are not anonymous in storage:** like every product event, a row carries the account that sent

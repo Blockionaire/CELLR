@@ -29,11 +29,11 @@ physical device.
 | Component                                      | PR   | Implemented + tested     | Independently reviewed | Merged | Deployed | Enabled in production                                    | Device-verified |
 | ---------------------------------------------- | ---- | ------------------------ | ---------------------- | ------ | -------- | -------------------------------------------------------- | --------------- |
 | Sprint 7.2 completion + legacy Quick Add       | #134 | yes                      | yes                    | no     | no       | n/a (rides on the live Smart Cellar gates once deployed) | no              |
-| Rack Builder compare-and-swap (migration 0055) | #130 | yes                      | yes                    | no     | no       | no (migration not applied)                               | no              |
+| Rack Builder compare-and-swap (migration 0065) | #130 | yes                      | yes                    | no     | no       | no (migration not applied)                               | no              |
 | Final 3D polish                                | #135 | yes                      | yes                    | no     | no       | n/a (rides on the live gates once deployed)              | no              |
-| Shared Racks foundation (migration 0056)       | #131 | yes                      | yes (security)         | no     | no       | no (gate has no production clause)                       | no              |
+| Shared Racks foundation (migration 0066)       | #131 | yes                      | yes (security)         | no     | no       | no (gate has no production clause)                       | no              |
 | Shared Racks screens                           | #143 | yes                      | yes                    | no     | no       | no                                                       | no              |
-| Depth storage (migration 0057, gated files)    | #132 | yes, disabled by default | yes                    | no     | no       | no (must stay off)                                       | no              |
+| Depth storage (migration 0067, gated files)    | #132 | yes, disabled by default | yes                    | no     | no       | no (must stay off)                                       | no              |
 
 Stack order (each based on the one before): `main` ← #134 ← #130 ← #135 ← #131 ← #143 ← #132. #121 (Sprint 7.2 as
 first written) is fully contained in #134.
@@ -73,7 +73,7 @@ first written) is fully contained in #134.
 | Database suite (`db-test.sh`, RLS, functions, triggers) | 2,138 passed, 0 failed                                                                                                                                                   |
 | Concurrency scripts                                     | placement, layout compare-and-swap, shared racks: green; e.g. 30/30 rounds of simultaneous layout saves → exactly one saved; 24 sessions on one shared spot → one placed |
 | Upgrade rehearsal on a database with data               | every existing place and bottle unchanged; depth switch, switch-off and collapse rehearsed                                                                               |
-| Production-order rehearsal (independent)                | `main`'s 0001–0054 with data, then 0055 → 0056 → 0057: bottles byte-identical, triggers coexist                                                                          |
+| Production-order rehearsal (independent)                | `main`'s 0001–0054 with data, then 0065 → 0066 → 0067: bottles byte-identical, triggers coexist                                                                          |
 | Shared-racks dump/restore round trip                    | 65 constraints and indexes identical                                                                                                                                     |
 | GitHub CI on each pull request                          | real Supabase stack, backup round trip, migration integrity, architecture, secret scan, dependency audit: green                                                          |
 | Full end-to-end, all 14 shards + depth job              | green except `admin-mobile.spec.ts:474` (fails identically on `main`)                                                                                                    |
@@ -110,7 +110,7 @@ the CI-like software renderer; the depth trigger costs nothing measurable on 36,
 ## 7. Migrations
 
 `main` took 0051–0054 for catalogue ratings while this work was in flight, so this work's migrations were renumbered,
-SQL unchanged: **0055** layout compare-and-swap, **0056** shared racks, **0057** depth (additive). All are additive,
+SQL unchanged: **0065** layout compare-and-swap, **0066** shared racks, **0067** depth (additive). All are additive,
 none is applied anywhere but throwaway databases, and they must be applied **in number order** by `docs/MIGRATIONS.md`
 §2, each on the owner's decision. Destructive or decision-bound SQL (dropping `bottles_slot_unique`, the depth switch,
 switch-off, collapse) stays in `supabase/gated-migrations/` without a version number.
@@ -120,10 +120,10 @@ switch-off, collapse) stays in `supabase/gated-migrations/` without a version nu
 1. Review and merge #134, then #130, then #135 (no migration needed for #134 and #135; Smart Cellar 3D users get
    Quick Add on old places and the polish on deploy).
 2. Owner's phone check after that deploy (the device checklists in the Sprint 7.2 and Sprint 10 reports).
-3. Apply 0055 (compare-and-swap); either order with the app is safe.
-4. Shared Racks: merge #131 and #143 (closed), apply 0056, re-run the catalogue audit against the real stack, test on
+3. Apply 0065 (compare-and-swap); either order with the app is safe.
+4. Shared Racks: merge #131 and #143 (closed), apply 0066, re-run the catalogue audit against the real stack, test on
    a preview with real accounts, then a reviewed code change adding a production clause to the gate.
-5. Depth: merge #132 (closed), apply 0057 (inert). Switching depth on needs every "not met" precondition of
+5. Depth: merge #132 (closed), apply 0067 (inert). Switching depth on needs every "not met" precondition of
    `SPRINT-9-DEPTH-REPORT.md` first, then a backup, the gated index drop, and the switch — the first cell that holds two
    bottles is the point of no return.
 
@@ -131,7 +131,7 @@ switch-off, collapse) stays in `supabase/gated-migrations/` without a version nu
 
 - App: Vercel Instant Rollback; `CELLR_SMART_CELLAR=read` stops all placement writes; `=off` closes Smart Cellar.
 - Shared Racks: unset `CELLR_SHARED_RACKS` (every route 404, data kept).
-- Migrations 0055–0057 need no rollback for behaviour (the app ignores them when absent or closed); removing one is a
+- Migrations 0065–0067 need no rollback for behaviour (the app ignores them when absent or closed); removing one is a
   new migration. Depth after a cell holds two bottles cannot be rolled back without moving bottles (collapse file).
 
 ## 10. Remaining blockers and open items
@@ -150,7 +150,7 @@ switch-off, collapse) stays in `supabase/gated-migrations/` without a version nu
 | Component                                     | Verdict                                                                                                           |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | #134 Sprint 7.2 completion + legacy Quick Add | **GO for merge and deploy**, with the owner's phone check right after                                             |
-| #130 compare-and-swap                         | **GO for merge**; **GO for applying 0055** after the owner's approval                                             |
+| #130 compare-and-swap                         | **GO for merge**; **GO for applying 0065** after the owner's approval                                             |
 | #135 3D polish                                | **GO for merge and deploy**, with the device checklist                                                            |
 | #131 + #143 Shared Racks                      | **GO for merge with the gate closed**; **NO-GO for production** until the steps of §8.4 and the owner's decisions |
 | #132 depth                                    | **GO for merge with depth off**; **NO-GO for switching depth on** until the preconditions are met                 |

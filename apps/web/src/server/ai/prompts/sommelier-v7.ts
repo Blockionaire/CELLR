@@ -4,8 +4,10 @@ import { z } from "zod";
 import { SOMMELIER_SCHEMA, SOMMELIER_SYSTEM } from "./sommelier";
 
 /**
- * Prompt v7: v6 with the answer check (Sommelier V1+, part `check`). Used only where `check` is switched on; v6 stays
- * as it is for every other deployment. The difference is a short, enumerated list of edits to v6 (V7_EDITS), so what
+ * Prompt v7: v6 with the answer check (Sommelier V1+, part `check`). NOT SENT BY THE SERVICE: the paid P8 evaluation
+ * found that the model chooses worse wines under v7, so with `check` on the model is asked exactly as V1 asks it (v6)
+ * and only V1's words are checked. Kept for the P8 evaluation tooling (scripts/sommelier-eval), which is frozen. The
+ * difference is a short, enumerated list of edits to v6 (V7_EDITS), so what
  * changed is visible and tested, and everything else stays byte-identical:
  *
  *   1. In "answer", a cellar wine is written as its ref in double square brackets (`[[a1b2c3]]`), never by name: the

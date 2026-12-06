@@ -9,8 +9,14 @@ import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
-import { DomainError, type ProfileLanguage } from "@cellr/domain";
-import { createCellarRepository } from "@/server/cellar/repository";
+import {
+  DomainError,
+  hasSommelierPart,
+  scanSwitchesFor,
+  type ProfileLanguage,
+} from "@cellr/domain";
+import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
+import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
 import { createHouseholdRepository } from "@/server/households/repository";
@@ -34,7 +40,7 @@ import {
 } from "@/server/privileged/bottle-library";
 import { createHouseholdService } from "@/server/households/service";
 import { createRateLimitRepository } from "@/server/ratelimit/repository";
-import { createRateLimiter, LIMITS } from "@/server/ratelimit/service";
+import { createRateLimiter, LIMITS, scanLimitOf } from "@/server/ratelimit/service";
 import { noteScanRead } from "@/server/privileged/catalog-reads";
 import {
   claimSharedProfileResearch,
@@ -51,6 +57,7 @@ import { createScanRepository } from "@/server/scans/repository";
 import { createScanService } from "@/server/scans/service";
 import { createSommelierService } from "@/server/sommelier/service";
 import { createSommelierIntelligence } from "@/server/sommelier/intelligence";
+import { createSommelierFallback } from "@/server/sommelier/parts/fallback";
 import { createSommelierChatService } from "@/server/sommelier/conversation";
 import { createSommelierConversationRepository } from "@/server/sommelier/repository";
 import { recordSommelierExchange } from "@/server/privileged/sommelier-conversations";
@@ -61,14 +68,27 @@ import { createInsightsRepository } from "@/server/insights/repository";
 import { createInsightsService } from "@/server/insights/service";
 import {
   getFeatures,
+  getScanBeta,
+  getRatingWeights,
   getSommelierParts,
   getPlacementAccess,
   isDepthGateOpen,
   isAdviceOpen,
   getPushEnv,
   getSmartCellarAccess,
+  getScanGate,
   getSharedRacksAccess,
 } from "@/server/env";
+import {
+  completeScanSession,
+  itemsOfScanSession,
+  noteScanSession,
+  recordScanSession,
+  scanPlanOf,
+  startScanSession,
+} from "@/server/privileged/scan-sessions";
+import { createScanSessionRepository } from "@/server/scan-sessions/repository";
+import { createScanSessionService } from "@/server/scan-sessions/service";
 import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
@@ -108,6 +128,8 @@ export function servicesFor(ctx: RequestContext) {
   });
   const cellar = createCellarService(cellars, {
     userId: ctx.userId,
+    // an "add" that carries a key is done once (Scanner 2.0); without the database step: as before
+    addOnce: createBottleAddOnce(ctx.db),
     bottleArt: (wineIds) => library.art(wineIds),
     // `insights` is built further down; it is only asked when a suggestion is made, never here.
     reservations: () => insights.reservations(),
@@ -156,7 +178,28 @@ export function servicesFor(ctx: RequestContext) {
     },
   });
   const scanRepo = createScanRepository(ctx.db);
+  // Batches on the server and the plan behind them (Scanner 2.0). Plans and sessions are written with the service
+  // role, always for this request's verified person in their active household; nothing here takes an id from the
+  // client except the session's own, which the database checks against both.
+  const scanSessions = createScanSessionService({
+    repo: createScanSessionRepository({
+      scanPlanOf,
+      startScanSession,
+      noteScanSession,
+      recordScanSession,
+      itemsOfScanSession,
+      completeScanSession,
+    }),
+    gate: getScanGate(),
+    userId: ctx.userId,
+    householdId: async () => (await household()).id,
+  });
+  // The scan budget follows the household's plan; with the default allowance it is LIMITS.scans, and no plan is read.
+  const spendScan = async () => limiter.enforce(scanLimitOf(await scanSessions.allowance()));
   const features = getFeatures();
+  // The scanner's two switches for this person: the deployment's, plus the scanner beta's when they are on its list
+  // (C5-OWNER-CHECKLIST.md §7). Everyone else keeps exactly CELLR_FEATURES'.
+  const scan = scanSwitchesFor(features, ctx.userId, getScanBeta());
   // Everything it reads, it reads as the signed-in person (row-level security and the search's own membership check).
   const wineResolver = createWineResolver({
     ownWines: (householdId) => cellars.listOwnWines(householdId),
@@ -178,8 +221,27 @@ export function servicesFor(ctx: RequestContext) {
         now: () => new Date(),
       })
     : null;
+  // Sommelier V1+ parts (CELLR_SOMMELIER); empty unless the deployment names them.
+  const sommelierParts = getSommelierParts();
+  // The `fallback` part (P7): the same engines, asked only when V1 has no model answer. Built of their own, with
+  // or without `sommelier_engine`, and always without buying advice or a retailer source: no price is ever shown.
+  const sommelierFallback = hasSommelierPart(sommelierParts, "fallback")
+    ? createSommelierFallback({
+        intelligence: createSommelierIntelligence({
+          cellar: () => cellar.inventory(),
+          profiles: async (vintageIds) =>
+            tasteRepo.listInsights((await household()).id, [...vintageIds]),
+          taste: () => taste.profile(),
+          offers: null,
+          buying: false,
+          now: () => new Date(),
+        }),
+        spend: () => limiter.enforce(LIMITS.sommelierEngine),
+      })
+    : null;
   const sommelier = createSommelierService({
     intelligence,
+    fallback: sommelierFallback,
     spendEngine: () => limiter.enforce(LIMITS.sommelierEngine),
     cellar: () => cellar.inventory(),
     // Read only: the same household-scoped (RLS) reads the cellar screens use.
@@ -188,8 +250,9 @@ export function servicesFor(ctx: RequestContext) {
     tonight: (request, personal) => cellar.tonight(request, personal),
     taste: () => taste.profile(),
     llm: getLlmProvider(),
-    // Sommelier V1+ parts (CELLR_SOMMELIER); empty unless the deployment names them.
-    parts: getSommelierParts(),
+    parts: sommelierParts,
+    // Sommelier Interactive UX: the app's counted facts with an answer, only where the deployment names the switch.
+    interactive: features.sommelier_interactive,
     // The `annotate` part: the household's own wine profiles, for the few wines an answer shows (read as the person).
     profiles: async (vintageIds) => tasteRepo.listInsights((await household()).id, [...vintageIds]),
     spend: () => limiter.enforce(LIMITS.chat),
@@ -223,6 +286,7 @@ export function servicesFor(ctx: RequestContext) {
         ratings: getFeatures().catalog_ratings,
         community: getFeatures().community_reviews,
       },
+      weights: getRatingWeights(),
     }),
     catalogSearch: createCatalogSearchService({
       repo: createCatalogSearchRepository(ctx.db),
@@ -232,6 +296,13 @@ export function servicesFor(ctx: RequestContext) {
     households,
     cellar,
     images,
+    scanSessions,
+    // Which adds of a batch already went through (asked when a batch is picked up again): reads only, as this person.
+    addLookup: createAddLookup({
+      keys: createKnownAddKeys(ctx.db),
+      repo: cellars,
+      householdId: async () => (await household()).id,
+    }),
     scans: createScanService({
       images,
       recall: scanRepo.recall,
@@ -241,16 +312,26 @@ export function servicesFor(ctx: RequestContext) {
       noteRead: (read) => noteScanRead({ ...read, userId: ctx.userId }),
       wines: async () => cellars.listWines((await household()).id),
       // The `scan_resolver` feature: a reading is matched against a bounded set of candidates, read as the person.
-      ...(features.scan_resolver
+      ...(scan.scan_resolver
         ? {
             resolve: wineResolver.resolve,
             // under the person's own row-level security: only a wine their household can see comes back
             wineById: (wineId: string) => cellars.getWine(wineId),
           }
         : {}),
+      // `scan_record_text` (needs `scan_resolver`): the printed text may name a record of a source shown to people,
+      // proposed as a new wine without the model. Read as the person; with no public source it finds nothing.
+      ...(scan.scan_record_text
+        ? {
+            recordText: {
+              find: scanRepo.findRecordsByText,
+              ownWines: (householdId: string) => cellars.listOwnWines(householdId),
+            },
+          }
+        : {}),
       householdId: async () => (await household()).id,
       llm: getLlmProvider(),
-      spendScan: () => limiter.enforce(LIMITS.scans),
+      spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),
@@ -352,7 +433,7 @@ export function servicesFor(ctx: RequestContext) {
     sommelier,
     // The general sommelier's kept conversation and the ratings of its answers (migration 0046).
     sommelierChat: createSommelierChatService({
-      ask: (request, observe) => sommelier.ask(request, observe),
+      ask: (request, observe, context) => sommelier.ask(request, observe, context),
       repo: createSommelierConversationRepository(ctx.db),
       // always for this request's verified user, never a client-supplied id
       record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId }),
@@ -384,7 +465,7 @@ export function servicesFor(ctx: RequestContext) {
           }
         : {}),
       llm: getLlmProvider(),
-      spendScan: () => limiter.enforce(LIMITS.scans),
+      spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),

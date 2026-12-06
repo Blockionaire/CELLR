@@ -32,6 +32,25 @@ export function useGenerateInsight(vintageId: string) {
   });
 }
 
+/**
+ * Set while a profile is being written for a vintage without the person asking on that page (a single add, a batch's
+ * profile queue): the wine page and the "added" card read it to say "writing…" instead of offering the button.
+ * Whoever sets it true sets it false again, whatever happens.
+ */
+export const insightPendingKey = (vintageId: string) => ["insight-pending", vintageId] as const;
+
+/**
+ * The profile from what already exists: the household's own, or the shared profile of this exact wine and vintage
+ * (which the server then keeps for the household). No AI call and nothing counted against the hourly allowance; an
+ * answer with `insight: null` means there is nothing to reuse. For checking many wines at once (a batch).
+ */
+export const reuseInsight = (vintageId: string) =>
+  api.patch<VintageInsightView>(`/cellar/${vintageId}/insight`, {});
+
+/** Has the profile written (one AI call, counted against the hourly allowance), as `useGenerateInsight` does. */
+export const generateInsight = (vintageId: string) =>
+  api.post<VintageInsightView>(`/cellar/${vintageId}/insight`);
+
 /** Looks up what a bottle sells for today, on the web, with sources (the server allows it once a month). */
 export function useValuate(vintageId: string) {
   const queryClient = useQueryClient();

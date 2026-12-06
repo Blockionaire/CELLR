@@ -24,6 +24,11 @@ import {
 } from "@cellr/domain";
 import { useWines } from "@/features/cellar/hooks";
 import { countryName, placeLine } from "@/features/cellar/wine-visuals";
+import {
+  creditOfHit,
+  RecordCredit,
+  type RecordCreditSource,
+} from "@/features/wine-search/record-credit";
 import { WinePicture } from "@/features/cellar/wine-picture";
 import { track } from "@/lib/analytics";
 import { errorMessage } from "@/lib/api";
@@ -106,7 +111,8 @@ type Step =
  */
 interface Chosen {
   source: "owned" | "household" | "catalog" | "provider";
-  provider: string | null;
+  /** For an external record: its source's credit (name, attribution, licence). */
+  credit: RecordCreditSource | null;
 }
 
 const knownCountry = (code: string | null | undefined) =>
@@ -211,14 +217,14 @@ export function PurchaseCheckScreen({
                 : wine.catalog
                   ? "catalog"
                   : "household",
-              provider: null,
+              credit: null,
             });
             compare.reset();
             setStep({ kind: "confirm", recognition: null });
           }}
           onRecord={(hit) => {
             setDraft(draftOfChoice(hit));
-            setChosen({ source: "provider", provider: hit.provider?.name ?? "" });
+            setChosen({ source: "provider", credit: creditOfHit(hit) });
             compare.reset();
             setStep({ kind: "confirm", recognition: null });
           }}
@@ -488,11 +494,15 @@ function ConfirmStep({
       ) : recognition?.catalog ? (
         <Note>{t("fromCatalog")}</Note>
       ) : chosen ? (
-        <Note tone={chosen.source === "provider" ? "warn" : undefined}>
-          <span data-testid="pc-chosen" data-source={chosen.source}>
-            {t(`chosen.${chosen.source}`, { provider: chosen.provider ?? "" })}
-          </span>
-        </Note>
+        <div className="flex flex-col gap-2">
+          <Note tone={chosen.source === "provider" ? "warn" : undefined}>
+            <span data-testid="pc-chosen" data-source={chosen.source}>
+              {t(`chosen.${chosen.source}`, { provider: chosen.credit?.name ?? "" })}
+            </span>
+          </Note>
+          {/* an external record is shown with its source's credit, verbatim (ACTIVATION.md B4) */}
+          {chosen.credit && <RecordCredit source={chosen.credit} className="px-1" />}
+        </div>
       ) : null}
       <p className="text-small text-ink-2">{t("confirmHint")}</p>
 

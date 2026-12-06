@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildTasteProfile,
+  cellarDigest,
   DomainError,
   NO_PREFERENCES,
+  isStoredAnswer,
   parseSommelierParts,
   SOMMELIER_PARTS,
   type SommelierParts,
@@ -17,7 +19,7 @@ import {
 } from "@cellr/domain";
 import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
 import { SOMMELIER_SCHEMA, SOMMELIER_SYSTEM } from "@/server/ai/prompts/sommelier";
-import { SOMMELIER_SCHEMA_V7, SOMMELIER_SYSTEM_V7 } from "@/server/ai/prompts/sommelier-v7";
+import { withMenuSchema } from "@/server/ai/prompts/sommelier-menu";
 import { createSommelierService, type SommelierDeps } from "./service";
 
 let n = 0;
@@ -63,10 +65,18 @@ const ask = (...texts: string[]) => ({
 function setup(
   options: {
     items?: CellarItem[];
-    answer?: RawSommelier | "invalid" | "unavailable" | "timeout" | "rate_limited" | "refused";
+    answer?:
+      | (RawSommelier & { courses?: unknown })
+      | "invalid"
+      | "unavailable"
+      | "timeout"
+      | "rate_limited"
+      | "refused";
     noAi?: boolean;
     spend?: () => Promise<void>;
     usageFails?: boolean;
+    /** The household cannot be read when the usage of a model call is recorded. */
+    householdFails?: boolean;
     tonight?: (item: CellarItem[]) => TonightView["picks"];
     locale?: string | (() => Promise<string>);
     storage?: StorageUnitView[];
@@ -167,7 +177,10 @@ function setup(
       (async () => {
         state.spent += 1;
       }),
-    householdId: async () => "h1",
+    householdId: async () => {
+      if (options.householdFails) throw new Error("connection reset");
+      return "h1";
+    },
     locale:
       typeof options.locale === "function"
         ? options.locale
@@ -409,6 +422,21 @@ describe("asking the sommelier", () => {
   it("not being able to write the usage record never loses the answer", async () => {
     const { service } = setup({ usageFails: true });
     expect((await service.ask(ask("What now?"))).source).toBe("ai");
+  });
+
+  it("not being able to read the household after the paid call never loses the answer, and records nothing", async () => {
+    const items = [item({ producer: "Château Margaux", wineName: "Pavillon Rouge" })];
+    const ref = [...cellarDigest(items, "").refs.keys()][0]!;
+    const { service, state } = setup({
+      items,
+      householdFails: true,
+      answer: { answer: "Open the Margaux.", bottle_refs: [ref] },
+    });
+    const answer = await service.ask(ask("What now?"));
+    expect(answer).toMatchObject({ source: "ai", text: "Open the Margaux.", reason: null });
+    expect(answer.bottles.map((b) => b.vintageId)).toEqual([items[0]!.vintageId]);
+    expect(state.requests).toHaveLength(1);
+    expect(state.usage).toEqual([]);
   });
 });
 
@@ -775,10 +803,14 @@ describe("the sommelier and your own taste", () => {
   });
 });
 
-describe("Sommelier V1+ parts (CELLR_SOMMELIER): a part that is not on, or not built, changes nothing", () => {
-  // `check`, `annotate` and `quantities` (P3–P5) are built: they have their own tests below. The others are not yet.
+describe("Sommelier V1+ parts (CELLR_SOMMELIER): a part that is not on, or not wired, changes nothing", () => {
+  // `check`, `annotate`, `quantities` and `menu` (P3–P6) have their own tests below. `fallback` (P7) is wired
+  // through its own dependency, absent here: naming it alone changes nothing (parts/fallback.test.ts has the service
+  // with it).
   const all = parseSommelierParts(
-    SOMMELIER_PARTS.filter((p) => !["check", "annotate", "quantities"].includes(p)).join(","),
+    SOMMELIER_PARTS.filter((p) => !["check", "annotate", "quantities", "menu"].includes(p)).join(
+      ",",
+    ),
   );
   const questions: Array<{ texts: string[]; mode?: "tonight" }> = [
     { texts: ["What goes with roast lamb?"] },
@@ -789,7 +821,7 @@ describe("Sommelier V1+ parts (CELLR_SOMMELIER): a part that is not on, or not b
   const variants: Array<[string, SommelierParts | undefined]> = [
     ["absent", undefined],
     ["empty", parseSommelierParts("")],
-    ["every part that is not built", all],
+    ["fallback without its engines", all],
     ["an unknown name", parseSommelierParts("all,bogus")],
   ];
   for (const noAi of [false, true]) {
@@ -839,18 +871,35 @@ describe("Sommelier V1+ `check` (P3): what the answer says is checked against th
     return setup({ items, answer: answer(items), parts });
   };
 
-  it("asks with prompt v7 and its schema without a price; without the part with v6, and the question is put the same", async () => {
-    const on = world(() => raw({ answer: "Fine." }));
-    await on.service.ask(ask("What goes with roast lamb?"));
-    const off = world(() => raw({ answer: "Fine." }), parseSommelierParts(""));
-    await off.service.ask(ask("What goes with roast lamb?"));
-    expect(on.state.requests[0]!.system).toBe(SOMMELIER_SYSTEM_V7);
-    expect(on.state.requests[0]!.jsonSchema).toBe(SOMMELIER_SCHEMA_V7);
-    expect(JSON.stringify(SOMMELIER_SCHEMA_V7)).not.toContain("price");
-    expect(off.state.requests[0]!.system).toBe(SOMMELIER_SYSTEM);
-    expect(off.state.requests[0]!.jsonSchema).toBe(SOMMELIER_SCHEMA);
-    expect(on.state.requests[0]!.user).toBe(off.state.requests[0]!.user);
-    expect(on.state.requests).toHaveLength(1);
+  it("asks exactly as V1 asks (prompt v6, its schema, its room), and V1's wines are the cards", async () => {
+    // The check changes no word of the request: what the model is asked, and so the wines it chooses, are V1's.
+    // Only its words are checked afterwards (prompt v7 chose worse wines in the P8 evaluation and is not sent).
+    const said = (items: CellarItem[]) =>
+      raw({
+        answer: "Open the Tignanello; the Pavillon Rouge would be lighter.",
+        bottle_refs: [ref(items[2]!), "nosuch", ref(items[0]!)],
+        verdict: "match",
+        buy: [{ wine: "Chablis", why: "Lean.", price: "about €22" }],
+      });
+    for (const [question, extra] of [
+      ["What goes with roast lamb?", {}],
+      ["How many bottles of Tignanello do I have?", {}],
+      ["Oysters tonight", { mode: "tonight", budget: "mid" }],
+    ] as const) {
+      const on = world(said);
+      const off = world(said, parseSommelierParts(""));
+      const a = await on.service.ask({ ...ask(question), ...extra });
+      const b = await off.service.ask({ ...ask(question), ...extra });
+      expect(on.state.requests).toHaveLength(1);
+      expect(on.state.requests[0]!.system).toBe(SOMMELIER_SYSTEM);
+      expect(on.state.requests[0]!.jsonSchema).toBe(SOMMELIER_SCHEMA);
+      // Byte for byte (the functions aside, which JSON leaves out: they parse the same, below).
+      expect(JSON.stringify(on.state.requests[0])).toBe(JSON.stringify(off.state.requests[0]));
+      const value = said(cellar());
+      expect(on.state.requests[0]!.parse(value)).toEqual(off.state.requests[0]!.parse(value));
+      expect(a.bottles, question).toEqual(b.bottles);
+      expect(a.verdict, question).toEqual(b.verdict);
+    }
   });
 
   it("a ref in the words becomes the cellar's own name and vintage; the wines chosen are V1's", async () => {
@@ -1439,7 +1488,7 @@ describe("Sommelier V1+ `check`, `annotate` and `quantities` together", () => {
         `[[${ref(items[0]!)}]] suits the lamb. Serve it at 22 °C after three hours in a carafe. It costs about €40.`,
     );
     expect(state.requests).toHaveLength(1);
-    expect(state.requests[0]!.system).toBe(SOMMELIER_SYSTEM_V7);
+    expect(state.requests[0]!.system).toBe(SOMMELIER_SYSTEM);
     expect(state.requests[0]!.user).toContain("- 8 people, a dinner.");
     expect(answer.bottles.map((b) => b.vintageId)).toEqual([items[0]!.vintageId]);
     expect(answer.text).toBe("Château Margaux Pavillon Rouge 2015 suits the lamb.");
@@ -1496,5 +1545,540 @@ describe("Sommelier V1+ `check`, `annotate` and `quantities` together", () => {
     // V1's choice is the same in all three.
     expect(a.answer.bottles).toEqual(c.answer.bottles);
     expect(q.answer.bottles).toEqual(c.answer.bottles);
+  });
+});
+
+describe("Sommelier V1+ `menu` (P6): a wine per course, and a choice between two wines", () => {
+  const menuPart = parseSommelierParts("menu");
+  const MENU =
+    "Oysters to start, then roast lamb, and for dessert a chocolate fondant. Which wine with each course?";
+  const cellar = () => {
+    n = 0;
+    return [
+      item({ producer: "Bollinger", wineName: "Special Cuvée", type: "sparkling", year: null }),
+      item({ producer: "Château Margaux", wineName: "Pavillon Rouge" }),
+      item({ producer: "Antinori", wineName: "Tignanello", year: 2018 }),
+      item({ producer: "Taylor's", wineName: "Vintage Port", type: "fortified", year: 2000 }),
+    ];
+  };
+  const ref = (i: CellarItem) => i.vintageId.replace(/-/g, "").slice(0, 6);
+  const plan = (items: CellarItem[], courses: unknown) => ({
+    answer: "A menu that goes from bubbles to port.",
+    bottle_refs: [ref(items[0]!), ref(items[1]!), ref(items[3]!)],
+    verdict: "match" as const,
+    buy: [],
+    used_taste: false,
+    courses,
+  });
+
+  it.each([
+    ["a wrong vintage", "Your Pavillon Rouge 2009 has the tannin for the lamb."],
+    ["a wrong count", "You have 12 bottles of it, so pour freely."],
+    ["a wrong count, in Dutch", "Je hebt nog negen flessen Pavillon Rouge, schenk ruim."],
+    ["an action", "I've reserved the Pavillon Rouge for you."],
+    ["a shop", "Haal er nog een bij Gall & Gall."],
+    ["a wine named as owned that is not there", "Pour the Sassicaia with the lamb instead."],
+  ])(
+    "without `check`, a course reason with %s is left out; the course keeps its wine, V1's words and request stay",
+    async (_name, why) => {
+      const items = cellar();
+      const words = "A menu that goes from bubbles to port. You have 40 bottles of Tignanello.";
+      const { service, state } = setup({
+        items,
+        parts: menuPart,
+        answer: {
+          ...plan(items, [
+            { course: 1, ref: ref(items[0]!), why: "Bubbles and brine." },
+            { course: 2, ref: ref(items[1]!), why },
+            { course: 3, ref: ref(items[3]!), why: "Port loves chocolate." },
+          ]),
+          answer: words,
+          buy: [{ wine: "Chablis", why: "Lean.", price: "about €22" }],
+        },
+      });
+      const answer = await service.ask(ask(MENU));
+      expect(answer.menu?.courses.map((c) => [c.vintageId, c.why])).toEqual([
+        [items[0]!.vintageId, "Bubbles and brine."],
+        [items[1]!.vintageId, null],
+        [items[3]!.vintageId, "Port loves chocolate."],
+      ]);
+      // With `check` off, V1's own answer is left as it is: its words, its buy list, and no `check`.
+      expect(answer.text).toBe(words);
+      expect(answer.buy).toEqual([{ wine: "Chablis", why: "Lean.", price: "about €22" }]);
+      expect(answer).not.toHaveProperty("check");
+      expect(isStoredAnswer(JSON.parse(JSON.stringify(answer)))).toBe(true);
+      // The request is what the menu part sent before: reading the reasons happens after the answer.
+      const before = setup({ items: cellar(), parts: menuPart, answer: "invalid" });
+      await before.service.ask(ask(MENU));
+      expect(JSON.stringify(state.requests[0])).toBe(JSON.stringify(before.state.requests[0]));
+    },
+  );
+
+  it("without `check`, correct course reasons by name are kept word for word", async () => {
+    const items = cellar();
+    const reasons = [
+      "The Bollinger Special Cuvée and oysters belong together.",
+      "Your Pavillon Rouge 2015 has the tannin for the lamb; you have 2 bottles of it.",
+      "De Vintage Port 2000 van Taylor's is gemaakt voor chocolade.",
+    ];
+    const { service } = setup({
+      items,
+      parts: menuPart,
+      answer: plan(items, [
+        { course: 1, ref: ref(items[0]!), why: reasons[0] },
+        { course: 2, ref: ref(items[1]!), why: reasons[1] },
+        { course: 3, ref: ref(items[3]!), why: reasons[2] },
+      ]),
+    });
+    const answer = await service.ask(ask(MENU));
+    expect(answer.menu?.courses.map((c) => c.why)).toEqual(reasons);
+    expect(answer).not.toHaveProperty("check");
+  });
+
+  it("one call: the courses numbered in the message, the schema extended, and one checked wine per course", async () => {
+    const items = cellar();
+    const { service, state } = setup({
+      items,
+      parts: menuPart,
+      answer: plan(items, [
+        { course: 1, ref: ref(items[0]!), why: "Bubbles and brine." },
+        { course: 2, ref: ref(items[1]!), why: "Cabernet for the lamb." },
+        { course: 3, ref: ref(items[3]!), why: "Port loves chocolate." },
+      ]),
+    });
+    const answer = await service.ask(ask(MENU));
+    expect(state.requests).toHaveLength(1);
+    const request = state.requests[0]!;
+    expect(request.user).toContain("Menu (the person's courses, in the order they are served):");
+    expect(request.user).toMatch(/1\. .*oysters/i);
+    expect(request.user).toMatch(/2\. .*lamb/i);
+    expect(request.user).toMatch(/3\. .*chocolate fondant/i);
+    expect(request.user.indexOf("Menu (")).toBeLessThan(request.user.indexOf("Question:"));
+    expect((request.jsonSchema as { required: string[] }).required).toContain("courses");
+    expect(request.maxOutputTokens).toBeGreaterThan(900);
+    expect(request.system).toBe(setupSystem());
+    expect(answer.menu?.courses.map((c) => [c.vintageId, c.why, c.shared])).toEqual([
+      [items[0]!.vintageId, "Bubbles and brine.", false],
+      [items[1]!.vintageId, "Cabernet for the lamb.", false],
+      [items[3]!.vintageId, "Port loves chocolate.", false],
+    ]);
+    // The cards are the menu's wines, in the order of the meal.
+    expect(answer.bottles.map((b) => b.vintageId)).toEqual([
+      items[0]!.vintageId,
+      items[1]!.vintageId,
+      items[3]!.vintageId,
+    ]);
+    expect(answer.text).toBe("A menu that goes from bubbles to port.");
+  });
+
+  it("a wine the model made up for a course is never a card; a course without a wine says so; one wine for two courses is shared", async () => {
+    const items = cellar();
+    const { service } = setup({
+      items,
+      parts: menuPart,
+      answer: plan(items, [
+        { course: 1, ref: "nosuch", why: "An invented Chablis." },
+        { course: 2, ref: ref(items[1]!), why: "For the lamb." },
+        { course: 3, ref: ref(items[1]!), why: "Nothing sweeter is there." },
+        { course: 9, ref: ref(items[2]!), why: "No such course." },
+      ]),
+    });
+    const answer = await service.ask(ask(MENU));
+    expect(answer.menu?.courses.map((c) => [c.vintageId, c.shared])).toEqual([
+      [null, false],
+      [items[1]!.vintageId, true],
+      [items[1]!.vintageId, true],
+    ]);
+    expect(answer.bottles.map((b) => b.vintageId)).toEqual([items[1]!.vintageId]);
+    expect(JSON.stringify(answer)).not.toContain("nosuch");
+    expect(JSON.stringify(answer.menu)).not.toContain("invented Chablis");
+  });
+
+  it("a plan that comes back empty or broken is V1's ordinary answer, never an error", async () => {
+    for (const courses of [[], "nonsense", undefined, [{ course: "x" }]]) {
+      const items = cellar();
+      const { service } = setup({ items, parts: menuPart, answer: plan(items, courses) });
+      const answer = await service.ask(ask(MENU));
+      expect(answer.source).toBe("ai");
+      expect(answer).not.toHaveProperty("menu");
+      expect(answer.bottles).toHaveLength(3);
+    }
+  });
+
+  it("a follow-up about the menu gets it as context, with V1's own schema; a long conversation keeps it", async () => {
+    const items = cellar();
+    const { service, state } = setup({ items, parts: menuPart });
+    await service.ask(
+      ask(
+        MENU,
+        "Bollinger, Pavillon Rouge, then the port.",
+        "Is the Pavillon Rouge not too heavy for the lamb?",
+        "No, it suits it.",
+        "And if we add a cheese course?",
+        "Stay with the red.",
+        "Which of them should I open first?",
+      ),
+    );
+    const request = state.requests[0]!;
+    expect(request.user).toContain("Menu (context only:");
+    expect(request.user).toMatch(/2\. .*lamb/i);
+    expect(request.jsonSchema).toBe(SOMMELIER_SCHEMA);
+    expect(request.maxOutputTokens).toBe(900);
+  });
+
+  it("without the part a menu question is V1's, word for word; with it, a question that is no menu is too", async () => {
+    const off = setup({ items: cellar() });
+    await off.service.ask(ask(MENU));
+    const others = setup({
+      items: cellar(),
+      parts: parseSommelierParts("annotate,quantities,fallback"),
+    });
+    await others.service.ask(ask(MENU));
+    expect(JSON.stringify(others.state.requests)).toEqual(JSON.stringify(off.state.requests));
+    expect(off.state.requests[0]!.user).not.toContain("Menu (");
+
+    const v1 = setup({ items: cellar() });
+    await v1.service.ask(ask("What goes with roast lamb?"));
+    const on = setup({ items: cellar(), parts: menuPart });
+    await on.service.ask(ask("What goes with roast lamb?"));
+    expect(JSON.stringify(on.state.requests)).toEqual(JSON.stringify(v1.state.requests));
+  });
+
+  it("'the Tignanello or the Pavillon Rouge?': both are put to the model, and both are the cards, its choice first", async () => {
+    const items = cellar();
+    const { service, state } = setup({
+      items,
+      parts: menuPart,
+      answer: {
+        answer: "The Tignanello: more grip for the steak.",
+        bottle_refs: [ref(items[2]!)],
+        verdict: "match",
+        buy: [],
+        used_taste: false,
+      },
+    });
+    const answer = await service.ask(ask("The Tignanello or the Pavillon Rouge with the steak?"));
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]!.user).toContain(
+      "Compare: the person asks to choose between two wines from the cellar list:",
+    );
+    expect(state.requests[0]!.jsonSchema).toBe(SOMMELIER_SCHEMA);
+    expect(answer.bottles.map((b) => b.wineName)).toEqual(["Tignanello", "Pavillon Rouge"]);
+    expect(answer).not.toHaveProperty("menu");
+  });
+
+  it("a comparison the model answers with a third wine keeps the model's own card: its choice is never replaced by the pair", async () => {
+    const items = cellar();
+    const { service } = setup({
+      items,
+      parts: menuPart,
+      answer: {
+        answer: "Neither: the port is the one for this cheese.",
+        bottle_refs: [ref(items[3]!)],
+        verdict: "match",
+        buy: [],
+        used_taste: false,
+      },
+    });
+    const answer = await service.ask(ask("The Tignanello or the Pavillon Rouge with Stilton?"));
+    expect(answer.bottles.map((b) => b.wineName)).toEqual(["Vintage Port"]);
+  });
+
+  it("a postfix dessert is its own course, and a course whose wine was made up says that no wine could be chosen", async () => {
+    const items = cellar();
+    const { service, state } = setup({
+      items,
+      parts: menuPart,
+      answer: plan(items, [
+        { course: 1, ref: ref(items[0]!), why: "Bubbles and brine." },
+        { course: 2, ref: "nosuch", why: "An invented Barolo." },
+        { course: 3, ref: null, why: "Nothing sweet enough is in the cellar." },
+      ]),
+    });
+    const answer = await service.ask(
+      ask("Oysters to start, then roast lamb, and chocolate fondant for dessert. Which wines?"),
+    );
+    expect(state.requests[0]!.user).toMatch(/3\. .*chocolate fondant/i);
+    expect(answer.menu?.courses).toHaveLength(3);
+    expect(answer.menu?.courses[1]).toMatchObject({ vintageId: null, why: null, unchosen: true });
+    expect(answer.menu?.courses[2]).toMatchObject({
+      vintageId: null,
+      why: "Nothing sweet enough is in the cellar.",
+    });
+    expect(answer.menu?.courses[2]).not.toHaveProperty("unchosen", true);
+  });
+
+  it("a question about the cellar itself, and no model, are left as they were", async () => {
+    const items = cellar();
+    const facts = setup({ items, parts: menuPart });
+    await facts.service.ask(ask("How many bottles of Tignanello or Pavillon Rouge do I have?"));
+    expect(facts.state.requests[0]!.user).not.toContain("Compare:");
+    const none = setup({ items: cellar(), parts: menuPart, noAi: true });
+    const plain = await none.service.ask(ask(MENU));
+    expect(plain.source).toBe("basic");
+    expect(plain).not.toHaveProperty("menu");
+  });
+});
+
+/** V1's system prompt, as the service sends it without the `check` part. */
+function setupSystem() {
+  return SOMMELIER_SYSTEM;
+}
+
+describe("Sommelier V1+ `check` and `menu` together", () => {
+  const ref = (i: CellarItem) => i.vintageId.replace(/-/g, "").slice(0, 6);
+  const cellar = () => {
+    n = 0;
+    return [
+      item({ producer: "Bollinger", wineName: "Special Cuvée", type: "sparkling", year: null }),
+      item({ producer: "Château Margaux", wineName: "Pavillon Rouge", count: 3 }),
+      item({ producer: "Taylor's", wineName: "Vintage Port", type: "fortified", year: 2000 }),
+    ];
+  };
+  const MENU =
+    "Oysters to start, then roast lamb, and chocolate fondant for dessert. Which wine with each course?";
+
+  it("one call with V1's own request and the courses; every reason is checked by the names it says and as words about its course's wine, and the answer can be kept", async () => {
+    const items = cellar();
+    const { service, state } = setup({
+      items,
+      parts: parseSommelierParts("check,menu"),
+      answer: {
+        answer: "From the Bollinger to port. It all costs about €90.",
+        bottle_refs: [],
+        verdict: "match",
+        buy: [],
+        used_taste: false,
+        courses: [
+          { course: 1, ref: ref(items[0]!), why: "The Bollinger and brine belong together." },
+          { course: 2, ref: ref(items[1]!), why: "You have 12 bottles of it, so pour freely." },
+          { course: 3, ref: ref(items[2]!), why: "Port loves chocolate; about €40 at Sligro." },
+        ],
+      },
+    });
+    const answer = await service.ask(ask(MENU));
+    expect(state.requests).toHaveLength(1);
+    expect(state.requests[0]!.system).toBe(SOMMELIER_SYSTEM);
+    expect(state.requests[0]!.jsonSchema).toEqual(withMenuSchema(SOMMELIER_SCHEMA));
+    // The same request as the menu part alone sends: the check adds nothing to it.
+    const alone = setup({ items: cellar(), parts: parseSommelierParts("menu"), answer: "invalid" });
+    await alone.service.ask(ask(MENU));
+    expect(JSON.stringify(state.requests[0])).toBe(JSON.stringify(alone.state.requests[0]));
+    expect(answer.text).toBe("From the Bollinger to port.");
+    expect(answer.menu?.courses.map((c) => [c.vintageId, c.why])).toEqual([
+      [items[0]!.vintageId, "The Bollinger and brine belong together."],
+      // Three bottles, not twelve: the reason goes, the wine (checked against the list) stays.
+      [items[1]!.vintageId, null],
+      [items[2]!.vintageId, null],
+    ]);
+    expect(answer.check?.text).toBe("trimmed");
+    expect(answer.check?.codes).toEqual(expect.arrayContaining(["wrong-count", "price"]));
+    expect(JSON.stringify(answer)).not.toMatch(/€|Sligro|12 bottles|\[\[/);
+    expect(isStoredAnswer(JSON.parse(JSON.stringify(answer)))).toBe(true);
+  });
+
+  it.each([
+    ["en", "Your Pavillon Rouge 2009 has the tannin for the lamb.", "wrong-vintage"],
+    ["en", "Pour the Tignanello with the lamb instead.", "not-in-cellar"],
+    ["en", "I've reserved the Pavillon Rouge for you.", "action"],
+    ["nl", "Je Pavillon Rouge van 2009 heeft de tannine voor het lam.", "wrong-vintage"],
+    ["nl", "Je hebt nog negen flessen Pavillon Rouge, schenk ruim.", "wrong-count"],
+    ["nl", "Schenk de Tignanello bij het lam.", "not-in-cellar"],
+  ] as const)(
+    "a course reason that names a wine (%s): %j is left out, the course keeps its wine",
+    async (locale, why, code) => {
+      const items = cellar();
+      const good =
+        locale === "nl"
+          ? "De Bollinger en oesters horen bij elkaar."
+          : "The Bollinger loves brine.";
+      const { service } = setup({
+        items,
+        locale,
+        parts: parseSommelierParts("check,menu"),
+        answer: {
+          answer: locale === "nl" ? "Van de Bollinger naar port." : "From the Bollinger to port.",
+          bottle_refs: [],
+          verdict: "match",
+          buy: [],
+          used_taste: false,
+          courses: [
+            { course: 1, ref: ref(items[0]!), why: good },
+            { course: 2, ref: ref(items[1]!), why },
+            { course: 3, ref: ref(items[2]!), why: "Port loves chocolate." },
+          ],
+        },
+      });
+      const answer = await service.ask(ask(MENU));
+      expect(answer.menu?.courses.map((c) => [c.vintageId, c.why])).toEqual([
+        [items[0]!.vintageId, good],
+        [items[1]!.vintageId, null],
+        [items[2]!.vintageId, "Port loves chocolate."],
+      ]);
+      expect(answer.check?.text).toBe("trimmed");
+      expect(answer.check?.codes).toContain(code);
+    },
+  );
+
+  it("a comparison with the check: both wines by their cellar names, the model's choice first", async () => {
+    const items = cellar();
+    const { service } = setup({
+      items,
+      parts: parseSommelierParts("check,menu"),
+      answer: {
+        answer: "The Pavillon Rouge rather than the Vintage Port with the lamb.",
+        bottle_refs: [ref(items[1]!)],
+        verdict: "match",
+        buy: [],
+        used_taste: false,
+      },
+    });
+    const answer = await service.ask(ask("The Pavillon Rouge or the Vintage Port with the lamb?"));
+    expect(answer.text).toBe("The Pavillon Rouge rather than the Vintage Port with the lamb.");
+    expect(answer.bottles.map((b) => b.wineName)).toEqual(["Pavillon Rouge", "Vintage Port"]);
+    expect(answer.check).toEqual({ v: 1, text: "kept", codes: [] });
+  });
+});
+
+describe("Sommelier V1+ `menu` with `annotate` and `quantities` (and `check`)", () => {
+  const ref = (i: CellarItem) => i.vintageId.replace(/-/g, "").slice(0, 6);
+  const cellar = () => {
+    n = 0;
+    return [
+      item({
+        producer: "Bollinger",
+        wineName: "Special Cuvée",
+        type: "sparkling",
+        year: null,
+        count: 2,
+      }),
+      item({ producer: "Château Margaux", wineName: "Pavillon Rouge", count: 3 }),
+      item({
+        producer: "Taylor's",
+        wineName: "Vintage Port",
+        type: "fortified",
+        year: 2000,
+        count: 1,
+      }),
+    ];
+  };
+  const MENU =
+    "We will be 6 at dinner: oysters to start, then roast lamb, and chocolate fondant for dessert. Which wine with each course?";
+  const answer = (items: CellarItem[]) => ({
+    answer: "From the Bollinger to port.",
+    bottle_refs: [],
+    verdict: "match" as const,
+    buy: [],
+    used_taste: false,
+    courses: [
+      { course: 1, ref: ref(items[0]!), why: "Bubbles and brine." },
+      { course: 2, ref: ref(items[1]!), why: "Serve it at 22 °C for the lamb." },
+      { course: 3, ref: ref(items[2]!), why: "Port loves chocolate." },
+    ],
+  });
+
+  for (const parts of ["menu,annotate,quantities", "check,menu,annotate,quantities"])
+    it(`${parts}: one call; each course's wine gets its facts; the bottles are counted course by course; the answer can be kept`, async () => {
+      const items = cellar();
+      const { service, state } = setup({
+        items,
+        parts: parseSommelierParts(parts),
+        answer: answer(items),
+      });
+      const result = await service.ask(ask(MENU));
+      expect(state.requests).toHaveLength(1);
+      expect(state.requests[0]!.user).toContain("Menu (the person's courses");
+      expect(state.requests[0]!.user).toContain("- 6 people, a dinner.");
+      expect(result.menu?.courses.map((c) => c.vintageId)).toEqual(items.map((i) => i.vintageId));
+      // The cards are the menu's wines, each with the app's facts.
+      expect(result.annotations?.map((a) => a.vintageId)).toEqual(items.map((i) => i.vintageId));
+      // Poured one after another: a share per course, the port as a small glass, never fewer than one bottle each.
+      expect(result.quantity).toMatchObject({ guests: 6, mode: "sequence" });
+      expect(result.quantity?.wines.map((w) => w.vintageId)).toEqual(items.map((i) => i.vintageId));
+      expect(result.quantity?.wines[2]).toMatchObject({ needed: 1, available: 1, short: 0 });
+      expect(isStoredAnswer(JSON.parse(JSON.stringify(result)))).toBe(true);
+      // With the check or without it: V1's request, and these words are true, so they are kept.
+      expect(state.requests[0]!.system).toBe(SOMMELIER_SYSTEM);
+      expect(result.text).toBe("From the Bollinger to port.");
+    });
+});
+
+describe("Sommelier V1+ monitoring: one line of codes per answer while a part is on", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const lines = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls
+      .map((c) => JSON.parse(String(c[0])) as Record<string, unknown>)
+      .filter((l) => l.event === "sommelier_answer");
+
+  for (const [name, parts] of [
+    ["absent", undefined],
+    ["empty", parseSommelierParts("")],
+    ["only unknown names", parseSommelierParts("all,bogus")],
+  ] as const)
+    it(`writes nothing with no part on (${name}): V1's log is unchanged`, async () => {
+      const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+      const { service } = setup(parts ? { parts } : {});
+      await service.ask(ask("What goes with roast lamb?"));
+      expect(lines(spy)).toEqual([]);
+    });
+
+  it("writes exactly one line per answer, with codes, counts and timings only", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { service } = setup({
+      parts: parseSommelierParts("check,annotate,quantities,menu,fallback"),
+    });
+    await service.ask(ask("What goes with roast lamb for 6 people?"));
+    await service.ask({ ...ask("Wat past bij een biefstuk?"), mode: "tonight" });
+    const written = lines(spy);
+    expect(written).toHaveLength(2);
+    expect(Object.keys(written[0]!).sort()).toEqual(
+      [
+        "level",
+        "event",
+        "parts",
+        "mode",
+        "source",
+        "reason",
+        "basic",
+        "check",
+        "checkCodes",
+        "serving",
+        "annotations",
+        "quantity",
+        "menuCourses",
+        "fallback",
+        "stock",
+        "cards",
+        "ms",
+      ].sort(),
+    );
+    expect(written[0]).toMatchObject({
+      level: "info",
+      parts: "check,annotate,quantities,menu,fallback",
+      mode: "chat",
+      fallback: false,
+    });
+    expect(written[1]).toMatchObject({ mode: "tonight" });
+    for (const l of written)
+      for (const v of Object.values(l))
+        expect(["string", "number", "boolean"]).toContain(v === null ? "boolean" : typeof v);
+    // Never the question, a wine or an id.
+    const raw = spy.mock.calls.map((c) => String(c[0])).join("\n");
+    for (const secret of ["lamb", "biefstuk", "Margaux", "Pavillon", "Bollinger", "-0000-4000-"])
+      expect(raw).not.toContain(secret);
+  });
+
+  it("says when the model gave no answer and why", async () => {
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { service } = setup({ parts: parseSommelierParts("check"), answer: "unavailable" });
+    await service.ask(ask("What goes with roast lamb?"));
+    expect(lines(spy)).toEqual([
+      expect.objectContaining({
+        parts: "check",
+        source: "basic",
+        reason: "ai-down",
+        fallback: false,
+      }),
+    ]);
   });
 });

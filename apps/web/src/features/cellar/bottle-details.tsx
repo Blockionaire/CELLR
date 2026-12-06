@@ -51,8 +51,26 @@ interface BottleDetailsProps {
   initialYear?: number | null | undefined;
   /** A label photo already kept (from a scan): the new bottles are given it. */
   imageId?: string | undefined;
-  /** How many to start with (a scan of "the same wine, several bottles" starts at 2). */
+  /** How many to start with (a photo of a batch that stands for several bottles starts at that number). */
   initialQuantity?: number | undefined;
+  /** The fewest that can be chosen (default one). */
+  minQuantity?: number | undefined;
+  /** Hears the quantity as it is changed (a batch keeps it with its photo). */
+  onQuantityChange?: ((quantity: number) => void) | undefined;
+  /** What the "Add" button says instead of "Add N bottles" (a batch says "Confirm & next"). */
+  submitLabel?: ((quantity: number) => string) | undefined;
+  /**
+   * The "Add" button stays in reach at the bottom of the screen while the form is scrolled (the scan's review is a
+   * long screen on a phone); what went wrong is said right above it.
+   */
+  stickySubmit?: boolean | undefined;
+  /**
+   * One key for this add, sent with every try: a save whose answer was lost, sent again, gives the first result
+   * instead of the bottles twice (Scanner 2.0; the server ignores it until its database step is taken).
+   */
+  idempotencyKey?: string | undefined;
+  /** False: the wine's AI profile is not written by itself after the add (a wine of a batch; see `useAddBottles`). */
+  autoProfile?: boolean | undefined;
   /** A line beside the quantity, saying what it means here. */
   quantityHint?: string | undefined;
   /** Something to offer under the "Add" button (a scan offers "save to wishlist instead"). */
@@ -70,6 +88,12 @@ interface BottleDetailsProps {
    */
   spot?: PreferredSpot | null | undefined;
   onSpotChange?: ((spot: PreferredSpot | null) => void) | undefined;
+  /**
+   * An exact spot can be chosen here even when the flow did not start from one (the scan's review, also for a photo
+   * of a batch): "Choose an exact spot" under the place opens the same picker. Without it, a spot is only shown and
+   * changed when the flow brought one.
+   */
+  spotChoice?: boolean | undefined;
   /** Without it, no wine card is shown here: the caller shows (and lets the person change) the wine itself. */
   onChangeWine?: (() => void) | undefined;
   /**
@@ -109,7 +133,13 @@ export function BottleDetails({
   initialYear,
   imageId,
   initialQuantity = 1,
+  minQuantity = 1,
   quantityHint,
+  onQuantityChange,
+  submitLabel,
+  stickySubmit = false,
+  idempotencyKey,
+  autoProfile = true,
   footer,
   beforeSubmit,
   savedHref = "/cellar",
@@ -117,6 +147,7 @@ export function BottleDetails({
   labels,
   spot = null,
   onSpotChange,
+  spotChoice = false,
   onChangeWine,
   resolveWine,
   onYearChange,
@@ -130,13 +161,17 @@ export function BottleDetails({
   const te = useTranslations();
   const locale = useLocale();
   const storage = useStorage();
-  const add = useAddBottles();
+  const add = useAddBottles({ profile: autoProfile });
 
   const [yearText, setYearText] = useState(
     typeof initialYear === "number" ? String(initialYear) : "",
   );
   const [nv, setNv] = useState(initialYear === null);
-  const [quantity, setQuantity] = useState(initialQuantity);
+  const [quantity, setQuantityState] = useState(initialQuantity);
+  const setQuantity = (next: number) => {
+    setQuantityState(next);
+    onQuantityChange?.(next);
+  };
   // One save at a time: a double tap (or Enter twice) never adds the bottles twice.
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -241,6 +276,7 @@ export function BottleDetails({
       purchasedFrom: extras.acquiredHow === "gift" ? null : shop,
       ...(imageId ? { imageId } : {}),
       ...(slot ? { slot } : {}),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
     });
     if (!parsed.success) return setError(checkMessage(parsed.error.issues, te));
     const extrasParsed = BottleExtrasSchema.safeParse(draftToInput(extras));
@@ -393,7 +429,7 @@ export function BottleDetails({
             label={t("quantityLabel")}
             value={quantity}
             onChange={setQuantity}
-            min={1}
+            min={minQuantity}
             max={MAX_BOTTLES_PER_ADD}
             className="gap-3"
           />
@@ -478,6 +514,17 @@ export function BottleDetails({
               </button>
             </div>
           )}
+          {unit && !activeSpot && spotChoice && onSpotChange && unit.free > 0 && (
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              data-testid="add-spot-choose"
+              className="mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-[16px] bg-raised/60 px-3.5 text-left text-small font-medium text-accent-fg transition-colors duration-150 ease-cellr hover:bg-raised"
+            >
+              {t("spotChoose")}
+              <span aria-hidden="true">›</span>
+            </button>
+          )}
           {unit && unit.free < quantity && (
             <p role="status" className="mt-3 text-small text-ink-2">
               {t("notEnough", { free: unit.free, rest: quantity - unit.free })}
@@ -523,40 +570,52 @@ export function BottleDetails({
         </section>
 
         {beforeSubmit}
-        {error && (
-          <p role="alert" className="text-small text-danger" data-testid="add-error">
-            {error}
-          </p>
-        )}
-        {savedAfterAll ? (
-          <div className="flex flex-col gap-3" data-testid="add-saved-after-all">
-            <p role="status" className="text-small text-ink">
-              {tq("checkedSaved")}
+        <div
+          className={cn(
+            "flex flex-col gap-3",
+            // On a phone: fixed above the tab bar (and clear of its raised Scan button), so "Add" is one tap away from
+            // the moment the review opens, with a soft fade over what scrolls under it. On a desktop: sticky at the
+            // foot of the form.
+            stickySubmit &&
+              "z-10 bg-gradient-to-t from-canvas from-70% to-transparent pb-2 pt-6 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom)+1.25rem)] max-lg:px-5 lg:sticky lg:bottom-3 lg:-mx-4 lg:px-4",
+          )}
+          data-testid="add-actions"
+        >
+          {error && (
+            <p role="alert" className="text-small text-danger" data-testid="add-error">
+              {error}
             </p>
-            <Link
-              href={savedHref}
-              className={buttonStyles({ size: "lg", block: true })}
-              data-testid="add-saved-after-all-link"
+          )}
+          {savedAfterAll ? (
+            <div className="flex flex-col gap-3" data-testid="add-saved-after-all">
+              <p role="status" className="text-small text-ink">
+                {tq("checkedSaved")}
+              </p>
+              <Link
+                href={savedHref}
+                className={buttonStyles({ size: "lg", block: true })}
+                data-testid="add-saved-after-all-link"
+              >
+                {savedLabel ?? t("seeCellar")}
+              </Link>
+            </div>
+          ) : unsure ? (
+            <Button
+              type="button"
+              size="lg"
+              block
+              loading={checking}
+              onClick={() => void checkSpot()}
+              data-testid="add-check-spot"
             >
-              {savedLabel ?? t("seeCellar")}
-            </Link>
-          </div>
-        ) : unsure ? (
-          <Button
-            type="button"
-            size="lg"
-            block
-            loading={checking}
-            onClick={() => void checkSpot()}
-            data-testid="add-check-spot"
-          >
-            {tq("check")}
-          </Button>
-        ) : (
-          <Button type="submit" size="lg" block loading={busy || add.isPending}>
-            {t("submit", { count: quantity })}
-          </Button>
-        )}
+              {tq("check")}
+            </Button>
+          ) : (
+            <Button type="submit" size="lg" block loading={busy || add.isPending}>
+              {submitLabel ? submitLabel(quantity) : t("submit", { count: quantity })}
+            </Button>
+          )}
+        </div>
         {footer}
       </form>
 
@@ -566,13 +625,16 @@ export function BottleDetails({
         onClose={() => setSheetOpen(false)}
         onCreated={(created) => choosePlace(created.id)}
       />
-      {unit && activeSpot && (
+      {unit && (activeSpot || spotChoice) && (
         <SpotPickerSheet
           open={pickerOpen}
           placeId={unit.id}
           placeLabel={unit.label}
           onClose={() => setPickerOpen(false)}
           onPick={(row, col) => {
+            // A spot is a choice of its place too: a later change of the number must not move the bottles to
+            // another place and drop the spot without a word.
+            setChosenPlace(unit.id);
             onSpotChange?.({ locationId: unit.id, row, col });
             setSpotTaken(false);
             setError(null);

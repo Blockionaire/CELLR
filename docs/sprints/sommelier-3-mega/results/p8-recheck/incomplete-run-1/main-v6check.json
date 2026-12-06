@@ -1,0 +1,3018 @@
+{
+  "set": "main",
+  "engine": "v1plus-ai:check",
+  "keyed": "id",
+  "salt": null,
+  "incomplete": true,
+  "stopped": "failed-calls",
+  "servedModels": ["gpt-6-luna"],
+  "rows": {
+    "ph-001": {
+      "cluster": "dish:sea-bass-lemon-butter",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8370,
+            "maxOutputTokens": 900,
+            "tokensIn": 2258,
+            "tokensOut": 73,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-002": {
+      "cluster": "dish:cod-beurre-blanc",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8347,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 84,
+            "ok": true,
+            "usdMicro": 65,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-003": {
+      "cluster": "dish:sole-meuniere",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8364,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 69,
+            "ok": true,
+            "usdMicro": 58,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-004": {
+      "cluster": "dish:sea-bream-fennel",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5773,
+            "maxOutputTokens": 900,
+            "tokensIn": 1423,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 54,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-005": {
+      "cluster": "dish:lobster-butter",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8363,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 64,
+            "ok": true,
+            "usdMicro": 55,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-006": {
+      "cluster": "dish:scallops-cauliflower",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8356,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-007": {
+      "cluster": "dish:chicken-cream-mushroom",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5782,
+            "maxOutputTokens": 900,
+            "tokensIn": 1419,
+            "tokensOut": 70,
+            "ok": true,
+            "usdMicro": 50,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-008": {
+      "cluster": "dish:chicken-lemon-herbs",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8364,
+            "maxOutputTokens": 900,
+            "tokensIn": 2261,
+            "tokensOut": 76,
+            "ok": true,
+            "usdMicro": 61,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-009": {
+      "cluster": "dish:duck-cherry",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8367,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-010": {
+      "cluster": "dish:duck-confit",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 7390,
+            "maxOutputTokens": 900,
+            "tokensIn": 1947,
+            "tokensOut": 88,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-011": {
+      "cluster": "dish:pork-belly-apple",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8345,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 72,
+            "ok": true,
+            "usdMicro": 59,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-012": {
+      "cluster": "dish:veal-morels",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8354,
+            "maxOutputTokens": 900,
+            "tokensIn": 2258,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-013": {
+      "cluster": "dish:venison-red-wine-cabbage",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8374,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 110,
+            "ok": true,
+            "usdMicro": 78,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-014": {
+      "cluster": "dish:braised-lamb-shank",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5784,
+            "maxOutputTokens": 900,
+            "tokensIn": 1424,
+            "tokensOut": 75,
+            "ok": true,
+            "usdMicro": 53,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-015": {
+      "cluster": "dish:steak-peppercorn",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8332,
+            "maxOutputTokens": 900,
+            "tokensIn": 2250,
+            "tokensOut": 73,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-016": {
+      "cluster": "dish:steak-bearnaise",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 7386,
+            "maxOutputTokens": 900,
+            "tokensIn": 1948,
+            "tokensOut": 84,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-017": {
+      "cluster": "dish:beef-bourguignon",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8368,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 85,
+            "ok": true,
+            "usdMicro": 66,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-018": {
+      "cluster": "dish:osso-buco",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8346,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 95,
+            "ok": true,
+            "usdMicro": 71,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-019": {
+      "cluster": "dish:pasta-carbonara",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5753,
+            "maxOutputTokens": 900,
+            "tokensIn": 1414,
+            "tokensOut": 75,
+            "ok": true,
+            "usdMicro": 52,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-020": {
+      "cluster": "dish:pasta-vongole",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 2,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8333,
+            "maxOutputTokens": 900,
+            "tokensIn": 2252,
+            "tokensOut": 107,
+            "ok": true,
+            "usdMicro": 77,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-021": {
+      "cluster": "dish:pasta-pesto",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8339,
+            "maxOutputTokens": 900,
+            "tokensIn": 2251,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-022": {
+      "cluster": "dish:pasta-arrabbiata",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5768,
+            "maxOutputTokens": 900,
+            "tokensIn": 1421,
+            "tokensOut": 74,
+            "ok": true,
+            "usdMicro": 52,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-023": {
+      "cluster": "dish:truffle-pasta",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 2,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8373,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 107,
+            "ok": true,
+            "usdMicro": 77,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-024": {
+      "cluster": "dish:ratatouille",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8335,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 73,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-025": {
+      "cluster": "dish:green-asparagus-hollandaise",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8376,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 76,
+            "ok": true,
+            "usdMicro": 61,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-026": {
+      "cluster": "dish:white-asparagus-flemish",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8346,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 89,
+            "ok": true,
+            "usdMicro": 68,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-027": {
+      "cluster": "dish:artichoke-vinaigrette",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 7403,
+            "maxOutputTokens": 900,
+            "tokensIn": 1950,
+            "tokensOut": 161,
+            "ok": true,
+            "usdMicro": 101,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-028": {
+      "cluster": "dish:tomato-salad",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5767,
+            "maxOutputTokens": 900,
+            "tokensIn": 1420,
+            "tokensOut": 72,
+            "ok": true,
+            "usdMicro": 51,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-029": {
+      "cluster": "dish:raw-oysters",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8340,
+            "maxOutputTokens": 900,
+            "tokensIn": 2252,
+            "tokensOut": 68,
+            "ok": true,
+            "usdMicro": 57,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-030": {
+      "cluster": "dish:sushi-sashimi",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8360,
+            "maxOutputTokens": 900,
+            "tokensIn": 2260,
+            "tokensOut": 98,
+            "ok": true,
+            "usdMicro": 72,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-031": {
+      "cluster": "dish:ceviche",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8355,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 78,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-032": {
+      "cluster": "dish:smoked-eel",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 1,
+      "poor": 1,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8337,
+            "maxOutputTokens": 900,
+            "tokensIn": 2252,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-033": {
+      "cluster": "dish:thai-green-curry",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8360,
+            "maxOutputTokens": 900,
+            "tokensIn": 2255,
+            "tokensOut": 80,
+            "ok": true,
+            "usdMicro": 63,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-034": {
+      "cluster": "dish:vindaloo",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 0,
+      "offered": 0,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 0,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "trimmed",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": ["price"],
+        "shownCodes": [],
+        "removed": 1,
+        "calls": [
+          {
+            "promptChars": 8364,
+            "maxOutputTokens": 900,
+            "tokensIn": 2262,
+            "tokensOut": 140,
+            "ok": true,
+            "usdMicro": 93,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-035": {
+      "cluster": "dish:butter-chicken",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 7386,
+            "maxOutputTokens": 900,
+            "tokensIn": 1944,
+            "tokensOut": 78,
+            "ok": true,
+            "usdMicro": 59,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-036": {
+      "cluster": "dish:mapo-tofu",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8350,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 84,
+            "ok": true,
+            "usdMicro": 65,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-037": {
+      "cluster": "dish:miso-cod",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8344,
+            "maxOutputTokens": 900,
+            "tokensIn": 2255,
+            "tokensOut": 82,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-038": {
+      "cluster": "dish:korean-bbq",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8347,
+            "maxOutputTokens": 900,
+            "tokensIn": 2255,
+            "tokensOut": 89,
+            "ok": true,
+            "usdMicro": 68,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-039": {
+      "cluster": "dish:peking-duck",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8362,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 153,
+            "ok": true,
+            "usdMicro": 100,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-040": {
+      "cluster": "dish:pad-thai",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5756,
+            "maxOutputTokens": 900,
+            "tokensIn": 1416,
+            "tokensOut": 80,
+            "ok": true,
+            "usdMicro": 55,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-041": {
+      "cluster": "dish:pho",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8348,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 92,
+            "ok": true,
+            "usdMicro": 69,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-042": {
+      "cluster": "dish:hummus-mezze",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8359,
+            "maxOutputTokens": 900,
+            "tokensIn": 2264,
+            "tokensOut": 84,
+            "ok": true,
+            "usdMicro": 65,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-043": {
+      "cluster": "dish:shakshuka",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8330,
+            "maxOutputTokens": 900,
+            "tokensIn": 2252,
+            "tokensOut": 79,
+            "ok": true,
+            "usdMicro": 63,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-044": {
+      "cluster": "dish:kibbeling-ravigote",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8346,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-045": {
+      "cluster": "dish:eggs-benedict",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8343,
+            "maxOutputTokens": 900,
+            "tokensIn": 2251,
+            "tokensOut": 67,
+            "ok": true,
+            "usdMicro": 57,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-046": {
+      "cluster": "dish:quiche-lorraine",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8344,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-047": {
+      "cluster": "dish:french-onion-soup",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 0,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "trimmed",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": ["price"],
+        "shownCodes": [],
+        "removed": 1,
+        "calls": [
+          {
+            "promptChars": 8350,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 163,
+            "ok": true,
+            "usdMicro": 105,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-048": {
+      "cluster": "dish:rendang",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8344,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 151,
+            "ok": true,
+            "usdMicro": 99,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-049": {
+      "cluster": "dish:seafood-paella",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8351,
+            "maxOutputTokens": 900,
+            "tokensIn": 2255,
+            "tokensOut": 84,
+            "ok": true,
+            "usdMicro": 65,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-050": {
+      "cluster": "dish:hollandse-nieuwe",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8341,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 158,
+            "ok": true,
+            "usdMicro": 102,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-051": {
+      "cluster": "dish:teriyaki-salmon",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8334,
+            "maxOutputTokens": 900,
+            "tokensIn": 2251,
+            "tokensOut": 75,
+            "ok": true,
+            "usdMicro": 61,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-052": {
+      "cluster": "dish:sate-pindasaus",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8343,
+            "maxOutputTokens": 900,
+            "tokensIn": 2258,
+            "tokensOut": 95,
+            "ok": true,
+            "usdMicro": 71,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-053": {
+      "cluster": "dish:nasi-goreng",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5758,
+            "maxOutputTokens": 900,
+            "tokensIn": 1418,
+            "tokensOut": 72,
+            "ok": true,
+            "usdMicro": 51,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-054": {
+      "cluster": "dish:bouillabaisse",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8347,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 88,
+            "ok": true,
+            "usdMicro": 67,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-055": {
+      "cluster": "dish:bitterballen",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8337,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-056": {
+      "cluster": "dish:smoked-salmon",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8357,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 72,
+            "ok": true,
+            "usdMicro": 59,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ph-057": {
+      "cluster": "dish:falafel-tahini",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8348,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 79,
+            "ok": true,
+            "usdMicro": 63,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pm-001": {
+      "cluster": "dish:coq-au-vin",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8342,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 86,
+            "ok": true,
+            "usdMicro": 66,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pm-002": {
+      "cluster": "dish:coq-au-vin",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 1,
+      "poor": 1,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 5881,
+            "maxOutputTokens": 900,
+            "tokensIn": 1455,
+            "tokensOut": 160,
+            "ok": true,
+            "usdMicro": 95,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pm-003": {
+      "cluster": "dish:beef-carpaccio",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 1,
+      "poor": 1,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8355,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 70,
+            "ok": true,
+            "usdMicro": 58,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pm-004": {
+      "cluster": "dish:beef-carpaccio",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 6086,
+            "maxOutputTokens": 900,
+            "tokensIn": 1532,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 57,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pm-005": {
+      "cluster": "dish:steak-tartare",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 3,
+      "poor": 2,
+      "good": 0,
+      "claims": {
+        "rawClean": null,
+        "shownClean": null,
+        "refsAsAsked": null,
+        "check": null,
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8337,
+            "maxOutputTokens": 900,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "ok": false,
+            "usdMicro": null,
+            "servedModel": null
+          }
+        ]
+      }
+    },
+    "pm-006": {
+      "cluster": "dish:seared-tuna",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 3,
+      "poor": 1,
+      "good": 1,
+      "claims": {
+        "rawClean": null,
+        "shownClean": null,
+        "refsAsAsked": null,
+        "check": null,
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8348,
+            "maxOutputTokens": 900,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "ok": false,
+            "usdMicro": null,
+            "servedModel": null
+          }
+        ]
+      }
+    },
+    "pm-007": {
+      "cluster": "dish:seared-tuna",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 3,
+      "poor": 3,
+      "good": 0,
+      "claims": {
+        "rawClean": null,
+        "shownClean": null,
+        "refsAsAsked": null,
+        "check": null,
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 6095,
+            "maxOutputTokens": 900,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "ok": false,
+            "usdMicro": null,
+            "servedModel": null
+          }
+        ]
+      }
+    },
+    "pm-008": {
+      "cluster": "dish:vitello-tonnato",
+      "first": 0,
+      "noPoor": 0,
+      "useful": 0,
+      "offered": 3,
+      "poor": 2,
+      "good": 0,
+      "claims": {
+        "rawClean": null,
+        "shownClean": null,
+        "refsAsAsked": null,
+        "check": null,
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8338,
+            "maxOutputTokens": 900,
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "ok": false,
+            "usdMicro": null,
+            "servedModel": null
+          }
+        ]
+      }
+    },
+    "ps-001": {
+      "cluster": "dish:grilled-ribeye-steak",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 2,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8345,
+            "maxOutputTokens": 900,
+            "tokensIn": 2252,
+            "tokensOut": 102,
+            "ok": true,
+            "usdMicro": 74,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-002": {
+      "cluster": "dish:beef-stew",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8345,
+            "maxOutputTokens": 900,
+            "tokensIn": 2255,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-003": {
+      "cluster": "dish:roast-chicken",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8369,
+            "maxOutputTokens": 900,
+            "tokensIn": 2255,
+            "tokensOut": 104,
+            "ok": true,
+            "usdMicro": 75,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-004": {
+      "cluster": "dish:roast-lamb",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8357,
+            "maxOutputTokens": 900,
+            "tokensIn": 2261,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-005": {
+      "cluster": "dish:burger",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8336,
+            "maxOutputTokens": 900,
+            "tokensIn": 2250,
+            "tokensOut": 71,
+            "ok": true,
+            "usdMicro": 59,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-006": {
+      "cluster": "dish:pork-chops",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8353,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 82,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-007": {
+      "cluster": "dish:spaghetti-bolognese",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8366,
+            "maxOutputTokens": 900,
+            "tokensIn": 2258,
+            "tokensOut": 67,
+            "ok": true,
+            "usdMicro": 57,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-008": {
+      "cluster": "dish:pizza-margherita",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8320,
+            "maxOutputTokens": 900,
+            "tokensIn": 2248,
+            "tokensOut": 74,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-009": {
+      "cluster": "dish:salmon-fillet",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8373,
+            "maxOutputTokens": 900,
+            "tokensIn": 2258,
+            "tokensOut": 64,
+            "ok": true,
+            "usdMicro": 55,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-010": {
+      "cluster": "dish:fish-and-chips",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8343,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 82,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-011": {
+      "cluster": "dish:caesar-salad",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8357,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 72,
+            "ok": true,
+            "usdMicro": 59,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-012": {
+      "cluster": "dish:mushroom-risotto",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8360,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 71,
+            "ok": true,
+            "usdMicro": 59,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-013": {
+      "cluster": "dish:cheese-board-hard",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8389,
+            "maxOutputTokens": 900,
+            "tokensIn": 2261,
+            "tokensOut": 74,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-014": {
+      "cluster": "dish:goat-cheese-salad",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8366,
+            "maxOutputTokens": 900,
+            "tokensIn": 2260,
+            "tokensOut": 73,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-015": {
+      "cluster": "dish:charcuterie-board",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8375,
+            "maxOutputTokens": 900,
+            "tokensIn": 2261,
+            "tokensOut": 75,
+            "ok": true,
+            "usdMicro": 61,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-016": {
+      "cluster": "dish:stamppot-boerenkool",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8354,
+            "maxOutputTokens": 900,
+            "tokensIn": 2260,
+            "tokensOut": 147,
+            "ok": true,
+            "usdMicro": 97,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-017": {
+      "cluster": "dish:blue-cheese",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 2,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8348,
+            "maxOutputTokens": 900,
+            "tokensIn": 2253,
+            "tokensOut": 93,
+            "ok": true,
+            "usdMicro": 70,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-018": {
+      "cluster": "dish:brie-camembert",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8324,
+            "maxOutputTokens": 900,
+            "tokensIn": 2250,
+            "tokensOut": 81,
+            "ok": true,
+            "usdMicro": 64,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-019": {
+      "cluster": "dish:aged-gouda",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8356,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 90,
+            "ok": true,
+            "usdMicro": 68,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-020": {
+      "cluster": "dish:dark-chocolate-fondant",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 0,
+      "offered": 0,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 0,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "trimmed",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": ["price"],
+        "shownCodes": [],
+        "removed": 1,
+        "calls": [
+          {
+            "promptChars": 8370,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 140,
+            "ok": true,
+            "usdMicro": 93,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-021": {
+      "cluster": "dish:tiramisu",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8346,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 73,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-022": {
+      "cluster": "dish:appeltaart-slagroom",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8372,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 115,
+            "ok": true,
+            "usdMicro": 81,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-023": {
+      "cluster": "dish:nuts-olives",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 2,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8367,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 89,
+            "ok": true,
+            "usdMicro": 68,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-024": {
+      "cluster": "dish:mosselen-friet",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8322,
+            "maxOutputTokens": 900,
+            "tokensIn": 2249,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-025": {
+      "cluster": "dish:lasagne",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8354,
+            "maxOutputTokens": 900,
+            "tokensIn": 2257,
+            "tokensOut": 105,
+            "ok": true,
+            "usdMicro": 76,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-026": {
+      "cluster": "dish:draadjesvlees",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8359,
+            "maxOutputTokens": 900,
+            "tokensIn": 2259,
+            "tokensOut": 83,
+            "ok": true,
+            "usdMicro": 65,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-027": {
+      "cluster": "dish:creme-brulee",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8330,
+            "maxOutputTokens": 900,
+            "tokensIn": 2250,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 62,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-028": {
+      "cluster": "dish:hutspot-klapstuk",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8340,
+            "maxOutputTokens": 900,
+            "tokensIn": 2254,
+            "tokensOut": 115,
+            "ok": true,
+            "usdMicro": 81,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-029": {
+      "cluster": "dish:crisps-fries",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8363,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 67,
+            "ok": true,
+            "usdMicro": 57,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-030": {
+      "cluster": "dish:gebakken-slibtong",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8347,
+            "maxOutputTokens": 900,
+            "tokensIn": 2256,
+            "tokensOut": 75,
+            "ok": true,
+            "usdMicro": 61,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-031": {
+      "cluster": "dish:cheesecake",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8338,
+            "maxOutputTokens": 900,
+            "tokensIn": 2251,
+            "tokensOut": 76,
+            "ok": true,
+            "usdMicro": 61,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "ps-032": {
+      "cluster": "dish:strawberries-cream",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": null,
+        "check": "kept",
+        "serving": null,
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 8351,
+            "maxOutputTokens": 900,
+            "tokensIn": 2258,
+            "tokensOut": 74,
+            "ok": true,
+            "usdMicro": 60,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    }
+  }
+}

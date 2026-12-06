@@ -1,4 +1,5 @@
 import "server-only";
+import { logWarn } from "@/server/log";
 import { estimateCost } from "./pricing";
 import type { AiResult, AiTask, GenerateObjectRequest, LlmProvider } from "./types";
 
@@ -70,8 +71,10 @@ export function withBudget(
       } catch {
         // could not check: an existing task goes ahead without a hold; a new one is not made
         holdId = strict ? null : undefined;
+        budgetUnguarded(request.task, "unchecked", strict);
       }
       // "" = no budget configured: nothing bounds a new paid path, so it is not made
+      if (holdId === "") budgetUnguarded(request.task, "unconfigured", strict);
       if (holdId === "" && strict) holdId = null;
       if (holdId === null)
         return {
@@ -84,4 +87,40 @@ export function withBudget(
       return result;
     },
   };
+}
+
+/** At most one warning per task and cause in this window, per server instance; the rest are counted. */
+export const BUDGET_WARNING_WINDOW_MS = 10 * 60 * 1000;
+const lastWarned = new Map<string, { at: number; suppressed: number }>();
+
+/**
+ * A call that the platform budget did not guard: the budget could not be checked (`unchecked`) or none is configured
+ * (`unconfigured`). Behaviour is unchanged (an `open` task goes ahead, a `closed` one is refused); this only makes it
+ * visible. The task name, the cause and the outcome, never the request, an estimate, an error text or an id; at most
+ * one line per task and cause per window, with the number left out since the last one.
+ */
+export function budgetUnguarded(
+  task: string,
+  cause: "unchecked" | "unconfigured",
+  refused: boolean,
+  now: number = Date.now(),
+): void {
+  const key = `${task}:${cause}`;
+  const last = lastWarned.get(key);
+  if (last && now - last.at < BUDGET_WARNING_WINDOW_MS) {
+    last.suppressed += 1;
+    return;
+  }
+  logWarn("ai_budget_unguarded", {
+    task: budgetModeOf(task) === "closed" && !Object.hasOwn(BUDGET_MODES, task) ? "unlisted" : task,
+    cause,
+    outcome: refused ? "refused" : "went-ahead",
+    suppressed: last?.suppressed ?? 0,
+  });
+  lastWarned.set(key, { at: now, suppressed: 0 });
+}
+
+/** For tests: forget which warnings were written. */
+export function resetBudgetWarnings(): void {
+  lastWarned.clear();
 }

@@ -72,6 +72,51 @@ describe("result files that may be committed", () => {
     expect(JSON.stringify(out)).not.toMatch(/Domaine Z/);
   });
 
+  it("keeps only the load-test files it knows by name; another perf-*.json is not kept unreduced", () => {
+    const dir = mkdtempSync(join(tmpdir(), "redact-perf-"));
+    for (const name of [
+      "perf-public-synthetic-c16.json",
+      "perf-pilot-c16-transaction.json",
+      "perf-public-c8-after.json",
+      "perf-state-before.json",
+      "perf-state-during.json",
+      "perf-accept-c16.json",
+      "perf-queries.json",
+    ])
+      writeFileSync(join(dir, name), JSON.stringify({ overall: { p95: 1 } }));
+    const r = redactDir(dir);
+    expect(r.kept.sort()).toEqual([
+      "perf-accept-c16.json",
+      "perf-pilot-c16-transaction.json",
+      "perf-public-c8-after.json",
+      "perf-public-synthetic-c16.json",
+      "perf-state-before.json",
+      "perf-state-during.json",
+    ]);
+    expect(r.deleted).toEqual(["perf-queries.json"]);
+  });
+  it("keeps the ladder's files by name only; any other ladder-*.json is deleted", () => {
+    const dir = mkdtempSync(join(tmpdir(), "redact-ladder-"));
+    for (const name of [
+      "ladder-c1.json",
+      "ladder-c16.json",
+      "ladder-summary.json",
+      "ladder-state-before.json",
+      "ladder-state-after.json",
+      "ladder-queries.json",
+      "ladder-c16-queries.json",
+    ])
+      writeFileSync(join(dir, name), JSON.stringify({ sql: { p95: 1 } }));
+    const r = redactDir(dir);
+    expect(r.kept.sort()).toEqual([
+      "ladder-c1.json",
+      "ladder-c16.json",
+      "ladder-state-after.json",
+      "ladder-state-before.json",
+      "ladder-summary.json",
+    ]);
+    expect(r.deleted.sort()).toEqual(["ladder-c16-queries.json", "ladder-queries.json"]);
+  });
   it("refuses a file it does not know", () => {
     expect(() => redact("perf-c8.json", {})).toThrow(/not a result file/);
   });
@@ -95,14 +140,25 @@ describe("a results directory leaving the run is reduced fail-closed (staging ru
     put("perf-pilot-c8.json", { overall: { p95: 1 } });
     put("staging-check-before.json", { ok: true });
     put("pilot-separation.txt", "people 0");
+    put("ratings-verify.json", {
+      ok: true,
+      checks: [{ name: "totals: as expected", ok: true, detail: "1 units" }],
+    });
+    put("ratings-verify-extra.json", { producer: "Domaine Réel" });
     put("dump.csv", "Domaine Réel,Cuvée");
     put("unknown.json", { producer: "Domaine Réel" });
     put("broken.json", "{not json");
     const r = redactDir(dir);
-    expect(r.deleted.sort()).toEqual(["broken.json", "dump.csv", "unknown.json"]);
+    expect(r.deleted.sort()).toEqual([
+      "broken.json",
+      "dump.csv",
+      "ratings-verify-extra.json",
+      "unknown.json",
+    ]);
     expect(r.kept.sort()).toEqual([
       "perf-pilot-c8.json",
       "pilot-separation.txt",
+      "ratings-verify.json",
       "staging-check-before.json",
     ]);
     expect(r.redacted.sort()).toEqual([

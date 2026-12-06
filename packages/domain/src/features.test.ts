@@ -53,6 +53,38 @@ describe("feature switches", () => {
     });
   });
 
+  it("the interactive sommelier is off unless named, needs nothing else and switches nothing else on", () => {
+    for (const raw of [undefined, "", "all", "sommelier_engine", "sommelier"])
+      expect(parseFeatures(raw).sommelier_interactive, String(raw)).toBe(false);
+    expect(NAMED_ONLY.has("sommelier_interactive")).toBe(true);
+    // On its own: no other switch is needed, and none comes with it.
+    expect(parseFeatures("sommelier_interactive")).toEqual({
+      ...NO_FEATURES,
+      sommelier_interactive: true,
+    });
+    expect(parseFeatures("all, Sommelier_Interactive ")).toEqual({
+      ...parseFeatures("all"),
+      sommelier_interactive: true,
+    });
+  });
+
+  it("external records answering a scan without the model: only when named, and only with the resolver", () => {
+    for (const raw of [
+      "all",
+      "scan_record_text",
+      "all, scan_resolver",
+      "wine_search, scan_record_text",
+    ])
+      expect(parseFeatures(raw).scan_record_text, raw).toBe(false);
+    expect(parseFeatures("scan_resolver, scan_record_text")).toMatchObject({
+      scan_resolver: true,
+      scan_record_text: true,
+    });
+    expect(parseFeatures("all, scan_record_text").scan_record_text).toBe(true);
+    // the resolver alone (the C5 switch) does not start it
+    expect(parseFeatures("scan_resolver").scan_record_text).toBe(false);
+  });
+
   it("the answer cannot be changed by whoever receives it", () => {
     const flags = parseFeatures("wine_search") as Record<string, boolean>;
     expect(() => {

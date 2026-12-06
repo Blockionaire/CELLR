@@ -89,12 +89,75 @@ export async function removeBottlePhotos(userId: string, paths: string[]): Promi
   if (error) throw new Error(`bottle photo remove failed: ${error.message}`);
 }
 
-/** Before an account is deleted: every photo file that person sent (the rows go with the account). */
+/** The part of the storage API the folder sweep uses (so it can be tested with a stand-in). */
+export interface PhotoFolderStore {
+  list(
+    path: string,
+    options: { limit: number; offset: number },
+  ): Promise<{
+    data: { name: string; id: string | null }[] | null;
+    error: { message: string } | null;
+  }>;
+  remove(paths: string[]): Promise<{ error: { message: string } | null }>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SWEEP_PAGE = 100;
+/** A person can send 20 contributions of 3 photos a day; this is far past any real folder, and it ends the loop. */
+const SWEEP_ROUNDS = 200;
+
+/**
+ * Removes every file directly in one person's own folder of the raw-photo bucket: `<userId>/`, exactly where
+ * `storeBottlePhoto` puts them (`<userId>/<uuid>.jpg`, never deeper). This also takes files no row names: ones
+ * stored just before a request died, which `bottle_photo_paths_of` cannot know about.
+ *
+ * It can only ever touch that one folder: the id must be a UUID (an empty or odd id would list the bucket's root, so
+ * nothing is done for one), the listing is of that folder alone, and each path removed is built here from the id and
+ * a plain file name. Folders inside it (there should be none) are left alone.
+ *
+ * Best effort: a listing or removal that fails is logged and the sweep stops; it never throws. Each round lists the
+ * first page again, since the files of the last round are gone. Returns how many files were removed.
+ */
+export async function sweepPhotoFolder(store: PhotoFolderStore, userId: string): Promise<number> {
+  if (!UUID.test(userId)) return 0;
+  let removed = 0;
+  for (let round = 0; round < SWEEP_ROUNDS; round++) {
+    const { data, error } = await store.list(userId, { limit: SWEEP_PAGE, offset: 0 });
+    if (error) {
+      logError("bottle_photo_sweep_list_failed", error);
+      return removed;
+    }
+    const paths = (data ?? [])
+      .filter((f) => f.id !== null && f.name !== "" && !f.name.includes("/") && f.name !== "..")
+      .map((f) => `${userId}/${f.name}`);
+    if (paths.length === 0) return removed;
+    const gone = await store.remove(paths);
+    if (gone.error) {
+      logError("bottle_photo_sweep_remove_failed", gone.error);
+      return removed;
+    }
+    removed += paths.length;
+  }
+  return removed;
+}
+
+/**
+ * Before an account is deleted: every photo file that person sent (the rows go with the account). First the files
+ * the rows name, as before; then whatever is still in the person's own folder (files without a row).
+ */
 export async function purgeBottlePhotos(userId: string): Promise<void> {
   const paths = await rpc("bottle_photo_paths_of", { p_user: userId }, (d) =>
     Array.isArray(d) ? d.map(String) : [],
   );
   if (Array.isArray(paths)) await removeBottlePhotos(userId, paths);
+  const db = createServiceClient();
+  if (!db) return;
+  try {
+    await sweepPhotoFolder(db.storage.from(PHOTOS), userId);
+  } catch (error) {
+    // an extra on top of the removal above: it never stops an account from being deleted
+    logError("bottle_photo_sweep_failed", error);
+  }
 }
 
 // ---- For the admin -----------------------------------------------------------------------------------------------

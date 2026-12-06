@@ -75,7 +75,7 @@ describe("the lines under a card", () => {
       "At its best now (est. 2022–2031)",
     ]);
     expect(lines(chablis, "serving", "nl")[0]).toBe(
-      "12–13 °C · ongeveer 60 min in de koelkast · decanteren hoeft niet · wittewijnglas · uit zijn profiel",
+      "12–13 °C · ongeveer 60 min in de koelkast vanaf kamertemperatuur · decanteren hoeft niet · wittewijnglas · uit zijn profiel",
     );
   });
 
