@@ -1069,7 +1069,6 @@
       "sharedRackBottleGone": "That bottle is no longer in this rack.",
       "sharedRackNoZones": "A shared rack has no temperature zones.",
       "sharedRackRecentlyDeclined": "They declined a little while ago. Try again later.",
-      "sharedRackNotNow": "You can't invite this person to this rack right now. Try again later.",
       "sharedRackFull": "This rack is full.",
       "sharedRackNeedsOwner": "A rack needs an owner. Make someone else an owner first.",
       "sharedRackRemoveSelf": "To leave a rack yourself, use Leave.",

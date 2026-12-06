@@ -50,7 +50,6 @@ export type InviteOutcome =
         | "no_such_user"
         | "already_member"
         | "recently_declined"
-        | "not_now"
         /** Three open invitations from this person to that one already (over all racks). */
         | "person_limit"
         | "full"

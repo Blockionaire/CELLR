@@ -91,7 +91,12 @@ export interface ExportV2SharedRacks {
     spot: ExportV2RackSpot | null;
     placedAt: string | null;
   }>;
-  /** The lines of a rack's history in which I acted, owned the bottle or was the one it was about, in my own time. */
+  /**
+   * EVERY line of a rack's history in which I acted, owned the bottle or was the one it was about, whenever it was
+   * written (also from an earlier stay, and about my bottle after I left), oldest first. At most the newest 5000:
+   * `historyTruncated` says when there are more (one export is one document).
+   */
+  historyTruncated: boolean;
   history: Array<{
     rackId: string;
     type: string;

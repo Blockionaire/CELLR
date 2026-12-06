@@ -1249,7 +1249,7 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
       memberCount: 3,
     });
     // ...and as an owner of the rack, nothing of the invitations answered before her time: not listed, not
-    // cancellable (404, as any id), and a cooling-off refusal does not say that someone declined
+    // cancellable (404, as any id), and inviting someone who said no before her time tells her nothing of it
     expect(
       (await ann.as("patch", `/shared-racks/${rack}/members/${dee.userId}`, { role: "owner" }))
         .status,
@@ -1260,21 +1260,29 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
     );
     expect(invitations.body.invitations.filter((i) => i.state !== "pending")).toEqual([]);
     expect((await dee.as("delete", `/shared-racks/invitations/${eliInvitation}`)).status).toBe(404);
-    const notNow = await dee.as<{ error: { message: string } }>(
+    // inviting Eli again is answered as any invitation (nothing of the past), and held for Eli's week of quiet
+    const held = await dee.as<{ invitationId: string; outcome: string }>(
       "post",
       `/shared-racks/${rack}/invitations`,
       { userId: eli.userId },
     );
-    expect([notNow.status, notNow.body.error.message]).toEqual([
-      409,
-      "You can't invite this person to this rack right now. Try again later.",
-    ]);
-    const told = await ann.as<{ error: { message: string } }>(
-      "post",
-      `/shared-racks/${rack}/invitations`,
-      { userId: eli.userId },
-    );
-    expect(told.body.error.message).toBe("They declined a little while ago. Try again later.");
+    expect([held.status, held.body.outcome]).toEqual([201, "invited"]);
+    expect(
+      (await eli.as<{ invitations: Array<{ id: string }> }>("get", "/shared-racks/invitations"))
+        .body.invitations,
+    ).toEqual([]);
+    expect(
+      (
+        await eli.as("post", `/shared-racks/invitations/${held.body.invitationId}`, {
+          accept: true,
+        })
+      ).status,
+    ).toBe(404);
+    // Ann, who sent the declined one, could know it; she sees that an invitation is open now
+    const again = await ann.as<{ outcome: string }>("post", `/shared-racks/${rack}/invitations`, {
+      userId: eli.userId,
+    });
+    expect([again.status, again.body.outcome]).toEqual([201, "already_invited"]);
     expect(
       (await ann.as("patch", `/shared-racks/${rack}/members/${dee.userId}`, { role: "member" }))
         .status,
@@ -1419,9 +1427,41 @@ test.describe("my own export (final hardening C1)", () => {
       sharedRacks?: {
         memberships: Array<{ rackId: string; rack: string; role: string; status: string }>;
         bottles: Array<{ wine: string; rack: string | null; spot: unknown }>;
-        history: Array<{ type: string; asActor: boolean; asOwner: boolean; asSubject: boolean }>;
+        historyTruncated: boolean;
+        history: Array<{
+          rackId: string;
+          type: string;
+          asActor: boolean;
+          asOwner: boolean;
+          asSubject: boolean;
+        }>;
       };
     };
+    // Bob takes his own bottle out, leaves, and is asked back: his export keeps every line about him (review run 8)
+    const bobs = (await shown(bob, rack)).find((s) => s.mine)!;
+    expect(
+      (
+        await bob.as("post", `/shared-racks/${rack}/bottles/${bobs.placementId}/take-out`, {
+          from: spot(1, 2),
+        })
+      ).status,
+    ).toBe(200);
+    expect((await bob.as("post", `/shared-racks/${rack}/leave`)).status).toBe(204);
+    const back = await ann.as<{ invitationId: string }>(
+      "post",
+      `/shared-racks/${rack}/invitations`,
+      {
+        userId: bob.userId,
+      },
+    );
+    expect(
+      (
+        await bob.as("post", `/shared-racks/invitations/${back.body.invitationId}`, {
+          accept: true,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await place(bob, rack, bobBottle!, spot(1, 2))).status).toBe(201);
     const exported = await bob.as<Export>("get", "/export?version=2");
     expect(exported.status).toBe(200);
     const mine = exported.body.sharedRacks!;
@@ -1431,8 +1471,24 @@ test.describe("my own export (final hardening C1)", () => {
     expect(mine.bottles).toEqual([
       expect.objectContaining({ wine: "Bob Barolo", spot: { shelf: 1, position: 2, index: 1 } }),
     ]);
-    expect(mine.history.map((e) => e.type).sort()).toEqual(
-      ["bottle_moved", "bottle_placed", "member_joined"].sort(),
+    // every line about him, of both stays, oldest first
+    expect(mine.history.map((e) => e.type)).toEqual([
+      "member_joined",
+      "bottle_placed",
+      "bottle_moved",
+      "bottle_taken_out",
+      "member_left",
+      "member_joined",
+      "bottle_placed",
+    ]);
+    expect(mine.historyTruncated).toBe(false);
+    expect(mine.history.length).toBe(
+      (
+        await sql<{ n: number }>(
+          "select count(*)::int as n from private.shared_rack_events where $1::uuid in (actor_id, owner_id, subject_id)",
+          [bob.userId],
+        )
+      )[0]!.n,
     );
     expect(mine.history.every((e) => e.asActor || e.asOwner || e.asSubject)).toBe(true);
     // nothing of anyone else: not Ann's id, household, address or name (the wine Bob moved is a label, and stays)

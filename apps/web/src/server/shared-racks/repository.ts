@@ -126,7 +126,7 @@ const list = (value: unknown): Record<string, unknown>[] =>
 
 /**
  * Pure: public.my_shared_rack_export() in the export's words (export version 2, `sharedRacks`). Only what the database
- * gave: the person's own memberships, their households' bottles in a rack, and the lines about them in their time.
+ * gave: the person's own memberships, their households' bottles in a rack, and every line about them.
  */
 export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
   const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
@@ -153,6 +153,7 @@ export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
         placedAt: text(b.placed_at),
       };
     }),
+    historyTruncated: d.history_truncated === true,
     history: list(d.history).map((e) => ({
       rackId: String(e.rack_id),
       type: String(e.type),
@@ -245,7 +246,6 @@ const INVITE = [
   "no_such_user",
   "already_member",
   "recently_declined",
-  "not_now",
   "person_limit",
   "full",
   "too_many",
