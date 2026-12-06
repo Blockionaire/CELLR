@@ -232,6 +232,7 @@
     "report_community_review",
     "respond_friend_request",
     "save_storage_layout",
+    "save_storage_layout_v2",
     "scan_plan_of",
     "scan_plan_set",
     "scan_session_complete",
