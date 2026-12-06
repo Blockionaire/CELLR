@@ -1,6 +1,7 @@
 # Smart Cellar 3D — Release 1 (visual): Quick Add completion and the final 3D polish
 
-Owner decision (2026-12-06): **GO for Release 1 = #134 + #200.** Released the same day. This file holds no production
+Owner decision (2026-12-06): **GO for Release 1 = #134 + #200.** Released the same day. **Accepted on a physical iPhone
+by the owner (2026-12-06): all six acceptance checks passed. Release 1 is closed.** This file holds no production
 observation, identifier, URL or setting value (the repository is public, `CLAUDE.md`); the observed values are kept by
 the owner.
 
@@ -32,7 +33,13 @@ Merged with merge commits (not squashed), so that #200 could be retargeted onto 
 ## 3. Deployment
 
 `main` is built by Vercel on every merge (`docs/BETA-OPERATIONS.md` §5). Both merges built and became the production
-deployment without an error; the deployment of `5e7d44d` (before Release 1) stays available for **Instant Rollback**.
+deployment without an error. The deployment of `5e7d44d` (before Release 1) stays available as a ready production
+deployment; see §5 for how to return to it.
+
+These deployments fell inside the 72-hour watch of the X-Wines catalogue release (Phase D,
+`docs/sprints/ratings/ACTIVATION.md`, 2026-12-04 10:58 UTC to 2026-12-07 ~11:00 UTC). No runtime error was recorded
+before or after them; a fresh deployment starts new instances, so the search route's first requests afterwards are cold
+starts in the sense of that watch's stop rule. Recorded here so the watch's release record can name them.
 
 ## 4. Production checks after deploying (2026-12-06)
 
@@ -45,9 +52,10 @@ deployment without an error; the deployment of `5e7d44d` (before Release 1) stay
 | Existing data (read-only): counts and checksums of bottles, their positions and status, places and zones identical to the baseline; migration history unchanged; depth still off | identical                                                                                     |
 | The signed-in flows (Quick Add, glass bottles without a plus, places from before templates, bottle inspection, mobile layout) on the exact released code                         | covered by `main`'s full end-to-end run on each merge commit (local stack, phone and desktop) |
 
-**Not done from here, and owed:** the signed-in check **on production itself and on a real phone**. Signing in on
-production needs the owner's account; creating a test account would change production data, which this release does
-not do. The owner's phone check (Sprint 7.2 report §11, Sprint 10 report §8):
+**The owner's acceptance on a physical iPhone (2026-12-06): passed.** The signed-in checks on production could not be
+run from here (they need the owner's account, and a test account would have changed production data). The owner ran
+the iPhone acceptance on production and reported **all six acceptance checks passed**. The checklist handed over for it
+(Sprint 7.2 report §11, Sprint 10 report §8):
 
 1. Cellar → 3D, on the smallest phone: **Add bottle** visible above the furniture without scrolling.
 2. Add bottle: empty spots are see-through bottles, **no plus anywhere**; a drag turns the camera and chooses nothing.
@@ -59,6 +67,14 @@ not do. The owner's phone check (Sprint 7.2 report §11, Sprint 10 report §8):
 
 ## 5. Rollback
 
-Vercel → Deployments → the production deployment of `5e7d44d` → **Instant Rollback** (the app only; nothing in the
-database changed, so there is nothing else to undo). `CELLR_SMART_CELLAR=read` stops every placement write if only the
-writes are in doubt.
+The app only: nothing in the database changed with Release 1, so there is nothing else to undo.
+
+- **Back to before Release 1 (`5e7d44d`):** Vercel → Deployments → the production deployment of `5e7d44d` →
+  **Promote to Production**. Vercel offers _Instant Rollback_ only for its most recent rollback candidates; after
+  Release 1's three production deployments (`dc4ab02`, `9dcd13a`, and the documentation merge `8d08305`) the
+  deployment of `5e7d44d` is no longer one, so promoting it is the way back (it rebuilds nothing and needs no
+  redeploy). `docs/BETA-OPERATIONS.md` §5 names both.
+- **Back to the previous Release 1 deployment** (`9dcd13a`, the same app as `8d08305`): _Instant Rollback_.
+- **Only the writes in doubt:** `CELLR_SMART_CELLAR=read` and a redeploy stop every placement write and keep the views.
+
+After any rollback, re-run the owner's phone checks of §4.
