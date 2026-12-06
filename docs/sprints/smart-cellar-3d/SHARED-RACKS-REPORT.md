@@ -529,3 +529,43 @@ inventory, ADR-010 §13.
 
 Not run here: the rest of the browser suite, the WebKit project, a real device, the restore rehearsal, anything
 hosted. No environment variable was set anywhere.
+
+## 12. Review fixes and final hardening (2026-12-06)
+
+**Review (S-1, N-1..N-3).** Who placed a bottle and when, when it was last moved, when others joined, when the rack
+was made or changed, and answered invitations are history: shown only from the caller's own latest joining. Lines
+are named by a random `id` (also the paging cursor); the global `seq` is never shown; the rack's `revision` is a
+random token. ADR-010 §6, §7, §15.
+
+**A. Nothing before one's joining, read by read.** Also `my_shared_rack_bottles` (no placing time from before, no
+order by time), the owners' invitation answers (`not_now` instead of "they declined" for a decline the caller could
+not know; cancelling an invitation answered before their joining is `not_found`). The table of every read is in
+ADR-010 §15; tests: SQL §10b, §10c, the API spec.
+
+**B. No bottle is ever stuck.** Proved for every lifecycle (SQL §16, §16b with an invariant over every placement; API
+"no bottle is ever stuck"): the last manager's account goes and their household lives on (the household withdraws;
+the rack, archived with nobody in it, stays archived: nobody can restore it); the household is deleted (its bottles go,
+each placement ends with a line); remaining members of an archived rack take out their own and may leave; a rack
+with nobody in it: every placement is still ended by its bottle's household. No change was needed for that; the
+documentation is in ADR-010 §7.
+
+**C. Privacy.** (1) Export version 2 carries `sharedRacks` (memberships, own bottles in a rack, the lines about the
+person in their own time) where Shared Racks is open for them; version 1 unchanged; a database without the migration
+gives no section (`public.my_shared_rack_export()`, `server/export`, register edge svc-export → data-shared-racks).
+(2) Leaving or being removed cancels every open invitation by or for that person in that rack and clears who invited
+them; the membership ends at clock time, after its own line. Erasure of the name on leaving is an owner decision. (3)
+Retention: a proposal for the owner, nothing destructive built. (4) `SHARED-RACKS-PRIVACY.md`: the notice text in
+Dutch and English, and the owner's legal decisions as questions.
+
+**D.** The compare-and-swap base (main at 8d08305) is merged in; no conflicts.
+
+**Results on this branch** (2026-12-06; throwaway databases only):
+
+| What                                                                                           | Result                                                                                                                         |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `bash scripts/db-test.sh`                                                                      | 2461 passed, 0 failed, 0 errors (`99_shared_racks` 268, red team 63, counted per file)                                         |
+| `db-shared-racks-concurrency.sh`, `db-shared-racks-roundtrip.sh`, `db-smart-cellar-upgrade.sh` | passed; 70 constraints and indexes identical after dump and restore                                                            |
+| `pnpm db:types:check`                                                                          | up to date                                                                                                                     |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                                | clean (the two known lint warnings in untouched files); domain 2510, web 2747 (13 skipped), scripts 75 + 316 + 91 + 134 passed |
+| `pnpm architecture:inventory`, `vitest run src/server/system`                                  | regenerated; 27 passed (register 1.23.3)                                                                                       |
+| Browser and API specs                                                                          | run on the UI branch, which contains this branch whole (report §11)                                                            |

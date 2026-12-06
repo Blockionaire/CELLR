@@ -161,6 +161,10 @@ select set_config('qa.a_rand', qa.all_writes(gen_random_uuid(), gen_random_uuid(
 select test.rec('A1 stranger: every write answers like a random id: ' || current_setting('qa.a_real'),
   current_setting('qa.a_real') = current_setting('qa.a_rand'));
 select test.rec('A1 stranger: every read is empty: ' || qa.all_reads(qa.ru('R')), qa.all_reads(qa.ru('R')) = '0,0,0,0,0');
+select test.rec('A1 stranger: their own export says nothing of R (no rack, no bottle, no line)',
+  position(qa.rk('R') in public.my_shared_rack_export()::text) = 0
+  and position(qa.rk('p1') in public.my_shared_rack_export()::text) = 0
+  and public.my_shared_rack_export()::text !~ 'Garage rack');
 select test.as_user(3);
 select test.rec('A3 member of R2 on R: ' || qa.all_writes(qa.ru('R'), qa.ru('p1'), qa.b(3)),
   qa.all_writes(qa.ru('R'), qa.ru('p1'), qa.b(3)) = current_setting('qa.a_rand'));

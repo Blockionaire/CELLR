@@ -385,7 +385,8 @@ export interface MySharedRackBottleView {
   rackId: string | null;
   rackName: string | null;
   spot: SharedRackSpot | null;
-  placedAt: string;
+  /** When it was put there: only when that was at or after my own joining while I have access (else null). */
+  placedAt: string | null;
 }
 
 // ---- History ------------------------------------------------------------------------------------------------------

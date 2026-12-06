@@ -61,8 +61,58 @@ export type ExportV2Bottle = CellrExport["bottles"][number] & {
   index: number | null;
 };
 
+/** A spot in a shared rack, in the export's words. */
+export interface ExportV2RackSpot {
+  shelf: number;
+  position: number;
+  index: number;
+}
+
+/**
+ * MY DATA IN SHARED RACKS (ADR-010 §15: right of access and portability). Only what is about the person exporting,
+ * and only what they could see themselves: never another member's name or id, nothing of another household.
+ */
+export interface ExportV2SharedRacks {
+  /** Every rack I am or was in. `rack` is its name now, or as it read when I left. */
+  memberships: Array<{
+    rackId: string;
+    rack: string | null;
+    role: "owner" | "member";
+    status: "active" | "left" | "removed";
+    joinedAt: string;
+    endedAt: string | null;
+  }>;
+  /** My households' bottles that stand in a shared rack: the rack and spot while I am a member of it. */
+  bottles: Array<{
+    producer: string | null;
+    wine: string | null;
+    vintage: number | null;
+    rack: string | null;
+    spot: ExportV2RackSpot | null;
+    placedAt: string | null;
+  }>;
+  /** The lines of a rack's history in which I acted, owned the bottle or was the one it was about, in my own time. */
+  history: Array<{
+    rackId: string;
+    type: string;
+    occurredAt: string;
+    asActor: boolean;
+    asOwner: boolean;
+    asSubject: boolean;
+    wine: { producer: string | null; name: string | null; vintage: number | null } | null;
+    from: ExportV2RackSpot | null;
+    to: ExportV2RackSpot | null;
+  }>;
+}
+
 export interface CellrExportV2 extends Omit<CellrExport, "version" | "places" | "bottles"> {
   version: typeof EXPORT_V2_VERSION;
   places: ExportV2Place[];
   bottles: ExportV2Bottle[];
+  /**
+   * Only where Shared Racks is open for this person (lib/shared-racks-gate.ts); absent everywhere else, so a file
+   * written there reads exactly as before. Added after version 2 was first written: a reader that does not know it
+   * may skip it.
+   */
+  sharedRacks?: ExportV2SharedRacks;
 }

@@ -391,6 +391,8 @@ describe("people", () => {
       ["no_such_user", "NOT_FOUND", M.personNotFound],
       ["already_member", "CONFLICT", M.alreadyMember],
       ["recently_declined", "CONFLICT", M.recentlyDeclined],
+      // a cooling-off from before my joining: refused without saying that someone declined
+      ["not_now", "CONFLICT", M.notNow],
       ["person_limit", "CONFLICT", M.personLimit],
       ["full", "CONFLICT", M.full],
       ["too_many", "CONFLICT", M.tooManyInvitations],

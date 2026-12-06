@@ -7,6 +7,7 @@ import {
   mapSharedRacksError,
   readOutcome,
   toEvent,
+  toSharedRacksExport,
   toStoredRack,
   toWineSnapshot,
 } from "./repository";
@@ -475,6 +476,17 @@ describe("errors", () => {
       expect(isSharedRacksSchemaMissing({ code }), String(code)).toBe(false);
   });
 
+  it("the export of a person on a database without the migration simply has no shared-rack section", async () => {
+    const { repo } = fakeDb({
+      my_shared_rack_export: { data: null, error: { code: "PGRST202", message: "Could not find" } },
+    });
+    expect(await repo.myExport()).toBeNull();
+    const broken = fakeDb({
+      my_shared_rack_export: { data: null, error: { code: "57014", message: "canceled" } },
+    });
+    expect(await caught(() => broken.repo.myExport())).toMatchObject({ code: "INTERNAL" });
+  });
+
   it("a database without the migration is 'not set up', for reads and for writes", async () => {
     const missing: Answer = {
       data: null,
@@ -505,5 +517,74 @@ describe("errors", () => {
     );
     expect(mapSharedRacksError({ code: "23514", message: "check" }).code).toBe("VALIDATION");
     expect(mapSharedRacksError({ code: "XX000", message: "boom" }).code).toBe("INTERNAL");
+  });
+
+  it("reads the person's export: memberships, bottles only named where they have access, lines about them", () => {
+    expect(
+      toSharedRacksExport({
+        memberships: [
+          {
+            rack_id: RACK,
+            rack: "Office rack",
+            role: "owner",
+            status: "left",
+            joined_at: "a",
+            ended_at: "b",
+          },
+        ],
+        bottles: [
+          {
+            bottle_id: BOTTLE,
+            has_access: false,
+            rack_id: null,
+            rack: "never shown without access",
+            shelf: 1,
+            position: 2,
+            index: 1,
+            placed_at: "c",
+            wine: { producer: "P", name: "W", year: 2019 },
+          },
+        ],
+        history: [
+          {
+            rack_id: RACK,
+            type: "bottle_moved",
+            occurred_at: "d",
+            as_actor: true,
+            as_owner: false,
+            as_subject: false,
+            wine: { producer: "P", name: "W", year: 2019 },
+            from: { shelf: 1, position: 1, index: 1 },
+            to: { shelf: 2, position: 2, index: 1 },
+          },
+        ],
+      }),
+    ).toEqual({
+      memberships: [
+        {
+          rackId: RACK,
+          rack: "Office rack",
+          role: "owner",
+          status: "left",
+          joinedAt: "a",
+          endedAt: "b",
+        },
+      ],
+      bottles: [{ producer: "P", wine: "W", vintage: 2019, rack: null, spot: null, placedAt: "c" }],
+      history: [
+        {
+          rackId: RACK,
+          type: "bottle_moved",
+          occurredAt: "d",
+          asActor: true,
+          asOwner: false,
+          asSubject: false,
+          wine: { producer: "P", name: "W", vintage: 2019 },
+          from: { shelf: 1, position: 1, index: 1 },
+          to: { shelf: 2, position: 2, index: 1 },
+        },
+      ],
+    });
+    expect(toSharedRacksExport(null)).toEqual({ memberships: [], bottles: [], history: [] });
   });
 });

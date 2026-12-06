@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  ExportV2SharedRacks,
   MySharedRackBottleView,
   MySharedRackInvitationView,
   SharedRackBottleView,
@@ -49,6 +50,7 @@ export type InviteOutcome =
         | "no_such_user"
         | "already_member"
         | "recently_declined"
+        | "not_now"
         /** Three open invitations from this person to that one already (over all racks). */
         | "person_limit"
         | "full"
@@ -144,6 +146,8 @@ export interface SharedRacksRepository {
   rackInvitations(rackId: string): Promise<SharedRackInvitationView[]>;
   myInvitations(): Promise<MySharedRackInvitationView[]>;
   myBottles(): Promise<MySharedRackBottleView[]>;
+  /** My own shared-rack data for my export (version 2): memberships, my households' bottles, lines about me. */
+  myExport(): Promise<ExportV2SharedRacks | null>;
 
   create(name: string, layout: RackLayoutWrite): Promise<CreateOutcome>;
   rename(rackId: string, name: string): Promise<RenameOutcome>;

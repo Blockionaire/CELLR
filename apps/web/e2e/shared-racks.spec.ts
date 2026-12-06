@@ -841,6 +841,61 @@ test("joining a rack with bottles in it: they stand there, whose they are; how t
   await ann.close();
 });
 
+test("a rack archived because its last manager's account went: someone of the bottle's household who was never in it takes the bottle home from their own cellar (final hardening B)", async ({
+  browser,
+  request,
+}, info) => {
+  const lou = await arriveAs(browser, request, info, "Lou", { webgl: false });
+  await lou.call("post", "/storage", { label: "Home rack", kind: "rack", rows: 2, cols: 2 }, 201);
+  const [bottle] = await lou.bottles("Lou Gamay");
+  // Kit: an account in Lou's household, alone in a shared rack of his own, who puts the household's bottle there
+  const kitEmail = uniqueEmail("kit");
+  const kit = await apiClient(request, kitEmail);
+  const code = (
+    await lou.call<{ code: string }>("post", `/households/${lou.householdId}/invites`, {}, 201)
+  ).body.code;
+  expect((await kit.call("post", "/households/join", { code })).status).toBeLessThan(300);
+  const rack = (
+    await kit.call<{ id: string }>(
+      "post",
+      "/shared-racks",
+      { name: `Kit rack ${info.project.name} ${stamp()}`, ...RACK_LAYOUT(2, 2) },
+      201,
+    )
+  ).body.id;
+  await kit.call(
+    "post",
+    `/shared-racks/${rack}/bottles`,
+    { bottleId: bottle, to: { row: 1, col: 1, index: 1 } },
+    201,
+  );
+  await sql("delete from auth.users where email = $1", [kitEmail]);
+  expect(
+    await sql<{ archived: boolean }>(
+      "select archived_at is not null as archived from private.shared_racks where id = $1",
+      [rack],
+    ),
+  ).toEqual([{ archived: true }]);
+
+  // Lou's own cellar says the bottle stands in a shared rack he is not in, and he takes it home
+  await lou.page.goto("/cellar");
+  await lou.page.getByRole("radio", { name: "Racks" }).click();
+  const note = lou.page.getByTestId("shared-rack-unplaced-note");
+  await expect(note).toContainText("1 of your bottles stands in a shared rack");
+  await expect(note.getByTestId("shared-rack-unplaced-bottle")).toHaveAttribute(
+    "data-access",
+    "false",
+  );
+  await note.getByTestId("shared-rack-withdraw").click();
+  await note.getByTestId("shared-rack-withdraw-confirm").click();
+  await expect(lou.page.getByTestId("shared-rack-unplaced-note")).toHaveCount(0);
+  expect(await placements(rack)).toEqual([]);
+  expect(
+    await sql("select status, household_id from public.bottles where id = $1", [bottle]),
+  ).toEqual([{ status: "in_cellar", household_id: lou.householdId }]);
+  await lou.close();
+});
+
 for (const [name, base] of [
   ["not switched on", APP_URL],
   // (playwright.config.ts names one OTHER person in CELLR_SHARED_RACKS_PILOT_USER_IDS there: the closed production

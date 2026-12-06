@@ -1115,10 +1115,11 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
   test("someone who joins later sees nothing from before, by any filter, page or answer; after leaving and coming back, from the latest joining", async ({
     request,
   }) => {
-    const [ann, bob, dee] = await Promise.all([
+    const [ann, bob, dee, eli] = await Promise.all([
       person(request, "Ann"),
       person(request, "Bob"),
       person(request, "Dee"),
+      person(request, "Eli"),
     ]);
     const rack = await rackOf(ann, [bob]);
     const [annBottle] = await ann.bottles(1, "Ann Riesling");
@@ -1167,6 +1168,16 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
         ).status,
       ).toBe(200);
     };
+    // before Dee is in the rack, Eli says no to an invitation
+    const eliInvitation = (
+      await ann.as<{ invitationId: string }>("post", `/shared-racks/${rack}/invitations`, {
+        userId: eli.userId,
+      })
+    ).body.invitationId;
+    expect(
+      (await eli.as("post", `/shared-racks/invitations/${eliInvitation}`, { accept: false }))
+        .status,
+    ).toBe(200);
     await invite();
     const first = await read(dee, "?limit=100");
     expect(first.events.map((e) => [e.type, e.subject?.userId])).toEqual([
@@ -1229,6 +1240,45 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
     expect(
       (await ann.as<{ createdAt: string | null }>("get", `/shared-racks/${rack}`)).body.createdAt,
     ).not.toBeNull();
+    // ...the list of my racks says the present too: counts, not when it was made
+    const listed = await dee.as<{
+      racks: Array<{ id: string; createdAt: string | null; memberCount: number }>;
+    }>("get", "/shared-racks");
+    expect(listed.body.racks.find((r) => r.id === rack)).toMatchObject({
+      createdAt: null,
+      memberCount: 3,
+    });
+    // ...and as an owner of the rack, nothing of the invitations answered before her time: not listed, not
+    // cancellable (404, as any id), and a cooling-off refusal does not say that someone declined
+    expect(
+      (await ann.as("patch", `/shared-racks/${rack}/members/${dee.userId}`, { role: "owner" }))
+        .status,
+    ).toBe(200);
+    const invitations = await dee.as<{ invitations: Array<{ state: string }> }>(
+      "get",
+      `/shared-racks/${rack}/invitations`,
+    );
+    expect(invitations.body.invitations.filter((i) => i.state !== "pending")).toEqual([]);
+    expect((await dee.as("delete", `/shared-racks/invitations/${eliInvitation}`)).status).toBe(404);
+    const notNow = await dee.as<{ error: { message: string } }>(
+      "post",
+      `/shared-racks/${rack}/invitations`,
+      { userId: eli.userId },
+    );
+    expect([notNow.status, notNow.body.error.message]).toEqual([
+      409,
+      "You can't invite this person to this rack right now. Try again later.",
+    ]);
+    const told = await ann.as<{ error: { message: string } }>(
+      "post",
+      `/shared-racks/${rack}/invitations`,
+      { userId: eli.userId },
+    );
+    expect(told.body.error.message).toBe("They declined a little while ago. Try again later.");
+    expect(
+      (await ann.as("patch", `/shared-racks/${rack}/members/${dee.userId}`, { role: "member" }))
+        .status,
+    ).toBe(200);
     // ...and no answer says that Bob's bottle was ever here: not "gone" (409), but not found, as any id
     expect(
       (
@@ -1255,7 +1305,12 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
         })
       ).status,
     ).toBe(200);
-    expect((await read(dee)).events.map((e) => e.type)).toEqual(["bottle_moved", "member_joined"]);
+    expect((await read(dee)).events.map((e) => e.type)).toEqual([
+      "bottle_moved",
+      "member_role_changed",
+      "member_role_changed",
+      "member_joined",
+    ]);
     expect((await read(dee, `?placement=${a.body.placementId}`)).events.map((e) => e.type)).toEqual(
       ["bottle_moved"],
     );
@@ -1284,6 +1339,111 @@ test.describe("history from one's joining onwards (owner decision 2026-12-06)", 
     // a number would have said how many lines there were before: there is none to read (review N-1)
     expect((await dee.as("get", `/shared-racks/${rack}/events?before=1`)).status).toBe(422);
     expect((await read(dee, `?placement=${a.body.placementId}`)).events).toEqual([]);
+  });
+});
+
+test.describe("no bottle is ever stuck (final hardening B)", () => {
+  test("the last manager's account goes, the rack is archived with nobody in it, and the bottle's household takes it home", async ({
+    request,
+  }) => {
+    const [kit, lou] = await Promise.all([person(request, "Kit"), person(request, "Lou")]);
+    // Lou is in Kit's household too, an owner of it (so Kit's account can go and the household stays)
+    const invite = await kit.as<{ code: string }>(
+      "post",
+      `/households/${kit.householdId}/invites`,
+      {},
+    );
+    expect(invite.status).toBe(201);
+    expect(
+      (await lou.as("post", "/households/join", { code: invite.body.code })).status,
+    ).toBeLessThan(300);
+    await sql(
+      "update public.household_members set role = 'owner' where household_id = $1 and user_id = $2",
+      [kit.householdId, lou.userId],
+    );
+    const rack = await rackOf(kit, []);
+    const [bottle] = await kit.bottles(1, "Kit Gamay");
+    expect((await place(kit, rack, bottle!, spot(1, 1))).status).toBe(201);
+    await sql("delete from auth.users where id = $1", [kit.userId]);
+    expect(
+      await sql<{ archived: boolean; members: number }>(
+        `select archived_at is not null as archived,
+                (select count(*)::int from private.shared_rack_members m where m.rack_id = r.id and m.status = 'active') as members
+           from private.shared_racks r where r.id = $1`,
+        [rack],
+      ),
+    ).toEqual([{ archived: true, members: 0 }]);
+    // Lou, never in the rack: told the bottle stands in a rack he cannot open, and takes it home
+    const mine = await lou.as<{
+      bottles: Array<{ bottleId: string; hasAccess: boolean; rackId: string | null }>;
+    }>("get", "/shared-racks/bottles");
+    expect(mine.body.bottles).toEqual([
+      expect.objectContaining({ bottleId: bottle, hasAccess: false, rackId: null }),
+    ]);
+    expect((await lou.as("get", `/shared-racks/${rack}`)).status).toBe(404);
+    expect((await lou.as("delete", `/shared-racks/bottles/${bottle}`)).status).toBe(204);
+    expect(await occupancy(rack)).toEqual([]);
+    const [row] = await sql<{ status: string; household_id: string }>(
+      "select status, household_id from public.bottles where id = $1",
+      [bottle],
+    );
+    expect(row).toEqual({ status: "in_cellar", household_id: kit.householdId });
+    expect((await history(rack)).at(-1)).toEqual({
+      event_type: "bottle_withdrawn",
+      actor_id: null,
+      owner_id: null,
+    });
+  });
+});
+
+test.describe("my own export (final hardening C1)", () => {
+  test("version 2 carries my shared-rack data where Shared Racks is open for me, nothing of anyone else; elsewhere nothing changes", async ({
+    request,
+  }) => {
+    const [ann, bob] = await Promise.all([person(request, "Ann"), person(request, "Bob")]);
+    const rack = await rackOf(ann, [bob], `Export rack ${stamp()}`);
+    const [annBottle] = await ann.bottles(1, "Ann Riesling");
+    const [bobBottle] = await bob.bottles(1, "Bob Barolo");
+    const a = await place(ann, rack, annBottle!, spot(1, 1));
+    expect((await place(bob, rack, bobBottle!, spot(1, 2))).status).toBe(201);
+    expect(
+      (
+        await bob.as("post", `/shared-racks/${rack}/bottles/${a.body.placementId}/move`, {
+          from: spot(1, 1),
+          to: spot(2, 2),
+        })
+      ).status,
+    ).toBe(200);
+    type Export = {
+      version: number;
+      sharedRacks?: {
+        memberships: Array<{ rackId: string; rack: string; role: string; status: string }>;
+        bottles: Array<{ wine: string; rack: string | null; spot: unknown }>;
+        history: Array<{ type: string; asActor: boolean; asOwner: boolean; asSubject: boolean }>;
+      };
+    };
+    const exported = await bob.as<Export>("get", "/export?version=2");
+    expect(exported.status).toBe(200);
+    const mine = exported.body.sharedRacks!;
+    expect(mine.memberships).toEqual([
+      expect.objectContaining({ rackId: rack, role: "member", status: "active" }),
+    ]);
+    expect(mine.bottles).toEqual([
+      expect.objectContaining({ wine: "Bob Barolo", spot: { shelf: 1, position: 2, index: 1 } }),
+    ]);
+    expect(mine.history.map((e) => e.type).sort()).toEqual(
+      ["bottle_moved", "bottle_placed", "member_joined"].sort(),
+    );
+    expect(mine.history.every((e) => e.asActor || e.asOwner || e.asSubject)).toBe(true);
+    // nothing of anyone else: not Ann's id, household, address or name (the wine Bob moved is a label, and stays)
+    for (const secret of [ann.userId, ann.householdId, ann.email, `"Ann"`])
+      expect(JSON.stringify(mine), secret).not.toContain(secret);
+    // version 1 is as it was
+    expect((await bob.as<Export>("get", "/export")).body).not.toHaveProperty("sharedRacks");
+    // where Shared Racks is closed (the production build), version 2 has no such section at all
+    const closed = await bob.on<Export>(PRODUCTION_BUILD, "get", "/export?version=2");
+    expect(closed.status).toBe(200);
+    expect(closed.body).not.toHaveProperty("sharedRacks");
   });
 });
 

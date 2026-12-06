@@ -382,6 +382,10 @@ export function servicesFor(ctx: RequestContext) {
       smartPlaces: smartCellarAccess.reads
         ? async (householdId) => (await smartCellarRepo.listPlaces(householdId)).map(toUnitView)
         : null,
+      // the person's own shared-rack data (ADR-010 §15), only where Shared Racks is open for them
+      sharedRacks: getSharedRacksAccess(ctx.userId).open
+        ? () => createSharedRacksRepository(ctx.db).myExport()
+        : null,
     }),
     stats: createStatsService({
       household,

@@ -4,6 +4,8 @@ import {
   SHARED_RACKS_NOT_SET_UP,
   SHARED_RACK_EVENT_TYPES,
   sharedRackInvitationState,
+  type ExportV2RackSpot,
+  type ExportV2SharedRacks,
   type SharedRackEventType,
   type SharedRackEventView,
   type SharedRackPerson,
@@ -105,6 +107,66 @@ export function toWineSnapshot(value: unknown): SharedRackWineSnapshot | null {
   };
 }
 
+const exportSpot = (value: unknown): ExportV2RackSpot | null => {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const shelf = count(v.shelf);
+  const position = count(v.position);
+  const index = count(v.index);
+  return shelf === null || position === null || index === null ? null : { shelf, position, index };
+};
+const exportWine = (value: unknown) => {
+  const w = toWineSnapshot(value);
+  return w ? { producer: w.producer, name: w.name, vintage: w.year } : null;
+};
+const list = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value)
+    ? value.filter((v): v is Record<string, unknown> => !!v && typeof v === "object")
+    : [];
+
+/**
+ * Pure: public.my_shared_rack_export() in the export's words (export version 2, `sharedRacks`). Only what the database
+ * gave: the person's own memberships, their households' bottles in a rack, and the lines about them in their time.
+ */
+export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
+  const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  return {
+    memberships: list(d.memberships).map((m) => ({
+      rackId: String(m.rack_id),
+      rack: text(m.rack),
+      role: m.role === "owner" ? "owner" : "member",
+      status: m.status === "left" ? "left" : m.status === "removed" ? "removed" : "active",
+      joinedAt: String(m.joined_at),
+      endedAt: text(m.ended_at),
+    })),
+    bottles: list(d.bottles).map((b) => {
+      const w = exportWine(b.wine);
+      return {
+        producer: w?.producer ?? null,
+        wine: w?.name ?? null,
+        vintage: w?.vintage ?? null,
+        rack: b.has_access === true ? text(b.rack) : null,
+        spot:
+          b.has_access === true
+            ? exportSpot({ shelf: b.shelf, position: b.position, index: b.index })
+            : null,
+        placedAt: text(b.placed_at),
+      };
+    }),
+    history: list(d.history).map((e) => ({
+      rackId: String(e.rack_id),
+      type: String(e.type),
+      occurredAt: String(e.occurred_at),
+      asActor: e.as_actor === true,
+      asOwner: e.as_owner === true,
+      asSubject: e.as_subject === true,
+      wine: exportWine(e.wine),
+      from: exportSpot(e.from),
+      to: exportSpot(e.to),
+    })),
+  };
+}
+
 /** Pure: a row of public.shared_rack_events() in the domain's words. A type this server does not know is left out. */
 export function toEvent(r: EventRecord): SharedRackEventView | null {
   if (!(SHARED_RACK_EVENT_TYPES as readonly string[]).includes(r.event_type)) return null;
@@ -183,6 +245,7 @@ const INVITE = [
   "no_such_user",
   "already_member",
   "recently_declined",
+  "not_now",
   "person_limit",
   "full",
   "too_many",
@@ -361,8 +424,18 @@ export function createSharedRacksRepository(db: Db): SharedRacksRepository {
         rackId: b.rack_id ?? null,
         rackName: b.rack_name ?? null,
         spot: spotOf(b.loc_row ?? null, b.loc_col ?? null, b.loc_index ?? null),
-        placedAt: b.placed_at,
+        placedAt: b.placed_at ?? null,
       }));
+    },
+
+    async myExport() {
+      const { data, error } = await db.rpc("my_shared_rack_export");
+      if (error) {
+        // a database without shared racks has none of my data: the export is written without the section
+        if (isSharedRacksSchemaMissing(error)) return null;
+        throw mapSharedRacksError(error);
+      }
+      return toSharedRacksExport(data);
     },
 
     async create(name, layout) {
