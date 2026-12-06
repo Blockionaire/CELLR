@@ -11,7 +11,13 @@
 #   3. A change racing a removal, each made to wait for the other, both orders: a change that came first is kept; a
 #      change that comes after the removal COMMITTED is refused. The same with the member's transaction opened under
 #      REPEATABLE READ before the removal (its own view still says "member"): refused, never applied.
-#      Then 40 times with nothing held back: never a line of history by the member after the line that removed them.
+#      Then 40 times with nothing held back: never a bottle placed by the member after the line that removed them.
+#   3b. Leaving against an opening at home and an owner's move of the leaver's bottle, held both ways and 20 times
+#      freely: the leaving clears every line of the rack that names them, no later line names them, and their bottle
+#      that still stands keeps its owner (owner decision 2026-12-06).
+#   3c. An operator granting an objection (privacy request) against the person's own move, an owner's move of their
+#      bottle and their opening of another at home, 20 times freely: when it is granted no line of the rack names them,
+#      before or after; they stay a member; never a deadlock. Closing it names them again.
 #   4. 12 sessions accept ONE invitation at once: one accepts, eleven are told it already was; one membership, one
 #      line of history. And accepting against cancelling, 20 times: exactly one of the two wins.
 #   5. The owner's own cellar against the rack: opening a bottle while someone moves it, and giving it a private
@@ -210,10 +216,12 @@ invariants "step 2b"
 echo "• a manager taking out someone else's bottle while being made a plain member, 20 times: $first times the taking-out came first, $refused times it was refused ('forbidden', nothing written); a plain member is always refused"
 
 # ---- 3. A change racing a removal ------------------------------------------------------------------------------------
-removed_seq() { su "select coalesce(max(seq), 0) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'member_removed' and subject_id = test.uid(3)"; }
-after_removal() {   # lines of history by person 3 that come after the line that removed them
-  su "select count(*) from private.shared_rack_events e where e.rack_id = '$RACK' and e.actor_id = test.uid(3)
-        and e.event_type like 'bottle_%' and e.seq > $(removed_seq)"
+# (a removal clears the member from every line of the rack, the line of the removal included: owner decision 2026-12-06.
+# So their lines are found by what is theirs: a bottle of their household placed, which only they can do.)
+removed_seq() { su "select coalesce(max(seq), 0) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'member_removed' and actor_id = test.uid(1)"; }
+after_removal() {   # bottles of person 3's household placed after the line that removed them
+  su "select count(*) from private.shared_rack_events e join public.bottles b on b.id = e.bottle_id
+       where e.rack_id = '$RACK' and e.event_type = 'bottle_placed' and b.household_id = '${H[3]}' and e.seq > $(removed_seq)"
 }
 b=$(bottle 3)
 # the removal first, held open: the member's change waits for it, and is then refused
@@ -267,6 +275,102 @@ for round in $(seq 1 40); do
 done
 invariants "step 3"
 echo "• a change racing a removal: held either way the first one wins and a change after the removal is refused (also from a REPEATABLE READ view taken before it: \"$rr\"); 40 free races: $kept changes came first, $refused were refused, never a line of history after the removal"
+
+# ---- 3b. Leaving against the rack: the history forgets the person, and nothing names them after -------------------
+# (owner decision 2026-12-06: leaving clears the person from every line of that rack in the same transaction, and no
+# later line names them.) A line that names them can come from three places at the moment they leave: their own
+# second tab (opening their bottle at home), an owner moving their bottle, and their leaving itself. Held open both
+# ways round, then 20 times freely: never a line of the rack that still names them, never a deadlock, and their bottle
+# that still stands keeps its owner.
+free_spot() { su "select r || ' ' || c from generate_series(1, 5) r, generate_series(1, 12) c
+                  where not exists (select 1 from private.shared_rack_placements p where p.rack_id = '$RACK' and (p.loc_row, p.loc_col) = (r, c))
+                  order by r, c limit 1"; }
+put3() {   # person 3 puts a new bottle of theirs on a free spot; prints "<placement> <bottle> <row> <col>"
+  local b s
+  b=$(bottle 3); s=$(free_spot)
+  echo "$(as 3 "select public.shared_rack_place('$RACK', '$b', ${s% *}::smallint, ${s#* }::smallint, 1::smallint) ->> 'placement_id'") $b $s"
+}
+named3() {   # lines of the rack that still name person 3, by reference or by name
+  su "select count(*) from private.shared_rack_events where rack_id = '$RACK'
+        and (test.uid(3) in (actor_id, owner_id, subject_id) or 'Person 3' in (actor_name, owner_name, subject_name))"
+}
+left_check() {   # $1: which round; $2: the placement that should still stand under person 3's name
+  [ "$(named3)" = 0 ] || fail "$1: a line of the rack still names the person who left"
+  [ "$(su "select count(*) from private.shared_rack_members where rack_id = '$RACK' and user_id = test.uid(3) and status = 'left'")" = 1 ] || fail "$1: the person did not leave"
+  [ "$(su "select count(*) from private.shared_rack_placements where id = '$2' and owner_user_id = test.uid(3) and owner_name = 'Person 3' and placed_by is null")" = 1 ] \
+    || fail "$1: the bottle that still stands does not keep its owner (or still says who put it there)"
+}
+take_home() { [ "$(as 1 "$(rpc "shared_rack_take_out('$RACK', '$1', ${2}::smallint, ${3}::smallint, 1::smallint)")")" = taken_out ] || fail "the owner could not take a former member's bottle out"; }
+budget
+# the leaving held open: the opening at home waits for it (it asks for their member row), and then names nobody
+read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"
+as_slow 3 "$(rpc "shared_rack_leave('$RACK')")" >"$OUT/v-a" & sleep 0.25
+as 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/v-b"; wait
+[ "$(cat "$OUT/v-a")" = left ] || fail "the leaving held open answered $(cat "$OUT/v-a")"
+[ "$(su "select status from public.bottles where id = '$BB'")" = opened ] || fail "opening at home behind a leaving did not go through: $(cat "$OUT/v-b")"
+[ "$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and bottle_id = '$BB' and event_type = 'bottle_opened' and actor_id is null and owner_id is null and detail ->> 'by' = 'owners_household'")" = 1 ] \
+  || fail "the opening after the leaving is not one line that names nobody"
+left_check "held leaving" "$PA"; take_home "$PA" "$RA" "$CA"
+join 3; budget
+# the opening at home held open: the leaving waits for it, and then clears its line too
+read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"
+as_slow 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/v-b" & sleep 0.25
+as 3 "$(rpc "shared_rack_leave('$RACK')")" >"$OUT/v-a"; wait
+[ "$(cat "$OUT/v-a")" = left ] || fail "the leaving behind a held opening answered $(cat "$OUT/v-a")"
+[ "$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and bottle_id = '$BB' and event_type = 'bottle_opened'")" = 1 ] || fail "the opening before the leaving has not exactly one line"
+left_check "held opening" "$PA"; take_home "$PA" "$RA" "$CA"
+# 20 times freely: the leaving, an owner moving their bottle, and their opening of another at home, all at once
+moved=0
+for round in $(seq 1 20); do
+  join 3; budget
+  read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"
+  to=$(free_spot)
+  as 3 "$(rpc "shared_rack_leave('$RACK')")" >"$OUT/v-a" &
+  as 1 "$(rpc "shared_rack_move('$RACK', '$PA', ${RA}::smallint, ${CA}::smallint, 1::smallint, ${to% *}::smallint, ${to#* }::smallint, 1::smallint)")" >"$OUT/v-c" &
+  as 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/v-b" & wait
+  [ "$(cat "$OUT/v-a")" = left ] || fail "round $round: the leaving answered $(cat "$OUT/v-a")"
+  [ "$(cat "$OUT/v-c")" = moved ] || fail "round $round: the owner's move answered $(cat "$OUT/v-c")"
+  [ "$(su "select status from public.bottles where id = '$BB'")" = opened ] || fail "round $round: the opening at home did not go through: $(cat "$OUT/v-b")"
+  left_check "round $round" "$PA"
+  moved=$((moved + 1))
+  take_home "$PA" "${to% *}" "${to#* }"
+done
+join 3
+invariants "step 3b"
+echo "• leaving against an opening at home (held either way) and against an owner's move (20 free rounds, $moved moves): every time the leaving cleared every line of the rack that named them, no later line names them, their standing bottle kept its owner, never a deadlock"
+
+# ---- 3c. An objection granted while the person and an owner are at work ----------------------------------------------
+# (amendment 2026-12-06: no right ends a membership; an upheld objection clears the person's past lines of the rack and
+# no new line names them while it holds.) The grant takes the rack, the placements and the person's member row in the
+# order every write does (0066, section 8); a line being written either commits first and is cleared by it, or comes
+# after and sees the objection.
+objected=0
+for round in $(seq 1 20); do
+  budget
+  read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"; read -r PC BC RC CC <<<"$(put3)"
+  to=$(free_spot)
+  Q=$(su "select private.shared_rack_request_open(test.uid(3), 'objection', '$RACK')")
+  su "select private.shared_rack_request_decide('$Q', true) ->> 'outcome'" >"$OUT/q-a" &
+  as 1 "$(rpc "shared_rack_move('$RACK', '$PA', ${RA}::smallint, ${CA}::smallint, 1::smallint, ${to% *}::smallint, ${to#* }::smallint, 1::smallint)")" >"$OUT/q-c" &
+  as 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/q-b" &
+  as 3 "$(rpc "shared_rack_take_out('$RACK', '$PC', ${RC}::smallint, ${CC}::smallint, 1::smallint)")" >"$OUT/q-d" & wait
+  [ "$(cat "$OUT/q-a")" = granted ] || fail "round $round: the objection answered $(cat "$OUT/q-a")"
+  [ "$(cat "$OUT/q-c")" = moved ] || fail "round $round: the owner's move answered $(cat "$OUT/q-c")"
+  [ "$(cat "$OUT/q-d")" = taken_out ] || fail "round $round: their own taking-out answered $(cat "$OUT/q-d")"
+  [ "$(su "select status from public.bottles where id = '$BB'")" = opened ] || fail "round $round: the opening at home did not go through: $(cat "$OUT/q-b")"
+  [ "$(named3)" = 0 ] || fail "round $round: a line of the rack still names the person whose objection was granted"
+  [ "$(su "select count(*) from private.shared_rack_members where rack_id = '$RACK' and user_id = test.uid(3) and status = 'active'")" = 1 ]     || fail "round $round: the objection ended the membership"
+  [ "$(su "select count(*) from private.shared_rack_placements where id = '$PA' and owner_user_id = test.uid(3)")" = 1 ]     || fail "round $round: the standing bottle lost its owner"
+  [ "$(su "select private.shared_rack_request_close('$Q') ->> 'outcome'")" = closed ] || fail "round $round: the objection could not be closed"
+  take_home "$PA" "${to% *}" "${to#* }"
+  objected=$((objected + 1))
+done
+budget
+read -r PA BA RA CA <<<"$(put3)"
+[ "$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and placement_id = '$PA' and actor_id = test.uid(3)")" = 1 ]   || fail "after the objection was closed the person is not named again"
+take_home "$PA" "$RA" "$CA"
+invariants "step 3c"
+echo "• an objection granted against the person's own taking-out, an owner's move and an opening at home ($objected free rounds): every time no line of the rack named them afterwards, they stayed a member, their bottle kept its owner, never a deadlock; closed, they are named again"
 
 # ---- 4. One invitation, many answers ---------------------------------------------------------------------------------
 INV=$(as 1 "select public.shared_rack_invite('$RACK', test.uid(4)) ->> 'invitation_id'")

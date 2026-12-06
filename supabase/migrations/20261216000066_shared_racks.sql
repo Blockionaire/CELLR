@@ -4,7 +4,7 @@
 -- docs/sprints/smart-cellar-3d/ADR-010-shared-racks.md says what these mean and why.
 --
 -- ADDITIVE ONLY. Nothing that exists is dropped, renamed, rewritten or loosened:
---   * five new tables in `private` (not reachable through the API at all), each with row level security on, no
+--   * seven new tables in `private` (not reachable through the API at all), each with row level security on, no
 --     policy and no grant to any API role;
 --   * new functions: the only way in. Everything in `public` is SECURITY DEFINER with an empty search_path, takes
 --     the person from auth.uid() and from nothing else, and checks that person's ACTIVE membership itself;
@@ -29,7 +29,21 @@
 -- exactly what FOR NO KEY UPDATE lets through (FOR UPDATE would not: scripts/db-shared-racks-concurrency.sh found
 -- that deadlock, opening a bottle at home against a move in the rack). So a private flow never waits for a rack.
 --
+-- Privacy (ADR-010 §15, docs/sprints/smart-cellar-3d/SHARED-RACKS-PRIVACY.md):
+--   * a line of history names a person only while they are an active member of that rack: leaving or being removed
+--     clears them from every line of that rack in the same transaction (section 3), and an account's deletion clears
+--     them everywhere. A bottle that still stands keeps its owner's name: the members must know whose it is;
+--   * retention (section 8, private.shared_rack_retention, daily by pg_cron as `shared-racks-retention`): answered
+--     invitations go after 30 days, ended memberships after 12 months, a line of history (in every rack) stops saying
+--     who, which bottle and the minute after 36 months, and an archived rack goes whole 24 months after it SETTLED (its
+--     last bottle left). A standing bottle is operational data: it is never released by the retention;
+--   * privacy requests (section 8): an operator's register without free text; access, rectification, erasure,
+--     objection, restriction and portability each handled on its own, none of them by ending the membership;
+--   * the operator sees counts only (public.admin_shared_racks_privacy, service role);
+--   * the history stays append-only: each of these exceptions proves itself from the data (section 2).
+--
 -- Rollback (only for a database on which no shared rack was ever used; it drops the history with everything else):
+--   select cron.unschedule('shared-racks-retention');   -- (where pg_cron is installed)
 --   drop trigger bottles_shared_rack_update on public.bottles; drop trigger bottles_shared_rack_delete on public.bottles;
 --   drop function public.shared_racks(uuid, boolean), public.shared_rack_members(uuid), public.shared_rack_bottles(uuid, uuid),
 --     public.shared_rack_events(uuid, uuid, integer, uuid, uuid, uuid, uuid), public.shared_rack_invitations(uuid),
@@ -42,16 +56,27 @@
 --     public.shared_rack_set_member_role(uuid, uuid, text), public.shared_rack_remove_member(uuid, uuid),
 --     public.shared_rack_leave(uuid), public.shared_rack_place(uuid, uuid, smallint, smallint, smallint),
 --     public.shared_rack_move(uuid, uuid, smallint, smallint, smallint, smallint, smallint, smallint),
---     public.shared_rack_take_out(uuid, uuid, smallint, smallint, smallint), public.shared_rack_withdraw_bottle(uuid);
+--     public.shared_rack_take_out(uuid, uuid, smallint, smallint, smallint), public.shared_rack_withdraw_bottle(uuid),
+--     public.admin_shared_racks_privacy();
 --   drop table private.shared_rack_events, private.shared_rack_placements, private.shared_rack_invitations,
---     private.shared_rack_members, private.shared_racks cascade;
---   drop function private.shared_rack_follow_bottle(), ... (the private.shared_rack_* helpers below).
+--     private.shared_rack_members, private.shared_racks, private.shared_rack_privacy_requests,
+--     private.shared_rack_retention_runs cascade;
+--   drop function private.shared_rack_follow_bottle(), private.shared_rack_retention(int), ... (the private.shared_rack_*
+--     helpers below).
 -- The ordinary way back is the feature gate (CELLR_SHARED_RACKS unset): every route is then 404 and the data stays.
 
 -- ---- 1. Tables ---------------------------------------------------------------------------------------------------
 
 -- The rack. The same words for a layout as a place with a template (0043), under the same limits. Always with a
--- template: a shared rack is new, there is no form from before templates. Never deleted: archived.
+-- template: a shared rack is new, there is no form from before templates. Not deleted by anyone: archived, and gone
+-- only by the retention, 24 months after it was SETTLED: archived and its last bottle out (section 8). Who made it is
+-- not kept here: that is the rack_created line of its history, which forgets them as every line does.
+--   archived_at  no new bottle goes in (a placement into an archived rack is refused by the table itself, section 2);
+--                the bottles that stand there can always be taken out, and the rack stays readable to its members.
+--   settled_at   when an ARCHIVED rack became EMPTY: set at archiving when it is empty, by the taking-out of its last
+--                bottle, or else by the first daily retention run that finds it empty (when the last bottle left
+--                from its household's side, which never waits for the rack: section 4). So it is never EARLIER than the
+--                moment the rack emptied. Cleared on restoring. The 24 months before the rack goes start here.
 create table private.shared_racks (
   id             uuid primary key default gen_random_uuid(),
   -- (>= and <=, not BETWEEN: next to another condition BETWEEN is stored as "(a AND b) AND c", which a dump and
@@ -68,10 +93,11 @@ create table private.shared_racks (
   -- a new random value with every change of the row: what a layout save is compared against, inside its transaction.
   -- Random, not a counter, so that it says nothing about how often the rack changed before someone joined (ADR-010 §6)
   revision       bigint not null default (1 + floor(random() * 999999999999998))::bigint,
-  created_by     uuid references auth.users on delete set null,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
   archived_at    timestamptz,
+  settled_at     timestamptz,
+  constraint shared_racks_settled check (settled_at is null or archived_at is not null),
   constraint shared_racks_total_capacity
     check (grid_rows::int * grid_cols::int * cell_capacity::int <= 1200),
   constraint shared_racks_single_is_one
@@ -86,7 +112,8 @@ comment on table private.shared_racks is
   'A physical rack shared by people of several households (ADR-010). Reached only through the public.shared_rack_* functions.';
 
 -- Who may use a rack: per USER, never per household. A row stays when someone leaves or is removed (status), so a
--- former member can come back by a new invitation; it goes only with the account itself.
+-- former member can come back by a new invitation; it goes with the account, or 12 months after it ended (section 8).
+-- ended_by and invited_by name someone only while that person is in the rack (cleared when they leave, section 3).
 create table private.shared_rack_members (
   rack_id      uuid not null references private.shared_racks,
   user_id      uuid not null references auth.users on delete cascade,
@@ -104,6 +131,8 @@ create table private.shared_rack_members (
 create index shared_rack_members_user_idx on private.shared_rack_members (user_id) where status = 'active';
 
 -- An invitation is to one existing person. 'pending' past expires_at is expired: it can no longer be accepted.
+-- One that is no longer open is deleted 30 days after it was answered or cancelled (an expired one, 30 days after its
+-- date): long enough for the week of quiet after a no, and no longer (section 8).
 create table private.shared_rack_invitations (
   id              uuid primary key default gen_random_uuid(),
   rack_id         uuid not null references private.shared_racks,
@@ -127,9 +156,12 @@ create index shared_rack_invitations_user_idx
 -- One bottle per whole spot, one spot per bottle: two unique constraints, whatever runs at the same moment.
 --   owner_user_id   whose bottle it is IN THE RACK: the member who put it there. Set once, from auth.uid(); the
 --                   trigger below lets it change to NULL only (the account was deleted), never to someone else.
---   placed_by       who put it there (the same person today; kept apart because it is a different fact).
+--   placed_by       who put it there (the same person today; kept apart because it is a different fact). Cleared
+--                   when that person leaves the rack: who put a bottle there is history (section 3).
 --   owner_name, wine   as they read when it was placed: for the history, and for when nothing live can be read.
 --                   The name is kept only while the account exists: it is cleared with owner_user_id (ADR-010 §15).
+--                   It is NOT cleared when the owner leaves the rack: while the bottle stands there, the members must
+--                   know whose it is to hand it back (the one name a departure leaves; ADR-010 §15).
 -- ON DELETE CASCADE from the bottle is a backstop only: the trigger on bottles (section 4) ends the placement and
 -- writes the event before the row goes. It makes sure a shared rack can never stand in the way of deleting a bottle.
 create table private.shared_rack_placements (
@@ -155,12 +187,14 @@ create index shared_rack_placements_owner_idx on private.shared_rack_placements 
 comment on table private.shared_rack_placements is
   'Where a bottle stands in a shared rack: unique per whole spot (rack, row, col, index) and per bottle. The bottle itself stays a public.bottles row of its owner''s household.';
 
--- What happened, for good. `seq` is the order (internal); `id` is the line's public name and the paging cursor. The names and the wine are SNAPSHOTS: the
--- history reads the same after a bottle is deleted or a member has left. When an ACCOUNT is deleted, the line stays
--- (what happened to which bottle, when) but no longer says who: the reference and the name snapshot of that person
--- are cleared together (owner decision 2026-12-06, ADR-010 §15).
--- The three references to a person are ON DELETE SET NULL, so the history never blocks deleting an account; that,
--- with the name next to each reference, is the one change the append-only trigger lets through (section 2).
+-- What happened, for good. `seq` is the order (internal); `id` is the line's public name and the paging cursor. The
+-- names and the wine are SNAPSHOTS: the history reads the same after a bottle is deleted. A line NAMES A PERSON ONLY
+-- WHILE THEY ARE IN THE RACK (ADR-010 §15): when someone leaves or is removed, or their account is deleted, every line
+-- of that rack about them stays (what happened to which bottle, when) but no longer says who: the reference and the
+-- name snapshot are cleared together. After 36 months no line says who, which bottle or the minute any more, and a
+-- rack that is archived, empty and quiet for 24 months goes with its history (section 8).
+-- The three references to a person are ON DELETE SET NULL, so the history never blocks deleting an account. Those
+-- changes are the only ones the append-only trigger lets through, each proved from the data (section 2).
 -- placement_id and bottle_id are plain ids on purpose: what they point at is deleted in the ordinary course.
 create table private.shared_rack_events (
   -- the order, inside the database only: one sequence for all racks, so it is never shown (it would count lines of
@@ -191,8 +225,9 @@ create table private.shared_rack_events (
   constraint shared_rack_events_to_whole
     check ((to_row is null) = (to_col is null) and (to_row is null) = (to_index is null)),
   -- A NAME ONLY NEXT TO THE ACCOUNT IT NAMES (owner decision 2026-12-06, ADR-010 §15). A name is written only
-  -- with a reference to an account that exists, and when that account is deleted the append-only trigger clears the
-  -- name together with the reference. So no line of history can ever name someone whose account is gone.
+  -- with a reference to an account that exists and is in the rack, and whenever that reference is cleared (the
+  -- account is deleted, the person leaves, the line ages) the name goes with it. So no line of history can ever name
+  -- someone it no longer points at.
   constraint shared_rack_events_actor_named check (actor_id is not null or actor_name is null),
   constraint shared_rack_events_owner_named check (owner_id is not null or owner_name is null),
   constraint shared_rack_events_subject_named check (subject_id is not null or subject_name is null),
@@ -203,18 +238,61 @@ create index shared_rack_events_bottle_idx on private.shared_rack_events (rack_i
   where bottle_id is not null;
 create index shared_rack_events_placement_idx on private.shared_rack_events (placement_id)
   where placement_id is not null;
+-- the retention finds the lines past 36 months by when they happened (section 8)
+create index shared_rack_events_occurred_idx on private.shared_rack_events (occurred_at);
 comment on table private.shared_rack_events is
   'Append-only history of a shared rack. No role may update or delete; see private.shared_rack_events_append_only().';
+
+-- PRIVACY REQUESTS about shared racks (ADR-010 §15, the runbook in SHARED-RACKS-PRIVACY-ASSESSMENT.md): an operator's
+-- register, written and read only through the private functions of section 8 from the SQL editor. NO free text and
+-- no contact details: who (the account), which rack (NULL: all of them), which right, where it stands, and when.
+--   status   open -> granted | refused; granted -> closed. A granted objection or restriction has its effect for as
+--            long as it is granted (section 8); closing it ends that effect. Refused and closed requests are kept 24
+--            months for accountability (art. 5(2) GDPR) and then deleted by the retention.
+--   cutoff   for an erasure or objection: the lines of history up to this moment no longer say who (section 8).
+-- rack_id is a plain id: a rack that goes (section 8) does not take the record of a request about it along.
+create table private.shared_rack_privacy_requests (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references auth.users on delete cascade,
+  rack_id     uuid,
+  kind        text not null check (kind in ('access', 'rectification', 'erasure', 'objection', 'restriction', 'portability')),
+  status      text not null default 'open' check (status in ('open', 'granted', 'refused', 'closed')),
+  received_at timestamptz not null default now(),
+  due_at      timestamptz not null,
+  decided_at  timestamptz,
+  closed_at   timestamptz,
+  cutoff      timestamptz,
+  constraint shared_rack_privacy_requests_decided check ((status = 'open') = (decided_at is null)),
+  constraint shared_rack_privacy_requests_closed check ((status = 'closed') = (closed_at is not null)),
+  constraint shared_rack_privacy_requests_cutoff check (cutoff is null or kind in ('erasure', 'objection'))
+);
+create index shared_rack_privacy_requests_user_idx on private.shared_rack_privacy_requests (user_id) where status = 'granted';
+
+-- What the daily retention did (section 8): counts only, one row a run, kept 90 days. For System › Health's operator
+-- view (public.admin_shared_racks_privacy): cron.job_run_details says THAT a run succeeded, not WHAT it did.
+create table private.shared_rack_retention_runs (
+  id            bigint generated always as identity primary key,
+  ran_at        timestamptz not null default now(),
+  invitations   int not null,
+  memberships   int not null,
+  history_lines int not null,
+  racks_settled int not null,
+  racks         int not null,
+  requests      int not null
+);
 
 alter table private.shared_racks            enable row level security;
 alter table private.shared_rack_members     enable row level security;
 alter table private.shared_rack_invitations enable row level security;
 alter table private.shared_rack_placements  enable row level security;
 alter table private.shared_rack_events      enable row level security;
+alter table private.shared_rack_privacy_requests enable row level security;
+alter table private.shared_rack_retention_runs  enable row level security;
 -- No policy and no grant: not the API roles, not the service role. Only the functions below (run as the owner of
 -- these tables) read or write them.
 revoke all on private.shared_racks, private.shared_rack_members, private.shared_rack_invitations,
-  private.shared_rack_placements, private.shared_rack_events from public, anon, authenticated, service_role;
+  private.shared_rack_placements, private.shared_rack_events, private.shared_rack_privacy_requests,
+  private.shared_rack_retention_runs from public, anon, authenticated, service_role;
 
 -- ---- 2. Rules the tables keep themselves, whoever writes ---------------------------------------------------------
 
@@ -222,6 +300,8 @@ revoke all on private.shared_racks, private.shared_rack_members, private.shared_
 create function private.shared_rack_touch() returns trigger
   language plpgsql set search_path = '' as $$
 begin
+  -- settling (section 8) is bookkeeping of the retention, not a change of the rack: no new version, no "changed"
+  if (to_jsonb(new) - 'settled_at') = (to_jsonb(old) - 'settled_at') then return new; end if;
   -- the moment itself, not the transaction's start: compared with a member's joining (ADR-010 §6)
   new.updated_at := clock_timestamp();
   loop
@@ -260,12 +340,13 @@ end $$;
 create trigger shared_racks_layout before insert or update of grid_rows, grid_cols, cell_capacity, slot_semantics
   on private.shared_racks for each row execute function private.shared_rack_check_layout();
 
--- A placement is on a spot of its rack, stays in its rack, stays the same bottle, and stays its owner's.
--- The rack is read FOR SHARE, as private.check_bottle_location reads a place: a change of layout holds the row
--- lock, so this waits for it and checks against what was committed.
+-- A placement is on a spot of its rack, stays in its rack, stays the same bottle, and stays its owner's; and no
+-- placement is made in an ARCHIVED rack (owner decision 2026-12-06: an archived rack only lets bottles out, so a
+-- settled rack stays empty: section 8). The rack is read FOR SHARE, as private.check_bottle_location reads a place: a
+-- change of layout or archiving holds the row lock, so this waits for it and checks against what was committed.
 create function private.shared_rack_check_placement() returns trigger
   language plpgsql security definer set search_path = '' as $$
-declare r smallint; c smallint; k smallint;
+declare r smallint; c smallint; k smallint; a timestamptz;
 begin
   if tg_op = 'UPDATE' then
     if new.rack_id is distinct from old.rack_id or new.bottle_id is distinct from old.bottle_id then
@@ -284,54 +365,107 @@ begin
       return new;
     end if;
   end if;
-  select x.grid_rows, x.grid_cols, x.cell_capacity into r, c, k
+  select x.grid_rows, x.grid_cols, x.cell_capacity, x.archived_at into r, c, k, a
     from private.shared_racks x where x.id = new.rack_id for share;
   if not found or new.loc_row > r or new.loc_col > c or new.loc_index > k then
     raise exception 'slot_out_of_bounds' using errcode = '23514';
+  end if;
+  if tg_op = 'INSERT' and a is not null then
+    raise exception 'shared_rack_archived' using errcode = '23514';
   end if;
   return new;
 end $$;
 create trigger shared_rack_placements_check before insert or update on private.shared_rack_placements
   for each row execute function private.shared_rack_check_placement();
 
+-- Whether a line of a rack, written at `p_occurred`, may stop saying who someone was: their account no longer exists;
+-- or they are not an active member of that rack (they left or were removed); or an operator GRANTED their erasure or
+-- objection for that rack (or for all their racks) and the line is from before its cutoff (section 8). Read from the
+-- tables, never from anything a caller passes.
+create function private.shared_rack_may_forget(p_rack uuid, p_user uuid, p_occurred timestamptz) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select not exists (select 1 from auth.users u where u.id = p_user)
+      or not exists (select 1 from private.shared_rack_members m
+                      where m.rack_id = p_rack and m.user_id = p_user and m.status = 'active')
+      or exists (select 1 from private.shared_rack_privacy_requests q
+                  where q.user_id = p_user and q.status = 'granted' and q.kind in ('erasure', 'objection')
+                    and (q.rack_id is null or q.rack_id = p_rack) and p_occurred <= q.cutoff)
+$$;
+
+-- Whether a rack may go whole (section 8): archived, no bottle in it, and SETTLED (archived and empty) more than 24
+-- months ago. The clock starts when the last bottle left, not at archiving (owner decision 2026-12-06).
+create function private.shared_rack_purgeable(p_rack uuid) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.shared_racks r
+                  where r.id = p_rack and r.archived_at is not null
+                    and r.settled_at < now() - interval '24 months')
+     and not exists (select 1 from private.shared_rack_placements p where p.rack_id = p_rack)
+$$;
+
 -- APPEND-ONLY. Nobody holds a privilege on the history, and this refuses UPDATE, DELETE and TRUNCATE for every
--- role there is, the owner of the table included.
--- ONE exception, which proves itself: deleting an account. The foreign keys to auth.users clear actor_id / owner_id /
--- subject_id when an account is deleted (so history never blocks that), and the name snapshot next to each such
--- reference goes with it (owner decision 2026-12-06: the line stays, it no longer says who; ADR-010 §15). An update is
--- let through only when
---   * it clears at least one reference, each one only to NULL and only when the account it named no longer exists
---     (inside that account's deletion: once cleared, a reference is NULL for good, and a NULL is never set again);
---   * a name changes only together with its own reference, and only to NULL;
---   * nothing else in the row changes at all.
--- The names of the references it clears are set to NULL here, whatever the update asked: the foreign key's own
--- update asks for nothing but the reference. A living account's name and reference stay, and every other UPDATE,
--- every DELETE and TRUNCATE is refused, for every role.
+-- role there is, the owner of the table included. The exceptions (owner decisions 2026-12-06, ADR-010 §15) each PROVE
+-- THEMSELVES FROM THE DATA: no setting, no flag, no argument a caller could pass opens them.
+--   1. FORGETTING A PERSON. A reference to a person (actor_id / owner_id / subject_id) may be cleared when
+--        * the account no longer exists (its deletion: the foreign keys clear the references), or
+--        * the person is not an active member of the line's rack (they left or were removed: their departure clears
+--          them in the same transaction, section 3), or
+--        * an operator granted their erasure or objection for this rack (or all of theirs) and the line is from
+--          before that request's cutoff (private.shared_rack_may_forget, section 8), or
+--        * the line is older than 36 months (the retention, section 8).
+--      Only to NULL, never to someone else, and a NULL is never set again. The names of the references cleared are set
+--      to NULL here, whatever the update asked (the foreign key's own update asks for nothing but the reference).
+--   1b. RECTIFYING A NAME. A name next to a reference that STAYS may be replaced, and only by exactly what that person
+--      is called now (private.shared_rack_person_name, never NULL): a snapshot can be brought up to date, never made
+--      up (private.shared_rack_resync_names, section 8).
+--   2. AGEING. On a line older than 36 months, and only there: bottle_id may be cleared, occurred_at may become the
+--      start of its day (UTC: only ever EARLIER, so a line can leave a member's window, never enter it), and the
+--      free-text rack names of a rack_created / rack_renamed line ('name', 'from', 'to' in its detail) may be dropped.
+--   Nothing else in the row changes, and an update that changes nothing is no exception.
+--   3. PURGING A RACK. A line may be deleted only while its rack may go whole (private.shared_rack_purgeable,
+--      re-checked here for every line): the retention deletes such a rack with everything in it.
+-- Every other UPDATE and DELETE, and every TRUNCATE, is refused, for every role.
 create function private.shared_rack_events_append_only() returns trigger
   language plpgsql security definer set search_path = '' as $$
-declare actor_gone boolean; owner_gone boolean; subject_gone boolean;
+declare
+  aged boolean; actor_cut boolean; owner_cut boolean; subject_cut boolean;
+  free constant text[] := array['actor_id', 'actor_name', 'owner_id', 'owner_name', 'subject_id', 'subject_name',
+                                'bottle_id', 'occurred_at', 'detail'];
 begin
   if tg_op = 'UPDATE' then
-    actor_gone := old.actor_id is not null and new.actor_id is null
-                  and not exists (select 1 from auth.users u where u.id = old.actor_id);
-    owner_gone := old.owner_id is not null and new.owner_id is null
-                  and not exists (select 1 from auth.users u where u.id = old.owner_id);
-    subject_gone := old.subject_id is not null and new.subject_id is null
-                    and not exists (select 1 from auth.users u where u.id = old.subject_id);
-    if (actor_gone or owner_gone or subject_gone)
-       and (to_jsonb(new) - array['actor_id', 'actor_name', 'owner_id', 'owner_name', 'subject_id', 'subject_name'])
-           = (to_jsonb(old) - array['actor_id', 'actor_name', 'owner_id', 'owner_name', 'subject_id', 'subject_name'])
-       and (actor_gone or new.actor_id is not distinct from old.actor_id)
-       and (owner_gone or new.owner_id is not distinct from old.owner_id)
-       and (subject_gone or new.subject_id is not distinct from old.subject_id)
-       and (new.actor_name is not distinct from old.actor_name or (actor_gone and new.actor_name is null))
-       and (new.owner_name is not distinct from old.owner_name or (owner_gone and new.owner_name is null))
-       and (new.subject_name is not distinct from old.subject_name or (subject_gone and new.subject_name is null)) then
-      if actor_gone then new.actor_name := null; end if;
-      if owner_gone then new.owner_name := null; end if;
-      if subject_gone then new.subject_name := null; end if;
+    aged := old.occurred_at < now() - interval '36 months';
+    actor_cut := old.actor_id is not null and new.actor_id is null
+                 and (aged or private.shared_rack_may_forget(old.rack_id, old.actor_id, old.occurred_at));
+    owner_cut := old.owner_id is not null and new.owner_id is null
+                 and (aged or private.shared_rack_may_forget(old.rack_id, old.owner_id, old.occurred_at));
+    subject_cut := old.subject_id is not null and new.subject_id is null
+                   and (aged or private.shared_rack_may_forget(old.rack_id, old.subject_id, old.occurred_at));
+    if to_jsonb(new) <> to_jsonb(old)
+       and (to_jsonb(new) - free) = (to_jsonb(old) - free)
+       and (actor_cut or new.actor_id is not distinct from old.actor_id)
+       and (owner_cut or new.owner_id is not distinct from old.owner_id)
+       and (subject_cut or new.subject_id is not distinct from old.subject_id)
+       and (new.actor_name is not distinct from old.actor_name or (actor_cut and new.actor_name is null)
+            or (old.actor_id is not null and new.actor_id is not distinct from old.actor_id
+                and new.actor_name = private.shared_rack_person_name(old.actor_id)))
+       and (new.owner_name is not distinct from old.owner_name or (owner_cut and new.owner_name is null)
+            or (old.owner_id is not null and new.owner_id is not distinct from old.owner_id
+                and new.owner_name = private.shared_rack_person_name(old.owner_id)))
+       and (new.subject_name is not distinct from old.subject_name or (subject_cut and new.subject_name is null)
+            or (old.subject_id is not null and new.subject_id is not distinct from old.subject_id
+                and new.subject_name = private.shared_rack_person_name(old.subject_id)))
+       and (new.bottle_id is not distinct from old.bottle_id or (aged and new.bottle_id is null))
+       and (new.occurred_at = old.occurred_at
+            or (aged and new.occurred_at = date_trunc('day', old.occurred_at, 'UTC')))
+       and (new.detail is not distinct from old.detail
+            or (aged and old.event_type in ('rack_created', 'rack_renamed')
+                and new.detail is not distinct from nullif(old.detail - array['name', 'from', 'to'], '{}'::jsonb))) then
+      if actor_cut then new.actor_name := null; end if;
+      if owner_cut then new.owner_name := null; end if;
+      if subject_cut then new.subject_name := null; end if;
       return new;
     end if;
+  elsif tg_op = 'DELETE' then
+    if private.shared_rack_purgeable(old.rack_id) then return old; end if;
   end if;
   raise exception 'shared_rack_events_append_only' using errcode = 'P0001';
 end $$;
@@ -361,11 +495,45 @@ create function private.shared_rack_wine(p_bottle uuid) returns jsonb
    where b.id = p_bottle
 $$;
 
+-- Whom a line of a rack may name: a person whose account exists AND who is an active member of that rack now
+-- (owner decisions 2026-12-06, ADR-010 §15) AND whose objection to this history is not upheld (a GRANTED objection for
+-- this rack or all of theirs, section 8). NULL for anyone else: a former member's bottle that is moved or taken out
+-- later is "a former member's" in the history, never them by name.
+-- Their member row is read FOR SHARE: a departure of that person that is committing at this moment either committed
+-- first (and this sees them gone) or waits until this line is written (and then clears it with all the others). The
+-- objection is read AFTER that lock (a new statement, so a new view): an objection being granted holds their member
+-- rows (section 8), so it is either seen here or clears this line itself.
+create function private.shared_rack_named(p_rack uuid, p_user uuid) returns uuid
+  language plpgsql volatile security definer set search_path = '' as $$
+declare v uuid;
+begin
+  if p_user is null or not exists (select 1 from auth.users u where u.id = p_user) then return null; end if;
+  select m.user_id into v from private.shared_rack_members m
+   where m.rack_id = p_rack and m.user_id = p_user and m.status = 'active'
+     for share;
+  if v is not null and exists (select 1 from private.shared_rack_privacy_requests q
+                                where q.user_id = p_user and q.status = 'granted' and q.kind = 'objection'
+                                  and (q.rack_id is null or q.rack_id = p_rack)) then
+    return null;
+  end if;
+  return v;
+end $$;
+
+-- Whether the other members are not told who someone was in a rack: a GRANTED restriction of theirs for that rack (or
+-- all of theirs), section 8. Never towards that person themselves.
+create function private.shared_rack_masked(p_rack uuid, p_user uuid) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select p_user is not null and p_user is distinct from auth.uid() and exists (
+    select 1 from private.shared_rack_privacy_requests q
+     where q.user_id = p_user and q.status = 'granted' and q.kind = 'restriction'
+       and (q.rack_id is null or q.rack_id = p_rack))
+$$;
+
 -- The one line of history every change writes. Each name is read NOW; the name handed in is used only when the
--- account exists but its name cannot be read (no profile row). A reference, and the name next to it, is kept only for
--- an account that exists at this moment: while an account is being deleted its household's bottles go too, and the
--- line that says so must neither point at the account that is going (it would stop the deletion) nor name that
--- person (owner decision 2026-12-06: a deleted account is not named in the history; ADR-010 §15).
+-- person may be named but their name cannot be read (no profile row). A reference, and the name next to it, is kept
+-- only for someone the line may name (above): while an account is being deleted its household's bottles go too, and
+-- the line that says so must neither point at the account that is going (it would stop the deletion) nor name that
+-- person; and someone who has left the rack is not named in it again.
 create function private.shared_rack_log(
   p_rack uuid, p_type text, p_actor uuid,
   p_owner uuid default null, p_owner_name text default null,
@@ -374,19 +542,22 @@ create function private.shared_rack_log(
   p_from_row smallint default null, p_from_col smallint default null, p_from_index smallint default null,
   p_to_row smallint default null, p_to_col smallint default null, p_to_index smallint default null,
   p_detail jsonb default null, p_actor_name text default null
-) returns void language sql volatile security definer set search_path = '' as $$
+) returns void language plpgsql volatile security definer set search_path = '' as $$
+declare a uuid; o uuid; s uuid;
+begin
+  a := private.shared_rack_named(p_rack, p_actor);
+  o := private.shared_rack_named(p_rack, p_owner);
+  s := private.shared_rack_named(p_rack, p_subject);
   insert into private.shared_rack_events
     (rack_id, event_type, actor_id, actor_name, owner_id, owner_name, subject_id, subject_name,
      placement_id, bottle_id, wine, from_row, from_col, from_index, to_row, to_col, to_index, detail)
-  select p_rack, p_type,
-         a.id, case when a.id is not null then coalesce(private.shared_rack_person_name(a.id), p_actor_name) end,
-         o.id, case when o.id is not null then coalesce(private.shared_rack_person_name(o.id), p_owner_name) end,
-         s.id, case when s.id is not null then coalesce(private.shared_rack_person_name(s.id), p_subject_name) end,
-         p_placement, p_bottle, p_wine, p_from_row, p_from_col, p_from_index, p_to_row, p_to_col, p_to_index, p_detail
-    from (select (select u.id from auth.users u where u.id = p_actor) as id) a,
-         (select (select u.id from auth.users u where u.id = p_owner) as id) o,
-         (select (select u.id from auth.users u where u.id = p_subject) as id) s
-$$;
+  values (p_rack, p_type,
+          a, case when a is not null then coalesce(private.shared_rack_person_name(a), p_actor_name) end,
+          o, case when o is not null then coalesce(private.shared_rack_person_name(o), p_owner_name) end,
+          s, case when s is not null then coalesce(private.shared_rack_person_name(s), p_subject_name) end,
+          p_placement, p_bottle, p_wine, p_from_row, p_from_col, p_from_index, p_to_row, p_to_col, p_to_index,
+          p_detail);
+end $$;
 
 -- THE CHECK EVERY WRITE STARTS WITH. Returns the caller's role in this rack ('owner' | 'member'), or NULL when
 -- the caller is not an active member of it (or there is no such rack: the two are never told apart).
@@ -436,19 +607,43 @@ create function private.shared_rack_cancel_invitations_by(p_rack uuid, p_user uu
    where rack_id = p_rack and invited_by = p_user and status = 'pending'
 $$;
 
--- Someone leaves or is removed: the membership ends at this moment (clock time, like joining and the history), and
--- what identifies them and is not the rack's history goes: the open invitations they sent for this rack, any open
--- one for them, and who invited them (ADR-010 §15). The row itself stays (status), so that they can be asked again.
+-- Someone leaves or is removed (owner decisions 2026-12-06, ADR-010 §15). In the caller's transaction, behind the
+-- rack's lock:
+--   * the membership ends at this moment (clock time, like joining and the history). The row stays (status), so that
+--     they can be asked again, until the retention deletes it 12 months later;
+--   * THE RACK FORGETS WHO THEY WERE: every line of its history that names them as actor, owner or subject (the line
+--     that says they left or were removed included) keeps what happened, to which bottle, when, and no longer says
+--     who. Coming back later restores none of it. Their own export no longer has these lines (the notice says to
+--     export before leaving);
+--   * who put a bottle there, who removed someone, who invited someone: cleared where it is them;
+--   * the open invitations they sent for this rack and any open one for them are cancelled, and who sent the ones no
+--     longer open is cleared; a decline keeps its inviter for its week of quiet (it is what protects the person who
+--     said no from being asked again by them, for any rack), and goes itself 30 days later (section 8).
+-- The ONE thing that still names them: a bottle of theirs that stands in the rack keeps its owner, as the members
+-- must know whose it is to hand it back. It goes when the bottle comes out.
+-- (The placements first, then the member row: a bottle of theirs that is opened at home at this very moment holds its
+-- placement and then asks for their member row (shared_rack_named); in this order neither waits for the other.)
 create function private.shared_rack_end_membership(p_rack uuid, p_user uuid, p_status text, p_by uuid) returns void
   language sql volatile security definer set search_path = '' as $$
+  update private.shared_rack_placements set placed_by = null where rack_id = p_rack and placed_by = p_user;
   update private.shared_rack_members
      set status = p_status, ended_at = clock_timestamp(), ended_by = p_by, invited_by = null
    where rack_id = p_rack and user_id = p_user and status = 'active';
+  update private.shared_rack_events e
+     set actor_id = case when e.actor_id = p_user then null else e.actor_id end,
+         actor_name = case when e.actor_id = p_user then null else e.actor_name end,
+         owner_id = case when e.owner_id = p_user then null else e.owner_id end,
+         owner_name = case when e.owner_id = p_user then null else e.owner_name end,
+         subject_id = case when e.subject_id = p_user then null else e.subject_id end,
+         subject_name = case when e.subject_id = p_user then null else e.subject_name end
+   where e.rack_id = p_rack and p_user in (e.actor_id, e.owner_id, e.subject_id);
+  update private.shared_rack_members
+     set ended_by = case when ended_by = p_user then null else ended_by end,
+         invited_by = case when invited_by = p_user then null else invited_by end
+   where rack_id = p_rack and user_id <> p_user and p_user in (ended_by, invited_by);
   update private.shared_rack_invitations
      set status = 'cancelled', responded_at = now()
    where rack_id = p_rack and status = 'pending' and (invited_by = p_user or invited_user_id = p_user);
-  -- who sent the invitations that are no longer open goes too; a decline keeps its inviter for its week of quiet
-  -- (it is what protects the person who said no from being asked again by them, for any rack)
   update private.shared_rack_invitations
      set invited_by = null
    where rack_id = p_rack and invited_by = p_user and status in ('cancelled', 'accepted');
@@ -459,11 +654,13 @@ $$;
 -- rack (an invitation from someone who is gone is no invitation), and, when the account was the last owner, ARCHIVES
 -- the rack: members who remain keep reading it and can take their bottles out, and nobody is made owner behind their
 -- back; a rack nobody is left in is not left looking as if it were in use.
--- Leaving and being removed never delete a row (they change its status), so this runs for a deleted account only.
+-- Leaving and being removed never delete a row (they change its status). The other deletions of a row are the
+-- retention's (an ended membership after 12 months, a rack that goes whole: section 8), of an account that still
+-- exists: those write nothing. So this acts for a deleted account only, and says so by checking that it is gone.
 create function private.shared_rack_member_gone() returns trigger
   language plpgsql security definer set search_path = '' as $$
 begin
-  if old.status <> 'active' then return old; end if;
+  if old.status <> 'active' or exists (select 1 from auth.users u where u.id = old.user_id) then return old; end if;
   perform private.shared_rack_log(old.rack_id, 'member_removed', null,
     p_detail => jsonb_build_object('reason', 'account_deleted'));
   -- (the foreign key may already have cleared invited_by: a pending invitation without an inviter is one of theirs;
@@ -475,7 +672,11 @@ begin
      and not exists (select 1 from private.shared_rack_members m
                       where m.rack_id = old.rack_id and m.user_id <> old.user_id
                         and m.status = 'active' and m.role = 'owner') then
-    update private.shared_racks set archived_at = now() where id = old.rack_id and archived_at is null;
+    update private.shared_racks
+       set archived_at = now(),
+           settled_at = case when not exists (select 1 from private.shared_rack_placements p
+                                               where p.rack_id = old.rack_id) then clock_timestamp() end
+     where id = old.rack_id and archived_at is null;
     if found then
       perform private.shared_rack_log(old.rack_id, 'rack_archived', null,
         p_detail => jsonb_build_object('reason', 'owner_account_deleted'));
@@ -488,6 +689,8 @@ create trigger shared_rack_members_gone before delete on private.shared_rack_mem
 
 revoke all on function private.shared_rack_touch(), private.shared_rack_check_layout(),
   private.shared_rack_check_placement(), private.shared_rack_events_append_only(),
+  private.shared_rack_may_forget(uuid, uuid, timestamptz), private.shared_rack_purgeable(uuid),
+  private.shared_rack_named(uuid, uuid), private.shared_rack_masked(uuid, uuid),
   private.shared_rack_person_name(uuid), private.shared_rack_wine(uuid),
   private.shared_rack_log(uuid, text, uuid, uuid, text, uuid, text, uuid, uuid, jsonb, smallint, smallint, smallint, smallint, smallint, smallint, jsonb, text),
   private.shared_rack_lock(uuid), private.shared_rack_is_member(uuid, uuid), private.shared_rack_spend(uuid),
@@ -616,6 +819,7 @@ $$;
 -- WHO PUT IT THERE AND WHEN, AND WHEN IT WAS LAST MOVED, are history: given only when that happened at or after the
 -- caller's own (latest) joining (owner decision 2026-12-06, ADR-010 §6). A bottle that was there before simply stands
 -- there: where, whose (the owner is the present state) and its label, nothing about how it came to be there.
+-- Who put it there is also not said while that person's RESTRICTION is granted (section 8); whose it is still is.
 create function public.shared_rack_bottles(p_rack uuid, p_owner uuid default null)
   returns table (placement_id uuid, bottle_id uuid, loc_row smallint, loc_col smallint, loc_index smallint,
                  owner_user_id uuid, owner_name text, owner_is_member boolean, is_mine boolean,
@@ -631,7 +835,9 @@ create function public.shared_rack_bottles(p_rack uuid, p_owner uuid default nul
          exists (select 1 from private.shared_rack_members m
                   where m.rack_id = p.rack_id and m.user_id = p.owner_user_id and m.status = 'active'),
          p.owner_user_id is not distinct from auth.uid(),
-         case when p.placed_at >= me.joined_at then private.shared_rack_person_name(p.placed_by) end,
+         case when p.placed_at >= me.joined_at
+                   and not private.shared_rack_masked(p.rack_id, p.placed_by)
+              then private.shared_rack_person_name(p.placed_by) end,
          case when p.placed_at >= me.joined_at then p.placed_at end,
          case when p.moved_at >= me.joined_at then p.moved_at end,
          prod.name, w.name, v.year, w.wine_type::text, w.region, w.country_code, b.format_ml
@@ -655,6 +861,9 @@ $$;
 -- no filter, page or count says anything about what happened before.
 -- `p_placement` follows one bottle through the rack, also across being taken out and put back.
 -- bottle_id is given only on the caller's own bottles.
+-- RESTRICTION (art. 18 GDPR, section 8): while someone's restriction is granted for this rack (or all of theirs),
+-- the other members are not told who they were in any line (id and name read as NULL, and the person filters find
+-- nothing of theirs); they themselves still are. The lines themselves are not changed: closing the request undoes it.
 create function public.shared_rack_events(
   p_rack uuid, p_before uuid default null, p_limit int default 50,
   p_owner uuid default null, p_actor uuid default null, p_placement uuid default null, p_bottle uuid default null
@@ -664,8 +873,18 @@ create function public.shared_rack_events(
                  from_row smallint, from_col smallint, from_index smallint,
                  to_row smallint, to_col smallint, to_index smallint, detail jsonb)
   language sql stable security definer set search_path = '' as $$
-  select e.id, e.event_type, e.occurred_at, e.actor_id, e.actor_name, e.owner_id, e.owner_name,
-         e.subject_id, e.subject_name, e.placement_id,
+  with masked as (
+    select q.user_id from private.shared_rack_privacy_requests q
+     where q.status = 'granted' and q.kind = 'restriction' and (q.rack_id is null or q.rack_id = p_rack)
+       and q.user_id is distinct from auth.uid())
+  select e.id, e.event_type, e.occurred_at,
+         case when e.actor_id in (select user_id from masked) then null else e.actor_id end,
+         case when e.actor_id in (select user_id from masked) then null else e.actor_name end,
+         case when e.owner_id in (select user_id from masked) then null else e.owner_id end,
+         case when e.owner_id in (select user_id from masked) then null else e.owner_name end,
+         case when e.subject_id in (select user_id from masked) then null else e.subject_id end,
+         case when e.subject_id in (select user_id from masked) then null else e.subject_name end,
+         e.placement_id,
          case when e.owner_id = auth.uid() then e.bottle_id end,
          e.wine, e.from_row, e.from_col, e.from_index, e.to_row, e.to_col, e.to_index, e.detail
     from private.shared_rack_members me
@@ -674,8 +893,8 @@ create function public.shared_rack_events(
      and (p_before is null
           or e.seq < (select x.seq from private.shared_rack_events x
                        where x.id = p_before and x.rack_id = p_rack and x.occurred_at >= me.joined_at))
-     and (p_owner is null or e.owner_id = p_owner)
-     and (p_actor is null or e.actor_id = p_actor)
+     and (p_owner is null or (e.owner_id = p_owner and p_owner not in (select user_id from masked)))
+     and (p_actor is null or (e.actor_id = p_actor and p_actor not in (select user_id from masked)))
      -- by bottle id only for a bottle of the caller's own (anyone else's bottle is followed by a placement id):
      -- otherwise the count of rows would answer "was this bottle of someone else ever in this rack"
      and (p_bottle is null
@@ -684,10 +903,11 @@ create function public.shared_rack_events(
                    or exists (select 1 from public.bottles b
                                where b.id = p_bottle and b.household_id = any (private.my_household_ids())))))
      -- a placement is looked up only among the lines the caller may see: one from before their joining finds nothing
+     -- (and only among lines that still say which bottle: a line past 36 months no longer does, section 8)
      and (p_placement is null
           or e.bottle_id = (select x.bottle_id from private.shared_rack_events x
                              where x.rack_id = p_rack and x.placement_id = p_placement
-                               and x.occurred_at >= me.joined_at
+                               and x.occurred_at >= me.joined_at and x.bottle_id is not null
                              limit 1))
    order by e.seq desc
    limit least(greatest(coalesce(p_limit, 50), 1), 100)
@@ -728,52 +948,75 @@ create function public.my_shared_rack_invitations()
    order by i.created_at desc, i.id
 $$;
 
--- Which bottles of MY households stand in a shared rack. For my own cellar: a bottle without a place there may be
--- standing in a rack. The rack and the spot are named only while I am a member of it; after I left, `has_access` is
--- false and all I can do is withdraw the bottle (or use it in my own cellar). When it was put there is said only when
--- that was at or after my own joining (someone of my household may have put it there before I joined: that is the
--- rack's history, ADR-010 §6); without access it is my household's own record and is said.
-create function public.my_shared_rack_bottles()
+-- Which bottles of a person's households stand in a shared rack. For their own cellar: a bottle without a place there
+-- may be standing in a rack. The rack and the spot are named only while the person is a member of it; after they
+-- left, `has_access` is false and all they can do is withdraw the bottle (or use it in their own cellar). When it was
+-- put there is said only when that was at or after their own joining (someone of their household may have put it there
+-- before they joined: that is the rack's history, ADR-010 §6); without access it is their household's own record and
+-- is said. Private: public.my_shared_rack_bottles() is this for the caller, and the export (below) for an operator.
+-- THE REMINDER (owner decision 2026-12-06): `archived_long` says the rack has been archived for 12 months or more
+-- while this bottle still stands in it, to the bottle's household WITH OR WITHOUT access (it is about where their own
+-- bottle is, and it asks them to take it home); when it was archived, only with access. Computed, never stored, never
+-- pushed: the app shows it in their own cellar and in the rack (ADR-010 §15).
+create function private.shared_rack_bottles_of(p_user uuid)
   returns table (bottle_id uuid, placement_id uuid, has_access boolean, rack_id uuid, rack_name text,
-                 loc_row smallint, loc_col smallint, loc_index smallint, placed_at timestamptz)
+                 loc_row smallint, loc_col smallint, loc_index smallint, placed_at timestamptz,
+                 rack_archived_at timestamptz, archived_long boolean)
   language sql stable security definer set search_path = '' as $$
   select b.id, p.id, a.yes,
          case when a.yes then r.id end, case when a.yes then r.name end,
          case when a.yes then p.loc_row end, case when a.yes then p.loc_col end,
          case when a.yes then p.loc_index end,
-         case when not a.yes or p.placed_at >= a.joined then p.placed_at end
+         case when not a.yes or p.placed_at >= a.joined then p.placed_at end,
+         case when a.yes then r.archived_at end,
+         coalesce(r.archived_at <= now() - interval '12 months', false)
     from public.bottles b
     join private.shared_rack_placements p on p.bottle_id = b.id
     join private.shared_racks r on r.id = p.rack_id
     cross join lateral (
       select me.joined_at is not null as yes, me.joined_at as joined
         from (select max(x.joined_at) as joined_at from private.shared_rack_members x
-               where x.rack_id = r.id and x.user_id = auth.uid() and x.status = 'active') me) a
-   where auth.uid() is not null
-     and b.household_id = any (private.my_household_ids())
+               where x.rack_id = r.id and x.user_id = p_user and x.status = 'active') me) a
+   where p_user is not null
+     and b.household_id in (select hm.household_id from public.household_members hm where hm.user_id = p_user)
    -- (in an order that says nothing about when: rack, spot, bottle)
    order by a.yes desc, case when a.yes then r.name end, case when a.yes then p.loc_row end,
             case when a.yes then p.loc_col end, case when a.yes then p.loc_index end, b.id
 $$;
 
--- MY DATA IN SHARED RACKS, for my own export (right of access and portability, ADR-010 §15). Only what is about me:
---   memberships  every rack I am or was in: role, status, when (this membership) began and ended, and the rack's name
---                as it read when I left (a rack renamed after I left is not followed);
---   bottles      my own households' bottles that stand in a shared rack (as my_shared_rack_bottles shows them);
---   history      EVERY line in which I am the actor, the owner or the subject, whenever it was written (also from an
---                earlier stay, and about my bottle after I left): what happened, when, in which rack, to which wine,
---                from and to which spot, and which of the three I was. Never another person's id or name.
---                The newest `p_history_limit` lines (1..5000, default 5000) with `history_truncated` when there are
---                more: one export is one document, read at once.
-create function public.my_shared_rack_export(p_history_limit int default 5000) returns jsonb
+-- Which bottles of MY households stand in a shared rack (above, for the caller).
+create function public.my_shared_rack_bottles()
+  returns table (bottle_id uuid, placement_id uuid, has_access boolean, rack_id uuid, rack_name text,
+                 loc_row smallint, loc_col smallint, loc_index smallint, placed_at timestamptz,
+                 rack_archived_at timestamptz, archived_long boolean)
   language sql stable security definer set search_path = '' as $$
-  with lim as (select least(greatest(coalesce(p_history_limit, 5000), 1), 5000) as n),
-  mine as (
+  select * from private.shared_rack_bottles_of(auth.uid())
+$$;
+
+-- A PERSON'S DATA IN SHARED RACKS (right of access and portability, ADR-010 §15). Only what is about them:
+--   memberships  every rack they are or were in (an ended one for 12 months, section 8): role, status, when (this
+--                membership) began and ended, and the rack's name as it read when they left (a rack renamed after they
+--                left is not followed; a name older than 36 months is no longer kept);
+--   bottles      their own households' bottles that stand in a shared rack (as my_shared_rack_bottles shows them);
+--   history      EVERY line that still names them as the actor, the owner or the subject: what happened, when, in
+--                which rack, to which wine, from and to which spot, and which of the three they were. Never another
+--                person's id or name. A rack they LEFT no longer names them in any line (section 3), so those lines
+--                are not theirs any more and are not here: the notice says to export before leaving.
+--                The newest `p_history_limit` lines (NULL: all of them) with `history_truncated` when there are more.
+--   requests     their own privacy requests about shared racks (section 8): which right, which rack, where it stands
+--                and when.
+-- Private: the operator's export for an access request (no limit), e.g.
+--   select private.shared_rack_export('<user id>');
+-- and, through public.my_shared_rack_export below, the person's own.
+create function private.shared_rack_export(p_user uuid, p_history_limit int default null) returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  with lim as (select case when p_history_limit is null then null else greatest(p_history_limit, 1) end as n),
+  theirs as (
     select e.* from private.shared_rack_events e
-     where auth.uid() in (e.actor_id, e.owner_id, e.subject_id)
+     where p_user in (e.actor_id, e.owner_id, e.subject_id)
      order by e.seq desc
      limit (select n + 1 from lim))
-  select case when auth.uid() is null then null else jsonb_build_object(
+  select case when p_user is null then null else jsonb_build_object(
     'memberships', coalesce((
       select jsonb_agg(jsonb_build_object(
                'rack_id', m.rack_id,
@@ -787,27 +1030,41 @@ create function public.my_shared_rack_export(p_history_limit int default 5000) r
              order by m.joined_at, m.rack_id)
         from private.shared_rack_members m
         join private.shared_racks r on r.id = m.rack_id
-       where m.user_id = auth.uid()), '[]'::jsonb),
+       where m.user_id = p_user), '[]'::jsonb),
     'bottles', coalesce((
       select jsonb_agg(jsonb_build_object(
                'bottle_id', x.bottle_id, 'has_access', x.has_access, 'rack_id', x.rack_id, 'rack', x.rack_name,
                'shelf', x.loc_row, 'position', x.loc_col, 'index', x.loc_index, 'placed_at', x.placed_at,
-               'wine', private.shared_rack_wine(x.bottle_id)))
-        from public.my_shared_rack_bottles() x), '[]'::jsonb),
+               'archived_long', x.archived_long, 'wine', private.shared_rack_wine(x.bottle_id)))
+        from private.shared_rack_bottles_of(p_user) x), '[]'::jsonb),
+    'requests', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'kind', q.kind, 'rack_id', q.rack_id, 'status', q.status, 'received_at', q.received_at,
+               'due_at', q.due_at, 'decided_at', q.decided_at, 'closed_at', q.closed_at, 'cutoff', q.cutoff)
+             order by q.received_at, q.id)
+        from private.shared_rack_privacy_requests q where q.user_id = p_user), '[]'::jsonb),
     'history', coalesce((
       select jsonb_agg(jsonb_build_object(
                'rack_id', e.rack_id, 'type', e.event_type, 'occurred_at', e.occurred_at,
-               'as_actor', e.actor_id is not distinct from auth.uid(),
-               'as_owner', e.owner_id is not distinct from auth.uid(),
-               'as_subject', e.subject_id is not distinct from auth.uid(),
+               'as_actor', e.actor_id is not distinct from p_user,
+               'as_owner', e.owner_id is not distinct from p_user,
+               'as_subject', e.subject_id is not distinct from p_user,
                'wine', e.wine,
                'from', case when e.from_row is not null then jsonb_build_object(
                          'shelf', e.from_row, 'position', e.from_col, 'index', e.from_index) end,
                'to', case when e.to_row is not null then jsonb_build_object(
                        'shelf', e.to_row, 'position', e.to_col, 'index', e.to_index) end)
              order by e.seq)
-        from (select * from mine order by seq desc limit (select n from lim)) e), '[]'::jsonb),
-    'history_truncated', (select count(*) from mine) > (select n from lim)) end
+        from (select * from theirs order by seq desc limit (select n from lim)) e), '[]'::jsonb),
+    'history_truncated', coalesce((select count(*) from theirs) > (select n from lim), false)) end
+$$;
+
+-- MY DATA IN SHARED RACKS, for my own export (above, for the caller): the newest `p_history_limit` lines (1..5000,
+-- default 5000) with `history_truncated` when there are more: one export is one document, read at once. More than
+-- that is an access request (docs/sprints/smart-cellar-3d/SHARED-RACKS-PRIVACY-ASSESSMENT.md, the runbook).
+create function public.my_shared_rack_export(p_history_limit int default 5000) returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  select private.shared_rack_export(auth.uid(), least(greatest(coalesce(p_history_limit, 5000), 1), 5000))
 $$;
 
 -- ---- 6. Writing -----------------------------------------------------------------------------------------------------
@@ -835,8 +1092,8 @@ begin
   if p_cell_capacity > 1 and not private.depth_placement_enabled() then
     return jsonb_build_object('outcome', 'depth_not_enabled');
   end if;
-  insert into private.shared_racks (name, kind, template, slot_semantics, grid_rows, grid_cols, cell_capacity, appearance, created_by)
-  values (btrim(p_name), p_kind, p_template, p_slot_semantics, p_rows, p_cols, p_cell_capacity, p_appearance, uid)
+  insert into private.shared_racks (name, kind, template, slot_semantics, grid_rows, grid_cols, cell_capacity, appearance)
+  values (btrim(p_name), p_kind, p_template, p_slot_semantics, p_rows, p_cols, p_cell_capacity, p_appearance)
   returning id into v_rack;
   insert into private.shared_rack_members (rack_id, user_id, role)
   values (v_rack, uid, 'owner');
@@ -920,7 +1177,12 @@ begin
   if me <> 'owner' then return jsonb_build_object('outcome', 'forbidden'); end if;
   select * into r from private.shared_racks x where x.id = p_rack;
   if (r.archived_at is not null) = p_archived then return jsonb_build_object('outcome', 'unchanged'); end if;
-  update private.shared_racks set archived_at = case when p_archived then now() end where id = p_rack;
+  -- archiving an empty rack settles it at once (the 24 months of section 8 start); restoring unsettles it
+  update private.shared_racks
+     set archived_at = case when p_archived then now() end,
+         settled_at = case when p_archived and not exists (select 1 from private.shared_rack_placements p
+                                                            where p.rack_id = p_rack) then clock_timestamp() end
+   where id = p_rack;
   if p_archived then
     -- nobody can accept into an archived rack: the open invitations end here
     update private.shared_rack_invitations set status = 'cancelled', responded_at = now()
@@ -1138,14 +1400,16 @@ begin
                   where m.rack_id = p_rack and m.user_id = p_user and m.status = 'active') then
     return jsonb_build_object('outcome', 'no_such_member');
   end if;
-  -- the line first, so that it falls inside their time in the rack (their own export reads that time)
+  -- the line first, while they are still in it; ending the membership then clears them from it with every other
+  -- line of this rack (section 3): the members read "a former member was removed"
   perform private.shared_rack_log(p_rack, 'member_removed', uid, p_subject => p_user);
   perform private.shared_rack_end_membership(p_rack, p_user, 'removed', uid);
   return jsonb_build_object('outcome', 'removed');
 end $$;
 
 -- I leave. The last owner cannot: they hand the role over first, or archive the rack. Nothing is transferred by
--- leaving, and my bottles stay mine and stay where they stand.
+-- leaving, and my bottles stay mine and stay where they stand (under my name, until they come out). The rack's
+-- history forgets me, this line included (section 3).
 create function public.shared_rack_leave(p_rack uuid) returns jsonb
   language plpgsql volatile security definer set search_path = '' as $$
 declare uid uuid := auth.uid(); me text;
@@ -1212,7 +1476,8 @@ begin
   end if;
   v_wine := private.shared_rack_wine(b.id);
   insert into private.shared_rack_placements (rack_id, loc_row, loc_col, loc_index, bottle_id, owner_user_id, owner_name, wine, placed_by)
-  values (p_rack, p_row, p_col, p_index, b.id, uid, private.shared_rack_person_name(uid), v_wine, uid)
+  values (p_rack, p_row, p_col, p_index, b.id, uid, private.shared_rack_person_name(uid), v_wine,
+          private.shared_rack_named(p_rack, uid))
   returning id into v_id;
   perform private.shared_rack_log(p_rack, 'bottle_placed', uid, p_owner => uid,
     p_placement => v_id, p_bottle => b.id, p_wine => v_wine,
@@ -1282,7 +1547,7 @@ end $$;
 -- owner.
 -- IT IS NOT "CONSUMED": the bottle's own record (status, household, everything private) is not touched at all. It
 -- shows in its owner's cellar without a place, and what became of it is for the owner to say, in their own cellar.
--- Works in an archived rack too: bottles must always be able to come out.
+-- Works in an archived rack too: bottles must always be able to come out (and the last one out SETTLES it, section 8).
 create function public.shared_rack_take_out(
   p_rack uuid, p_placement uuid, p_from_row smallint, p_from_col smallint, p_from_index smallint
 ) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
@@ -1309,6 +1574,10 @@ begin
     return jsonb_build_object('outcome', 'stale', 'row', p.loc_row, 'col', p.loc_col, 'index', p.loc_index);
   end if;
   delete from private.shared_rack_placements where id = p.id;
+  -- the last bottle out of an archived rack settles it (behind the rack's lock: nothing goes in meanwhile)
+  update private.shared_racks set settled_at = clock_timestamp()
+   where id = p_rack and archived_at is not null and settled_at is null
+     and not exists (select 1 from private.shared_rack_placements x where x.rack_id = p_rack);
   perform private.shared_rack_log(p_rack, 'bottle_taken_out', uid,
     p_owner => p.owner_user_id, p_owner_name => p.owner_name,
     p_placement => p.id, p_bottle => p.bottle_id, p_wine => coalesce(private.shared_rack_wine(p.bottle_id), p.wine),
@@ -1373,3 +1642,401 @@ grant execute on function
   public.shared_rack_move(uuid, uuid, smallint, smallint, smallint, smallint, smallint, smallint),
   public.shared_rack_take_out(uuid, uuid, smallint, smallint, smallint), public.shared_rack_withdraw_bottle(uuid)
   to authenticated;
+
+-- ---- 8. Privacy: the requests register, an operator's removal, and the retention -----------------------------------------
+-- All private: no API role can call them. The request functions and the removal are for an operator in the SQL editor;
+-- the retention is run daily by pg_cron. The runbook: docs/sprints/smart-cellar-3d/SHARED-RACKS-PRIVACY-ASSESSMENT.md.
+--
+-- TWO KINDS OF DATA, two clocks (owner decisions 2026-12-06, ADR-010 §15):
+--   (i)  OPERATIONAL LOCATION DATA: a placement (whose bottle stands where, the owner's name while it stands). Kept
+--        exactly as long as the bottle stands there: it IS the present state of a physical rack. Never released by
+--        the retention; it goes when the bottle comes out (by its household, an owner of the rack, or at home).
+--   (ii) HISTORICAL PERSONAL DATA: the lines of history, ended memberships, invitations. Each has its clock below,
+--        and a person's departure, an account's deletion and a granted request clear it earlier.
+-- A person's own cellar (public.bottles, their notes, photos, purchases, their wine history) is never read for a
+-- change and never written by anything in this section.
+
+-- THE RIGHTS, EACH ON ITS OWN (none of them ends a membership; leaving is the person's own choice, and the app tells
+-- them before what leaving does):
+--   access, portability  the export (private.shared_rack_export, no limit), handed over by the operator;
+--   rectification        a person's name is their profile's; this brings every snapshot of it in their racks up to
+--                        date (private.shared_rack_resync_names: history and placements);
+--   erasure              the lines of the rack(s) up to the moment it is granted (the cutoff) stop saying who they
+--                        were, as if they had left; who put a bottle there is cleared too. They stay a member, and
+--                        what they do from then on is named again (it is the shared rack working);
+--   objection (upheld)   the same, AND while it stays granted no new line names them either (private.shared_rack_named):
+--                        the cost, said in the notice, is that their own export has no lines of that rack from then on
+--                        and the other members can no longer tell what they did there;
+--   restriction          while granted the other members are not told who they were in the history, nor who put a
+--                        bottle there (section 5); nothing stored changes, closing the request undoes it.
+-- What a GRANTED erasure or objection may clear is proved by the history's own trigger from this register
+-- (private.shared_rack_may_forget): the request, its scope and its cutoff. No setting, no flag.
+--
+-- STATES: open -> granted | refused (private.shared_rack_request_decide); granted -> closed
+-- (private.shared_rack_request_close). Each is idempotent: a second call answers 'already_<status>' and changes
+-- nothing. A request is answered within a month of receipt (due_at); the operator view (public.admin_shared_racks_privacy)
+-- counts the ones past due. Closed and refused requests are deleted 24 months later by the retention.
+--   select private.shared_rack_request_open('<user id>', 'erasure');                -- all their racks
+--   select private.shared_rack_request_open('<user id>', 'objection', '<rack id>'); -- one rack
+--   select private.shared_rack_request_decide('<request id>', true);                -- or false: refused
+--   select private.shared_rack_request_close('<request id>');
+
+create function private.shared_rack_request_open(
+  p_user uuid, p_kind text, p_rack uuid default null, p_received_at timestamptz default now()
+) returns uuid language plpgsql volatile security definer set search_path = '' as $$
+declare v uuid;
+begin
+  if p_user is null or p_kind is null or p_received_at is null or p_received_at > now() then
+    raise exception 'invalid_arguments' using errcode = '22023';
+  end if;
+  insert into private.shared_rack_privacy_requests (user_id, rack_id, kind, received_at, due_at)
+  values (p_user, p_rack, p_kind, p_received_at, p_received_at + interval '1 month')
+  returning id into v;
+  return v;
+end $$;
+
+-- RECTIFICATION: every name of this person that their racks keep (the history's snapshots next to a reference that
+-- still points at them, and the owner's name on their standing bottles) becomes what they are called now. Allowed by
+-- the history's trigger only to exactly that (section 2, 1b). Also usable on its own by an operator.
+create function private.shared_rack_resync_names(p_user uuid, p_rack uuid default null) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare v text := private.shared_rack_person_name(p_user); n_lines int := 0; n_pl int := 0;
+begin
+  if p_user is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
+  if v is not null then
+    -- the racks first, as every write (top of this file); then the lines, then the placements
+    perform 1 from private.shared_racks r
+     where (p_rack is null or r.id = p_rack)
+       and (exists (select 1 from private.shared_rack_members m
+                     where m.rack_id = r.id and m.user_id = p_user and m.status = 'active')
+            or exists (select 1 from private.shared_rack_placements x
+                        where x.rack_id = r.id and x.owner_user_id = p_user))
+     order by r.id
+       for no key update;
+    update private.shared_rack_events e
+       set actor_name = case when e.actor_id = p_user then v else e.actor_name end,
+           owner_name = case when e.owner_id = p_user then v else e.owner_name end,
+           subject_name = case when e.subject_id = p_user then v else e.subject_name end
+     where (p_rack is null or e.rack_id = p_rack)
+       and ((e.actor_id = p_user and e.actor_name is distinct from v)
+            or (e.owner_id = p_user and e.owner_name is distinct from v)
+            or (e.subject_id = p_user and e.subject_name is distinct from v));
+    get diagnostics n_lines = row_count;
+    update private.shared_rack_placements x set owner_name = v
+     where x.owner_user_id = p_user and (p_rack is null or x.rack_id = p_rack) and x.owner_name is distinct from v;
+    get diagnostics n_pl = row_count;
+  end if;
+  return jsonb_build_object('history_lines', n_lines, 'placements', n_pl);
+end $$;
+
+-- ERASURE / UPHELD OBJECTION: their lines up to now stop saying who they were. In the order of every write (top of
+-- this file): the racks they are in (FOR NO KEY UPDATE: no rack call runs there meanwhile), then the placements (a
+-- bottle opened at home holds its placement and then asks for member rows), then their member rows FOR UPDATE (a line
+-- from the owner's side that names them holds that row FOR SHARE: it commits first and is cleared below, or it waits
+-- and then sees the granted request), then the cutoff from the clock, then the lines.
+create function private.shared_rack_forget_person(p_request uuid) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare q private.shared_rack_privacy_requests; v_cut timestamptz; n_lines int; n_pl int;
+begin
+  select * into q from private.shared_rack_privacy_requests where id = p_request;
+  perform 1 from private.shared_racks r
+   where r.id in (select m.rack_id from private.shared_rack_members m
+                   where m.user_id = q.user_id and m.status = 'active' and (q.rack_id is null or m.rack_id = q.rack_id))
+   order by r.id
+     for no key update;
+  update private.shared_rack_placements x set placed_by = null
+   where x.placed_by = q.user_id and (q.rack_id is null or x.rack_id = q.rack_id);
+  get diagnostics n_pl = row_count;
+  perform 1 from private.shared_rack_members m
+   where m.user_id = q.user_id and m.status = 'active' and (q.rack_id is null or m.rack_id = q.rack_id)
+   order by m.rack_id
+     for update;
+  v_cut := clock_timestamp();
+  update private.shared_rack_privacy_requests set cutoff = v_cut where id = q.id;
+  update private.shared_rack_events e
+     set actor_id = case when e.actor_id = q.user_id then null else e.actor_id end,
+         actor_name = case when e.actor_id = q.user_id then null else e.actor_name end,
+         owner_id = case when e.owner_id = q.user_id then null else e.owner_id end,
+         owner_name = case when e.owner_id = q.user_id then null else e.owner_name end,
+         subject_id = case when e.subject_id = q.user_id then null else e.subject_id end,
+         subject_name = case when e.subject_id = q.user_id then null else e.subject_name end
+   where q.user_id in (e.actor_id, e.owner_id, e.subject_id)
+     and (q.rack_id is null or e.rack_id = q.rack_id) and e.occurred_at <= v_cut;
+  get diagnostics n_lines = row_count;
+  -- who removed or invited someone else: cleared where it is them
+  update private.shared_rack_members m
+     set ended_by = case when m.ended_by = q.user_id then null else m.ended_by end,
+         invited_by = case when m.invited_by = q.user_id then null else m.invited_by end
+   where m.user_id <> q.user_id and q.user_id in (m.ended_by, m.invited_by)
+     and (q.rack_id is null or m.rack_id = q.rack_id);
+  return jsonb_build_object('history_lines', n_lines, 'placements', n_pl);
+end $$;
+
+create function private.shared_rack_request_decide(p_request uuid, p_grant boolean) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare q private.shared_rack_privacy_requests; v jsonb := '{}';
+begin
+  if p_request is null or p_grant is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
+  select * into q from private.shared_rack_privacy_requests where id = p_request for update;
+  if not found then return jsonb_build_object('outcome', 'not_found'); end if;
+  if q.status <> 'open' then return jsonb_build_object('outcome', 'already_' || q.status); end if;
+  if not p_grant then
+    update private.shared_rack_privacy_requests set status = 'refused', decided_at = now() where id = q.id;
+    return jsonb_build_object('outcome', 'refused');
+  end if;
+  update private.shared_rack_privacy_requests set status = 'granted', decided_at = now() where id = q.id;
+  if q.kind in ('access', 'portability') then
+    v := jsonb_build_object('export', private.shared_rack_export(q.user_id));
+  elsif q.kind = 'rectification' then
+    v := private.shared_rack_resync_names(q.user_id, q.rack_id);
+  elsif q.kind in ('erasure', 'objection') then
+    v := private.shared_rack_forget_person(q.id);
+  end if;                                        -- restriction: its effect is in the reading (section 5)
+  return jsonb_build_object('outcome', 'granted') || v;
+end $$;
+
+-- Closing a granted request: it is answered. A granted objection or restriction stops having its effect from here
+-- (an objection withdrawn, a restriction lifted); what an erasure or objection cleared stays cleared.
+create function private.shared_rack_request_close(p_request uuid) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare q private.shared_rack_privacy_requests;
+begin
+  if p_request is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
+  select * into q from private.shared_rack_privacy_requests where id = p_request for update;
+  if not found then return jsonb_build_object('outcome', 'not_found'); end if;
+  if q.status = 'open' then return jsonb_build_object('outcome', 'not_decided'); end if;
+  if q.status <> 'granted' then return jsonb_build_object('outcome', 'already_' || q.status); end if;
+  update private.shared_rack_privacy_requests set status = 'closed', closed_at = now() where id = q.id;
+  return jsonb_build_object('outcome', 'closed');
+end $$;
+
+-- AN OPERATOR'S REMOVAL. NOT the answer to an erasure or objection (those keep the membership, above). For when the
+-- person asks to be taken out of a rack and cannot do it themselves, or when it is necessary (e.g. abuse, decided
+-- by the operator on the facts):
+--   select private.shared_rack_remove_person('<user id>');               -- every rack they are in
+--   select private.shared_rack_remove_person('<user id>', '<rack id>');  -- one rack
+-- As a removal by an owner, with nobody named as who did it ("reason": "request"), behind the rack's lock: the
+-- membership ends and the rack forgets them (section 3). Their bottles are not touched and keep standing where they
+-- stand, under their name, until they withdraw them or an owner of the rack takes them out (the person is told so).
+-- When they were the last owner, the rack is archived, as when the last owner's account is deleted: nobody is made
+-- owner behind anyone's back. Full erasure of everything is the deletion of the account.
+create function private.shared_rack_remove_person(p_user uuid, p_rack uuid default null) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare v_rack uuid; v_role text; n int := 0; a int := 0;
+begin
+  if p_user is null then raise exception 'invalid_arguments' using errcode = '22023'; end if;
+  for v_rack in select m.rack_id from private.shared_rack_members m
+                 where m.user_id = p_user and m.status = 'active' and (p_rack is null or m.rack_id = p_rack)
+                 order by m.rack_id
+  loop
+    perform 1 from private.shared_racks x where x.id = v_rack for no key update;
+    select m.role into v_role from private.shared_rack_members m
+     where m.rack_id = v_rack and m.user_id = p_user and m.status = 'active' for update;
+    continue when not found;                       -- they left while this waited
+    perform private.shared_rack_log(v_rack, 'member_removed', null, p_subject => p_user,
+      p_detail => jsonb_build_object('reason', 'request'));
+    perform private.shared_rack_end_membership(v_rack, p_user, 'removed', null);
+    n := n + 1;
+    if v_role = 'owner'
+       and not exists (select 1 from private.shared_rack_members m
+                        where m.rack_id = v_rack and m.status = 'active' and m.role = 'owner') then
+      update private.shared_racks
+         set archived_at = now(),
+             settled_at = case when not exists (select 1 from private.shared_rack_placements p
+                                                 where p.rack_id = v_rack) then clock_timestamp() end
+       where id = v_rack and archived_at is null;
+      if found then
+        update private.shared_rack_invitations set status = 'cancelled', responded_at = now()
+         where rack_id = v_rack and status = 'pending';
+        perform private.shared_rack_log(v_rack, 'rack_archived', null,
+          p_detail => jsonb_build_object('reason', 'last_owner_removed'));
+        a := a + 1;
+      end if;
+    end if;
+  end loop;
+  return jsonb_build_object('racks_left', n, 'racks_archived', a);
+end $$;
+
+-- THE RETENTION (owner decisions 2026-12-06, ADR-010 §15; the periods are product proposals, to be confirmed). Every
+-- step is bounded (`p_batch` rows, 100 racks) and idempotent: a second run finds nothing more to do, and a run cut
+-- short is finished by the next. Returns the counts, and writes them (only them) to private.shared_rack_retention_runs.
+--   (a) an invitation that is no longer open goes 30 days after it was answered or cancelled, an expired one 30 days
+--       after its date (the week of quiet after a no needs 7);
+--   (b) a membership that ended goes 12 months after it ended;
+--   (c) a line of history older than 36 months, IN EVERY RACK, stops saying who (actor, owner, subject: ids and
+--       names), which bottle (bottle_id), and the minute (occurred_at becomes the start of its day, UTC, which only
+--       ever moves it earlier, so it can leave a member's window and never enter one), and a rack_created /
+--       rack_renamed line drops the rack names it carried. What stays: what happened, the day, the wine as its label
+--       read, the spots, the placement id (random, inside this rack: the history still replays into the occupancy);
+--   (d) SETTLING: an archived rack without a bottle that is not yet settled is settled now (its last bottle left from
+--       its household's side, which never takes the rack's lock: section 4). Never earlier than the moment it emptied;
+--   (e) a rack SETTLED more than 24 months ago (archived, empty) goes whole: its history, invitations, members and the
+--       rack itself. An archived rack with a bottle still in it is NEVER deleted, and its bottles are never released
+--       by this: that is for the bottle's household (withdraw) or an owner of the rack (take out);
+--   (f) a privacy request goes 24 months after it was closed or refused; a run's counts go after 90 days.
+-- public.bottles is never read for a change and never written.
+create function private.shared_rack_retention(p_batch int default 5000) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare v_batch int := least(greatest(coalesce(p_batch, 5000), 1), 50000);
+        n_inv int; n_mem int; n_lines int; n_settled int; n_racks int := 0; n_req int; v_rack uuid;
+begin
+  with gone as (
+    delete from private.shared_rack_invitations i
+     where i.id in (select x.id from private.shared_rack_invitations x
+                     where (x.status <> 'pending' and x.responded_at < now() - interval '30 days')
+                        or (x.status = 'pending' and x.expires_at < now() - interval '30 days')
+                     limit v_batch for update skip locked)
+    returning 1)
+  select count(*) into n_inv from gone;
+
+  with gone as (
+    delete from private.shared_rack_members m
+     where (m.rack_id, m.user_id) in (select x.rack_id, x.user_id from private.shared_rack_members x
+                                       where x.status <> 'active' and x.ended_at < now() - interval '12 months'
+                                       limit v_batch for update skip locked)
+    returning 1)
+  select count(*) into n_mem from gone;
+
+  with aged as (
+    select e.seq from private.shared_rack_events e
+     where e.occurred_at < now() - interval '36 months'
+       and (e.actor_id is not null or e.owner_id is not null or e.subject_id is not null or e.bottle_id is not null
+            or e.occurred_at <> date_trunc('day', e.occurred_at, 'UTC')
+            or (e.event_type in ('rack_created', 'rack_renamed') and e.detail ?| array['name', 'from', 'to']))
+     order by e.occurred_at
+     limit v_batch for update skip locked),
+  done as (
+    update private.shared_rack_events e
+       set actor_id = null, actor_name = null, owner_id = null, owner_name = null,
+           subject_id = null, subject_name = null, bottle_id = null,
+           occurred_at = date_trunc('day', e.occurred_at, 'UTC'),
+           detail = case when e.event_type in ('rack_created', 'rack_renamed')
+                         then nullif(e.detail - array['name', 'from', 'to'], '{}'::jsonb) else e.detail end
+      from aged where e.seq = aged.seq
+    returning 1)
+  select count(*) into n_lines from done;
+
+  -- (no bottle can go into an archived rack: the table refuses it, section 2; restoring waits for this row's lock and
+  -- then finds it settled, and clears that)
+  with settled as (
+    update private.shared_racks r set settled_at = now()
+     where r.id in (select x.id from private.shared_racks x
+                     where x.archived_at is not null and x.settled_at is null
+                       and not exists (select 1 from private.shared_rack_placements p where p.rack_id = x.id)
+                     limit 100 for update skip locked)
+       and r.archived_at is not null and r.settled_at is null
+    returning 1)
+  select count(*) into n_settled from settled;
+
+  for v_rack in select r.id from private.shared_racks r
+                 where r.archived_at is not null and r.settled_at < now() - interval '24 months'
+                   and not exists (select 1 from private.shared_rack_placements p where p.rack_id = r.id)
+                 order by r.settled_at
+                 limit 100
+                 for update skip locked
+  loop
+    -- again, behind the rack's own lock: nothing was put in or restored in between (both wait for this lock)
+    continue when not private.shared_rack_purgeable(v_rack);
+    delete from private.shared_rack_events where rack_id = v_rack;
+    delete from private.shared_rack_invitations where rack_id = v_rack;
+    delete from private.shared_rack_members where rack_id = v_rack;
+    delete from private.shared_racks where id = v_rack;
+    n_racks := n_racks + 1;
+  end loop;
+
+  with gone as (
+    delete from private.shared_rack_privacy_requests q
+     where q.id in (select x.id from private.shared_rack_privacy_requests x
+                     where (x.status = 'closed' and x.closed_at < now() - interval '24 months')
+                        or (x.status = 'refused' and x.decided_at < now() - interval '24 months')
+                     limit v_batch for update skip locked)
+    returning 1)
+  select count(*) into n_req from gone;
+
+  delete from private.shared_rack_retention_runs where ran_at < now() - interval '90 days';
+  insert into private.shared_rack_retention_runs
+    (invitations, memberships, history_lines, racks_settled, racks, requests)
+  values (n_inv, n_mem, n_lines, n_settled, n_racks, n_req);
+
+  return jsonb_build_object('invitations', n_inv, 'memberships', n_mem, 'history_lines', n_lines,
+                            'racks_settled', n_settled, 'racks', n_racks, 'requests', n_req);
+end $$;
+
+revoke all on function private.shared_rack_request_open(uuid, text, uuid, timestamptz),
+  private.shared_rack_resync_names(uuid, uuid), private.shared_rack_forget_person(uuid),
+  private.shared_rack_request_decide(uuid, boolean), private.shared_rack_request_close(uuid),
+  private.shared_rack_remove_person(uuid, uuid), private.shared_rack_retention(int),
+  private.shared_rack_bottles_of(uuid), private.shared_rack_export(uuid, int)
+  from public, anon, authenticated, service_role;
+
+-- THE OPERATOR'S VIEW (System › Health in the admin portal, through the service role only): COUNTS, never a name, an
+-- id, a rack's name or a date of anyone's own. Whether the retention runs and keeps up, and whether privacy requests
+-- are answered in time.
+--   lastRun   when the retention last ran and what it did (private.shared_rack_retention_runs), and how many runs the
+--             last 90 days hold;
+--   overdue   what the retention should have done more than two days ago and has not (each a count);
+--   archivedWithBottles  racks archived 12 months or more that still hold bottles, and how many bottles (the
+--             reminder's subject: nothing is released for them);
+--   requests  open, past due, the nearest due date, and granted objections and restrictions in effect.
+create function public.admin_shared_racks_privacy() returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'lastRun', (select jsonb_build_object(
+                  'ranAt', x.ran_at, 'invitations', x.invitations, 'memberships', x.memberships,
+                  'historyLines', x.history_lines, 'racksSettled', x.racks_settled, 'racks', x.racks,
+                  'requests', x.requests)
+                  from private.shared_rack_retention_runs x order by x.ran_at desc, x.id desc limit 1),
+    'runs90d', (select count(*) from private.shared_rack_retention_runs x where x.ran_at >= now() - interval '90 days'),
+    'overdue', jsonb_build_object(
+      'invitations', (select count(*) from private.shared_rack_invitations x
+                       where (x.status <> 'pending' and x.responded_at < now() - interval '32 days')
+                          or (x.status = 'pending' and x.expires_at < now() - interval '32 days')),
+      'memberships', (select count(*) from private.shared_rack_members x
+                       where x.status <> 'active' and x.ended_at < now() - interval '12 months 2 days'),
+      'historyLines', (select count(*) from private.shared_rack_events e
+                        where e.occurred_at < now() - interval '36 months 2 days'
+                          and (e.actor_id is not null or e.owner_id is not null or e.subject_id is not null
+                               or e.bottle_id is not null)),
+      'racksUnsettled', (select count(*) from private.shared_racks r
+                          where r.archived_at < now() - interval '2 days' and r.settled_at is null
+                            and not exists (select 1 from private.shared_rack_placements p where p.rack_id = r.id)),
+      'racks', (select count(*) from private.shared_racks r
+                 where r.archived_at is not null and r.settled_at < now() - interval '24 months 2 days'
+                   and not exists (select 1 from private.shared_rack_placements p where p.rack_id = r.id)),
+      'requests', (select count(*) from private.shared_rack_privacy_requests x
+                    where (x.status = 'closed' and x.closed_at < now() - interval '24 months 2 days')
+                       or (x.status = 'refused' and x.decided_at < now() - interval '24 months 2 days'))),
+    'archivedWithBottles', jsonb_build_object(
+      'racks', (select count(*) from private.shared_racks r
+                 where r.archived_at <= now() - interval '12 months'
+                   and exists (select 1 from private.shared_rack_placements p where p.rack_id = r.id)),
+      'bottles', (select count(*) from private.shared_rack_placements p
+                   join private.shared_racks r on r.id = p.rack_id
+                  where r.archived_at <= now() - interval '12 months')),
+    'requests', jsonb_build_object(
+      'open', (select count(*) from private.shared_rack_privacy_requests x where x.status = 'open'),
+      'pastDue', (select count(*) from private.shared_rack_privacy_requests x
+                   where x.status = 'open' and x.due_at < now()),
+      'nearestDue', (select min(x.due_at) from private.shared_rack_privacy_requests x where x.status = 'open'),
+      'objections', (select count(*) from private.shared_rack_privacy_requests x
+                      where x.status = 'granted' and x.kind = 'objection'),
+      'restrictions', (select count(*) from private.shared_rack_privacy_requests x
+                        where x.status = 'granted' and x.kind = 'restriction')))
+$$;
+revoke all on function public.admin_shared_racks_privacy() from public, anon, authenticated;
+grant execute on function public.admin_shared_racks_privacy() to service_role;
+
+-- Daily at 04:29 UTC. On Supabase pg_cron is available and this creates the job; elsewhere (plain Postgres in tests
+-- and CI) it is skipped with a warning. Nothing depends on the job for correctness: it only deletes and forgets.
+-- Verify after running: select jobname, schedule, active from cron.job where jobname = 'shared-racks-retention';
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('shared-racks-retention', '29 4 * * *', 'select private.shared_rack_retention()');
+  else
+    raise warning 'pg_cron is not available: the shared racks retention does not run. Schedule private.shared_rack_retention() daily (docs/sprints/smart-cellar-3d/ADR-010-shared-racks.md §15).';
+  end if;
+exception when others then
+  raise warning 'could not schedule the shared racks retention (%): schedule private.shared_rack_retention() daily by hand (docs/sprints/smart-cellar-3d/ADR-010-shared-racks.md §15).', sqlerrm;
+end $$;
