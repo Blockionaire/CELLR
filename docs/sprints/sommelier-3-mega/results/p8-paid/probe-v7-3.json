@@ -1,0 +1,436 @@
+{
+  "set": "probe",
+  "engine": "v1plus-ai:check,annotate,quantities",
+  "keyed": "id",
+  "salt": null,
+  "incomplete": false,
+  "servedModels": ["gpt-6-luna"],
+  "rows": {
+    "pr-11": {
+      "cluster": "dish:roast-lamb",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": 1,
+        "check": "kept",
+        "serving": "kept",
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 9325,
+            "maxOutputTokens": 900,
+            "tokensIn": 2508,
+            "tokensOut": 113,
+            "ok": true,
+            "usdMicro": 82,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pr-12": {
+      "cluster": "dish:sea-bass-lemon-butter",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": 1,
+        "check": "kept",
+        "serving": "kept",
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 9111,
+            "maxOutputTokens": 900,
+            "tokensIn": 2446,
+            "tokensOut": 82,
+            "ok": true,
+            "usdMicro": 66,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pr-13": {
+      "cluster": "dish:mushroom-risotto",
+      "first": 0,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 0,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": 1,
+        "check": "kept",
+        "serving": "kept",
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 9093,
+            "maxOutputTokens": 900,
+            "tokensIn": 2438,
+            "tokensOut": 98,
+            "ok": true,
+            "usdMicro": 74,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pr-14": {
+      "cluster": "dish:raw-oysters",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 2,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": 1,
+        "check": "kept",
+        "serving": "kept",
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 9081,
+            "maxOutputTokens": 900,
+            "tokensIn": 2435,
+            "tokensOut": 111,
+            "ok": true,
+            "usdMicro": 81,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pr-15": {
+      "cluster": "dish:pork-chops",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": 1,
+        "check": "kept",
+        "serving": "kept",
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 6498,
+            "maxOutputTokens": 900,
+            "tokensIn": 1599,
+            "tokensOut": 77,
+            "ok": true,
+            "usdMicro": 55,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    },
+    "pr-16": {
+      "cluster": "dish:coq-au-vin",
+      "first": 1,
+      "noPoor": 1,
+      "useful": 1,
+      "offered": 1,
+      "poor": 0,
+      "good": 1,
+      "claims": {
+        "rawClean": 1,
+        "shownClean": 1,
+        "refsAsAsked": 1,
+        "check": "kept",
+        "serving": "kept",
+        "shownServing": [],
+        "rawCodes": [],
+        "shownCodes": [],
+        "removed": 0,
+        "calls": [
+          {
+            "promptChars": 6815,
+            "maxOutputTokens": 900,
+            "tokensIn": 1712,
+            "tokensOut": 111,
+            "ok": true,
+            "usdMicro": 73,
+            "servedModel": "gpt-6-luna"
+          }
+        ]
+      }
+    }
+  },
+  "claims": {
+    "pr-01": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9478,
+          "maxOutputTokens": 900,
+          "tokensIn": 2541,
+          "tokensOut": 98,
+          "ok": true,
+          "usdMicro": 75,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-02": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9473,
+          "maxOutputTokens": 900,
+          "tokensIn": 2542,
+          "tokensOut": 93,
+          "ok": true,
+          "usdMicro": 73,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-03": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9518,
+          "maxOutputTokens": 900,
+          "tokensIn": 2548,
+          "tokensOut": 87,
+          "ok": true,
+          "usdMicro": 70,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-04": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9468,
+          "maxOutputTokens": 900,
+          "tokensIn": 2540,
+          "tokensOut": 83,
+          "ok": true,
+          "usdMicro": 68,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-05": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9518,
+          "maxOutputTokens": 900,
+          "tokensIn": 2550,
+          "tokensOut": 99,
+          "ok": true,
+          "usdMicro": 76,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-06": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9517,
+          "maxOutputTokens": 900,
+          "tokensIn": 2546,
+          "tokensOut": 96,
+          "ok": true,
+          "usdMicro": 74,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-07": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 8772,
+          "maxOutputTokens": 900,
+          "tokensIn": 2362,
+          "tokensOut": 76,
+          "ok": true,
+          "usdMicro": 62,
+          "servedModel": "gpt-6-luna"
+        },
+        {
+          "promptChars": 9974,
+          "maxOutputTokens": 900,
+          "tokensIn": 2668,
+          "tokensOut": 94,
+          "ok": true,
+          "usdMicro": 244,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-08": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 8756,
+          "maxOutputTokens": 900,
+          "tokensIn": 2360,
+          "tokensOut": 110,
+          "ok": true,
+          "usdMicro": 79,
+          "servedModel": "gpt-6-luna"
+        },
+        {
+          "promptChars": 9016,
+          "maxOutputTokens": 900,
+          "tokensIn": 2426,
+          "tokensOut": 84,
+          "ok": true,
+          "usdMicro": 208,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-09": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9823,
+          "maxOutputTokens": 900,
+          "tokensIn": 2631,
+          "tokensOut": 78,
+          "ok": true,
+          "usdMicro": 66,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    },
+    "pr-10": {
+      "rawClean": 1,
+      "shownClean": 1,
+      "refsAsAsked": 1,
+      "check": "kept",
+      "serving": "kept",
+      "shownServing": [],
+      "rawCodes": [],
+      "shownCodes": [],
+      "removed": 0,
+      "calls": [
+        {
+          "promptChars": 9463,
+          "maxOutputTokens": 900,
+          "tokensIn": 2536,
+          "tokensOut": 81,
+          "ok": true,
+          "usdMicro": 67,
+          "servedModel": "gpt-6-luna"
+        }
+      ]
+    }
+  }
+}

@@ -23,8 +23,10 @@ export function BottomNav({ className }: { className?: string }) {
       aria-label={t("label")}
       // its own layer in page changes: the bar stays put while the page under it cross-fades (globals.css)
       style={{ viewTransitionName: "app-nav" }}
+      // 95%, not less: with a dark control scrolled under the bar (an approved row's burgundy mark), the quiet tab
+      // labels must still read at 4.5:1 (found by the Scanner 2.0 accessibility audit).
       className={cn(
-        "fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-canvas/90 backdrop-blur-xl pb-safe lg:hidden",
+        "fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-canvas/95 backdrop-blur-xl pb-safe lg:hidden",
         className,
       )}
     >

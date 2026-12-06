@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CellarItem, DrinkSummary, WineType } from "../cellar";
 import { PROFILE_VERSION, type InsightOutput } from "../insights";
 import type { ChatMessage } from "../sommelier";
@@ -6,6 +6,29 @@ import { BottleAnnotationSchema, readAnnotations } from "../sommelier-annotate";
 import { WINE_KNOWLEDGE } from "../pairing-engine/knowledge";
 import { mentionedWines, readWine } from "../pairing-engine/wine";
 import { annotateBottles, servingFactsBlock } from "./annotate";
+
+/**
+ * Every reading of a wine with the knowledge (`readWine`, the costly step: about 30 µs a wine), counted. What a large
+ * cellar costs is shown by how many wines are read, not by a clock: the same on any machine, however busy
+ * (experiences/annotate.timing.ts has the wall-clock version, outside the pull-request job).
+ */
+const reads = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../pairing-engine/wine", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../pairing-engine/wine")>();
+  return {
+    ...real,
+    readWine: (...args: Parameters<typeof real.readWine>) => {
+      reads.count += 1;
+      return real.readWine(...args);
+    },
+  };
+});
+/** How many wines `f` reads with the knowledge. */
+const wineReads = (f: () => unknown) => {
+  reads.count = 0;
+  f();
+  return reads.count;
+};
 
 const NOW = new Date("2026-11-19T18:00:00Z");
 let n = 0;
@@ -614,55 +637,31 @@ describe("finding the wines asked about, fast, in a large cellar", () => {
   };
   const cellar = big(3000);
   cellar[1717] = { ...cellar[1717]!, producer: "Côte-Rôtie Jamet", wineName: "Côte Brune" };
-  const time = (f: () => unknown) => {
-    f();
-    const runs = 5;
-    const start = performance.now();
-    for (let i = 0; i < runs; i++) f();
-    return (performance.now() - start) / runs;
-  };
-  // What the old way cost: every wine read with the knowledge before knowing which ones are asked about (about
-  // 90 ms at 3,000 wines). Timed in the same test, so a busy machine slows both alike.
-  const readingAll = () =>
-    time(() =>
-      cellar.map((i) =>
-        readWine(
-          {
-            type: i.type,
-            name: i.wineName,
-            region: i.region,
-            appellation: i.appellation ?? null,
-            countryCode: i.countryCode,
-            profile: null,
-          },
-          WINE_KNOWLEDGE,
-        ),
-      ),
-    );
-  it("a question naming a producer reads only that wine: a small part of reading them all", () => {
+  // The old way read every wine with the knowledge before knowing which ones are asked about (3,000 readings, about
+  // 90 ms here). Now only the wines the text could name are read.
+  it("a question naming a producer reads only that wine: one reading, not one per wine", () => {
     const b = block(ask("How should I serve the Jamet?"), cellar)!;
     expect(b.vintageIds).toEqual([cellar[1717]!.vintageId]);
     // Accents in the label do not hide it: "cote" finds "Côte".
     expect(block(ask("Hoe koud moet de Cote Brune?"), cellar)!.vintageIds).toEqual([
       cellar[1717]!.vintageId,
     ]);
-    // Measured at about 1.5 ms against about 90 ms (3,000 wines, this machine): at least ten times less.
-    expect(time(() => block(ask("How should I serve the Jamet?"), cellar))).toBeLessThan(
-      readingAll() / 10,
-    );
+    // The wine it names, read once for its facts; none of the other 2,999.
+    expect(wineReads(() => block(ask("How should I serve the Jamet?"), cellar))).toBe(1);
+    expect(wineReads(() => block(ask("Hoe koud moet de Cote Brune?"), cellar))).toBe(1);
   });
   it("a question naming no wine of the cellar costs no reading of the cellar either", () => {
     expect(block(ask("At what temperature should I serve a Riesling?"), cellar)).toBeNull();
     expect(
-      time(() => block(ask("At what temperature should I serve a Riesling?"), cellar)),
-    ).toBeLessThan(readingAll() / 5);
+      wineReads(() => block(ask("At what temperature should I serve a Riesling?"), cellar)),
+    ).toBe(0);
   });
   it("a grape the labels do not carry reads only the wines that could be it", () => {
-    // 600 Barolos could be nebbiolo and are read; the Chablis, Pauillac, Rioja and Morgon are not (about 15 ms).
+    // 600 Barolos could be nebbiolo and are read; the Chablis, Pauillac, Rioja and Morgon are not.
     expect(block(ask("How should I serve my nebbiolo?"), cellar)).toBeNull();
-    expect(time(() => block(ask("How should I serve my nebbiolo?"), cellar))).toBeLessThan(
-      readingAll() / 2,
-    );
+    const barolos = cellar.filter((i) => i.appellation === "Barolo").length;
+    expect(barolos).toBe(600);
+    expect(wineReads(() => block(ask("How should I serve my nebbiolo?"), cellar))).toBe(barolos);
   });
   it("by an appellation the labels carry, and by a grape they do not", () => {
     const items = [

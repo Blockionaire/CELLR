@@ -3,8 +3,12 @@ import { adviceOpenIn } from "@/lib/smart-cellar-advice-gate";
 import {
   parseAdminAllowlist,
   parseFeatures,
+  parseRatingWeights,
+  parseScanBeta,
   parseSommelierParts,
   type FeatureFlags,
+  type RatingWeights,
+  type ScanBeta,
   type SommelierParts,
 } from "@cellr/domain";
 import { builderAccessIn, type BuilderAccess } from "@/lib/smart-cellar-builder-gate";
@@ -12,6 +16,7 @@ import { placementAccessIn, type PlacementAccess } from "@/lib/smart-cellar-plac
 import { cellarGalleryOpenIn } from "@/lib/cellar-gallery-gate";
 import { smartCellarAccessIn, type SmartCellarAccess } from "@/lib/smart-cellar-gate";
 import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
+import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, isDevelopment, type PublicEnv } from "@/lib/public-env";
 import { logWarn } from "./log";
@@ -178,6 +183,27 @@ export function getFeatures(): FeatureFlags {
   return parseFeatures(process.env.CELLR_FEATURES);
 }
 
+/**
+ * The scanner beta (C5-OWNER-CHECKLIST.md §7): the new scanner for the people in CELLR_SCAN_BETA_USER_IDS, with the
+ * switches in CELLR_SCAN_BETA. Unset, empty or malformed: nobody (fails closed). Server only.
+ */
+export function getScanBeta(): ScanBeta {
+  return parseScanBeta(process.env.CELLR_SCAN_BETA_USER_IDS, process.env.CELLR_SCAN_BETA);
+}
+
+/**
+ * The CELLR score's weights (docs/sprints/ratings/DESIGN.md §4): CELLR_COMMUNITY_WEIGHT, the weight of one CELLR
+ * review (an integer 1–20, default 5), and CELLR_EXTERNAL_WEIGHT_CAP, the most external ratings that count (an integer
+ * 10–500, default 50). Unset or invalid: the default. The weights used are sent with the ratings and shown on the
+ * methodology page, so the score is never weighed differently from what it says.
+ */
+export function getRatingWeights(): RatingWeights {
+  return parseRatingWeights({
+    cellr: process.env.CELLR_COMMUNITY_WEIGHT,
+    externalCap: process.env.CELLR_EXTERNAL_WEIGHT_CAP,
+  });
+}
+
 let reportedUnknownParts = "";
 
 /**
@@ -260,4 +286,13 @@ export function getHealthEnv(): HealthEnv {
           }
         : null,
   };
+}
+
+/**
+ * Who may scan a batch here, and the scan allowance per plan (CELLR_BULK_SCAN: open | premium;
+ * CELLR_BULK_SCAN_INTRO_BATCHES; CELLR_SCAN_ALLOWANCE_FREE / CELLR_SCAN_ALLOWANCE_PREMIUM). Unset changes nothing:
+ * batch scanning open to everyone, 40 readings an hour. The rule and its reasons: lib/scan-bulk-gate.ts.
+ */
+export function getScanGate(): ScanGate {
+  return scanGateIn(process.env);
 }

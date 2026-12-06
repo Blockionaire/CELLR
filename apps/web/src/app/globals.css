@@ -511,6 +511,36 @@ dialog[open]::backdrop {
   animation: uncork 700ms var(--ease-out) 200ms both;
 }
 
+/* ---- Reading a label (features/scan/scan-screen.tsx) ----------------------------------------------------------
+   A gold hairline with light passing along it, under the photo being read: the launch screen's line, on the hero's
+   deep wine. One small element, moved with a transform only. */
+.reading-line {
+  position: relative;
+  display: block;
+  width: 4rem;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: rgb(227 194 133 / 0.22);
+}
+.reading-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, var(--hero-gold), transparent);
+  transform: translateX(-100%);
+  animation: boot-sweep 1.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading-line::after {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
+
 /* ---- Launch screen (ui/boot-splash.tsx) ------------------------------------------------------------------------
    The same picture as the iPhone launch images (public/splash): keep the colours and the glow in step with
    scripts/generate-splash.mjs. Fixed dark in both themes. */

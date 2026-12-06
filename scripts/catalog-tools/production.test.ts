@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PRODUCTION_PROJECT_REFS } from "./lib";
-import { connectToProduction, productionProblems, PRODUCTION_ENVIRONMENT } from "./production";
+import {
+  connectToProduction,
+  connectToProductionForTransactions,
+  productionProblems,
+  productionTransactionUrl,
+  PRODUCTION_ENVIRONMENT,
+} from "./production";
 
 const PROD = PRODUCTION_PROJECT_REFS[0]!;
 const URL_OK = `postgresql://postgres.${PROD}:x@aws-0-eu-central-1.pooler.supabase.com:5432/postgres`;
@@ -58,6 +64,34 @@ describe("the production route", () => {
     await expect(connectToProduction(URL_OK, ARGS, { ...RUN, ci: false })).rejects.toThrow(
       /refusing production/,
     );
+  });
+});
+
+describe("the acceptance's transaction route (read-only, ACTIVATION.md B6.5)", () => {
+  it("the same project's transaction pooler for the approved session URL; a direct URL as it is", () => {
+    expect(productionTransactionUrl(URL_OK)).toBe(URL_OK.replace(":5432", ":6543"));
+    const direct = `postgresql://postgres:x@db.${PROD}.supabase.co:5432/postgres`;
+    expect(productionTransactionUrl(direct)).toBe(direct);
+    expect(productionTransactionUrl("")).toBe("");
+  });
+  it("every check of the production route on the URL as given, before connecting", async () => {
+    await expect(
+      connectToProductionForTransactions(URL_OK, ARGS, { ...RUN, ci: false }),
+    ).rejects.toThrow(/refusing production/);
+    await expect(
+      connectToProductionForTransactions(URL_OK, { production: PROD }, RUN),
+    ).rejects.toThrow(/typed confirmation/);
+    // the transaction pooler is derived here, never accepted as the given URL
+    await expect(
+      connectToProductionForTransactions(URL_OK.replace(":5432", ":6543"), ARGS, RUN),
+    ).rejects.toThrow(/session mode/);
+    await expect(
+      connectToProductionForTransactions(
+        "postgresql://postgres.konxmgdjdewpknfqvsuq:x@aws-0-eu-central-1.pooler.supabase.com:5432/postgres",
+        ARGS,
+        RUN,
+      ),
+    ).rejects.toThrow(/does not belong to the production project/);
   });
 });
 

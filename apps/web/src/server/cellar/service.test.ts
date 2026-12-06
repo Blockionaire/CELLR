@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DomainError,
   normalizeText,
+  type AddBottles,
   type CreateStorage,
   type Slot,
   type WineSummary,
 } from "@cellr/domain";
 import {
+  addRequestHash,
   aggregateInventory,
   buildHome,
   buildTonight,
@@ -14,6 +16,7 @@ import {
   toDrinkSummary,
   toStorageView,
 } from "./service";
+import type { BottleAddAnswer, BottleAddOnce } from "./repository";
 import type {
   CellarRepository,
   ImportedTasting,
@@ -682,6 +685,29 @@ describe("the cellar view", () => {
 
   it("is empty for an empty cellar", () => {
     expect(aggregateInventory([])).toEqual({ items: [], bottleCount: 0 });
+  });
+
+  it("says the bottle sizes when some are not 75 cl, largest first; all 75 cl says nothing", () => {
+    const view = aggregateInventory([
+      row({ bottleId: "1", formatMl: 375 }),
+      row({ bottleId: "2", formatMl: 1500 }),
+      row({ bottleId: "3", formatMl: 750 }),
+      row({ bottleId: "4", formatMl: 375 }),
+      row({ vintageId: "v2", bottleId: "5", formatMl: 750 }),
+      row({ vintageId: "v2", bottleId: "6" }),
+    ]);
+    const byId = Object.fromEntries(view.items.map((i) => [i.vintageId, i]));
+    expect(byId.v1).toMatchObject({
+      count: 4,
+      formats: [
+        { ml: 1500, count: 1 },
+        { ml: 750, count: 1 },
+        { ml: 375, count: 2 },
+      ],
+    });
+    expect(byId.v2!.count).toBe(2);
+    expect(byId.v2).not.toHaveProperty("formats");
+    expect(view.bottleCount).toBe(6);
   });
 });
 
@@ -1469,5 +1495,594 @@ describe("catalogue learning", () => {
     const result = await createCellarService(repo, { userId: "me" }).addBottles(add(wineId));
     expect(result.bottleIds).toHaveLength(5);
     expect(state.inserts).toHaveLength(1);
+  });
+});
+
+describe("adding bottles once per key (Scanner 2.0)", () => {
+  // a made-up idempotency key (a plain UUID, nothing secret): low-entropy on purpose, so no secret scanner mistakes it
+  const KEY = "00000000-0000-4000-8000-0000000000a1";
+  const add = {
+    wineId,
+    year: 2020,
+    quantity: 2,
+    locationId: null,
+    priceCents: null,
+    purchasedAt: null,
+    formatMl: 750,
+    idempotencyKey: KEY,
+  };
+
+  /** The database's part, in memory: a key holds the hash and answer of the request that first used it. */
+  function fakeOnce(options: { missing?: boolean; conflicts?: number } = {}) {
+    const kept = new Map<string, { hash: string; answer: BottleAddAnswer }>();
+    const state = {
+      inserts: [] as NewBottle[][],
+      lookups: 0,
+      conflictsLeft: options.conflicts ?? 0,
+    };
+    const once: BottleAddOnce = {
+      async lookup(householdId, key) {
+        state.lookups += 1;
+        if (options.missing) return null;
+        return kept.get(`${householdId}/${key}`) ?? null;
+      },
+      async insert(householdId, key, hash, rows, placement) {
+        if (options.missing) return null;
+        const prior = kept.get(`${householdId}/${key}`);
+        if (prior)
+          return { status: prior.hash === hash ? "replayed" : "mismatch", answer: prior.answer };
+        if (state.conflictsLeft > 0) {
+          state.conflictsLeft -= 1;
+          throw new DomainError("CONFLICT", "That already exists."); // and the key is not kept
+        }
+        state.inserts.push(rows);
+        const answer = {
+          ...placement,
+          bottleIds: rows.map((_, i) => `once${state.inserts.length}-${i}`),
+        };
+        kept.set(`${householdId}/${key}`, { hash, answer });
+        return { status: "added", answer };
+      },
+    };
+    return { once, state, kept };
+  }
+
+  it("the first request adds the bottles through the keyed insert, and is not marked as a repeat", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, state: kept } = fakeOnce();
+    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles(add);
+    expect(result.bottleIds).toEqual(["once1-0", "once1-1"]);
+    expect(result).not.toHaveProperty("replayed");
+    expect(kept.inserts).toHaveLength(1);
+    expect(state.inserts).toHaveLength(0); // never also the plain insert
+  });
+
+  it("the same key again returns the same bottles, adds nothing, and does not teach the catalogue twice", async () => {
+    const { repo, state } = fakeRepo();
+    state.images.add("photo-1");
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const first = await service.addBottles({ ...add, imageId: "photo-1" });
+    const again = await service.addBottles({ ...add, imageId: "photo-1" });
+    expect(again).toEqual({ ...first, replayed: true });
+    expect(kept.inserts).toHaveLength(1);
+    expect(state.inserts).toHaveLength(0);
+    // the learning steps after the insert ran once, with the request that added the bottles
+    expect(state.outcomes).toHaveLength(1);
+    expect(state.confirmations).toHaveLength(1);
+  });
+
+  it("a repeat is recognised before spots are worked out: the spot the first try took is not a conflict", async () => {
+    const { once } = fakeOnce();
+    const at = { ...add, quantity: 1, locationId: FRIDGE.id, slot: { row: 2, col: 3 } };
+    const first = await createCellarService(fakeRepo({ unit: FRIDGE }).repo, {
+      userId: "me",
+      addOnce: once,
+    }).addBottles(at);
+    expect(first).toMatchObject({ placed: 1, firstSlot: { row: 2, col: 3 } });
+    // the retry meets a rack in which that spot is now taken (by the first try)
+    const later = fakeRepo({ unit: FRIDGE, occupied: [{ row: 2, col: 3 }] });
+    const again = await createCellarService(later.repo, { userId: "me", addOnce: once }).addBottles(
+      at,
+    );
+    expect(again).toEqual({ ...first, replayed: true });
+    expect(later.state.occupiedCalls).toBe(0);
+  });
+
+  it("the same key with a changed request adds nothing and answers what the first one added", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const first = await service.addBottles(add);
+    // the answer was lost; the person changed the quantity and the price and tried again
+    const again = await service.addBottles({ ...add, quantity: 5, priceCents: 1900 });
+    expect(again).toEqual({ ...first, replayed: true, replayedDifferent: true });
+    expect(again.bottleIds).toHaveLength(2); // the two that are in, not the five now asked for
+    expect(kept.inserts).toHaveLength(1);
+    expect(state.inserts).toHaveLength(0);
+    expect(state.confirmations).toHaveLength(1); // nothing learned twice
+  });
+
+  it("a changed retry describes the bottles as they were added: their wine, year and place, not the new request's", async () => {
+    const { repo } = fakeRepo({ unit: FRIDGE });
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const first = await service.addBottles({ ...add, quantity: 1, locationId: FRIDGE.id });
+    // the bottles themselves say what they are
+    repo.getBottleVintage = async () => first.vintageId;
+    repo.getVintage = async () => ({
+      vintageId: first.vintageId,
+      year: 2020,
+      wine: { ...WINE, appellation: null },
+      bottles: first.bottleIds.map((id) => ({
+        id,
+        status: "in_cellar" as const,
+        locationId: FRIDGE.id,
+        locationLabel: "Wine fridge",
+        row: 1,
+        col: 1,
+        priceCents: null,
+        currency: null,
+        purchasedAt: null,
+        addedAt: "2026-12-01T10:00:00Z",
+        openedAt: null,
+      })),
+      image: null,
+    });
+    // retried for another year, unplaced, and even for a wine and a place that do not exist (any more)
+    for (const changed of [
+      { year: 2015, locationId: null },
+      { wineId: "gone", locationId: "nowhere" },
+    ]) {
+      const again = await service.addBottles({ ...add, quantity: 1, ...changed });
+      expect(again).toMatchObject({
+        wine: { id: WINE.id, name: WINE.name },
+        vintageId: first.vintageId,
+        year: 2020,
+        bottleIds: first.bottleIds,
+        placed: 1,
+        unplaced: 0,
+        placeLabel: "Wine fridge",
+        replayed: true,
+        replayedDifferent: true,
+      });
+    }
+    expect(kept.inserts).toHaveLength(1);
+  });
+
+  it("a changed request that loses a race for the key adds nothing either", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, kept } = fakeOnce();
+    const lookup = once.lookup.bind(once);
+    once.lookup = async (h, k) => {
+      const found = await lookup(h, k);
+      kept.set(`${h}/${k}`, {
+        hash: "another request",
+        answer: { bottleIds: ["theirs-0"], placed: 0, unplaced: 1, firstSlot: null },
+      });
+      return found;
+    };
+    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles(add);
+    expect(result).toMatchObject({
+      bottleIds: ["theirs-0"],
+      unplaced: 1,
+      replayed: true,
+      replayedDifferent: true,
+    });
+    expect(state.inserts).toHaveLength(0);
+    expect(state.confirmations).toHaveLength(0);
+  });
+
+  it("two requests with one key at once: the one that lost the race answers the winner's bottles", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    // the other request commits between this one's lookup and its insert
+    const lookup = once.lookup.bind(once);
+    once.lookup = async (h, k) => {
+      const found = await lookup(h, k);
+      kept.set(`${h}/${k}`, {
+        hash: addRequestHash(add as AddBottles),
+        answer: { bottleIds: ["theirs-0", "theirs-1"], placed: 0, unplaced: 2, firstSlot: null },
+      });
+      return found;
+    };
+    const result = await service.addBottles(add);
+    expect(result).toMatchObject({ bottleIds: ["theirs-0", "theirs-1"], replayed: true });
+    expect(state.confirmations).toHaveLength(0);
+  });
+
+  it("a spot taken a moment ago is still retried on the next free one, under the same key", async () => {
+    const { repo } = fakeRepo({ unit: FRIDGE });
+    const { once, state: kept } = fakeOnce({ conflicts: 1 });
+    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles({
+      ...add,
+      locationId: FRIDGE.id,
+    });
+    expect(result.placed).toBe(2);
+    expect(kept.inserts).toHaveLength(1);
+  });
+
+  it("before the database step is taken a key is ignored: bottles are added the plain way", async () => {
+    const { repo, state } = fakeRepo();
+    const { once } = fakeOnce({ missing: true });
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const result = await service.addBottles(add);
+    expect(result.bottleIds).toHaveLength(2);
+    expect(result).not.toHaveProperty("replayed");
+    expect(state.inserts).toHaveLength(1);
+  });
+
+  it("without a key nothing changes: the keyed insert is never asked", async () => {
+    const { repo, state } = fakeRepo();
+    const { once, state: kept } = fakeOnce();
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    const plain = { ...add, idempotencyKey: undefined };
+    await service.addBottles(plain);
+    await service.addBottles(plain);
+    expect(state.inserts).toHaveLength(2);
+    expect(kept.lookups).toBe(0);
+    expect(kept.inserts).toHaveLength(0);
+  });
+
+  it("the request hash covers what is asked and not the key", () => {
+    const base = add as AddBottles;
+    expect(addRequestHash(base)).toMatch(/^[0-9a-f]{64}$/);
+    expect(addRequestHash({ ...base, idempotencyKey: undefined })).toBe(addRequestHash(base));
+    for (const other of [
+      { quantity: 3 },
+      { year: 2021 },
+      { priceCents: 100 },
+      { formatMl: 1500 },
+      { wineId: "0b0b5c0e-7c1f-4f7e-9d59-0c8c5c1d2a11" },
+    ])
+      expect(addRequestHash({ ...base, ...other }), JSON.stringify(other)).not.toBe(
+        addRequestHash(base),
+      );
+  });
+});
+
+describe("adding at the same moment: one key twice, and several people into one place", () => {
+  const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const add = {
+    wineId,
+    year: 2020,
+    quantity: 3,
+    locationId: FRIDGE.id,
+    priceCents: null,
+    purchasedAt: null,
+    formatMl: 750,
+  };
+
+  /**
+   * The database's part for requests that run at the same time: one set of bottles and keys behind every request.
+   * An insert is all or nothing and refuses a spot that is taken (as the unique index does); with a key it also
+   * claims the key in that same step (as `add_bottles_once` does). Every call to the database waits a few turns
+   * first (`hops`, from a seeded generator), so requests started together really cross each other, differently
+   * for every seed. What the real database does under real sessions is scripts/db-add-once-concurrency.sh.
+   */
+  function world(seed = 1, taken: Slot[] = []) {
+    let a = seed >>> 0;
+    const rnd = () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const hops = async () => {
+      for (let i = Math.floor(rnd() * 4); i >= 0; i -= 1) await new Promise((r) => setImmediate(r));
+    };
+    const bottles = new Map<string, Slot | null>(taken.map((s, i) => [`there-${i}`, s]));
+    const kept = new Map<string, { hash: string; answer: BottleAddAnswer }>();
+    const log = { inserts: 0, refused: 0, outcomes: 0, confirmations: 0 };
+    const insert = (rows: NewBottle[]) => {
+      const spots = new Set([...bottles.values()].flatMap((s) => (s ? [`${s.row}:${s.col}`] : [])));
+      for (const r of rows) {
+        if (r.row === null || r.col === null) continue;
+        if (spots.has(`${r.row}:${r.col}`)) {
+          log.refused += 1;
+          throw new DomainError("CONFLICT", "That already exists."); // nothing of it is in
+        }
+        spots.add(`${r.row}:${r.col}`);
+      }
+      log.inserts += 1;
+      return rows.map((r, i) => {
+        const id = `b${log.inserts}-${i}`;
+        bottles.set(id, r.row !== null && r.col !== null ? { row: r.row, col: r.col } : null);
+        return id;
+      });
+    };
+    const once: BottleAddOnce = {
+      async lookup(h, k) {
+        await hops();
+        return kept.get(`${h}/${k}`) ?? null;
+      },
+      async insert(h, k, hash, rows, placement) {
+        await hops();
+        const prior = kept.get(`${h}/${k}`);
+        if (prior)
+          return { status: prior.hash === hash ? "replayed" : "mismatch", answer: prior.answer };
+        const answer = { ...placement, bottleIds: insert(rows) };
+        kept.set(`${h}/${k}`, { hash, answer });
+        return { status: "added", answer };
+      },
+    };
+    /** One request: its own service, the same database. */
+    const request = (input: AddBottles) => {
+      const { repo, state } = fakeRepo({ unit: FRIDGE });
+      state.images.add("photo-1");
+      repo.occupiedSlots = async () => {
+        await hops();
+        return [...bottles.values()].flatMap((s) => (s ? [s] : []));
+      };
+      repo.insertBottles = async (_h, rows) => {
+        await hops();
+        return insert(rows);
+      };
+      const outcome = repo.recordScanOutcome.bind(repo);
+      repo.recordScanOutcome = async (...args) => {
+        log.outcomes += 1;
+        return outcome(...args);
+      };
+      const confirmation = repo.recordCatalogConfirmation.bind(repo);
+      repo.recordCatalogConfirmation = async (...args) => {
+        log.confirmations += 1;
+        return confirmation(...args);
+      };
+      return createCellarService(repo, { userId: "me", addOnce: once })
+        .addBottles(input)
+        .then(
+          (result) => ({ result, error: null }),
+          (error: unknown) => ({ result: null, error: error as DomainError }),
+        );
+    };
+    const spots = () => [...bottles.values()].flatMap((s) => (s ? [`${s.row}:${s.col}`] : []));
+    return { request, bottles, kept, log, spots, remove: (id: string) => bottles.delete(id) };
+  }
+  const full = (free: number): Slot[] =>
+    Array.from({ length: FRIDGE.rows * FRIDGE.cols - free }, (_, i) => ({
+      row: Math.floor(i / FRIDGE.cols) + 1,
+      col: (i % FRIDGE.cols) + 1,
+    }));
+
+  it("one key, twenty requests at once: the bottles are added once, and every request gets that one answer", async () => {
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const w = world(seed);
+      const input = { ...add, quantity: 2, imageId: "photo-1", idempotencyKey: key(1) };
+      const answers = await Promise.all(Array.from({ length: 20 }, () => w.request(input)));
+      expect(w.log.inserts, `seed ${seed}`).toBe(1);
+      expect(w.bottles.size).toBe(2);
+      const ids = answers.map((x) => x.result?.bottleIds.join());
+      expect(new Set(ids)).toEqual(new Set(["b1-0,b1-1"]));
+      expect(answers.every((x) => x.result?.placed === 2 && x.result.unplaced === 0)).toBe(true);
+      // exactly one of them added (and is not marked as a repeat); what follows an add ran once, with that one
+      expect(answers.filter((x) => !x.result?.replayed)).toHaveLength(1);
+      expect(w.log.outcomes).toBe(1);
+      expect(w.log.confirmations).toBe(1);
+    }
+  });
+
+  it("one key twice at once for an exact spot: the one that comes second gets the first answer, not 'that spot was just taken'", async () => {
+    // The defect: the second request had looked the key up (unknown), the first then put its bottle on the spot,
+    // and the second, working out its spots, found the spot taken and refused the add as a conflict: the person
+    // was told their own bottle was in the way, for an add that had gone through.
+    const w = world();
+    const input = { ...add, quantity: 2, slot: { row: 2, col: 2 }, idempotencyKey: key(2) };
+    const first = await w.request(input);
+    expect(first.result).toMatchObject({ placed: 2, firstSlot: { row: 2, col: 2 } });
+    // a request that looked the key up before the first one was in: the key only shows when asked again
+    const { repo } = fakeRepo({ unit: FRIDGE });
+    repo.occupiedSlots = async () => [...w.bottles.values()].flatMap((s) => (s ? [s] : []));
+    let lookups = 0;
+    const late: BottleAddOnce = {
+      lookup: async (h, k) => ((lookups += 1) === 1 ? null : (w.kept.get(`${h}/${k}`) ?? null)),
+      insert: async () => {
+        throw new Error("nothing is inserted for a spot that is taken");
+      },
+    };
+    const service = createCellarService(repo, { userId: "me", addOnce: late });
+    expect(await service.addBottles(input)).toEqual({ ...first.result, replayed: true });
+    expect(lookups).toBe(2);
+    // the same, crossed for real, forty ways
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const again = world(seed);
+      const answers = await Promise.all(Array.from({ length: 6 }, () => again.request(input)));
+      expect(
+        answers.map((x) => x.error?.code ?? "ok"),
+        `seed ${seed}`,
+      ).toEqual(Array(6).fill("ok"));
+      expect(again.log.inserts).toBe(1);
+      expect(again.spots().sort()).toEqual(["1:1", "2:2"]);
+    }
+  });
+
+  it("the spot was taken by this key's own first try, which asked for something else: still 'already added'", async () => {
+    const w = world();
+    const first = await w.request({
+      ...add,
+      quantity: 1,
+      slot: { row: 1, col: 2 },
+      idempotencyKey: key(3),
+    });
+    const { repo } = fakeRepo({ unit: FRIDGE });
+    repo.occupiedSlots = async () => [{ row: 1, col: 2 }];
+    let lookups = 0;
+    const late: BottleAddOnce = {
+      lookup: async (h, k) => ((lookups += 1) === 1 ? null : (w.kept.get(`${h}/${k}`) ?? null)),
+      insert: async () => null,
+    };
+    const result = await createCellarService(repo, { userId: "me", addOnce: late }).addBottles({
+      ...add,
+      quantity: 4,
+      slot: { row: 1, col: 2 },
+      idempotencyKey: key(3),
+    });
+    expect(result).toMatchObject({
+      bottleIds: first.result!.bottleIds,
+      placed: 1,
+      replayed: true,
+      replayedDifferent: true,
+    });
+  });
+
+  it("an exact spot that someone ELSE took is a conflict as before, with or without a key", async () => {
+    const w = world(1, [{ row: 2, col: 2 }]);
+    for (const idempotencyKey of [key(4), undefined]) {
+      const { error } = await w.request({ ...add, slot: { row: 2, col: 2 }, idempotencyKey });
+      expect(error).toMatchObject({
+        code: "CONFLICT",
+        message: "That spot was just taken. Pick another.",
+      });
+    }
+    expect(w.log.inserts).toBe(0);
+    expect(w.kept.size).toBe(0);
+  });
+
+  it("two people add 3 bottles each into a place with 4 free spots: 4 placed, 2 without a place, none lost, no spot twice", async () => {
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const w = world(seed, full(4));
+      const [a, b] = await Promise.all([
+        w.request({ ...add, idempotencyKey: key(10) }),
+        w.request({ ...add, idempotencyKey: key(11) }),
+      ]);
+      const where = `seed ${seed}`;
+      expect(a.error ?? b.error, where).toBeNull();
+      for (const x of [a, b]) {
+        expect(x.result!.bottleIds, where).toHaveLength(3);
+        expect(x.result!.placed + x.result!.unplaced, where).toBe(3);
+        // what the answer says is what is there
+        const placed = x.result!.bottleIds.filter((id) => w.bottles.get(id) != null).length;
+        expect(placed, where).toBe(x.result!.placed);
+      }
+      expect(a.result!.placed + b.result!.placed, where).toBe(4);
+      expect(new Set(w.spots()).size, where).toBe(FRIDGE.rows * FRIDGE.cols); // full, and no spot twice
+      expect(w.bottles.size, where).toBe(FRIDGE.rows * FRIDGE.cols + 2);
+    }
+  });
+
+  it("the same spot asked for by two people at once: one gets it, the other is told, and nothing of theirs is added", async () => {
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const w = world(seed);
+      const at = { ...add, quantity: 2, slot: { row: 1, col: 3 } };
+      const both = await Promise.all([
+        w.request({ ...at, idempotencyKey: key(20) }),
+        w.request({ ...at, idempotencyKey: key(21) }),
+      ]);
+      const where = `seed ${seed}`;
+      const won = both.filter((x) => x.result);
+      const lost = both.filter((x) => x.error);
+      expect([won.length, lost.length], where).toEqual([1, 1]);
+      expect(lost[0]!.error!.code, where).toBe("CONFLICT");
+      expect(w.bottles.size, where).toBe(2);
+      expect([...w.bottles.keys()].sort(), where).toEqual([...won[0]!.result!.bottleIds].sort());
+      expect(w.kept.size, where).toBe(1); // the loser's key is free: it can be sent again for another spot
+    }
+  });
+
+  it("more bottles than free spots: a repeat reports the same placed and unplaced, whatever the place holds now", async () => {
+    const w = world(1, full(2));
+    const input = { ...add, quantity: 5, idempotencyKey: key(30) };
+    const first = await w.request(input);
+    expect(first.result).toMatchObject({ placed: 2, unplaced: 3 });
+    expect(first.result!.bottleIds).toHaveLength(5);
+    // one of its bottles is taken out again: there is room now, and the repeat must not notice
+    w.remove(first.result!.bottleIds[0]!);
+    const again = await Promise.all(Array.from({ length: 5 }, () => w.request(input)));
+    for (const x of again) expect(x.result).toEqual({ ...first.result, replayed: true });
+    expect(w.log.inserts).toBe(1);
+  });
+
+  it("the bottles were removed since: the key still means 'already added', and nothing is added again", async () => {
+    const w = world();
+    const input = { ...add, quantity: 2, idempotencyKey: key(31) };
+    const first = await w.request(input);
+    for (const id of first.result!.bottleIds) w.remove(id);
+    expect(w.bottles.size).toBe(0);
+    const same = await w.request(input);
+    expect(same.result).toEqual({ ...first.result, replayed: true });
+    // asked for something else: the bottles cannot be read back, the first answer's numbers still stand
+    const other = await w.request({ ...input, quantity: 6 });
+    expect(other.result).toMatchObject({
+      bottleIds: first.result!.bottleIds,
+      placed: 2,
+      unplaced: 0,
+      replayed: true,
+      replayedDifferent: true,
+    });
+    expect(w.bottles.size).toBe(0);
+    expect(w.log.inserts).toBe(1);
+  });
+
+  it("the same key value in two households is two keys", async () => {
+    const kept = new Map<string, { hash: string; answer: BottleAddAnswer }>();
+    const once: BottleAddOnce = {
+      lookup: async (h, k) => kept.get(`${h}/${k}`) ?? null,
+      insert: async (h, k, hash, rows, placement) => {
+        const answer = { ...placement, bottleIds: rows.map((_, i) => `${h}-${i}`) };
+        kept.set(`${h}/${k}`, { hash, answer });
+        return { status: "added", answer };
+      },
+    };
+    const input = { ...add, quantity: 1, locationId: null, idempotencyKey: key(40) };
+    const answers = [];
+    for (const id of ["h1", "h2"]) {
+      const { repo } = fakeRepo({ household: { id, currency: "EUR" } });
+      answers.push(
+        await createCellarService(repo, { userId: "me", addOnce: once }).addBottles(input),
+      );
+    }
+    expect(answers.map((x) => [x.bottleIds, x.replayed])).toEqual([
+      [["h1-0"], undefined],
+      [["h2-0"], undefined],
+    ]);
+  });
+});
+
+describe("the inventory says which sizes are reserved (each reservation is of one bottle)", () => {
+  const row = (bottleId: string, formatMl: number): InventoryRow => ({
+    bottleId,
+    vintageId: "v1",
+    wineId: "w1",
+    producer: "Antinori",
+    wineName: "Tignanello",
+    type: "red",
+    year: 2018,
+    region: "Tuscany",
+    appellation: null,
+    countryCode: "IT",
+    locationId: null,
+    locationLabel: null,
+    row: null,
+    col: null,
+    priceCents: null,
+    currency: null,
+    addedAt: "2026-11-01T00:00:00Z",
+    formatMl,
+    image: null,
+  });
+  const rows = [row("b1", 1500), row("b2", 750), row("b3", 750)];
+  const serviceWith = (bottles: string[], count = bottles.length) => {
+    const { repo } = fakeRepo();
+    repo.listInventory = async () => rows;
+    return createCellarService(repo, {
+      userId: "me",
+      reservations: async () => ({
+        vintages: new Map([["v1", { count, title: "Jubileum", on: null }]]),
+        bottles: new Set(bottles),
+      }),
+    });
+  };
+
+  it("the magnum kept, or a 75 cl bottle kept", async () => {
+    const magnum = (await serviceWith(["b1"]).inventory()).items[0]!;
+    expect(magnum.reserved).toMatchObject({ count: 1, formats: [{ ml: 1500, count: 1 }] });
+    const standard = (await serviceWith(["b2"]).inventory()).items[0]!;
+    expect(standard.reserved).toMatchObject({ count: 1, formats: [{ ml: 750, count: 1 }] });
+  });
+
+  it("when the bottles do not add up to the count, no sizes are claimed", async () => {
+    const item = (await serviceWith(["b1"], 2).inventory()).items[0]!;
+    expect(item.reserved).toEqual({ count: 2, title: "Jubileum", on: null });
   });
 });

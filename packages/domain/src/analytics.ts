@@ -19,6 +19,12 @@ export const ANALYTICS_EVENTS = [
   // The scan review's invitation to send whole-bottle photos for the 2D library: its step (shown, accepted, later,
   // kept, sent, failed, not_needed), how many photos, new or existing wine, scan mode. Never a photo or a wine.
   "bottle_photo_invite",
+  // Scanner 2.0, Bulk Scan. How a batch ended (counts of photos, wines, bottles, skipped, failed), each "add all
+  // reviewed" (bottles added, adds that failed), and a Bulk Scan that was refused by the plan (the reason word).
+  // Counts and words only: never a wine, a photo, a place or a price.
+  "bulk_scan_completed",
+  "bulk_scan_added",
+  "bulk_scan_gated",
   "bottle_opened",
   "rating_created",
   "sommelier_question_asked",

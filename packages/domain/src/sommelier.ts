@@ -9,7 +9,10 @@ import type { SommelierPlan } from "./sommelier-plan";
 import type { AnswerCheck } from "./sommelier-check";
 import type { BottleAnnotation } from "./sommelier-annotate";
 import type { QuantityAdvice } from "./sommelier-quantities";
+import type { StockAdvice } from "./sommelier-stock";
+import type { InteractiveAnswer } from "./sommelier-interactive";
 import type { ServingCheck } from "./sommelier-serving-claims";
+import type { MenuAdvice } from "./sommelier-menu";
 
 /**
  * THE SOMMELIER. A conversation about the cellar that is only ever as smart as the cellar is real: the model is
@@ -64,6 +67,12 @@ export const AskSommelierSchema = z
     state: z.unknown().optional(),
     /** A price ceiling chosen on the screen, per bottle in whole euros (Sommelier 3.0; more exact than `budget`). */
     budgetEuros: z.number().min(1).max(100_000).nullable().optional(),
+    /**
+     * The wines (vintage ids) on the cards of the latest answer that showed any, as the screen has them: for a
+     * follow-up that points back at "this wine". A hint only: the server prefers its own kept conversation, and any
+     * id that is not one of the household's own cellar wines is ignored.
+     */
+    shown: z.array(z.string().min(1).max(64)).max(12).optional(),
   })
   .refine((v) => v.messages.at(-1)?.role === "user", "Ask a question.");
 /** What a caller sends; mode and budget may be left out (a plain chat, no budget). */
@@ -179,6 +188,24 @@ export interface SommelierAnswer {
    * of each card. Counted in code, never by the model.
    */
   quantity?: QuantityAdvice | null;
+  /**
+   * V1+ part `menu`: a menu of several courses, with the wine V1's model chose for each (a wine in `bottles`, or
+   * none) and its short reason. Every wine in it was checked against the list the model was shown.
+   */
+  menu?: MenuAdvice | null;
+  /**
+   * A question about one wine's bottles that may not name it ("hoeveel heb ik hiervan?", "enough of it for six?"):
+   * that wine's bottles (reserved, free to open, sizes), what the people named need under a stated assumption, and
+   * whether it is enough, all counted in code (sommelier-stock.ts); or, when it is not clear which wine is meant,
+   * the candidates the person is asked to choose between (the cards). Any mode of V1, parts on or off.
+   */
+  stock?: StockAdvice | null;
+  /**
+   * Switch `sommelier_interactive` (general chat only): the app's own counted facts for the answer's wines (its
+   * cards, or a stock answer's one wine), for the interactive screen. Built in code (sommelier-interactive.ts), never
+   * by the model; absent with the switch off, and from plans, questions asked back and other answers of fact.
+   */
+  interactive?: InteractiveAnswer;
 }
 
 export const toSommelierBottle = (item: CellarItem): SommelierBottle => ({
@@ -256,6 +283,20 @@ export interface CellarDigest {
   total: number;
 }
 
+/**
+ * The wine a ref the model wrote stands for, or null when it is not on the list. The one reading of a ref wherever
+ * the model writes one (its `bottle_refs`, a course's `ref`, a choice between two wines, the words of its answer):
+ * surrounding spaces and brackets are not part of it (`[[a1b2c3]]`, `[a1b2c3]`, ` a1b2c3 `), and neither is its
+ * case. A ref written as on the list is found exactly as before.
+ */
+export function itemForRef(digest: CellarDigest, ref: string): CellarItem | null {
+  const bare = ref
+    .trim()
+    .replace(/^\[+\s*/, "")
+    .replace(/\s*\]+$/, "");
+  return digest.refs.get(bare) ?? digest.refs.get(bare.toLowerCase()) ?? null;
+}
+
 const stars = (r: RatingSummary | null) =>
   r ? ` · rated ${(r.average / 2).toFixed(1)}★ (${r.count})` : "";
 
@@ -328,7 +369,7 @@ export function checkSommelierAnswer(
   const seen = new Set<string>();
   const bottles: SommelierBottle[] = [];
   for (const ref of raw.bottle_refs) {
-    const item = digest.refs.get(ref.trim());
+    const item = itemForRef(digest, ref);
     if (!item || seen.has(item.vintageId)) continue;
     seen.add(item.vintageId);
     bottles.push(toSommelierBottle(item));

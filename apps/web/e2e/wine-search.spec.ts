@@ -346,6 +346,117 @@ test.describe("wine search: adding a bottle", () => {
   });
 });
 
+test.describe("wine search: typing at a phone's pace", () => {
+  /** The search controller's debounce (SEARCH_DEFAULTS.debounceMs). */
+  const DEBOUNCE_MS = 350;
+  /**
+   * The pause after each key, in ms, over and over: a phone's pace (about a third of a second) with a long tail. The
+   * short pauses (200–270 ms) are under the debounce, most of them over the 250 ms it used to be; the long ones
+   * (420 ms and more) are over it. A browser adds a few milliseconds to each, never takes any off.
+   */
+  const GAPS = [270, 450, 230, 260, 480, 200, 650, 240, 420, 260, 210, 500, 270, 430];
+
+  test("a name typed key by key: a request per real pause only, the list stays while it waits, and the results come", async ({
+    page,
+  }) => {
+    const m = marker();
+    const cat = await seedCatalogue(m);
+    await arrive(page, "telefoon");
+    await page.goto("/cellar/add");
+    const field = combobox(page);
+    // keys typed before React has taken the field over would not reach the search
+    await expect
+      .poll(() =>
+        field.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps$"))),
+      )
+      .toBe(true);
+    const sent: string[] = [];
+    let cancelled = 0;
+    page.on("request", (r) => {
+      if (r.url().includes("/api/v1/catalog/search"))
+        sent.push(new URL(r.url()).searchParams.get("q") ?? "");
+    });
+    page.on("requestfailed", (r) => {
+      if (r.url().includes("/api/v1/catalog/search")) cancelled++;
+    });
+    // In the page: when each key arrived, and every change of the list (its status and number of rows).
+    await page.getByTestId("wine-search").evaluate((root) => {
+      const seen = { keys: [] as number[], list: [] as Array<{ status: string; rows: number }> };
+      (window as unknown as { __search: typeof seen }).__search = seen;
+      root
+        .querySelector("input")!
+        .addEventListener("input", () => seen.keys.push(Math.round(performance.now())));
+      new MutationObserver(() => {
+        const now = {
+          status: root.getAttribute("data-status") ?? "",
+          rows: root.querySelectorAll('[data-testid="wine-option"]').length,
+        };
+        const last = seen.list.at(-1);
+        if (last?.status !== now.status || last.rows !== now.rows) seen.list.push(now);
+      }).observe(root, { subtree: true, childList: true, attributes: true });
+    });
+
+    const text = `zoekveld ${m}`;
+    await field.focus();
+    for (let i = 0; i < text.length; i++) {
+      await page.keyboard.type(text[i]!);
+      if (i < text.length - 1) await page.waitForTimeout(GAPS[i % GAPS.length]!); // the person's pace
+    }
+    await expect(named(page, cat.alpha.name)).toHaveCount(1);
+    await expect(named(page, cat.reserve.name)).toHaveCount(1);
+    await expect(page.getByTestId("wine-search")).toHaveAttribute("data-status", "ready");
+    await expect(field).toHaveValue(text);
+
+    const seen = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __search: { keys: number[]; list: Array<{ status: string; rows: number }> };
+          }
+        ).__search,
+    );
+    expect(seen.keys).toHaveLength(text.length);
+    // The pauses after the keys that make a search (the first key alone is too short to be one), as planned and as
+    // they happened in the browser.
+    const planned = Array.from({ length: text.length - 2 }, (_, k) => GAPS[(k + 1) % GAPS.length]!);
+    const happened = seen.keys.slice(2).map((t, k) => t - seen.keys[k + 1]!);
+    const longer = (pauses: number[], ms: number) => pauses.filter((p) => p >= ms).length;
+    // One request per pause longer than the debounce, and one for the last key: every planned long pause asks, and
+    // a short one only if the browser stretched it past the debounce (it adds milliseconds; the margin is 80).
+    const least = longer(planned, DEBOUNCE_MS) + 1;
+    const most = longer(happened, DEBOUNCE_MS - 20) + 1;
+    // what the 250 ms debounce (until 2026-11-28) would have sent for the same keys
+    const before = longer(planned, 250) + 1;
+    // While a newer search waits (for the pause or for its answer), the list shows what the last answer showed: it
+    // never empties and never falls back to the skeleton in between.
+    let answered = 0;
+    const flicker: string[] = [];
+    for (const { status, rows } of seen.list) {
+      if (status === "ready") answered = rows;
+      else if (status === "loading" && rows !== answered) flicker.push(`${answered} -> ${rows}`);
+      else if (status !== "loading") answered = 0;
+    }
+    console.log(
+      `WINE_SEARCH_PHONE_PACE ${JSON.stringify({
+        project: test.info().project.name,
+        keys: text.length,
+        sent: sent.length,
+        cancelled,
+        least,
+        most,
+        before,
+        waitsWithEarlierRows: seen.list.filter((x) => x.status === "loading" && x.rows > 0).length,
+        mostAddedMs: Math.max(...happened.map((p, k) => p - planned[k]!)),
+      })}`,
+    );
+    expect(sent.length).toBeGreaterThanOrEqual(least);
+    expect(sent.length).toBeLessThanOrEqual(most);
+    expect(sent.length).toBeLessThan(before);
+    expect(sent.at(-1)).toBe(text); // the server is asked exactly what was typed last
+    expect(flicker).toEqual([]);
+  });
+});
+
 test.describe("wine search: when it cannot answer", () => {
   const SEARCH = "**/api/v1/catalog/search*";
 
@@ -482,7 +593,7 @@ test.describe("wine search: when it cannot answer", () => {
     });
     await page.goto("/cellar/add");
     await combobox(page).fill("zoekv");
-    await page.waitForTimeout(400); // the first request is on its way
+    await expect.poll(() => first).toBe(false); // the first request is on its way (after the debounce)
     await combobox(page).fill(`zoekveld ${m} reserve`);
     await expect(options(page).first()).toContainText(cat.reserve.name);
     await page.waitForTimeout(1600); // the slow answer has come and gone
@@ -768,7 +879,7 @@ test.describe("wine search: language, theme and what the API gives away", () => 
       project: test.info().project.name,
       note: "local stack on one machine: Next.js + PostgREST + Postgres, Chromium (the phone project is an emulated iPhone 13, not a phone). Not a production or device measurement.",
       api_ms: { n: api.length, p50: pct(api, 50), p95: pct(api, 95), max: Math.max(...api) },
-      typed_to_first_result_ms: { n: seen.length, values: seen, includes_debounce_ms: 250 },
+      typed_to_first_result_ms: { n: seen.length, values: seen, includes_debounce_ms: 350 },
     };
     // also on the run's own output: the results folder is emptied by the next run
     console.log(`WI02_LATENCY ${JSON.stringify(report)}`);
