@@ -569,3 +569,23 @@ Dutch and English, and the owner's legal decisions as questions.
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                                | clean (the two known lint warnings in untouched files); domain 2510, web 2747 (13 skipped), scripts 75 + 316 + 91 + 134 passed |
 | `pnpm architecture:inventory`, `vitest run src/server/system`                                  | regenerated; 27 passed (register 1.23.3)                                                                                       |
 | Browser and API specs                                                                          | run on the UI branch, which contains this branch whole (report §11)                                                            |
+
+## 13. Final hardening in the screens, and the last runs (UI branch)
+
+The foundation's §12 is merged in. In the screens: a bottle that stood there before one joined says "Before you
+joined" for who placed it and when; the history is keyed and paged by line ids; the household path of scope B is
+proved in a browser (a rack archived because its last manager's account went; someone of the bottle's household who
+was never in the rack takes it home from the Racks view of their own cellar). The database, the server and the
+domain on this branch are byte for byte the foundation's.
+
+**Results on this branch** (2026-12-06; local stack and throwaway databases only):
+
+| What                                                                                                                                            | Result                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                                                                                 | clean (the two known lint warnings); domain 2510, web 2770 (13 skipped), scripts 75 + 316 + 91 + 134 passed                                                                           |
+| `bash scripts/db-test.sh`, `pnpm db:types:check`                                                                                                | 2461 passed, 0 failed; up to date                                                                                                                                                     |
+| `pnpm architecture:inventory -- --check`, `vitest run src/server/system`                                                                        | up to date; 27 passed (register 1.23.4)                                                                                                                                               |
+| one `pnpm build`, then `e2e shared-racks shared-racks-3d shared-racks-api smart-cellar-3d quick-add account.spec.ts --trace off`, both projects | 166 passed, 28 skipped (the specs' own conditions: the API spec is desktop only, the perf spec needs its switch, a few 3D cases per device), 0 failed (13.1 min, CI's headless shell) |
+
+The concurrency, roundtrip and upgrade scripts were run on the foundation (§12); the SQL and scripts here are the same
+files.
