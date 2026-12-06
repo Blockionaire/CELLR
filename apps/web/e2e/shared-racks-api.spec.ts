@@ -1022,12 +1022,16 @@ test.describe("losing access", () => {
     expect((await cy.as("delete", `/shared-racks/bottles/${cyBottle}`)).status).toBe(204);
     expect((await cy.as("delete", `/shared-racks/bottles/${cyBottle}`)).status).toBe(409);
     expect((await shown(bob, rack)).map((s) => s.placementId)).toEqual([a.body.placementId]);
-    // Cy is no longer in the rack: the history says the bottle was withdrawn and whose it was, and names no actor
+    // Cy is no longer in the rack: the rack forgot Cy when Cy was removed, and no later line names Cy either
+    // (owner GO 2026-12-06, ADR-010 §15): the history says the bottle was withdrawn by its household, and not whose
     expect((await history(rack)).at(-1)).toEqual({
       event_type: "bottle_withdrawn",
       actor_id: null,
-      owner_id: cy.userId,
+      owner_id: null,
     });
+    expect(
+      (await history(rack)).filter((e) => e.actor_id === cy.userId || e.owner_id === cy.userId),
+    ).toEqual([]);
     const last = (
       await bob.as<{
         events: Array<{ type: string; actor: unknown; owner: unknown; detail: unknown }>;
@@ -1036,7 +1040,7 @@ test.describe("losing access", () => {
     expect(last).toMatchObject({
       type: "bottle_withdrawn",
       actor: { userId: null, name: null },
-      owner: { userId: cy.userId, name: "Cy" },
+      owner: { userId: null, name: null },
       detail: { by: "owners_household" },
     });
   });
@@ -1437,7 +1441,8 @@ test.describe("my own export (final hardening C1)", () => {
         }>;
       };
     };
-    // Bob takes his own bottle out, leaves, and is asked back: his export keeps every line about him (review run 8)
+    // Bob takes his own bottle out, leaves, and is asked back. Leaving made the rack forget him (owner GO 2026-12-06,
+    // ADR-010 §15; the notice says to export first): his export holds the lines of his second stay only
     const bobs = (await shown(bob, rack)).find((s) => s.mine)!;
     expect(
       (
@@ -1471,16 +1476,8 @@ test.describe("my own export (final hardening C1)", () => {
     expect(mine.bottles).toEqual([
       expect.objectContaining({ wine: "Bob Barolo", spot: { shelf: 1, position: 2, index: 1 } }),
     ]);
-    // every line about him, of both stays, oldest first
-    expect(mine.history.map((e) => e.type)).toEqual([
-      "member_joined",
-      "bottle_placed",
-      "bottle_moved",
-      "bottle_taken_out",
-      "member_left",
-      "member_joined",
-      "bottle_placed",
-    ]);
+    // every line about him that still names him (the second stay), oldest first; the first stay names him nowhere
+    expect(mine.history.map((e) => e.type)).toEqual(["member_joined", "bottle_placed"]);
     expect(mine.historyTruncated).toBe(false);
     expect(mine.history.length).toBe(
       (
