@@ -3350,6 +3350,7 @@
     "you": "you",
     "youShort": "Me",
     "someone": "someone",
+    "formerMember": "a former member",
     "aBottle": "a bottle",
     "shelf": "Shelf {row}",
     "spot": "shelf {row}, spot {col}",
@@ -3413,6 +3414,7 @@
       "factOwner": "Owner",
       "ownerYou": "You",
       "ownerFormer": "{name} (no longer in this rack; the bottle is still theirs)",
+      "ownerGone": "A former member (their account was deleted; the bottle is still their household’s)",
       "factPlaced": "Put here by",
       "placedBy": "{name} · {date}",
       "factVintage": "Vintage",
@@ -3446,6 +3448,7 @@
       "title": "Take this bottle out?",
       "what": "You record that you took {wine} out of {rack}.",
       "notDrinking": "Taking it out is not drinking it: nothing is said about what happens to the bottle.",
+      "theirsGone": "It was a former member’s bottle (their account was deleted). It stays their household’s: only they can say it was drunk.",
       "mine": "It is your bottle: afterwards it is in your own cellar, without a place.",
       "theirs": "It is {owner}’s bottle and stays {owner}’s. Only {owner} can say it was drunk.",
       "history": "The rack’s history shows everyone that you took it out, and when.",
@@ -3458,8 +3461,8 @@
     },
     "people": {
       "title": "People in this rack",
-      "roleOwner": "An owner manages the rack: its name and layout, who is in it, invitations, archiving.",
-      "roleMember": "Every member, owner or not, can put their own bottles in, move any bottle and record taking a bottle out.",
+      "roleOwner": "An owner manages the rack: its name and layout, who is in it, invitations, archiving, and taking out anyone’s bottle.",
+      "roleMember": "Every member, owner or not, can put their own bottles in, move any bottle and take their own bottles out.",
       "bottlesStay": "Nobody can change whose bottle it is.",
       "listLabel": "Members",
       "bottles": "{count, plural, =0 {no bottles here} one {# bottle here} other {# bottles here}}",
@@ -3499,7 +3502,8 @@
       "empty": "Nothing to show for this choice.",
       "listLabel": "What happened, newest first",
       "leftRack": "left the rack",
-      "older": "Load older"
+      "older": "Load older",
+      "sinceJoined": "What happened since you joined this rack."
     },
     "events": {
       "rack_created": "{actor} made this rack.",
@@ -3511,7 +3515,7 @@
       "member_joined": "{subject} joined.",
       "member_left": "{subject} left.",
       "member_removed": "{actor} removed {subject}.",
-      "member_removed_account": "{subject} is gone: the account was deleted.",
+      "member_removed_account": "A member is gone: their account was deleted.",
       "member_role_changed": "{actor} made {subject} {role}.",
       "bottle_placed": "{actor} put {wine} on {to}.",
       "bottle_placed_other": "{actor} put {owner}’s {wine} on {to}.",

@@ -50,6 +50,8 @@ import {
   isNotSetUp,
   matchesOwner,
   ownerChoices,
+  offersTakeOut,
+  personName,
   refusalKind,
   spotOf,
   storedSharedBottles,
@@ -65,6 +67,7 @@ import {
   SettingsSheet,
   TakeOutSheet,
   useErrorText,
+  usePersonWords,
 } from "./sheets";
 
 /** three.js and the storage view are large: downloaded only when a rack is drawn in 3D. */
@@ -117,6 +120,7 @@ export function SharedRackStage({
   onShowRacks: () => void;
 }) {
   const t = useTranslations("sharedRacks");
+  const words = usePersonWords();
   const t3 = useTranslations("cellar3d");
   const tSmart = useTranslations("smart3d");
   const tShowcase = useTranslations("showcase");
@@ -334,7 +338,7 @@ export function SharedRackStage({
           toast.show(
             t("stage.takenOutTheirs", {
               wine: bottleName(bottle),
-              owner: bottle.owner.name ?? t("someone"),
+              owner: personName(bottle.owner, words),
             }),
           );
           setTakeOutFor(null);
@@ -355,13 +359,16 @@ export function SharedRackStage({
         b.mine
           ? t("stage.ownerYou")
           : b.owner.isMember
-            ? (b.owner.name ?? t("someone"))
-            : t("stage.ownerFormer", { name: b.owner.name ?? t("someone") }),
+            ? personName(b.owner, words)
+            : b.owner.userId === null
+              ? // the account is gone: nobody is named (owner decision 2026-12-06)
+                t("stage.ownerGone")
+              : t("stage.ownerFormer", { name: personName(b.owner, words) }),
       ],
       [
         t("stage.factPlaced"),
         t("stage.placedBy", {
-          name: b.placedBy ?? t("someone"),
+          name: b.placedBy ?? personName(b.owner, words),
           date: when.format(new Date(b.placedAt)),
         }),
       ],
@@ -369,10 +376,14 @@ export function SharedRackStage({
       [t("stage.factKind"), tTypes(b.type)],
       [t("stage.factFormat"), t("stage.formatMl", { ml: b.formatMl })],
     ],
-    [t, tTypes, when],
+    [t, tTypes, when, words],
   );
   const canMove = writes && can?.move === true;
-  const canTakeOut = writes && can?.takeOut === true;
+  // "Take out" only where it is allowed for THIS bottle: one's own, or anyone's as an owner of the rack
+  const canTakeOut = useCallback(
+    (b: SharedRackBottleView) => offersTakeOut(writes, can, b),
+    [writes, can],
+  );
   const actionsOf = useCallback(
     (b: SharedRackBottleView) => (
       <div className="flex flex-col gap-2">
@@ -389,7 +400,7 @@ export function SharedRackStage({
             {t("stage.move")}
           </Button>
         )}
-        {canTakeOut && (
+        {canTakeOut(b) && (
           <Button
             variant="secondary"
             block
@@ -738,7 +749,7 @@ export function SharedRackStage({
                   <button type="button" onClick={() => handle.current?.inspect(b.placementId)}>
                     {t("stage.listBottle", {
                       wine: bottleName(b),
-                      owner: b.mine ? t("you") : (b.owner.name ?? t("someone")),
+                      owner: b.mine ? t("you") : personName(b.owner, words),
                       row: b.row,
                       col: b.col,
                     })}

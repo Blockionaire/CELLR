@@ -8,6 +8,8 @@ import {
   audit,
   settled,
   sql,
+  stamp,
+  uniqueEmail,
   wineBody,
 } from "./helpers";
 import {
@@ -309,7 +311,42 @@ test("three households share one rack: invite, place, move, take out, open at ho
     );
   });
 
-  await test.step("Bob takes Ann's bottle out: said honestly, recorded, and it is still Ann's, unopened, at home", async () => {
+  await test.step("Bob, a plain member, is not offered Take out on Ann's bottle, and the server refuses it too", async () => {
+    await chooseBottle(bob.page, "2:3");
+    const chosen = bob.page.getByTestId("shared-rack-chosen");
+    await expect(chosen).toContainText("Ann Riesling");
+    // moving is any member's (unchanged); taking someone else's bottle out is not (owner decision 2026-12-06)
+    await expect(chosen.getByTestId("shared-rack-move")).toBeVisible();
+    await expect(chosen.getByTestId("shared-rack-takeout")).toHaveCount(0);
+    const [{ id: annPlacement }] = (await sql<{ id: string }>(
+      "select id from private.shared_rack_placements where bottle_id = $1",
+      [annFirst],
+    )) as [{ id: string }];
+    const refused = await bob.call<{ error: { code: string; message: string } }>(
+      "post",
+      `/shared-racks/${rackId}/bottles/${annPlacement}/take-out`,
+      { from: { row: 2, col: 3, index: 1 } },
+      403,
+    );
+    expect(refused.body.error).toMatchObject({
+      code: "FORBIDDEN",
+      message: "Only the bottle's owner or an owner of this rack can take it out.",
+    });
+    expect((await placements(rackId)).find((p) => p.bottle_id === annFirst)).toMatchObject({
+      loc_row: 2,
+      loc_col: 3,
+    });
+    // Ann makes Bob an owner of the rack (a manager): now he may
+    await ann.call(
+      "patch",
+      `/shared-racks/${rackId}/members/${bob.userId}`,
+      { role: "owner" },
+      200,
+    );
+  });
+
+  await test.step("Bob, now an owner of the rack, takes Ann's bottle out: said honestly, confirmed, recorded, and it is still Ann's, unopened, at home", async () => {
+    await openRack(bob.page, rackName);
     await chooseBottle(bob.page, "2:3");
     await bob.page.getByTestId("shared-rack-chosen").getByTestId("shared-rack-takeout").click();
     await focusInSheet(bob.page);
@@ -346,6 +383,14 @@ test("three households share one rack: invite, place, move, take out, open at ho
       /Bob took Ann’s Domaine Test Ann Riesling 2019 out \(from shelf 2, spot 3\)\. It is still Ann’s\. · left the rack/,
     );
     await ann.page.keyboard.press("Escape");
+    // and a plain member again, for what follows
+    await ann.call(
+      "patch",
+      `/shared-racks/${rackId}/members/${bob.userId}`,
+      { role: "member" },
+      200,
+    );
+    await openRack(bob.page, rackName);
   });
 
   await test.step("Ann opens her other bottle at home: it leaves the rack, and the history says opened, by Ann", async () => {
@@ -611,9 +656,125 @@ test("a small phone (375 × 667): the rack and its sheets fit, and every control
   await ann.close();
 });
 
+test("an account that is deleted: its lines stay, its name does not; the screen says a former member (owner decision 2026-12-06)", async ({
+  browser,
+  request,
+}, info) => {
+  const ann = await arriveAs(browser, request, info, "Ann", { webgl: false });
+  // (a cellar with a bottle in it: an empty one shows no views, and so no row of places)
+  await ann.bottles("Ann Riesling");
+  // Dee: an account of her own, a household she shares with someone else (so the household and its bottle outlive
+  // her account), and one bottle of a wine whose name says nothing about her
+  const deeEmail = uniqueEmail("dee");
+  const dee = await apiClient(request, deeEmail);
+  const deeHome = (
+    await dee.call<{ id: string }>("post", "/households", { name: `Home ${stamp()}` }, 201)
+  ).body;
+  const [{ id: deeId }] = (await sql<{ id: string }>(
+    "update public.profiles set display_name = 'Deirdre' where id = (select id from auth.users where email = $1) returning id",
+    [deeEmail],
+  )) as [{ id: string }];
+  const mateEmail = uniqueEmail("mate");
+  await apiClient(request, mateEmail);
+  // (an owner too: a household's last owner cannot delete their account while others are in it, as everywhere)
+  await sql(
+    "insert into public.household_members (household_id, user_id, role) select $1, id, 'owner' from auth.users where email = $2",
+    [deeHome.id, mateEmail],
+  );
+  const wine = (
+    await dee.call<{ id: string }>("post", "/wines", { ...wineBody, name: "Gamay Village" }, 201)
+  ).body;
+  const [deeBottle] = (
+    await dee.call<{ bottleIds: string[] }>(
+      "post",
+      "/bottles",
+      { wineId: wine.id, year: 2019, quantity: 1, locationId: null },
+      201,
+    )
+  ).body.bottleIds;
+  const rackName = `Club rack ${info.project.name} ${stamp()}`;
+  const rack = (
+    await ann.call<{ id: string }>(
+      "post",
+      "/shared-racks",
+      { name: rackName, ...RACK_LAYOUT(2, 3) },
+      201,
+    )
+  ).body.id;
+  const invitation = (
+    await ann.call<{ invitationId: string }>(
+      "post",
+      `/shared-racks/${rack}/invitations`,
+      { userId: deeId },
+      201,
+    )
+  ).body.invitationId;
+  await dee.call("post", `/shared-racks/invitations/${invitation}`, { accept: true }, 200);
+  await dee.call(
+    "post",
+    `/shared-racks/${rack}/bottles`,
+    { bottleId: deeBottle, to: { row: 1, col: 2, index: 1 } },
+    201,
+  );
+
+  // her account is deleted (what the account screen ends with): nothing in the rack's records names her any more
+  await sql("delete from auth.users where id = $1", [deeId]);
+  expect(
+    await sql<{ n: number }>(
+      `select count(*)::int as n from private.shared_rack_events
+        where rack_id = $1 and ('Deirdre' in (actor_name, owner_name, subject_name) or $2::uuid in (actor_id, owner_id, subject_id))`,
+      [rack, deeId],
+    ),
+  ).toEqual([{ n: 0 }]);
+  expect(
+    await sql<{ owner_user_id: string | null; owner_name: string | null }>(
+      "select owner_user_id, owner_name from private.shared_rack_placements where bottle_id = $1",
+      [deeBottle],
+    ),
+  ).toEqual([{ owner_user_id: null, owner_name: null }]);
+
+  // Ann's screen: the bottle stands there, of "a former member"; the history keeps every line, naming nobody
+  await openRack(ann.page, rackName);
+  await chooseBottle(ann.page, "1:2");
+  const chosen = ann.page.getByTestId("shared-rack-chosen");
+  await expect(chosen).toContainText("A former member (their account was deleted");
+  await expect(bottleAt(ann.page, "1:2")).toHaveAccessibleName(/bottle of a former member/);
+  await ann.page.getByTestId("shared-rack-activity-open").click();
+  await focusInSheet(ann.page);
+  await expect(ann.page.getByTestId("shared-rack-activity-since")).toContainText(
+    "What happened since you joined this rack.",
+  );
+  const events = ann.page.getByTestId("shared-rack-event");
+  await expect(events.first()).toHaveText(/A member is gone: their account was deleted\./);
+  await expect(events.filter({ hasText: "Gamay Village" })).toHaveText([
+    /A former member put a former member’s Domaine Test Gamay Village 2019 on shelf 1, spot 2\./,
+  ]);
+  await expect(events.filter({ hasText: /joined/ })).toHaveText([/A former member joined\./]);
+  await expect(ann.page.getByTestId("shared-rack-activity")).not.toContainText("Deirdre");
+  await ann.page.keyboard.press("Escape");
+  // as an owner of the rack Ann may take it out; she is told honestly whose it was, and asked first
+  await chooseBottle(ann.page, "1:2");
+  await chosen.getByTestId("shared-rack-takeout").click();
+  await expect(ann.page.getByTestId("shared-rack-takeout-sheet")).toContainText(
+    "It was a former member’s bottle (their account was deleted). It stays their household’s",
+  );
+  await ann.page.getByTestId("shared-rack-takeout-confirm").click();
+  await expect(bottleAt(ann.page, "1:2")).toHaveCount(0);
+  expect(
+    await sql("select status, household_id from public.bottles where id = $1", [deeBottle]),
+  ).toEqual([{ status: "in_cellar", household_id: deeHome.id }]);
+  expect(ann.heard.join("\n")).not.toContain("Deirdre");
+  await ann.close();
+});
+
 for (const [name, base] of [
   ["not switched on", APP_URL],
-  ["switched on, on a production build", FEATURES_URL],
+  // (playwright.config.ts names one OTHER person in CELLR_SHARED_RACKS_PILOT_USER_IDS there: the closed production
+  // pilot, owner decision 2026-12-06; the person signed in here is not on it, and the build is not the release)
+  [
+    "switched on, on a production build, with a pilot list that does not name this person",
+    FEATURES_URL,
+  ],
 ] as const)
   test.describe(`gate closed (${name})`, () => {
     test.use({ baseURL: base });
@@ -630,6 +791,11 @@ for (const [name, base] of [
       // (a cellar with a bottle in it: an empty one has no choice of views at all)
       const { email } = await arrive(page, "srclosed");
       const { call } = await apiClient(request, email);
+      // the server answers this person as if shared racks did not exist (the API goes to the server under test)
+      const own = await request.get(`${base}/api/v1/shared-racks`, {
+        headers: { authorization: `Bearer ${(await apiClient(request, email)).token}` },
+      });
+      expect(own.status(), "GET /api/v1/shared-racks on this server").toBe(404);
       const wine = (await call<{ id: string }>("post", "/wines", wineBody, 201)).body;
       const added = await call<{ bottleIds: string[] }>(
         "post",

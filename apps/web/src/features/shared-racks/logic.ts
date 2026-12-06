@@ -1,5 +1,6 @@
 import {
   SHARED_RACKS_NOT_SET_UP,
+  canTakeOutSharedRackBottle,
   formatVintage,
   isSharedRackEndingEvent,
   sharedRackEventByHousehold,
@@ -10,6 +11,8 @@ import {
   type SharedRackBottleView,
   type SharedRackEventView,
   type SharedRackMemberView,
+  type SharedRackPermissions,
+  type SharedRackPerson,
   type SharedRackSpot,
 } from "@cellr/domain";
 import { ApiError } from "@/lib/api";
@@ -21,6 +24,36 @@ import { shapeFor } from "@/features/cellar/wine-visuals";
  * SHARED RACKS ON SCREEN (ADR-010): everything the screens decide that is not drawing. Pure, so it is tested without
  * a browser. Nothing here decides who may do what (the server does); these only arrange what the server said.
  */
+
+// ---- People -------------------------------------------------------------------------------------------------------
+
+/**
+ * How a person in a rack is called on screen. Someone whose account was deleted has neither an id nor a name any more
+ * (owner decision 2026-12-06: the history keeps what happened, not who): "a former member". Someone with an account
+ * but no name at all: "someone".
+ */
+export function personName(
+  person: Pick<SharedRackPerson, "userId" | "name"> | null | undefined,
+  words: { someone: string; formerMember: string },
+): string {
+  if (person?.name) return person.name;
+  return person && person.userId === null ? words.formerMember : words.someone;
+}
+
+/** A sentence that may begin with a name such as "a former member" begins with a capital all the same. */
+export const sentenceCase = (text: string): string =>
+  text.charAt(0).toLocaleUpperCase() + text.slice(1);
+
+/**
+ * Whether "Take out" is offered on this bottle (owner decision 2026-12-06): one's own bottle always, anyone else's
+ * only to an owner of the rack; never where this server does not write. The server refuses the same (403).
+ */
+export const offersTakeOut = (
+  writes: boolean,
+  permissions: Pick<SharedRackPermissions, "takeOut" | "takeOutOthers"> | undefined,
+  bottle: Pick<SharedRackBottleView, "mine">,
+): boolean =>
+  writes && permissions !== undefined && canTakeOutSharedRackBottle(permissions, bottle);
 
 // ---- Bottles ------------------------------------------------------------------------------------------------------
 

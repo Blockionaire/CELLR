@@ -334,12 +334,17 @@ pinned by a test named here.
   vintage, kind, format, owner, who placed it and when. No photo.
 - **The owner filter never moves or hides a fact**: it is local to the screen, a spot stays taken whatever the
   filter shows, and the flat grid says of a dimmed bottle that it is still in the rack.
-- **Taking out is said to be what it is before it is recorded** (open decision 1 stays as built: any member may
-  record it). The follow-up for one's own bottle is one's own cellar's flows, offered after, never merged into it.
+- **Taking out is said to be what it is before it is recorded**, and is offered only where it is allowed (owner
+  decision 2026-12-06): on one's own bottle to every member, on someone else's only to an owner of the rack; always
+  behind the confirming sheet. The follow-up for one's own bottle is one's own cellar's flows, offered after, never
+  merged into it.
+- **A person whose account was deleted** is shown as "a former member" / "een oud-lid", in the history, on the
+  bottle and in its sentences (owner decision 2026-12-06, §15); the history sheet says that it shows what happened
+  since one joined (§6).
 - **The last-owner rule is explained before the request**: the Leave button is not offered to the last owner; the
   sentence in its place says what to do instead.
 - **A removed member's screen shows nothing of the rack** once the server says so, not even what it had loaded.
-- **Open decision 4 (label photos) stays open**: the screens draw labels from names.
+- **Label photos are not shared in V1** (owner decision 4, 2026-12-06): the screens draw labels from names.
 
 ## 14. After the independent security review
 

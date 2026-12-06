@@ -4,7 +4,8 @@ import { useTranslations } from "next-intl";
 import type { ResolvedStorage, SharedRackBottleView } from "@cellr/domain";
 import type { FreeSpot } from "@/features/cellar/quick-add/spots";
 import { cn } from "@/ui/cn";
-import { bottleName } from "./logic";
+import { bottleName, personName } from "./logic";
+import { usePersonWords } from "./sheets";
 
 /** The colour of the wine, as a dot next to words (never the only sign of anything). */
 const DOT: Record<string, string> = {
@@ -57,6 +58,7 @@ export function RackGrid({
   label: string;
 }) {
   const t = useTranslations("sharedRacks");
+  const words = usePersonWords();
   const { rows, cols } = resolved.structure;
   const at = new Map(bottles.filter((b) => b.index === 1).map((b) => [`${b.row}:${b.col}`, b]));
   const offered = new Map((free ?? []).map((s) => [`${s.row}:${s.col}`, s]));
@@ -105,7 +107,7 @@ export function RackGrid({
                       row: r + 1,
                       col: c + 1,
                       wine: bottleName(bottle),
-                      owner: bottle.mine ? t("you") : (bottle.owner.name ?? t("someone")),
+                      owner: bottle.mine ? t("you") : personName(bottle.owner, words),
                     })}
                     onClick={() => onSelect(selected ? null : bottle.placementId)}
                     className={cn(

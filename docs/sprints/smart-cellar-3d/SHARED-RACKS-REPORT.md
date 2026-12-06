@@ -229,7 +229,7 @@ the same keys). The screens add nothing to the contract of §3 and no function t
 ### 9.1 Where it is, and how it is mounted
 
 - **In the cellar's 3D view** (`features/cellar/smart-cellar-3d.tsx`, mounted where the Smart Cellar renderer gate
-  is open). The page passes one more server-decided boolean, `sharedRacks` (`getSharedRacksAccess().open`), through
+  is open). The page passes one more server-decided boolean, `sharedRacks` (`getSharedRacksAccess(ctx.userId).open`, for the signed-in person), through
   `CellarScreen`. Shared racks therefore need both gates: `CELLR_SMART_CELLAR_3D` and `CELLR_SHARED_RACKS`.
 - **`features/shared-racks/lazy.tsx`** is the only file other screens import: `next/dynamic` stubs, no logic, no
   words. The real code is a chunk of its own, fetched when a stub is rendered, and a stub is rendered only where
@@ -488,3 +488,41 @@ Docker), anything against a hosted database. No environment variable was set any
 self-service erasure of one's name while keeping the account (ADR-010 §15); the privacy information for users does
 not describe shared racks yet; the pilot can only be opened on the authorized production release, which no local or
 CI server is, so the "listed person on the release" path is proven by the gate's unit tests, not end to end.
+
+## 11. Owner decisions of 2026-12-06 in the screens
+
+The foundation's changes (§10) are merged into this branch; on top of them the screens:
+
+- **Take out** is offered on a bottle only where the server would allow it (`offersTakeOut` in `logic.ts`, from the
+  domain's `canTakeOutSharedRackBottle`): one's own bottle to every member, anyone's to an owner of the rack; never
+  where the server does not write. It still opens the confirming sheet first; for a bottle whose owner's account was
+  deleted the sheet says so ("It was a former member's bottle … It stays their household's"). A refused request is
+  shown in the server's own words (403, translated). Moving is unchanged.
+- **A person without an account** is "a former member" / "een oud-lid" (`personName`): in every line of history, on
+  the bottle (its owner fact, its accessible name, the list), in the take-out toast. A sentence that starts with it
+  starts with a capital (`sentenceCase`). The line about a deleted account names nobody ("A member is gone: their
+  account was deleted." / "Een lid is weg: het account is verwijderd.").
+- **History** says at the top that it shows what happened since one joined.
+- **The role texts** in People say who may take out what.
+- **The gate** is asked for the signed-in person on both pages (`getSharedRacksAccess(ctx.userId).open`), as the
+  API asks it, so a pilot list opens the screens and the API for exactly the same people.
+
+Files outside `features/shared-racks` touched in this run: `app/(app)/cellar/page.tsx` and
+`app/(app)/cellar/[vintageId]/page.tsx` (the user id passed to the gate; the wine's page now also reads the
+request's cached page context), `messages/{en,nl}.json` (keys in `sharedRacks` only: `formerMember`,
+`stage.ownerGone`, `takeOut.theirsGone`, `activity.sinceJoined`; changed wording of `people.roleOwner`,
+`people.roleMember`, `events.member_removed_account`), `e2e/shared-racks.spec.ts`, the register (1.23.2) and its
+inventory, ADR-010 §13.
+
+**Tests of this run on this branch** (2026-12-06, after merging the foundation; local stack and throwaway databases):
+
+| What                                                                                                                                                        | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`                                                                                                          | clean (lint: the two existing warnings in `playwright.webkit*.config.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pnpm test`                                                                                                                                                 | all passed: domain 2510; web 2767 (13 skipped, as before; `features/shared-racks` 23, with `offersTakeOut`, `personName`, `sentenceCase`); the scripts' packages 75 + 316 + 91 + 134                                                                                                                                                                                                                                                                                                                                                             |
+| `bash scripts/db-test.sh`, `pnpm db:types:check`                                                                                                            | 2421 passed, 0 failed; up to date                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `pnpm architecture:inventory -- --check`, `vitest run src/server/system`                                                                                    | up to date; 27 passed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `pnpm build`, then `e2e shared-racks shared-racks-3d shared-racks-api smart-cellar-3d quick-add --trace off`, both projects (one build, under the e2e lock) | 136 passed, 26 skipped (by the specs' own conditions: the API spec is desktop-only, the perf spec needs its own switch, and a few 3D cases are per device), 2 failed: the new "former member" test, on both projects, both times from the test's own setup (a household's last owner cannot delete their account; then a cellar with no bottle shows no row of places). Fixed in the spec; that test then passed on both projects on the same build (2 passed). The filter also ran `smart-cellar-3d-old-db` and `perf-quick-add` (names match). |
+
+Not run here: the rest of the browser suite, the WebKit project, a real device, the restore rehearsal, anything
+hosted. No environment variable was set anywhere.

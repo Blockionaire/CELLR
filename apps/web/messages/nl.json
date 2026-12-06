@@ -3350,6 +3350,7 @@
     "you": "jij",
     "youShort": "Ik",
     "someone": "iemand",
+    "formerMember": "een oud-lid",
     "aBottle": "een fles",
     "shelf": "Plank {row}",
     "spot": "plank {row}, plek {col}",
@@ -3413,6 +3414,7 @@
       "factOwner": "Eigenaar",
       "ownerYou": "Jij",
       "ownerFormer": "{name} (niet meer in deze kast; de fles blijft van deze persoon)",
+      "ownerGone": "Een oud-lid (het account is verwijderd; de fles blijft van dat huishouden)",
       "factPlaced": "Hier neergezet door",
       "placedBy": "{name} · {date}",
       "factVintage": "Jaargang",
@@ -3446,6 +3448,7 @@
       "title": "Deze fles eruit halen?",
       "what": "Je legt vast dat je {wine} uit {rack} hebt gehaald.",
       "notDrinking": "Eruit halen is niet opdrinken: er wordt niets gezegd over wat er met de fles gebeurt.",
+      "theirsGone": "Het was de fles van een oud-lid (het account is verwijderd). Ze blijft van dat huishouden: alleen zij kunnen zeggen dat ze is opgedronken.",
       "mine": "Het is jouw fles: daarna staat ze in je eigen kelder, zonder plek.",
       "theirs": "De fles is van {owner} en blijft van {owner}. Alleen {owner} kan zeggen dat ze is opgedronken.",
       "history": "In de geschiedenis van de kast ziet iedereen dat jij haar eruit hebt gehaald, en wanneer.",
@@ -3458,8 +3461,8 @@
     },
     "people": {
       "title": "Mensen in deze kast",
-      "roleOwner": "Een eigenaar beheert de kast: naam en indeling, wie erin zit, uitnodigingen, archiveren.",
-      "roleMember": "Elke deelnemer, eigenaar of niet, kan eigen flessen erin zetten, elke fles verplaatsen en vastleggen dat een fles eruit is gehaald.",
+      "roleOwner": "Een eigenaar beheert de kast: naam en indeling, wie erin zit, uitnodigingen, archiveren, en kan elke fles eruit halen.",
+      "roleMember": "Elke deelnemer, eigenaar of niet, kan eigen flessen erin zetten, elke fles verplaatsen en eigen flessen eruit halen.",
       "bottlesStay": "Niemand kan veranderen van wie een fles is.",
       "listLabel": "Deelnemers",
       "bottles": "{count, plural, =0 {geen flessen hier} one {# fles hier} other {# flessen hier}}",
@@ -3499,7 +3502,8 @@
       "empty": "Niets te tonen voor deze keuze.",
       "listLabel": "Wat er is gebeurd, nieuwste eerst",
       "leftRack": "uit de kast",
-      "older": "Ouder laden"
+      "older": "Ouder laden",
+      "sinceJoined": "Wat er is gebeurd sinds je bij deze kast kwam."
     },
     "events": {
       "rack_created": "{actor} heeft deze kast gemaakt.",
@@ -3511,7 +3515,7 @@
       "member_joined": "{subject} doet mee.",
       "member_left": "{subject} is weggegaan.",
       "member_removed": "{actor} heeft {subject} verwijderd.",
-      "member_removed_account": "{subject} is weg: het account is verwijderd.",
+      "member_removed_account": "Een lid is weg: het account is verwijderd.",
       "member_role_changed": "{actor} heeft {subject} {role} gemaakt.",
       "bottle_placed": "{actor} heeft {wine} op {to} gezet.",
       "bottle_placed_other": "{actor} heeft {wine} van {owner} op {to} gezet.",

@@ -3,6 +3,7 @@ import {
   SHARED_RACKS_NOT_SET_UP,
   SHARED_RACK_EVENT_TYPES,
   resolveStorage,
+  sharedRackPermissions,
   type RackView,
   type SharedRackBottleView,
   type SharedRackEventView,
@@ -20,8 +21,11 @@ import {
   freeSpotsOf,
   isNotSetUp,
   matchesOwner,
+  offersTakeOut,
   ownerChoices,
+  personName,
   refusalKind,
+  sentenceCase,
   storedSharedBottles,
   validFilter,
 } from "./logic";
@@ -311,6 +315,39 @@ describe("the words of the history", () => {
             expect(messages[key], key).toBeTruthy();
           }
       }
+  });
+});
+
+describe("who is offered Take out (owner decision 2026-12-06)", () => {
+  it("a plain member on their own bottle only; an owner of the rack on anyone's; nobody where the server does not write", () => {
+    for (const archived of [false, true]) {
+      const member = sharedRackPermissions("member", archived);
+      const owner = sharedRackPermissions("owner", archived);
+      expect(offersTakeOut(true, member, { mine: true })).toBe(true);
+      expect(offersTakeOut(true, member, { mine: false })).toBe(false);
+      expect(offersTakeOut(true, owner, { mine: false })).toBe(true);
+      expect(offersTakeOut(true, owner, { mine: true })).toBe(true);
+      expect(offersTakeOut(false, owner, { mine: true })).toBe(false);
+      expect(offersTakeOut(true, undefined, { mine: true })).toBe(false);
+    }
+  });
+});
+
+describe("a person without a name (owner decision 2026-12-06)", () => {
+  const words = { someone: "someone", formerMember: "a former member" };
+  it("a deleted account is 'a former member'; someone with an account and no name is 'someone'", () => {
+    expect(personName({ userId: ANN, name: "Ann" }, words)).toBe("Ann");
+    expect(personName({ userId: null, name: null }, words)).toBe("a former member");
+    expect(personName({ userId: ANN, name: null }, words)).toBe("someone");
+    expect(personName(null, words)).toBe("someone");
+  });
+  it("both languages have the words, and a sentence that starts with them starts with a capital", () => {
+    expect(en.sharedRacks.formerMember).toBe("a former member");
+    expect(nl.sharedRacks.formerMember).toBe("een oud-lid");
+    expect(sentenceCase(`${nl.sharedRacks.formerMember} heeft iets gedaan.`)).toBe(
+      "Een oud-lid heeft iets gedaan.",
+    );
+    expect(sentenceCase("Ann put it there.")).toBe("Ann put it there.");
   });
 });
 

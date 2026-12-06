@@ -58,10 +58,18 @@ import {
   isNotSetUp,
   leftTheRack,
   memberName,
+  personName,
+  sentenceCase,
   type Candidate,
 } from "./logic";
 
 /** The words for a failure, in the person's language (the app's own rule: lib/api.ts). */
+/** The words for a person without a name: "someone", or "a former member" once their account is gone. */
+export function usePersonWords() {
+  const t = useTranslations("sharedRacks");
+  return useMemo(() => ({ someone: t("someone"), formerMember: t("formerMember") }), [t]);
+}
+
 export function useErrorText() {
   const te = useTranslations();
   return (error: unknown) => errorMessage(error, (key) => te(key), ERROR_MESSAGES);
@@ -266,6 +274,7 @@ export function TakeOutSheet({
   onShowRacks: () => void;
 }) {
   const t = useTranslations("sharedRacks");
+  const words = usePersonWords();
   const tc = useTranslations("common");
   const wine = bottle ? bottleName(bottle) : "";
   return (
@@ -311,7 +320,9 @@ export function TakeOutSheet({
                 <li>
                   {bottle.mine
                     ? t("takeOut.mine")
-                    : t("takeOut.theirs", { owner: bottle.owner.name ?? t("someone") })}
+                    : bottle.owner.userId === null
+                      ? t("takeOut.theirsGone")
+                      : t("takeOut.theirs", { owner: personName(bottle.owner, words) })}
                 </li>
                 <li>{t("takeOut.history")}</li>
               </ul>
@@ -678,6 +689,7 @@ export function ActivitySheet({
   onAllBottles: () => void;
 }) {
   const t = useTranslations("sharedRacks");
+  const words = usePersonWords();
   const tc = useTranslations("common");
   const locale = useLocale();
   const say = useErrorText();
@@ -710,10 +722,11 @@ export function ActivitySheet({
   const sentence = (e: SharedRackEventView) => {
     const role = typeof e.detail?.to === "string" ? e.detail.to : "";
     // the key is one of the sentences under `events` (logic.ts builds it from the event's own type)
-    return t(`events.${eventLine(e).key}` as "events.rack_created", {
-      actor: e.actor.name ?? t("someone"),
-      owner: e.owner?.name ?? t("someone"),
-      subject: e.subject?.name ?? t("someone"),
+    // a person whose account was deleted is named by nobody: "a former member" (owner decision 2026-12-06)
+    const text = t(`events.${eventLine(e).key}` as "events.rack_created", {
+      actor: personName(e.actor, words),
+      owner: personName(e.owner, words),
+      subject: personName(e.subject, words),
       wine: e.wine?.name
         ? `${e.wine.producer ?? ""} ${e.wine.name} ${formatVintage(e.wine.year)}`.trim()
         : t("aBottle"),
@@ -722,6 +735,7 @@ export function ActivitySheet({
       name: typeof e.detail?.to === "string" ? e.detail.to : rack.name,
       role: role === "owner" || role === "member" ? t(`rolesLower.${role}`) : role,
     });
+    return sentenceCase(text);
   };
   const people = (members ?? []).map((m) => (
     <option key={m.userId} value={m.userId}>
@@ -732,6 +746,10 @@ export function ActivitySheet({
   return (
     <Sheet open={open} onClose={onClose} title={t("activity.title")} description={rack.name}>
       <div className="flex flex-col gap-4" data-testid="shared-rack-activity">
+        {/* the server answers only from my own (latest) joining onwards (owner decision 2026-12-06) */}
+        <p className="text-small text-ink-2" data-testid="shared-rack-activity-since">
+          {t("activity.sinceJoined")}
+        </p>
         {bottle ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-raised p-3">
             <span className="text-small text-ink" data-testid="shared-rack-activity-bottle">
