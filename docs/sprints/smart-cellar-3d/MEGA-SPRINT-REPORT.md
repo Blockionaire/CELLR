@@ -21,6 +21,21 @@ This report holds no production observation, identifier or setting value (the re
 - **Nothing is merged, deployed, migrated or switched on.** Three pull requests are ready for the owner's review; three
   stay draft until the owner has looked at the first three (they carry migrations and new product surface).
 
+## 0. Release integration (2026-12-06)
+
+After the sprint, `main` moved on by 197 commits (up to #197) and production and staging came to hold migrations
+0001–0063 (checked read-only; identical to `main`'s files). `main` uses 0055 itself (catalogue search performance) and
+the open #198 takes 0064. So, without changing any applied migration and with the SQL itself unchanged, this work's
+migrations became **0065** (layout compare-and-swap), **0066** (shared racks) and **0067** (depth, additive). The stack
+was merged with the current `main` and reordered so that the **first release carries no migration**: the 3D polish
+was rebuilt directly on the Sprint 7.2 completion (#200, replacing #135, whose branch could not be force-pushed).
+
+Verified on the integrated top (`5a605e5`): the whole GitHub CI including every end-to-end shard and the depth job —
+24 of 24 jobs green, no failed and no flaky test; locally `db-test.sh` 2,410 passed, every concurrency script (main's
+new add-once included), the upgrade rehearsal and the shared-racks round trip; an independent review of the restack
+(renumbering, every conflict resolution, a production-order rehearsal from 0063 with data, Scanner 2.0 next to our
+triggers): no blocker.
+
 ## 2. Status per component
 
 The five statuses are separate: implemented and tested ≠ merged ≠ deployed ≠ enabled in production ≠ verified on a
@@ -30,13 +45,13 @@ physical device.
 | ---------------------------------------------- | ---- | ------------------------ | ---------------------- | ------ | -------- | -------------------------------------------------------- | --------------- |
 | Sprint 7.2 completion + legacy Quick Add       | #134 | yes                      | yes                    | no     | no       | n/a (rides on the live Smart Cellar gates once deployed) | no              |
 | Rack Builder compare-and-swap (migration 0065) | #130 | yes                      | yes                    | no     | no       | no (migration not applied)                               | no              |
-| Final 3D polish                                | #135 | yes                      | yes                    | no     | no       | n/a (rides on the live gates once deployed)              | no              |
+| Final 3D polish                                | #200 | yes                      | yes                    | no     | no       | n/a (rides on the live gates once deployed)              | no              |
 | Shared Racks foundation (migration 0066)       | #131 | yes                      | yes (security)         | no     | no       | no (gate has no production clause)                       | no              |
 | Shared Racks screens                           | #143 | yes                      | yes                    | no     | no       | no                                                       | no              |
 | Depth storage (migration 0067, gated files)    | #132 | yes, disabled by default | yes                    | no     | no       | no (must stay off)                                       | no              |
 
-Stack order (each based on the one before): `main` ← #134 ← #130 ← #135 ← #131 ← #143 ← #132. #121 (Sprint 7.2 as
-first written) is fully contained in #134.
+Stack order (each based on the one before): `main` ← #134 ← #200 ← #130 ← #131 ← #143 ← #132. #121 (Sprint 7.2 as
+first written) is fully contained in #134; #135 is replaced by #200.
 
 ## 3. What was built
 
@@ -47,7 +62,7 @@ first written) is fully contained in #134.
 - **#130 compare-and-swap:** `save_storage_layout_v2` compares the draft's revision under the place's row lock; the
   revision strictly increases; direct zone writes move it; the app falls back to today's save where the function is
   absent (logged); the Builder recovers from a conflict without dropping the draft or overwriting the newer save.
-- **#135 polish:** camera never inside the furniture; keyline rings legible on every finish; aim help for a finger on
+- **#200 polish (was #135):** camera never inside the furniture; keyline rings legible on every finish; aim help for a finger on
   dense racks ("tap again"); whole-spot placeholder identity; shader warm-up; context restore; no loading jump; 44 px
   place chips; one source for the placeholder bottle; one first-picture budget in the 3D specs.
 - **#131 Shared Racks foundation:** five `private` tables reached only through 21 definer functions that check active
@@ -73,7 +88,7 @@ first written) is fully contained in #134.
 | Database suite (`db-test.sh`, RLS, functions, triggers) | 2,138 passed, 0 failed                                                                                                                                                   |
 | Concurrency scripts                                     | placement, layout compare-and-swap, shared racks: green; e.g. 30/30 rounds of simultaneous layout saves → exactly one saved; 24 sessions on one shared spot → one placed |
 | Upgrade rehearsal on a database with data               | every existing place and bottle unchanged; depth switch, switch-off and collapse rehearsed                                                                               |
-| Production-order rehearsal (independent)                | `main`'s 0001–0054 with data, then 0065 → 0066 → 0067: bottles byte-identical, triggers coexist                                                                          |
+| Production-order rehearsal (independent)                | `main`'s 0001–0063 with data, then 0065 → 0066 → 0067: bottles byte-identical, triggers coexist                                                                          |
 | Shared-racks dump/restore round trip                    | 65 constraints and indexes identical                                                                                                                                     |
 | GitHub CI on each pull request                          | real Supabase stack, backup round trip, migration integrity, architecture, secret scan, dependency audit: green                                                          |
 | Full end-to-end, all 14 shards + depth job              | green except `admin-mobile.spec.ts:474` (fails identically on `main`)                                                                                                    |
@@ -109,23 +124,32 @@ the CI-like software renderer; the depth trigger costs nothing measurable on 36,
 
 ## 7. Migrations
 
-`main` took 0051–0054 for catalogue ratings while this work was in flight, so this work's migrations were renumbered,
-SQL unchanged: **0065** layout compare-and-swap, **0066** shared racks, **0067** depth (additive). All are additive,
-none is applied anywhere but throwaway databases, and they must be applied **in number order** by `docs/MIGRATIONS.md`
-§2, each on the owner's decision. Destructive or decision-bound SQL (dropping `bottles_slot_unique`, the depth switch,
-switch-off, collapse) stays in `supabase/gated-migrations/` without a version number.
+Production and staging hold 0001–0063 (read-only, 2026-12-06). This work's migrations, SQL unchanged since review:
+**`20261215000065`** layout compare-and-swap, **`20261216000066`** shared racks, **`20261217000067`** depth
+(additive). All are additive and applied nowhere but throwaway databases. They must be applied **in number order** by
+`docs/MIGRATIONS.md` §2, each on the owner's decision, and **after #198's `20261214000064`** if that pull request is
+released: once 0065–0067 are recorded, `supabase db push` refuses an older 0064 (reproduced on a throwaway database),
+so either release 0064 first or renumber #198 above 0067. Destructive or decision-bound SQL (dropping
+`bottles_slot_unique`, the depth switch, switch-off, collapse) stays in `supabase/gated-migrations/` without a
+version number.
 
-## 8. Production activation sequence (each step its own owner approval)
+## 8. Release plan (each step its own owner approval)
 
-1. Review and merge #134, then #130, then #135 (no migration needed for #134 and #135; Smart Cellar 3D users get
-   Quick Add on old places and the polish on deploy).
-2. Owner's phone check after that deploy (the device checklists in the Sprint 7.2 and Sprint 10 reports).
-3. Apply 0065 (compare-and-swap); either order with the app is safe.
-4. Shared Racks: merge #131 and #143 (closed), apply 0066, re-run the catalogue audit against the real stack, test on
-   a preview with real accounts, then a reviewed code change adding a production clause to the gate.
-5. Depth: merge #132 (closed), apply 0067 (inert). Switching depth on needs every "not met" precondition of
-   `SPRINT-9-DEPTH-REPORT.md` first, then a backup, the gated index drop, and the switch — the first cell that holds two
-   bottles is the point of no return.
+**Release 1 — visual (no migration, no setting):** merge #134, then #200, deploy. Smart Cellar 3D users get the glass
+placeholders, Add above the furniture, Quick Add on places from before templates and the 3D polish. Right after: the
+owner's phone check (Sprint 7.2 report §11 and Sprint 10 report §8). Rollback: Vercel Instant Rollback.
+
+**Release 2 — Rack Builder compare-and-swap:** merge #130 and deploy (the app falls back to today's save while 0065 is
+absent, and logs it once); then apply 0065 (after #198's 0064 if that goes first). Either order is safe.
+
+**Release 3 — Shared Racks, separately and only after the owner's decisions (ADR-010 §12):** merge #131 and #143 with
+the gate closed (nothing changes for anyone); apply 0066; re-run the catalogue audit against the real stack; test on a
+preview with real accounts; then a reviewed code change that adds a production clause to `lib/shared-racks-gate.ts`.
+
+**Depth — stays off:** #132 may be merged with depth off and 0067 applied (inert: it only refuses new back positions
+while depth is off). Switching depth on needs every "not met" precondition of `SPRINT-9-DEPTH-REPORT.md`, then a
+backup, the gated index drop and the switch, each with its own approval. The first cell that holds two bottles is the
+point of no return.
 
 ## 9. Rollback
 
@@ -147,10 +171,10 @@ switch-off, collapse) stays in `supabase/gated-migrations/` without a version nu
 
 ## 11. GO / NO-GO
 
-| Component                                     | Verdict                                                                                                           |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| #134 Sprint 7.2 completion + legacy Quick Add | **GO for merge and deploy**, with the owner's phone check right after                                             |
-| #130 compare-and-swap                         | **GO for merge**; **GO for applying 0065** after the owner's approval                                             |
-| #135 3D polish                                | **GO for merge and deploy**, with the device checklist                                                            |
-| #131 + #143 Shared Racks                      | **GO for merge with the gate closed**; **NO-GO for production** until the steps of §8.4 and the owner's decisions |
-| #132 depth                                    | **GO for merge with depth off**; **NO-GO for switching depth on** until the preconditions are met                 |
+| Component                                     | Verdict                                                                                                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| #134 Sprint 7.2 completion + legacy Quick Add | **GO for merge and deploy**, with the owner's phone check right after                                                       |
+| #130 compare-and-swap                         | **GO for merge**; **GO for applying 0065** after the owner's approval                                                       |
+| #200 3D polish (replaces #135)                | **GO for merge and deploy** together with #134 (release 1), with the device checklist                                       |
+| #131 + #143 Shared Racks                      | **GO for merge with the gate closed**; **NO-GO for production** until the steps of release 3 (§8) and the owner's decisions |
+| #132 depth                                    | **GO for merge with depth off**; **NO-GO for switching depth on** until the preconditions are met                           |
