@@ -119,7 +119,7 @@ test.describe("a catalogue wine (the resolver's server)", () => {
     await expect(page.getByTestId("wine-conflict")).toHaveCount(0);
     await expect(page.getByLabel("Vintage")).toHaveValue("2019");
     await expect(page.getByTestId("vintage-source")).toHaveAttribute("data-source", "label");
-    expect(await audit(page)).toEqual([]);
+    await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({
       path: `test-results/shots/provenance-catalog-${test.info().project.name}.png`,
       fullPage: true,
@@ -213,7 +213,8 @@ test.describe("the household's own wines", () => {
     // another cuvée of the same name ("… Blanc"): offered, never taken for the person
     await scanLabel(page, label({ producer, wine_name: "Grand Vin Blanc" }));
     await expect(page.getByTestId("scan-candidate")).toHaveAttribute("data-selected", "false");
-    expect(await audit(page)).toEqual([]);
+    // the review arrives with a short fade: colours are measured once it stands still
+    await expect.poll(() => audit(page)).toEqual([]);
     await page.screenshot({
       path: `test-results/shots/provenance-conflict-${test.info().project.name}.png`,
       fullPage: true,
@@ -271,6 +272,6 @@ test.describe("the household's own wines", () => {
     await page.getByLabel("Wine name").fill("Deuxième");
     await expect(tag("name")).toHaveCount(0);
     await expect(tag("producer")).toHaveAttribute("data-source", "label");
-    expect(await audit(page)).toEqual([]);
+    await expect.poll(() => audit(page)).toEqual([]);
   });
 });

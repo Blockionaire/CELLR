@@ -410,6 +410,12 @@ export interface ScanResult {
    * asked (Sprint S). The identity is the database's; the year is the phone's reading. Still only a suggestion.
    */
   fromText?: boolean;
+  /**
+   * True when the printed text named no CELLR wine but exactly one record of a source shown to people (feature
+   * `scan_record_text`), so no model was asked. The outcome is then "new": the record is only offered, in
+   * `resolution.records`, to fill the new wine in from; `facts` hold the printed producer, name and year only.
+   */
+  textRecord?: boolean;
   /** The published 2D bottle picture of the wine found (its own, or inherited from its verified catalogue wine). */
   art?: BottleArtRef | null;
   /**

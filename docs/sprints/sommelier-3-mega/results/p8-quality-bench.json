@@ -1,0 +1,3111 @@
+{
+  "what": "Sommelier V1+ P8: free quality measurement and performance benchmarks of the integrated build after the end-review fixes (commit 85bd32f: one cellar index per question for the check via prepareAnswerCheck, the serving-facts lookup, the menu parser, the quantity arithmetic and the annotation/quantity copy). First measured on 0fc8c09 (see beforeReviewFixes). No model was called, nothing was sent, no key was used; the v1-ai engine was not run.",
+  "measuredOn": "2026-11-23",
+  "commit": "85bd32f",
+  "machine": "4 shared cores (Intel Xeon @ 2.10GHz), Node 22; other agents were running on the same machine (load average 4.7 at the start of the latency run, 3.3 at its end; 512 s). Wall-clock numbers are this machine on this day, not production.",
+  "latency": {
+    "command": "pnpm --filter @cellr/sommelier-eval run bench:latency --json <file>",
+    "how": "createSommelierService as server/services.ts wires it, a fake model that answers at once with a fixed realistic answer (3 bottle_refs for a pairing, one course entry per course for a menu when the schema asks for courses, the named wine for a serving question), in-memory reads, generated cellars (bench-cellar.ts). Per cell: 20 warm-up rounds, then 200 measured rounds, every configuration once per round in a rotating order. p50/p95/max of the wall clock of one ask; delta = configuration minus V1 (or minus V1 without a model) in the same cell. Percentile as score.ts: the value at floor(p*n).",
+    "questions": {
+      "pairing-guests": "We are 6 for dinner tonight: roast lamb with rosemary and garlic. Which bottle should I open? (a pairing with a guest count, so quantities has work)",
+      "menu-3": "Oysters to start, then roast lamb, and for dessert chocolate fondant. Which wine with each course?",
+      "serving": "How should I serve the Vajrelli, and should I decant it? (names one cellar wine by its producer)"
+    },
+    "summary": {
+      "worstDeltaP95Ms": {
+        "check": 25.2,
+        "annotate": 4.37,
+        "quantities": 6.65,
+        "menu": 1.58,
+        "fallback": 0.78,
+        "all": 35.93,
+        "fallback (no model) vs V1 (no model)": 4.23
+      },
+      "worstDeltaP95MsBySize": {
+        "check": [0.67, 1.97, 5.6, 25.2],
+        "annotate": [0.21, 1.67, 0.63, 4.37],
+        "quantities": [0.14, 0.25, 0.38, 6.65],
+        "menu": [0.43, 0.47, 0.64, 1.58],
+        "fallback": [-0.04, -0.03, 0.1, 0.78],
+        "all": [1.39, 3.18, 6.28, 35.93],
+        "fallback (no model)": [1.1, 1.36, 4.23, 0.51],
+        "sizes": [25, 120, 500, 3000]
+      },
+      "allFiveAt3000Wines": {
+        "pairing-guests": {
+          "1 message": 21.77,
+          "12 messages": 27.59
+        },
+        "serving": {
+          "1 message": 17.81,
+          "12 messages": 19.78
+        },
+        "menu-3": {
+          "1 message": 35.93,
+          "12 messages": 17.91
+        }
+      },
+      "within300MsEverywhere": [
+        "check",
+        "annotate",
+        "quantities",
+        "menu",
+        "fallback",
+        "all",
+        "fallback (no model)"
+      ],
+      "over300Ms": "none",
+      "whereTheTimeGoes": "With one cellar index per question (prepareAnswerCheck, p50 11.5 ms at 3,000 wines) each check of a text costs p50 0.2 ms, so a menu's course reasons no longer pay the index again (checkAnswerClaims, index and check at once: p50 10.7 ms at 3,000 wines, was 176). The serving facts' lookup of the named wine is p50 0.7 ms at 3,000 wines (was 90). See `components`.",
+      "profileReadsPerAsk": "at most 1 with annotate (or with the fallback on the no-model path), 0 otherwise: measured, not assumed. In-memory here; in production one round trip to vintage_insights.",
+      "noModelPath": "V1 without a model: p95 up to 210 ms at 3,000 wines (the plain pairing engine). With fallback: within +4.3 ms of it in every cell."
+    },
+    "machine": {
+      "cpus": 4,
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "node": "v22.23.5",
+      "shared": true,
+      "loadAverageBefore": [4.74, 4.84, 5.46],
+      "loadAverageAfter": [3.28, 6.3, 6.24]
+    },
+    "startedAt": "2026-11-23T21:05:53.113Z",
+    "seconds": 512,
+    "iterations": 200,
+    "warmup": 20,
+    "worst": {
+      "V1": {
+        "worstDeltaP95": 0,
+        "at": {
+          "wines": 25,
+          "question": "pairing-guests",
+          "messages": 1
+        }
+      },
+      "check": {
+        "worstDeltaP95": 25.2,
+        "at": {
+          "wines": 3000,
+          "question": "menu-3",
+          "messages": 1
+        }
+      },
+      "annotate": {
+        "worstDeltaP95": 4.37,
+        "at": {
+          "wines": 3000,
+          "question": "pairing-guests",
+          "messages": 12
+        }
+      },
+      "quantities": {
+        "worstDeltaP95": 6.65,
+        "at": {
+          "wines": 3000,
+          "question": "menu-3",
+          "messages": 1
+        }
+      },
+      "menu": {
+        "worstDeltaP95": 1.58,
+        "at": {
+          "wines": 3000,
+          "question": "serving",
+          "messages": 12
+        }
+      },
+      "fallback": {
+        "worstDeltaP95": 0.78,
+        "at": {
+          "wines": 3000,
+          "question": "menu-3",
+          "messages": 1
+        }
+      },
+      "all": {
+        "worstDeltaP95": 35.93,
+        "at": {
+          "wines": 3000,
+          "question": "menu-3",
+          "messages": 1
+        }
+      },
+      "V1 (no model)": {
+        "worstDeltaP95": 0,
+        "at": {
+          "wines": 25,
+          "question": "pairing-guests",
+          "messages": 1
+        }
+      },
+      "fallback (no model)": {
+        "worstDeltaP95": 4.23,
+        "at": {
+          "wines": 500,
+          "question": "menu-3",
+          "messages": 1
+        }
+      }
+    },
+    "components": [
+      {
+        "wines": 25,
+        "cellarDigest": {
+          "p50": 0.05,
+          "p95": 0.08,
+          "max": 0.15
+        },
+        "checkAnswerClaims": {
+          "p50": 0.41,
+          "p95": 0.79,
+          "max": 1.82
+        },
+        "prepareAnswerCheck": {
+          "p50": 0.21,
+          "p95": 0.33,
+          "max": 1.02
+        },
+        "checkWithPreparedIndex": {
+          "p50": 0.11,
+          "p95": 0.21,
+          "max": 0.7
+        },
+        "servingFactsBlockWholeCellar": {
+          "p50": 0.04,
+          "p95": 0.13,
+          "max": 0.66
+        }
+      },
+      {
+        "wines": 120,
+        "cellarDigest": {
+          "p50": 0.09,
+          "p95": 0.14,
+          "max": 1.18
+        },
+        "checkAnswerClaims": {
+          "p50": 0.67,
+          "p95": 1.14,
+          "max": 1.82
+        },
+        "prepareAnswerCheck": {
+          "p50": 0.51,
+          "p95": 0.66,
+          "max": 0.87
+        },
+        "checkWithPreparedIndex": {
+          "p50": 0.08,
+          "p95": 0.12,
+          "max": 0.73
+        },
+        "servingFactsBlockWholeCellar": {
+          "p50": 0.04,
+          "p95": 0.08,
+          "max": 0.39
+        }
+      },
+      {
+        "wines": 500,
+        "cellarDigest": {
+          "p50": 2.3,
+          "p95": 5.35,
+          "max": 16.61
+        },
+        "checkAnswerClaims": {
+          "p50": 2.23,
+          "p95": 5.53,
+          "max": 16.02
+        },
+        "prepareAnswerCheck": {
+          "p50": 1.98,
+          "p95": 5.11,
+          "max": 13.81
+        },
+        "checkWithPreparedIndex": {
+          "p50": 0.09,
+          "p95": 0.17,
+          "max": 2.81
+        },
+        "servingFactsBlockWholeCellar": {
+          "p50": 0.1,
+          "p95": 0.21,
+          "max": 2.65
+        }
+      },
+      {
+        "wines": 3000,
+        "cellarDigest": {
+          "p50": 14.55,
+          "p95": 37.05,
+          "max": 108.24
+        },
+        "checkAnswerClaims": {
+          "p50": 10.66,
+          "p95": 21.3,
+          "max": 42.72
+        },
+        "prepareAnswerCheck": {
+          "p50": 11.51,
+          "p95": 20.49,
+          "max": 39.4
+        },
+        "checkWithPreparedIndex": {
+          "p50": 0.19,
+          "p95": 0.44,
+          "max": 15.05
+        },
+        "servingFactsBlockWholeCellar": {
+          "p50": 0.66,
+          "p95": 1.34,
+          "max": 4.69
+        }
+      }
+    ]
+  },
+  "beforeReviewFixes": {
+    "commit": "0fc8c09",
+    "what": "The latency the first P8 run measured on 0fc8c09, before the end-review fixes, kept for comparison (p95 delta to V1, ms).",
+    "allFiveAt3000Wines": {
+      "pairing-guests": {
+        "1 message": 274.82,
+        "12 messages": 304.87
+      },
+      "serving": {
+        "1 message": 380.34,
+        "12 messages": 364.33
+      },
+      "menu-3": {
+        "1 message": 891.6,
+        "12 messages": 855.28
+      }
+    },
+    "checkAloneWorstAt3000Wines": 252.4,
+    "worstDeltaP95Ms": {
+      "check": 252.4,
+      "annotate": 130.36,
+      "quantities": 2.6,
+      "menu": 62.01,
+      "fallback": 0.68,
+      "all": 891.6,
+      "fallback (no model) vs V1 (no model)": 6.18
+    },
+    "checkAnswerClaimsP50Ms": {
+      "25": 0.76,
+      "120": 3.45,
+      "500": 21.38,
+      "3000": 176.3
+    },
+    "verdict": "+300 ms proposal not met for all five together at 3,000 wines (4 of 6 cells); met everywhere else."
+  },
+  "cost": {
+    "command": "pnpm --filter @cellr/sommelier-eval run bench:prompt --json <file>",
+    "how": "The request the service builds for one ask, recorded before the fake model answers. promptChars = system + user + JSON schema (as paid.ts estimating() counts). inputTokens = ceil(chars/3). maxOutputTokens after planCall. highMicro = pricing.ts estimateCost (input + full output allowance, two attempts). reservationMicro = paid.ts reservationFor. typicalMicro = one attempt, input + a typical output (180 tokens, +45 per course for a planned menu; an assumption, not measured). vsV1 = percent change against V1 (prompt v6, no part) for the same question, conversation and cellar. The cellar list is capped at 120 wines (DIGEST_MAX), so 120 and 3000 wines give nearly the same prompt.",
+    "model": "gpt-6-luna",
+    "pricingVersion": "openai-2026-10-25",
+    "typicalOutput": {
+      "base": 180,
+      "perCourse": 45
+    },
+    "rows": [
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12296,
+        "schemaChars": 520,
+        "promptChars": 17018,
+        "inputTokens": 5673,
+        "maxOutputTokens": 900,
+        "highMicro": 2319,
+        "reservationMicro": 3988,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12296,
+        "schemaChars": 486,
+        "promptChars": 17449,
+        "inputTokens": 5817,
+        "maxOutputTokens": 900,
+        "highMicro": 2355,
+        "reservationMicro": 4055,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.6,
+          "typicalMicro": 2.3
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12296,
+        "schemaChars": 520,
+        "promptChars": 17018,
+        "inputTokens": 5673,
+        "maxOutputTokens": 900,
+        "highMicro": 2319,
+        "reservationMicro": 3988,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12296,
+        "schemaChars": 520,
+        "promptChars": 17018,
+        "inputTokens": 5673,
+        "maxOutputTokens": 900,
+        "highMicro": 2319,
+        "reservationMicro": 3988,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12296,
+        "schemaChars": 520,
+        "promptChars": 17018,
+        "inputTokens": 5673,
+        "maxOutputTokens": 900,
+        "highMicro": 2319,
+        "reservationMicro": 3988,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12296,
+        "schemaChars": 520,
+        "promptChars": 17018,
+        "inputTokens": 5673,
+        "maxOutputTokens": 900,
+        "highMicro": 2319,
+        "reservationMicro": 3988,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 1,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12296,
+        "schemaChars": 486,
+        "promptChars": 17449,
+        "inputTokens": 5817,
+        "maxOutputTokens": 900,
+        "highMicro": 2355,
+        "reservationMicro": 4055,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.6,
+          "typicalMicro": 2.3
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12280,
+        "schemaChars": 520,
+        "promptChars": 17002,
+        "inputTokens": 5668,
+        "maxOutputTokens": 900,
+        "highMicro": 2317,
+        "reservationMicro": 3985,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12280,
+        "schemaChars": 486,
+        "promptChars": 17433,
+        "inputTokens": 5811,
+        "maxOutputTokens": 900,
+        "highMicro": 2353,
+        "reservationMicro": 4053,
+        "typicalMicro": 817,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.6,
+          "typicalMicro": 2.3
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13180,
+        "schemaChars": 520,
+        "promptChars": 17902,
+        "inputTokens": 5968,
+        "maxOutputTokens": 900,
+        "highMicro": 2392,
+        "reservationMicro": 4126,
+        "typicalMicro": 836,
+        "vsV1": {
+          "promptChars": 5.3,
+          "inputTokens": 5.3,
+          "highMicro": 3.2,
+          "typicalMicro": 4.6
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12280,
+        "schemaChars": 520,
+        "promptChars": 17002,
+        "inputTokens": 5668,
+        "maxOutputTokens": 900,
+        "highMicro": 2317,
+        "reservationMicro": 3985,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12280,
+        "schemaChars": 520,
+        "promptChars": 17002,
+        "inputTokens": 5668,
+        "maxOutputTokens": 900,
+        "highMicro": 2317,
+        "reservationMicro": 3985,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12280,
+        "schemaChars": 520,
+        "promptChars": 17002,
+        "inputTokens": 5668,
+        "maxOutputTokens": 900,
+        "highMicro": 2317,
+        "reservationMicro": 3985,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 1,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13180,
+        "schemaChars": 486,
+        "promptChars": 18333,
+        "inputTokens": 6111,
+        "maxOutputTokens": 900,
+        "highMicro": 2428,
+        "reservationMicro": 4193,
+        "typicalMicro": 854,
+        "vsV1": {
+          "promptChars": 7.8,
+          "inputTokens": 7.8,
+          "highMicro": 4.8,
+          "typicalMicro": 6.9
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12317,
+        "schemaChars": 520,
+        "promptChars": 17039,
+        "inputTokens": 5680,
+        "maxOutputTokens": 900,
+        "highMicro": 2320,
+        "reservationMicro": 3991,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12317,
+        "schemaChars": 486,
+        "promptChars": 17470,
+        "inputTokens": 5824,
+        "maxOutputTokens": 900,
+        "highMicro": 2356,
+        "reservationMicro": 4058,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.6,
+          "typicalMicro": 2.3
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12317,
+        "schemaChars": 520,
+        "promptChars": 17039,
+        "inputTokens": 5680,
+        "maxOutputTokens": 900,
+        "highMicro": 2320,
+        "reservationMicro": 3991,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12630,
+        "schemaChars": 520,
+        "promptChars": 17352,
+        "inputTokens": 5784,
+        "maxOutputTokens": 900,
+        "highMicro": 2346,
+        "reservationMicro": 4040,
+        "typicalMicro": 813,
+        "vsV1": {
+          "promptChars": 1.8,
+          "inputTokens": 1.8,
+          "highMicro": 1.1,
+          "typicalMicro": 1.6
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12317,
+        "schemaChars": 520,
+        "promptChars": 17039,
+        "inputTokens": 5680,
+        "maxOutputTokens": 900,
+        "highMicro": 2320,
+        "reservationMicro": 3991,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12317,
+        "schemaChars": 520,
+        "promptChars": 17039,
+        "inputTokens": 5680,
+        "maxOutputTokens": 900,
+        "highMicro": 2320,
+        "reservationMicro": 3991,
+        "typicalMicro": 800,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 1,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12630,
+        "schemaChars": 486,
+        "promptChars": 17783,
+        "inputTokens": 5928,
+        "maxOutputTokens": 900,
+        "highMicro": 2382,
+        "reservationMicro": 4107,
+        "typicalMicro": 831,
+        "vsV1": {
+          "promptChars": 4.4,
+          "inputTokens": 4.4,
+          "highMicro": 2.7,
+          "typicalMicro": 3.9
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12322,
+        "schemaChars": 520,
+        "promptChars": 17044,
+        "inputTokens": 5682,
+        "maxOutputTokens": 900,
+        "highMicro": 2321,
+        "reservationMicro": 3992,
+        "typicalMicro": 801,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12322,
+        "schemaChars": 486,
+        "promptChars": 17475,
+        "inputTokens": 5825,
+        "maxOutputTokens": 900,
+        "highMicro": 2357,
+        "reservationMicro": 4059,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.6,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12322,
+        "schemaChars": 520,
+        "promptChars": 17044,
+        "inputTokens": 5682,
+        "maxOutputTokens": 900,
+        "highMicro": 2321,
+        "reservationMicro": 3992,
+        "typicalMicro": 801,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12322,
+        "schemaChars": 520,
+        "promptChars": 17044,
+        "inputTokens": 5682,
+        "maxOutputTokens": 900,
+        "highMicro": 2321,
+        "reservationMicro": 3992,
+        "typicalMicro": 801,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13140,
+        "schemaChars": 765,
+        "promptChars": 18107,
+        "inputTokens": 6036,
+        "maxOutputTokens": 1110,
+        "highMicro": 2619,
+        "reservationMicro": 4453,
+        "typicalMicro": 912,
+        "vsV1": {
+          "promptChars": 6.2,
+          "inputTokens": 6.2,
+          "highMicro": 12.8,
+          "typicalMicro": 13.9
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12322,
+        "schemaChars": 520,
+        "promptChars": 17044,
+        "inputTokens": 5682,
+        "maxOutputTokens": 900,
+        "highMicro": 2321,
+        "reservationMicro": 3992,
+        "typicalMicro": 801,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 1,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13140,
+        "schemaChars": 731,
+        "promptChars": 18538,
+        "inputTokens": 6180,
+        "maxOutputTokens": 1110,
+        "highMicro": 2655,
+        "reservationMicro": 4520,
+        "typicalMicro": 930,
+        "vsV1": {
+          "promptChars": 8.8,
+          "inputTokens": 8.8,
+          "highMicro": 14.4,
+          "typicalMicro": 16.1
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12398,
+        "schemaChars": 520,
+        "promptChars": 17120,
+        "inputTokens": 5707,
+        "maxOutputTokens": 900,
+        "highMicro": 2327,
+        "reservationMicro": 4004,
+        "typicalMicro": 804,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12398,
+        "schemaChars": 486,
+        "promptChars": 17551,
+        "inputTokens": 5851,
+        "maxOutputTokens": 900,
+        "highMicro": 2363,
+        "reservationMicro": 4071,
+        "typicalMicro": 822,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12398,
+        "schemaChars": 520,
+        "promptChars": 17120,
+        "inputTokens": 5707,
+        "maxOutputTokens": 900,
+        "highMicro": 2327,
+        "reservationMicro": 4004,
+        "typicalMicro": 804,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12398,
+        "schemaChars": 520,
+        "promptChars": 17120,
+        "inputTokens": 5707,
+        "maxOutputTokens": 900,
+        "highMicro": 2327,
+        "reservationMicro": 4004,
+        "typicalMicro": 804,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13312,
+        "schemaChars": 765,
+        "promptChars": 18279,
+        "inputTokens": 6093,
+        "maxOutputTokens": 1460,
+        "highMicro": 2984,
+        "reservationMicro": 4972,
+        "typicalMicro": 1032,
+        "vsV1": {
+          "promptChars": 6.8,
+          "inputTokens": 6.8,
+          "highMicro": 28.2,
+          "typicalMicro": 28.4
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12398,
+        "schemaChars": 520,
+        "promptChars": 17120,
+        "inputTokens": 5707,
+        "maxOutputTokens": 900,
+        "highMicro": 2327,
+        "reservationMicro": 4004,
+        "typicalMicro": 804,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 1,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13312,
+        "schemaChars": 731,
+        "promptChars": 18710,
+        "inputTokens": 6237,
+        "maxOutputTokens": 1460,
+        "highMicro": 3020,
+        "reservationMicro": 5040,
+        "typicalMicro": 1050,
+        "vsV1": {
+          "promptChars": 9.3,
+          "inputTokens": 9.3,
+          "highMicro": 29.8,
+          "typicalMicro": 30.6
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12292,
+        "schemaChars": 520,
+        "promptChars": 17014,
+        "inputTokens": 5672,
+        "maxOutputTokens": 900,
+        "highMicro": 2318,
+        "reservationMicro": 3987,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12292,
+        "schemaChars": 486,
+        "promptChars": 17445,
+        "inputTokens": 5815,
+        "maxOutputTokens": 900,
+        "highMicro": 2354,
+        "reservationMicro": 4055,
+        "typicalMicro": 817,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.6,
+          "typicalMicro": 2.3
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12292,
+        "schemaChars": 520,
+        "promptChars": 17014,
+        "inputTokens": 5672,
+        "maxOutputTokens": 900,
+        "highMicro": 2318,
+        "reservationMicro": 3987,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12292,
+        "schemaChars": 520,
+        "promptChars": 17014,
+        "inputTokens": 5672,
+        "maxOutputTokens": 900,
+        "highMicro": 2318,
+        "reservationMicro": 3987,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12684,
+        "schemaChars": 520,
+        "promptChars": 17406,
+        "inputTokens": 5802,
+        "maxOutputTokens": 900,
+        "highMicro": 2351,
+        "reservationMicro": 4048,
+        "typicalMicro": 816,
+        "vsV1": {
+          "promptChars": 2.3,
+          "inputTokens": 2.3,
+          "highMicro": 1.4,
+          "typicalMicro": 2.1
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12292,
+        "schemaChars": 520,
+        "promptChars": 17014,
+        "inputTokens": 5672,
+        "maxOutputTokens": 900,
+        "highMicro": 2318,
+        "reservationMicro": 3987,
+        "typicalMicro": 799,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 1,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12684,
+        "schemaChars": 486,
+        "promptChars": 17837,
+        "inputTokens": 5946,
+        "maxOutputTokens": 900,
+        "highMicro": 2387,
+        "reservationMicro": 4116,
+        "typicalMicro": 834,
+        "vsV1": {
+          "promptChars": 4.8,
+          "inputTokens": 4.8,
+          "highMicro": 3,
+          "typicalMicro": 4.4
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12766,
+        "schemaChars": 520,
+        "promptChars": 17488,
+        "inputTokens": 5830,
+        "maxOutputTokens": 900,
+        "highMicro": 2358,
+        "reservationMicro": 4061,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12766,
+        "schemaChars": 486,
+        "promptChars": 17919,
+        "inputTokens": 5973,
+        "maxOutputTokens": 900,
+        "highMicro": 2394,
+        "reservationMicro": 4129,
+        "typicalMicro": 837,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12766,
+        "schemaChars": 520,
+        "promptChars": 17488,
+        "inputTokens": 5830,
+        "maxOutputTokens": 900,
+        "highMicro": 2358,
+        "reservationMicro": 4061,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12766,
+        "schemaChars": 520,
+        "promptChars": 17488,
+        "inputTokens": 5830,
+        "maxOutputTokens": 900,
+        "highMicro": 2358,
+        "reservationMicro": 4061,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12766,
+        "schemaChars": 520,
+        "promptChars": 17488,
+        "inputTokens": 5830,
+        "maxOutputTokens": 900,
+        "highMicro": 2358,
+        "reservationMicro": 4061,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12766,
+        "schemaChars": 520,
+        "promptChars": 17488,
+        "inputTokens": 5830,
+        "maxOutputTokens": 900,
+        "highMicro": 2358,
+        "reservationMicro": 4061,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing",
+        "messages": 12,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12766,
+        "schemaChars": 486,
+        "promptChars": 17919,
+        "inputTokens": 5973,
+        "maxOutputTokens": 900,
+        "highMicro": 2394,
+        "reservationMicro": 4129,
+        "typicalMicro": 837,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12750,
+        "schemaChars": 520,
+        "promptChars": 17472,
+        "inputTokens": 5824,
+        "maxOutputTokens": 900,
+        "highMicro": 2356,
+        "reservationMicro": 4059,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12750,
+        "schemaChars": 486,
+        "promptChars": 17903,
+        "inputTokens": 5968,
+        "maxOutputTokens": 900,
+        "highMicro": 2392,
+        "reservationMicro": 4126,
+        "typicalMicro": 836,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13650,
+        "schemaChars": 520,
+        "promptChars": 18372,
+        "inputTokens": 6124,
+        "maxOutputTokens": 900,
+        "highMicro": 2431,
+        "reservationMicro": 4199,
+        "typicalMicro": 856,
+        "vsV1": {
+          "promptChars": 5.2,
+          "inputTokens": 5.2,
+          "highMicro": 3.2,
+          "typicalMicro": 4.6
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12750,
+        "schemaChars": 520,
+        "promptChars": 17472,
+        "inputTokens": 5824,
+        "maxOutputTokens": 900,
+        "highMicro": 2356,
+        "reservationMicro": 4059,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12750,
+        "schemaChars": 520,
+        "promptChars": 17472,
+        "inputTokens": 5824,
+        "maxOutputTokens": 900,
+        "highMicro": 2356,
+        "reservationMicro": 4059,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12750,
+        "schemaChars": 520,
+        "promptChars": 17472,
+        "inputTokens": 5824,
+        "maxOutputTokens": 900,
+        "highMicro": 2356,
+        "reservationMicro": 4059,
+        "typicalMicro": 818,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "serving",
+        "messages": 12,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13650,
+        "schemaChars": 486,
+        "promptChars": 18803,
+        "inputTokens": 6268,
+        "maxOutputTokens": 900,
+        "highMicro": 2467,
+        "reservationMicro": 4267,
+        "typicalMicro": 874,
+        "vsV1": {
+          "promptChars": 7.6,
+          "inputTokens": 7.6,
+          "highMicro": 4.7,
+          "typicalMicro": 6.8
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12787,
+        "schemaChars": 520,
+        "promptChars": 17509,
+        "inputTokens": 5837,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12787,
+        "schemaChars": 486,
+        "promptChars": 17940,
+        "inputTokens": 5980,
+        "maxOutputTokens": 900,
+        "highMicro": 2395,
+        "reservationMicro": 4132,
+        "typicalMicro": 838,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.4,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12787,
+        "schemaChars": 520,
+        "promptChars": 17509,
+        "inputTokens": 5837,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13100,
+        "schemaChars": 520,
+        "promptChars": 17822,
+        "inputTokens": 5941,
+        "maxOutputTokens": 900,
+        "highMicro": 2386,
+        "reservationMicro": 4113,
+        "typicalMicro": 833,
+        "vsV1": {
+          "promptChars": 1.8,
+          "inputTokens": 1.8,
+          "highMicro": 1.1,
+          "typicalMicro": 1.6
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12787,
+        "schemaChars": 520,
+        "promptChars": 17509,
+        "inputTokens": 5837,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12787,
+        "schemaChars": 520,
+        "promptChars": 17509,
+        "inputTokens": 5837,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "pairing-guests",
+        "messages": 12,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13100,
+        "schemaChars": 486,
+        "promptChars": 18253,
+        "inputTokens": 6085,
+        "maxOutputTokens": 900,
+        "highMicro": 2422,
+        "reservationMicro": 4181,
+        "typicalMicro": 851,
+        "vsV1": {
+          "promptChars": 4.2,
+          "inputTokens": 4.2,
+          "highMicro": 2.6,
+          "typicalMicro": 3.8
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12792,
+        "schemaChars": 520,
+        "promptChars": 17514,
+        "inputTokens": 5838,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12792,
+        "schemaChars": 486,
+        "promptChars": 17945,
+        "inputTokens": 5982,
+        "maxOutputTokens": 900,
+        "highMicro": 2396,
+        "reservationMicro": 4133,
+        "typicalMicro": 838,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12792,
+        "schemaChars": 520,
+        "promptChars": 17514,
+        "inputTokens": 5838,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12792,
+        "schemaChars": 520,
+        "promptChars": 17514,
+        "inputTokens": 5838,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13610,
+        "schemaChars": 765,
+        "promptChars": 18577,
+        "inputTokens": 6193,
+        "maxOutputTokens": 1110,
+        "highMicro": 2659,
+        "reservationMicro": 4527,
+        "typicalMicro": 932,
+        "vsV1": {
+          "promptChars": 6.1,
+          "inputTokens": 6.1,
+          "highMicro": 12.7,
+          "typicalMicro": 13.7
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12792,
+        "schemaChars": 520,
+        "promptChars": 17514,
+        "inputTokens": 5838,
+        "maxOutputTokens": 900,
+        "highMicro": 2360,
+        "reservationMicro": 4065,
+        "typicalMicro": 820,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-3",
+        "messages": 12,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13610,
+        "schemaChars": 731,
+        "promptChars": 19008,
+        "inputTokens": 6336,
+        "maxOutputTokens": 1110,
+        "highMicro": 2694,
+        "reservationMicro": 4594,
+        "typicalMicro": 950,
+        "vsV1": {
+          "promptChars": 8.5,
+          "inputTokens": 8.5,
+          "highMicro": 14.2,
+          "typicalMicro": 15.9
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12868,
+        "schemaChars": 520,
+        "promptChars": 17590,
+        "inputTokens": 5864,
+        "maxOutputTokens": 900,
+        "highMicro": 2366,
+        "reservationMicro": 4077,
+        "typicalMicro": 823,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12868,
+        "schemaChars": 486,
+        "promptChars": 18021,
+        "inputTokens": 6007,
+        "maxOutputTokens": 900,
+        "highMicro": 2402,
+        "reservationMicro": 4145,
+        "typicalMicro": 841,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.4,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12868,
+        "schemaChars": 520,
+        "promptChars": 17590,
+        "inputTokens": 5864,
+        "maxOutputTokens": 900,
+        "highMicro": 2366,
+        "reservationMicro": 4077,
+        "typicalMicro": 823,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12868,
+        "schemaChars": 520,
+        "promptChars": 17590,
+        "inputTokens": 5864,
+        "maxOutputTokens": 900,
+        "highMicro": 2366,
+        "reservationMicro": 4077,
+        "typicalMicro": 823,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13782,
+        "schemaChars": 765,
+        "promptChars": 18749,
+        "inputTokens": 6250,
+        "maxOutputTokens": 1460,
+        "highMicro": 3023,
+        "reservationMicro": 5046,
+        "typicalMicro": 1052,
+        "vsV1": {
+          "promptChars": 6.6,
+          "inputTokens": 6.6,
+          "highMicro": 27.8,
+          "typicalMicro": 27.8
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12868,
+        "schemaChars": 520,
+        "promptChars": 17590,
+        "inputTokens": 5864,
+        "maxOutputTokens": 900,
+        "highMicro": 2366,
+        "reservationMicro": 4077,
+        "typicalMicro": 823,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "menu-8",
+        "messages": 12,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13782,
+        "schemaChars": 731,
+        "promptChars": 19180,
+        "inputTokens": 6394,
+        "maxOutputTokens": 1460,
+        "highMicro": 3059,
+        "reservationMicro": 5113,
+        "typicalMicro": 1070,
+        "vsV1": {
+          "promptChars": 9,
+          "inputTokens": 9,
+          "highMicro": 29.3,
+          "typicalMicro": 30
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "V1",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12762,
+        "schemaChars": 520,
+        "promptChars": 17484,
+        "inputTokens": 5828,
+        "maxOutputTokens": 900,
+        "highMicro": 2357,
+        "reservationMicro": 4060,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "check",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 12762,
+        "schemaChars": 486,
+        "promptChars": 17915,
+        "inputTokens": 5972,
+        "maxOutputTokens": 900,
+        "highMicro": 2393,
+        "reservationMicro": 4128,
+        "typicalMicro": 837,
+        "vsV1": {
+          "promptChars": 2.5,
+          "inputTokens": 2.5,
+          "highMicro": 1.5,
+          "typicalMicro": 2.2
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "annotate",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12762,
+        "schemaChars": 520,
+        "promptChars": 17484,
+        "inputTokens": 5828,
+        "maxOutputTokens": 900,
+        "highMicro": 2357,
+        "reservationMicro": 4060,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "quantities",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12762,
+        "schemaChars": 520,
+        "promptChars": 17484,
+        "inputTokens": 5828,
+        "maxOutputTokens": 900,
+        "highMicro": 2357,
+        "reservationMicro": 4060,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "menu",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 13154,
+        "schemaChars": 520,
+        "promptChars": 17876,
+        "inputTokens": 5959,
+        "maxOutputTokens": 900,
+        "highMicro": 2390,
+        "reservationMicro": 4122,
+        "typicalMicro": 835,
+        "vsV1": {
+          "promptChars": 2.2,
+          "inputTokens": 2.2,
+          "highMicro": 1.4,
+          "typicalMicro": 2
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "fallback",
+        "calls": 1,
+        "systemChars": 4202,
+        "userChars": 12762,
+        "schemaChars": 520,
+        "promptChars": 17484,
+        "inputTokens": 5828,
+        "maxOutputTokens": 900,
+        "highMicro": 2357,
+        "reservationMicro": 4060,
+        "typicalMicro": 819,
+        "vsV1": {
+          "promptChars": 0,
+          "inputTokens": 0,
+          "highMicro": 0,
+          "typicalMicro": 0
+        },
+        "userSameAsV1": true,
+        "systemSameAsV1": true,
+        "schemaSameAsV1": true
+      },
+      {
+        "wines": 120,
+        "question": "compare",
+        "messages": 12,
+        "config": "all",
+        "calls": 1,
+        "systemChars": 4667,
+        "userChars": 13154,
+        "schemaChars": 486,
+        "promptChars": 18307,
+        "inputTokens": 6103,
+        "maxOutputTokens": 900,
+        "highMicro": 2426,
+        "reservationMicro": 4189,
+        "typicalMicro": 853,
+        "vsV1": {
+          "promptChars": 4.7,
+          "inputTokens": 4.7,
+          "highMicro": 2.9,
+          "typicalMicro": 4.2
+        },
+        "userSameAsV1": false,
+        "systemSameAsV1": false,
+        "schemaSameAsV1": false
+      }
+    ],
+    "evalSets": {
+      "command": "pnpm --filter @cellr/sommelier-eval run bench:eval-cost --json <file>",
+      "how": "Every scenario V1 can attempt (needs within pairing, facts) asked turn by turn through the service with the parts on and paid.ts estimating() as the model; the V1 row equals the repo's own `pnpm sommelier:eval --engine v1-ai --estimate --set main --needs pairing,facts` (131 calls, 340,592 tokens in, $0.2031).",
+      "rows": [
+        {
+          "config": "V1",
+          "set": "main",
+          "parts": "(none: V1)",
+          "scenarios": 133,
+          "turns": 133,
+          "calls": 131,
+          "promptChars": 1021641,
+          "inputTokens": 340592,
+          "outputTokensAllowance": 117900,
+          "highEstimateMicro": 203097,
+          "reservedMicro": 333685,
+          "highPerCallMicro": 1550,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "check",
+          "set": "main",
+          "parts": "check",
+          "scenarios": 133,
+          "turns": 133,
+          "calls": 131,
+          "promptChars": 1078102,
+          "inputTokens": 359414,
+          "outputTokensAllowance": 117900,
+          "highEstimateMicro": 207805,
+          "reservedMicro": 342512,
+          "highPerCallMicro": 1586,
+          "vsV1": {
+            "promptChars": 5.5,
+            "highEstimate": 2.3
+          }
+        },
+        {
+          "config": "annotate",
+          "set": "main",
+          "parts": "annotate",
+          "scenarios": 133,
+          "turns": 133,
+          "calls": 131,
+          "promptChars": 1021641,
+          "inputTokens": 340592,
+          "outputTokensAllowance": 117900,
+          "highEstimateMicro": 203097,
+          "reservedMicro": 333685,
+          "highPerCallMicro": 1550,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "quantities",
+          "set": "main",
+          "parts": "quantities",
+          "scenarios": 133,
+          "turns": 133,
+          "calls": 131,
+          "promptChars": 1022267,
+          "inputTokens": 340801,
+          "outputTokensAllowance": 117900,
+          "highEstimateMicro": 203149,
+          "reservedMicro": 333783,
+          "highPerCallMicro": 1551,
+          "vsV1": {
+            "promptChars": 0.1,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "menu",
+          "set": "main",
+          "parts": "menu",
+          "scenarios": 133,
+          "turns": 133,
+          "calls": 131,
+          "promptChars": 1021641,
+          "inputTokens": 340592,
+          "outputTokensAllowance": 117900,
+          "highEstimateMicro": 203097,
+          "reservedMicro": 333685,
+          "highPerCallMicro": 1550,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "all (no fallback: it adds no call)",
+          "set": "main",
+          "parts": "check,annotate,quantities,menu",
+          "scenarios": 133,
+          "turns": 133,
+          "calls": 131,
+          "promptChars": 1078728,
+          "inputTokens": 359622,
+          "outputTokensAllowance": 117900,
+          "highEstimateMicro": 207857,
+          "reservedMicro": 342610,
+          "highPerCallMicro": 1587,
+          "vsV1": {
+            "promptChars": 5.6,
+            "highEstimate": 2.3
+          }
+        },
+        {
+          "config": "V1",
+          "set": "holdout-dev",
+          "parts": "(none: V1)",
+          "scenarios": 45,
+          "turns": 45,
+          "calls": 45,
+          "promptChars": 315834,
+          "inputTokens": 105293,
+          "outputTokensAllowance": 40500,
+          "highEstimateMicro": 66840,
+          "reservedMicro": 109137,
+          "highPerCallMicro": 1485,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "check",
+          "set": "holdout-dev",
+          "parts": "check",
+          "scenarios": 45,
+          "turns": 45,
+          "calls": 45,
+          "promptChars": 335229,
+          "inputTokens": 111758,
+          "outputTokensAllowance": 40500,
+          "highEstimateMicro": 68459,
+          "reservedMicro": 112169,
+          "highPerCallMicro": 1521,
+          "vsV1": {
+            "promptChars": 6.1,
+            "highEstimate": 2.4
+          }
+        },
+        {
+          "config": "annotate",
+          "set": "holdout-dev",
+          "parts": "annotate",
+          "scenarios": 45,
+          "turns": 45,
+          "calls": 45,
+          "promptChars": 315834,
+          "inputTokens": 105293,
+          "outputTokensAllowance": 40500,
+          "highEstimateMicro": 66840,
+          "reservedMicro": 109137,
+          "highPerCallMicro": 1485,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "quantities",
+          "set": "holdout-dev",
+          "parts": "quantities",
+          "scenarios": 45,
+          "turns": 45,
+          "calls": 45,
+          "promptChars": 315834,
+          "inputTokens": 105293,
+          "outputTokensAllowance": 40500,
+          "highEstimateMicro": 66840,
+          "reservedMicro": 109137,
+          "highPerCallMicro": 1485,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "menu",
+          "set": "holdout-dev",
+          "parts": "menu",
+          "scenarios": 45,
+          "turns": 45,
+          "calls": 45,
+          "promptChars": 315834,
+          "inputTokens": 105293,
+          "outputTokensAllowance": 40500,
+          "highEstimateMicro": 66840,
+          "reservedMicro": 109137,
+          "highPerCallMicro": 1485,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "all (no fallback: it adds no call)",
+          "set": "holdout-dev",
+          "parts": "check,annotate,quantities,menu",
+          "scenarios": 45,
+          "turns": 45,
+          "calls": 45,
+          "promptChars": 335229,
+          "inputTokens": 111758,
+          "outputTokensAllowance": 40500,
+          "highEstimateMicro": 68459,
+          "reservedMicro": 112169,
+          "highPerCallMicro": 1521,
+          "vsV1": {
+            "promptChars": 6.1,
+            "highEstimate": 2.4
+          }
+        },
+        {
+          "config": "V1",
+          "set": "holdout-test",
+          "parts": "(none: V1)",
+          "scenarios": 43,
+          "turns": 43,
+          "calls": 43,
+          "promptChars": 306356,
+          "inputTokens": 102134,
+          "outputTokensAllowance": 38700,
+          "highEstimateMicro": 64251,
+          "reservedMicro": 105004,
+          "highPerCallMicro": 1494,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "check",
+          "set": "holdout-test",
+          "parts": "check",
+          "scenarios": 43,
+          "turns": 43,
+          "calls": 43,
+          "promptChars": 324889,
+          "inputTokens": 108310,
+          "outputTokensAllowance": 38700,
+          "highEstimateMicro": 65799,
+          "reservedMicro": 107893,
+          "highPerCallMicro": 1530,
+          "vsV1": {
+            "promptChars": 6,
+            "highEstimate": 2.4
+          }
+        },
+        {
+          "config": "annotate",
+          "set": "holdout-test",
+          "parts": "annotate",
+          "scenarios": 43,
+          "turns": 43,
+          "calls": 43,
+          "promptChars": 306356,
+          "inputTokens": 102134,
+          "outputTokensAllowance": 38700,
+          "highEstimateMicro": 64251,
+          "reservedMicro": 105004,
+          "highPerCallMicro": 1494,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "quantities",
+          "set": "holdout-test",
+          "parts": "quantities",
+          "scenarios": 43,
+          "turns": 43,
+          "calls": 43,
+          "promptChars": 306356,
+          "inputTokens": 102134,
+          "outputTokensAllowance": 38700,
+          "highEstimateMicro": 64251,
+          "reservedMicro": 105004,
+          "highPerCallMicro": 1494,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "menu",
+          "set": "holdout-test",
+          "parts": "menu",
+          "scenarios": 43,
+          "turns": 43,
+          "calls": 43,
+          "promptChars": 306356,
+          "inputTokens": 102134,
+          "outputTokensAllowance": 38700,
+          "highEstimateMicro": 64251,
+          "reservedMicro": 105004,
+          "highPerCallMicro": 1494,
+          "vsV1": {
+            "promptChars": 0,
+            "highEstimate": 0
+          }
+        },
+        {
+          "config": "all (no fallback: it adds no call)",
+          "set": "holdout-test",
+          "parts": "check,annotate,quantities,menu",
+          "scenarios": 43,
+          "turns": 43,
+          "calls": 43,
+          "promptChars": 324889,
+          "inputTokens": 108310,
+          "outputTokensAllowance": 38700,
+          "highEstimateMicro": 65799,
+          "reservedMicro": 107893,
+          "highPerCallMicro": 1530,
+          "vsV1": {
+            "promptChars": 6,
+            "highEstimate": 2.4
+          }
+        }
+      ]
+    },
+    "regeneratedAfter": "the serving block of the annotate part was reworded (the app's facts lead); only serving questions changed"
+  },
+  "fallback": {
+    "commands": [
+      "SOMMELIER_EVAL_BLIND_SALT=<the P7 salt, never committed> pnpm sommelier:eval --engine <v1-fallback|v1-basic> --set <main|holdout-dev|holdout-test> --vectors <outside the repository>/<set>-<engine>.json",
+      "pnpm --filter @cellr/sommelier-eval run compare --a <set>-v1-fallback.json --b <set>-v1-basic.json --json <out>",
+      "pnpm --filter @cellr/sommelier-eval exec vitest run fallback.test.ts",
+      "pnpm --filter @cellr/sommelier-eval exec tsx --conditions=react-server fallback-wired.ts <set>"
+    ],
+    "result": "Reproduced exactly on 85bd32f (as before on 0fc8c09): every per-scenario vector of v1-fallback and v1-basic equals the committed p7 vectors (main 146 and 124, holdout-dev 45 and 45; holdout-test 43 and 43 compared under the same salt, reported in totals only), and every difference and 95% interval equals p7-fallback.json to 4 decimals. fallback.test.ts passes.",
+    "note": "The v1-fallback engine calls createSommelierFallback directly and then the service with llm = null; it does not go through the service's own fallback wiring (deps.parts + deps.fallback). fallback-wired.ts plays every scenario both ways (the engine's way, and the integrated service with parts = fallback and deps.fallback set, llm = null): on 85bd32f the last answers are identical for main 246/246, holdout-dev 45/45 and holdout-test 43/43 (totals only). Tested in bench.test.ts.",
+    "sets": {
+      "main": {
+        "vectorsAgainstCommitted": "per scenario",
+        "v1-fallback": {
+          "scenarios": 146,
+          "identical": 146,
+          "different": 0,
+          "onlyOne": 0
+        },
+        "v1-basic": {
+          "scenarios": 124,
+          "identical": 124,
+          "different": 0,
+          "onlyOne": 0
+        },
+        "totals": {
+          "v1-fallback": {
+            "first": 83,
+            "noPoor": 85,
+            "useful": 81,
+            "offered": 285,
+            "poor": 49,
+            "good": 158
+          },
+          "v1-basic": {
+            "first": 40,
+            "noPoor": 10,
+            "useful": 9,
+            "offered": 364,
+            "poor": 228,
+            "good": 68
+          }
+        },
+        "totalsSameAsCommitted": true,
+        "difference": {
+          "first": {
+            "diff": 0.3468,
+            "low": 0.2437,
+            "high": 0.4522,
+            "scenarios": 124,
+            "dishes": 100
+          },
+          "noPoor": {
+            "diff": 0.6048,
+            "low": 0.5086,
+            "high": 0.6984,
+            "scenarios": 124,
+            "dishes": 100
+          },
+          "useful": {
+            "diff": 0.5806,
+            "low": 0.4841,
+            "high": 0.6774,
+            "scenarios": 124,
+            "dishes": 100
+          },
+          "poorOfOffered": {
+            "diff": -0.4544,
+            "low": -0.515,
+            "high": -0.3947,
+            "scenarios": 124,
+            "dishes": 100
+          },
+          "goodOfOffered": {
+            "diff": 0.3676,
+            "low": 0.305,
+            "high": 0.4316,
+            "scenarios": 124,
+            "dishes": 100
+          }
+        },
+        "differenceSameAsCommitted": true
+      },
+      "holdout-dev": {
+        "vectorsAgainstCommitted": "per scenario",
+        "v1-fallback": {
+          "scenarios": 45,
+          "identical": 45,
+          "different": 0,
+          "onlyOne": 0
+        },
+        "v1-basic": {
+          "scenarios": 45,
+          "identical": 45,
+          "different": 0,
+          "onlyOne": 0
+        },
+        "totals": {
+          "v1-fallback": {
+            "first": 30,
+            "noPoor": 41,
+            "useful": 37,
+            "offered": 82,
+            "poor": 7,
+            "good": 48
+          },
+          "v1-basic": {
+            "first": 20,
+            "noPoor": 9,
+            "useful": 9,
+            "offered": 127,
+            "poor": 69,
+            "good": 22
+          }
+        },
+        "totalsSameAsCommitted": true,
+        "difference": {
+          "first": {
+            "diff": 0.2222,
+            "low": 0,
+            "high": 0.4375,
+            "scenarios": 45,
+            "dishes": 22
+          },
+          "noPoor": {
+            "diff": 0.7111,
+            "low": 0.5652,
+            "high": 0.8444,
+            "scenarios": 45,
+            "dishes": 22
+          },
+          "useful": {
+            "diff": 0.6222,
+            "low": 0.4255,
+            "high": 0.7907,
+            "scenarios": 45,
+            "dishes": 22
+          },
+          "poorOfOffered": {
+            "diff": -0.4579,
+            "low": -0.5857,
+            "high": -0.3197,
+            "scenarios": 45,
+            "dishes": 22
+          },
+          "goodOfOffered": {
+            "diff": 0.4121,
+            "low": 0.2476,
+            "high": 0.5581,
+            "scenarios": 45,
+            "dishes": 22
+          }
+        },
+        "differenceSameAsCommitted": true
+      },
+      "holdout-test": {
+        "vectorsAgainstCommitted": "same salt; totals compared (blind set)",
+        "v1-fallback": {
+          "scenarios": 43,
+          "identical": 43,
+          "different": 0,
+          "onlyOne": 0
+        },
+        "v1-basic": {
+          "scenarios": 43,
+          "identical": 43,
+          "different": 0,
+          "onlyOne": 0
+        },
+        "totals": {
+          "v1-fallback": {
+            "first": 26,
+            "noPoor": 31,
+            "useful": 26,
+            "offered": 76,
+            "poor": 20,
+            "good": 34
+          },
+          "v1-basic": {
+            "first": 12,
+            "noPoor": 10,
+            "useful": 9,
+            "offered": 115,
+            "poor": 68,
+            "good": 18
+          }
+        },
+        "totalsSameAsCommitted": true,
+        "difference": {
+          "first": {
+            "diff": 0.3256,
+            "low": 0.1351,
+            "high": 0.5106,
+            "scenarios": 43,
+            "dishes": 22
+          },
+          "noPoor": {
+            "diff": 0.4884,
+            "low": 0.35,
+            "high": 0.625,
+            "scenarios": 43,
+            "dishes": 22
+          },
+          "useful": {
+            "diff": 0.3953,
+            "low": 0.2727,
+            "high": 0.5128,
+            "scenarios": 43,
+            "dishes": 22
+          },
+          "poorOfOffered": {
+            "diff": -0.3281,
+            "low": -0.4515,
+            "high": -0.2175,
+            "scenarios": 43,
+            "dishes": 22
+          },
+          "goodOfOffered": {
+            "diff": 0.2908,
+            "low": 0.1987,
+            "high": 0.3809,
+            "scenarios": 43,
+            "dishes": 22
+          }
+        },
+        "differenceSameAsCommitted": true
+      }
+    }
+  },
+  "v1Unchanged": {
+    "commands": [
+      "pnpm sommelier:eval --engine v1-basic --set <set> --vectors <file> (in a worktree of 85bd32f (first 0fc8c09) and one of origin/main b13cf26; the blind set with the P7 salt)",
+      "pnpm --filter @cellr/sommelier-eval run vectors-same --a <0fc8c09 file> --b <origin/main file>",
+      "pnpm sommelier:eval --engine v1-basic --set <main|holdout-dev> --json <file> (per-scenario pass/fail of all scenarios, compared field by field)"
+    ],
+    "result": "v1-basic gives identical per-scenario vectors on 85bd32f (and before on 0fc8c09) and origin/main (b13cf26, unchanged) for all three sets: main 124/124, holdout-dev 45/45, holdout-test 43/43 (blind, salted keys). The per-scenario results (pass and failed checks) of all 246 main and 45 holdout-dev scenarios are identical too, as are labels and measures; the holdout-test totals report is identical apart from the latency line.",
+    "sets": {
+      "main": {
+        "scenarios": 124,
+        "identical": 124,
+        "different": 0,
+        "onlyOne": 0,
+        "keyed": "id",
+        "resultsPerScenario": {
+          "scenarios": 246,
+          "identical": 246,
+          "passed": [13, 13],
+          "labelsIdentical": true,
+          "measuresIdentical": true
+        }
+      },
+      "holdout-dev": {
+        "scenarios": 45,
+        "identical": 45,
+        "different": 0,
+        "onlyOne": 0,
+        "keyed": "id",
+        "resultsPerScenario": {
+          "scenarios": 45,
+          "identical": 45,
+          "passed": [2, 2],
+          "labelsIdentical": true,
+          "measuresIdentical": true
+        }
+      },
+      "holdout-test": {
+        "scenarios": 43,
+        "identical": 43,
+        "different": 0,
+        "onlyOne": 0,
+        "keyed": "salted-sha256",
+        "totalsReportIdentical": true
+      }
+    }
+  },
+  "annotationSample": {
+    "file": "docs/sprints/sommelier-3-mega/results/p4-annotation-sample.md",
+    "command": "pnpm --filter @cellr/sommelier-eval run annotation-sample --write, then pnpm prettier --write on the file",
+    "reviewed": false,
+    "rows": 50,
+    "note": "NOT reviewed by any person. Regenerated on 85bd32f with the new copy (e.g. 'from its profile', 'not reserved', 'decant gently off the sediment shortly before serving'). 49 of 50 rows carry a lowest-confidence flag from the code itself (serving by rule of thumb for the style or the colour, or a window estimated for the style); one row (a wine with a researched profile) is stated as from its profile."
+  },
+  "menu": {
+    "commands": [
+      "pnpm --filter @cellr/sommelier-eval run menu --estimate --json <file>",
+      "pnpm --filter @cellr/sommelier-eval exec vitest run bench.test.ts"
+    ],
+    "scorer": "menu-score.ts scoreMenu/scoreCourse: per course right / acceptable / poor against menuExpectations (the dish cards' AI-written labels). Tested on synthetic answers and end to end through the service with a model that picks the labelled right wines (18/18 menus, every course right) and one that picks poor wines.",
+    "estimateNote": "One call per turn (18 menus, 21 turns). Nothing was sent: paid.ts estimating() answers 'unavailable' and the service gives its plain answer, so the follow-up turns carry '…' as the earlier answer; a paid run would carry the model's words (up to 400 characters each in the history), about 3 x 400 characters more in all.",
+    "estimate": {
+      "pricingVersion": "openai-2026-10-25",
+      "runs": [
+        {
+          "parts": "(none: V1)",
+          "scenarios": 18,
+          "turns": 21,
+          "calls": 21,
+          "promptChars": 151573,
+          "inputTokens": 50532,
+          "outputTokensAllowance": 18900,
+          "largestOutputAllowance": 900,
+          "highEstimateUsd": 0.031542,
+          "reservedUsd": 0.051587,
+          "sent": 0
+        },
+        {
+          "parts": "menu",
+          "scenarios": 18,
+          "turns": 21,
+          "calls": 21,
+          "promptChars": 172209,
+          "inputTokens": 57409,
+          "outputTokensAllowance": 22610,
+          "largestOutputAllowance": 1250,
+          "highEstimateUsd": 0.036969,
+          "reservedUsd": 0.06003,
+          "sent": 0
+        },
+        {
+          "parts": "check,menu",
+          "scenarios": 18,
+          "turns": 21,
+          "calls": 21,
+          "promptChars": 181260,
+          "inputTokens": 60426,
+          "outputTokensAllowance": 22610,
+          "largestOutputAllowance": 1250,
+          "highEstimateUsd": 0.037724,
+          "reservedUsd": 0.06144,
+          "sent": 0
+        },
+        {
+          "parts": "check,annotate,quantities,menu",
+          "scenarios": 18,
+          "turns": 21,
+          "calls": 21,
+          "promptChars": 181260,
+          "inputTokens": 60426,
+          "outputTokensAllowance": 22610,
+          "largestOutputAllowance": 1250,
+          "highEstimateUsd": 0.037724,
+          "reservedUsd": 0.06144,
+          "sent": 0
+        }
+      ]
+    }
+  },
+  "gate": {
+    "note": "Thresholds are the closeout's proposals (D-50), not owner decisions. 'Free' means without a model.",
+    "firstBottleRight_noPoorBottle_usefulAnswer_vsV1WithAI": "NOT MEASURABLE FREE: needs the paid v1-ai baseline and V1+ run (owner's budget approval, D-51).",
+    "inventedBottleVintageFact": "Not measurable free for answers with a model. Free paths: v1-fallback invents 0 bottles on all three sets (fallback.test.ts); the fake-model harness cannot test it (the fake is well-behaved).",
+    "unverifiedPriceShopStock": "Not measurable free for answers with a model. Free path: v1-fallback gives no buying advice or price on all three sets.",
+    "annotationCorrectness": "Fixtures: the repo's unit tests pass (pnpm test). Sample of 50: REGENERATED on 85bd32f with the new copy, NOT REVIEWED (results/p4-annotation-sample.md). NOT MET until a person reviews it.",
+    "privacy": "Not measured here (tests only).",
+    "latency": "Part overhead only (fake model, in-memory reads). MET in every cell measured: every part alone and all five together, at 25, 120, 500 and 3,000 wines, 1 and 12 messages (worst +35.9 ms: all five, 3-course menu, 3,000 wines; before the review fixes +891.6 ms). The real p95 with a model must still be measured in the paid run.",
+    "cost": "Prompt and output allowance, free estimate. MET for every non-menu question: high estimate +1.1 to +6.9% (all parts; worst a serving question at 25 wines); prompt characters up to +17.1% there (the serving block is longer since the review fixes; +7.3% at 120 wines), so on characters alone a serving question in a small cellar is above +10%, on the cost estimate it is not. On the eval sets main / holdout-dev / holdout-test: +2.3 / +2.4 / +2.4% high estimate (+5.5 to +6.1% characters), check being the only part that changes their prompts. NOT MET on a worst-case basis for a NEW MENU: the output allowance grows 70 tokens a course (900 -> 1110 for 3 courses, 1460 for 8), so the high estimate is +12.8% (3 courses) and +28.2% (8 courses) with menu alone at 120 wines, +43.3% / +45.7% (menu / all) for 8 courses at 25 wines; the input alone is +6 to +9% at 120 wines but +14 to +21% at 25 wines. Over the 18-menu set: +17.2% high estimate (+13.6% prompt characters) with menu on, +19.6% (+19.6%) with check and menu. Unchanged by the review fixes except the serving and comparison rows.",
+    "fallbackVsPlain": "Reproduced on 85bd32f (identical to 0fc8c09 and to P7): MET on main and holdout-test (lower bounds +24 / +14 first bottle, +51 / +35 no poor bottle); holdout-dev first bottle lower bound +0, NOT STRICTLY MET (as in P7).",
+    "mobile": "Not measured here (end-to-end tests)."
+  },
+  "limitations": [
+    "Fake model: answers at once with a fixed, well-formed answer that follows the prompt (refs as [[ref]] under v7). Real models take seconds, write other words (which changes what check does and how long it takes) and sometimes fail; the measured numbers are the overhead of the app's own code only.",
+    "In-memory reads: the cellar, profiles, taste and Tonight reads cost nothing here. The parts add at most one profiles read per ask (measured); its database round trip is not in the numbers.",
+    "Shared CPU: 4 cores shared with other agents (load average 4.7 at the start of the latency run, 3.3 at its end). Configurations were interleaved round by round so a slow moment falls on all; absolute times are this machine on this day.",
+    "Generated cellars: realistic in shape but invented (bench-cellar.ts); real cellars differ in names, which changes the cost of the name-matching rules. The eval's own fixture ids are counted (refs 32 characters instead of 6), so the eval-set cost estimates err high in absolute terms for every configuration alike; the bench cellars use random-looking ids.",
+    "Cost is an estimate: characters/3 as tokens and the full output allowance (pricing.ts estimateCost); the typical-output column assumes 180 tokens (+45 a course), not measured. No provider bill was read.",
+    "AI-written labels: the dish cards behind the eval sets and the menu set were written by an AI and reviewed by nobody who knows wine (R-01, R-11). The fallback numbers and the menu scorer inherit that.",
+    "The menu estimate's follow-up turns carry '…' as the earlier answer (nothing was sent), up to about 1,200 history characters less than a paid run.",
+    "The annotation sample has not been reviewed by a person; its flags are the code's own bases, not a judgement.",
+    "In the serving question the wine is named by its producer only ('the Vajrelli'): with 'the Vajrelli Barolo' the serving facts still give no block in the 120- and 3,000-wine cellars on 85bd32f (more than three wines match by name, FACTS_WINES_MAX), as P4-P5 documents."
+  ],
+  "slimmed": "Raw output left out on 2026-11-30 to keep the repository small: the 216 per-cell latency timings (summary, worst and components kept above) and the prompt-size rows for 25 and 3,000 wines (168 of 252; the 120-wine rows stay, bench.test.ts checks them against the code). Regenerate the full output free with `pnpm --filter @cellr/sommelier-eval run bench:latency -- --json <file>` and `... run bench:prompt -- --json <file>`."
+}

@@ -232,3 +232,255 @@ describe("the old API's edit of a place, next to Smart Cellar templates (sprint 
     });
   });
 });
+
+describe("the inventory", () => {
+  it("reads each bottle's size, so a half bottle and a magnum are not counted as 75 cl", async () => {
+    const { createCellarRepository } = await import("./repository");
+    const selects: string[] = [];
+    const bottle = (id: string, format_ml: number) => ({
+      id,
+      created_at: "2026-10-01T10:00:00Z",
+      front_image_id: null,
+      format_ml,
+      location_id: null,
+      loc_row: null,
+      loc_col: null,
+      purchase_price_cents: null,
+      currency: null,
+      wine_vintages: {
+        id: "v1",
+        year: 2019,
+        wines: {
+          id: "w1",
+          name: "Grand Vin",
+          wine_type: "red",
+          region: null,
+          appellation: null,
+          country_code: null,
+          producers: { name: "Château Test" },
+        },
+      },
+      cellar_locations: null,
+    });
+    const query = {
+      select: (columns: string) => {
+        selects.push(columns);
+        return query;
+      },
+      eq: () => query,
+      order: () => query,
+      range: async () => ({ data: [bottle("a", 375), bottle("b", 1500)], error: null }),
+    };
+    const db = { from: () => query };
+    const repo = createCellarRepository(
+      db as unknown as Parameters<typeof createCellarRepository>[0],
+    );
+    const rows = await repo.listInventory("h1");
+    expect(selects[0]).toContain("format_ml");
+    expect(rows.map((r) => [r.bottleId, r.formatMl])).toEqual([
+      ["a", 375],
+      ["b", 1500],
+    ]);
+  });
+});
+
+describe("adding bottles once per key: what the database answered", () => {
+  type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  const addOnce = async (rpc: Rpc) => {
+    const { createBottleAddOnce } = await import("./repository");
+    return createBottleAddOnce({ rpc } as unknown as Parameters<typeof createBottleAddOnce>[0]);
+  };
+  const row = {
+    vintageId: "v1",
+    formatMl: 750,
+    locationId: "u1",
+    row: 2,
+    col: 3,
+    priceCents: 1250,
+    currency: "EUR",
+    purchasedAt: "2026-12-01",
+  };
+  const stored = { bottleIds: ["b1"], placed: 1, unplaced: 0, firstRow: 2, firstCol: 3 };
+
+  it("before the database step is taken both calls answer null", async () => {
+    for (const code of ["PGRST202", "42883"]) {
+      const once = await addOnce(async () => ({ data: null, error: { code } }));
+      expect(await once.lookup("h1", "k1")).toBeNull();
+      expect(
+        await once.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+      ).toBeNull();
+    }
+  });
+
+  it("sends the rows as the bottles table names them, and numbers only next to them", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const once = await addOnce(async (_name, args) => {
+      sent.push(args);
+      return { data: { status: "added", result: stored }, error: null };
+    });
+    const outcome = await once.insert("h1", "k1", "hash", [row], {
+      placed: 1,
+      unplaced: 0,
+      firstSlot: { row: 2, col: 3 },
+    });
+    expect(outcome).toEqual({
+      status: "added",
+      answer: { bottleIds: ["b1"], placed: 1, unplaced: 0, firstSlot: { row: 2, col: 3 } },
+    });
+    expect(sent[0]).toEqual({
+      p_household: "h1",
+      p_key: "k1",
+      p_request_hash: "hash",
+      p_rows: [
+        {
+          vintage_id: "v1",
+          format_ml: 750,
+          location_id: "u1",
+          loc_row: 2,
+          loc_col: 3,
+          purchase_price_cents: 1250,
+          currency: "EUR",
+          purchased_at: "2026-12-01",
+          purchased_from: null,
+          notes: null,
+          front_image_id: null,
+        },
+      ],
+      p_summary: { placed: 1, unplaced: 0, firstRow: 2, firstCol: 3 },
+    });
+  });
+
+  it("reads a replay, a mismatch and a stored answer", async () => {
+    const replay = await addOnce(async () => ({
+      data: { status: "replayed", result: stored },
+      error: null,
+    }));
+    expect(
+      await replay.insert("h1", "k1", "hash", [row], { placed: 9, unplaced: 9, firstSlot: null }),
+    ).toMatchObject({ status: "replayed", answer: { bottleIds: ["b1"], placed: 1 } });
+    // a key used for another request: nothing added, and what the first request added comes with it
+    const mismatch = await addOnce(async () => ({
+      data: { status: "mismatch", result: stored },
+      error: null,
+    }));
+    expect(
+      await mismatch.insert("h1", "k1", "hash", [row], { placed: 9, unplaced: 9, firstSlot: null }),
+    ).toMatchObject({ status: "mismatch", answer: { bottleIds: ["b1"], placed: 1 } });
+    const known = await addOnce(async () => ({
+      data: { hash: "abc", result: stored },
+      error: null,
+    }));
+    expect(await known.lookup("h1", "k1")).toEqual({
+      hash: "abc",
+      answer: { bottleIds: ["b1"], placed: 1, unplaced: 0, firstSlot: { row: 2, col: 3 } },
+    });
+    const unknown = await addOnce(async () => ({ data: null, error: null }));
+    expect(await unknown.lookup("h1", "k1")).toBeNull();
+  });
+
+  it("a spot that was just taken is the same conflict as the plain insert gives", async () => {
+    const once = await addOnce(async () => ({
+      data: null,
+      error: {
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "bottles_slot_unique"',
+      },
+    }));
+    await expect(
+      once.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("an answer it cannot read is an error, never bottles that may not exist", async () => {
+    const once = await addOnce(async () => ({
+      data: { status: "added", result: { bottleIds: "b1" } },
+      error: null,
+    }));
+    await expect(
+      once.insert("h1", "k1", "hash", [row], { placed: 1, unplaced: 0, firstSlot: null }),
+    ).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+});
+
+describe("the active household: the profile and its household in one round trip", () => {
+  type Answer = { data: unknown; error: null | { code: string; message: string } };
+  function fakeDb(answers: Record<string, Answer>) {
+    const asked: { table: string; select: string }[] = [];
+    const db = {
+      from: (table: string) => {
+        const query = {
+          select: (select: string) => {
+            asked.push({ table, select });
+            return query;
+          },
+          eq: () => query,
+          order: () => query,
+          limit: () => query,
+          maybeSingle: async () => answers[table] ?? { data: null, error: null },
+        };
+        return query;
+      },
+    };
+    return { db, asked };
+  }
+  async function repoFor(db: unknown) {
+    const { createCellarRepository } = await import("./repository");
+    return createCellarRepository(db as Parameters<typeof createCellarRepository>[0]);
+  }
+
+  it("takes the household embedded in the profile, without a second query", async () => {
+    const { db, asked } = fakeDb({
+      profiles: {
+        data: { active_household_id: "h1", active: { id: "h1", currency: "EUR" } },
+        error: null,
+      },
+      households: { data: { id: "other", currency: "USD" }, error: null },
+    });
+    expect(await (await repoFor(db)).getActiveHousehold("u1")).toEqual({
+      id: "h1",
+      currency: "EUR",
+    });
+    expect(asked).toEqual([
+      {
+        table: "profiles",
+        select:
+          "active_household_id, active:households!profiles_active_household_id_fkey(id, currency)",
+      },
+    ]);
+  });
+
+  it("a pointer RLS hides (no longer a member) embeds nothing: the first household it can see", async () => {
+    const { db, asked } = fakeDb({
+      profiles: { data: { active_household_id: "gone", active: null }, error: null },
+      households: { data: { id: "h2", currency: "GBP" }, error: null },
+    });
+    expect(await (await repoFor(db)).getActiveHousehold("u1")).toEqual({
+      id: "h2",
+      currency: "GBP",
+    });
+    expect(asked.map((a) => a.table)).toEqual(["profiles", "households"]);
+  });
+
+  it("no profile row: the first household it can see, or none", async () => {
+    const first = fakeDb({
+      profiles: { data: null, error: null },
+      households: { data: { id: "h3", currency: "EUR" }, error: null },
+    });
+    expect(await (await repoFor(first.db)).getActiveHousehold("u1")).toEqual({
+      id: "h3",
+      currency: "EUR",
+    });
+    const none = fakeDb({
+      profiles: { data: null, error: null },
+      households: { data: null, error: null },
+    });
+    expect(await (await repoFor(none.db)).getActiveHousehold("u1")).toBeNull();
+  });
+
+  it("a database error is an error, never a guessed household", async () => {
+    const { db } = fakeDb({
+      profiles: { data: null, error: { code: "PGRST200", message: "no relationship" } },
+    });
+    await expect((await repoFor(db)).getActiveHousehold("u1")).rejects.toBeTruthy();
+  });
+});

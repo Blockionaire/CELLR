@@ -21,6 +21,7 @@ import { reviewAction } from "../actions";
 import { Workflow } from "../_workflow";
 import {
   LIBRARY_MISSING,
+  ROLE_LABEL,
   STAGE_LABEL,
   STAGE_SHORT,
   STAGE_TONE,
@@ -137,24 +138,80 @@ export default async function AdminBottlePhotoPage({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,20rem)_1fr]">
         <div className="flex max-w-xs flex-col gap-3 lg:max-w-none">
           <h2 className="sr-only">Photos</h2>
-          {(p.photos.length ? p.photos.map((x) => x.position) : [1]).map((n) => (
-            <a
-              key={n}
-              href={`/admin/bottle-photos/${p.id}/photo?n=${n}`}
-              target="_blank"
-              rel="noreferrer"
-              className="block rounded-[14px]"
+          {p.photosPurgedAt ? (
+            // the retention purge removed the raw photos; the record of the contribution stays
+            <p
+              className="rounded-[14px] border border-hairline bg-surface p-4 text-small text-ink-2"
+              data-testid="submission-photos-purged"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- a private, admin-only photo */}
-              <img
-                src={`/admin/bottle-photos/${p.id}/photo?n=${n}`}
-                alt={`Bottle photo ${n} of ${p.producer} ${p.wine}`}
-                data-testid="submission-photo"
-                className="w-full rounded-[14px] bg-raised object-contain ring-1 ring-hairline"
-              />
-              <span className="sr-only"> (opens the full photo in a new tab)</span>
-            </a>
-          ))}
+              The raw photos of this contribution were removed on{" "}
+              {new Date(p.photosPurgedAt).toISOString().slice(0, 10)} (retention). What is recorded
+              about it stays.
+            </p>
+          ) : (
+            (p.photos.length
+              ? p.photos
+              : [{ position: 1, role: null, duplicates: 0, duplicateOf: null }]
+            ).map((x) => {
+              const n = x.position;
+              // the role the sender gave; a photo sent without roles is named by its position, as before
+              const name = x.role ? ROLE_LABEL[x.role] : `Photo ${n}`;
+              return (
+                <figure
+                  key={n}
+                  className="flex flex-col gap-1.5"
+                  data-testid="submission-photo-item"
+                >
+                  <a
+                    href={`/admin/bottle-photos/${p.id}/photo?n=${n}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block rounded-[14px]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a private, admin-only photo */}
+                    <img
+                      src={`/admin/bottle-photos/${p.id}/photo?n=${n}`}
+                      alt={`Bottle photo ${n}${x.role ? ` (${ROLE_LABEL[x.role].toLowerCase()})` : ""} of ${p.producer} ${p.wine}`}
+                      data-testid="submission-photo"
+                      className="w-full rounded-[14px] bg-raised object-contain ring-1 ring-hairline"
+                    />
+                    <span className="sr-only"> (opens the full photo in a new tab)</span>
+                  </a>
+                  <figcaption className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small">
+                    <span className="font-medium text-ink" data-testid="submission-photo-role">
+                      {name}
+                    </span>
+                    {!x.role && (
+                      <span className="text-caption text-ink-3">no role stored (by position)</span>
+                    )}
+                    {x.duplicates > 0 && (
+                      <span
+                        className="text-caption text-ink-2"
+                        data-testid="submission-photo-duplicate"
+                      >
+                        The same file is in{" "}
+                        {x.duplicates === 1
+                          ? "1 other contribution"
+                          : `${x.duplicates} other contributions`}
+                        {x.duplicateOf && (
+                          <>
+                            {" · "}
+                            <Link
+                              href={`/admin/bottle-photos/${x.duplicateOf}`}
+                              prefetch={false}
+                              className={link}
+                            >
+                              open the earliest
+                            </Link>
+                          </>
+                        )}
+                      </span>
+                    )}
+                  </figcaption>
+                </figure>
+              );
+            })
+          )}
         </div>
         <div className="min-w-0">
           <Section title="About this photo" tag="Read-only">

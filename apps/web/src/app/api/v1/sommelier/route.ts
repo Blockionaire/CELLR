@@ -2,6 +2,8 @@ import { AskSommelierSchema } from "@cellr/domain";
 import { authed, readJson } from "@/server/http";
 import { servicesFor } from "@/server/services";
 
+// The sommelier ends every request well before this: SOMMELIER_REQUEST_BUDGET_MS (server/sommelier/service.ts) is
+// its own deadline, and route.test.ts holds the two apart. A literal: Next.js reads it statically.
 export const maxDuration = 60;
 
 /**

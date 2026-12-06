@@ -69,6 +69,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [dismiss],
   );
 
+  // `--toast-lift` (unset: 5.5rem, as ever): a screen with a bar stuck to its foot says how far above the tab bar a
+  // toast should land, so it never covers that bar's buttons (features/scan/bulk-workspace.tsx, `useToastLift`).
   // The region lives in the browser's top layer so toasts stay visible above an open sheet.
   useEffect(() => {
     const el = region.current;
@@ -87,7 +89,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         popover="manual"
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-0 top-auto m-0 flex w-full max-w-none flex-col items-center gap-2 overflow-visible border-0 bg-transparent p-4 pb-[calc(var(--nav-height)+env(safe-area-inset-bottom)+5.5rem)] lg:pb-6"
+        className="pointer-events-none fixed inset-x-0 bottom-0 top-auto m-0 flex w-full max-w-none flex-col items-center gap-2 overflow-visible border-0 bg-transparent p-4 pb-[calc(var(--nav-height)+env(safe-area-inset-bottom)+var(--toast-lift,5.5rem))] lg:pb-6"
       >
         <AnimatePresence>
           {items.map((t) => (

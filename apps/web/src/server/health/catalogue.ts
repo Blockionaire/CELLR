@@ -26,6 +26,10 @@ export const EXPECTED_BUCKETS = [
 export const EXPECTED_CRON_JOBS = [
   { name: "catalog-scan-reads-purge", purpose: "Deletes old scan reads (catalogue learning)" },
   { name: "health-samples-purge", purpose: "Keeps 14 days of health history" },
+  {
+    name: "scan-sessions-purge",
+    purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
+  },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
 ] as const;
 

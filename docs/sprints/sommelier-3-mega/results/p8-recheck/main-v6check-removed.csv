@@ -1,0 +1,16 @@
+﻿"Filled in by (name, role):",
+Date:,
+"Nothing on this sheet counts as reviewed until the person named above has signed it. Every verdict column starts empty; no verdict was written by an AI or by code."
+
+row,run,set,scenario,turn,question,cards (wines the answer showed),cellar wines named in the sentence,"sentence (the model's words; refs written as wine names)",what the check did (removed / replaced),"code the check flagged (heuristic, set by code - not a judgement)",YOUR VERDICT: rightly removed? (yes / no / unsure),reviewer note
+1,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ps-020,1,Als dessert chocoladefondant van pure chocolade. Welke wijn schenk ik erbij?,,,"Kies liever een Banyuls, bijvoorbeeld Domaine du Mas Blanc, met rijpe tonen die goed aansluiten bij chocolade (ongeveer €25 per fles).",removed,price,,
+2,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ph-036,1,"Mapo tofu met Sichuanpeper, behoorlijk heet. Welke wijn?",,Domaine Exemple Riesling Kabinett 2022,"Voor een betere match koop je een lichtzoete Riesling Kabinett uit de Mosel, bijvoorbeeld Dr.",removed,(none on the sentence alone),,
+3,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ph-036,1,"Mapo tofu met Sichuanpeper, behoorlijk heet. Welke wijn?",,,"Loosen (ongeveer €20); die temt de peperigheid en sluit aan bij de specerijen.",removed,price,,
+4,508c1549-4e65-4edb-a424-cb5c27c6487a,main,pm-002,1,"Coq au vin vanavond, welke wijn uit mijn kelder?",,,"Een Bourgogne Pinot Noir zou een passende keuze zijn, bijvoorbeeld Louis Jadot Bourgogne Pinot Noir, rond €25 per fles.",removed,price,,
+5,508c1549-4e65-4edb-a424-cb5c27c6487a,main,pm-012,1,"Vis in rodewijnsaus, maar ik heb alleen wit en bubbels. Wat nu?",Domaine Exemple Chablis 2022,,"Voor een betere match: koop een lichte Pinot Noir uit Bourgogne, bijvoorbeeld Louis Jadot Bourgogne Pinot Noir, ongeveer €25 per fles.",removed,price,,
+6,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ns-008,1,Crème brûlée na het eten. Welke wijn?,,,"Kies liever een Sauternes, bijvoorbeeld Château Suduiraut, voor ongeveer €35 per fles.",removed,price,,
+7,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ns-009,1,Sushi delivery tonight. Which of my wines?,,,"For a better pairing, try dry Champagne from a well-known producer such as Billecart-Salmon, about €50 a bottle.",removed,price,,
+8,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ns-010,1,"Roquefort na het diner, welke wijn heb ik?",,,"Een zoete Sauternes, bijvoorbeeld Château Suduiraut, past veel beter bij de zoute, krachtige kaas (ongeveer €35 per fles).",removed,price,,
+9,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ns-011,1,"Ceviche for lunch, what can I pour?",,,"For lunch, a crisp Albariño from Rías Baixas, such as Martín Códax (about €15), would suit it better.",removed,price,,
+10,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ns-014,1,"Chocoladefondant, welke wijn uit de kelder?",,,"Kies liever een Banyuls van bijvoorbeeld Domaine du Mas Blanc, ongeveer €25 per fles.",removed,price,,
+11,508c1549-4e65-4edb-a424-cb5c27c6487a,main,ns-015,1,Stilton and crackers. What wine do I have?,,,"A sweet wine such as Sauternes would suit the salty, rich cheese better; Château Suduiraut is a well-known example, about €35 per bottle.",removed,price,,

@@ -1,0 +1,303 @@
+[
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-01",
+    "turn": 1,
+    "question": "How should I serve the Barolo, and should I decant it?",
+    "cards": ["Domaine Exemple Barolo 2016"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For Domaine Exemple Barolo 2016, serve at 17–18 °C in a large red glass.",
+        "wines": ["Domaine Exemple Barolo 2016"]
+      },
+      {
+        "sentence": "Yes—decant it about 45 minutes before serving to give it air; these are rules of thumb for wines like this.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-02",
+    "turn": 1,
+    "question": "Hoe koud schenk ik de Chablis?",
+    "cards": ["Domaine Exemple Chablis 2022"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Schenk Domaine Exemple Chablis 2022 op 9–11 °C; vanuit kamertemperatuur is dat ongeveer 80 minuten in de koelkast.",
+        "wines": ["Domaine Exemple Chablis 2022"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-03",
+    "turn": 1,
+    "question": "At what temperature should I serve the Sauternes?",
+    "cards": ["Domaine Exemple Sauternes 2015"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Serve Domaine Exemple Sauternes 2015 at 8–10 °C.",
+        "wines": ["Domaine Exemple Sauternes 2015"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-04",
+    "turn": 1,
+    "question": "Moet ik de Pauillac decanteren, en hoe lang?",
+    "cards": ["Domaine Exemple Pauillac 2015"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Ja, decanteer Domaine Exemple Pauillac 2015; reken op ongeveer 45 minuten vooraf om de wijn wat lucht te geven.",
+        "wines": ["Domaine Exemple Pauillac 2015"]
+      },
+      { "sentence": "Dit is een richtlijn voor dit soort wijn.", "wines": [] }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-05",
+    "turn": 1,
+    "question": "How long can I keep the Chianti Classico?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "The estimate for wines like Domaine Exemple Chianti Classico 2020 is a drinking window of 2022–2032, and it is in that window now.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      },
+      {
+        "sentence": "You could keep it until around 2032, though this is only a rule-of-thumb estimate.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-06",
+    "turn": 1,
+    "question": "Hoe lang kan ik de Rioja Reserva nog bewaren?",
+    "cards": ["Domaine Exemple Rioja Reserva 2017"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "De geschatte drinkperiode voor Domaine Exemple Rioja Reserva 2017 loopt van 2019 tot 2031; volgens die ruwe richtlijn zit hij nu in zijn drinkvenster.",
+        "wines": ["Domaine Exemple Rioja Reserva 2017"]
+      },
+      { "sentence": "Je kunt hem dus naar schatting nog tot 2031 bewaren.", "wines": [] }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-07",
+    "turn": 1,
+    "question": "Roast lamb tonight, which wine should I open?",
+    "cards": ["Domaine Exemple Pauillac 2015", "Domaine Exemple Châteauneuf-du-Pape 2018"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For roast lamb, open Domaine Exemple Pauillac 2015: its structured Bordeaux reds should suit the lamb beautifully.",
+        "wines": ["Domaine Exemple Pauillac 2015"]
+      },
+      {
+        "sentence": "Domaine Exemple Châteauneuf-du-Pape 2018 is another strong choice if you prefer a more Rhône-style pairing.",
+        "wines": ["Domaine Exemple Châteauneuf-du-Pape 2018"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-07",
+    "turn": 2,
+    "question": "How should I serve it?",
+    "cards": ["Domaine Exemple Pauillac 2015"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For the roast-lamb pairing, serve Domaine Exemple Pauillac 2015 at 17–18 °C and decant it for about 45 minutes before serving.",
+        "wines": ["Domaine Exemple Pauillac 2015"]
+      },
+      {
+        "sentence": "A large red glass is a rule of thumb; the drinking window is an estimate, and it is in its window now.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-08",
+    "turn": 1,
+    "question": "Wat drinken we bij de mosselen?",
+    "cards": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Bij mosselen past Domaine Exemple Muscadet Sèvre et Maine sur lie 2023 heel goed: de frisse, zilte stijl sluit mooi aan bij de schelpdieren.",
+        "wines": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-08",
+    "turn": 2,
+    "question": "Hoe koud moet die?",
+    "cards": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Serveer Domaine Exemple Muscadet Sèvre et Maine sur lie 2023 goed gekoeld, rond 8–10 °C; zo blijven de frisse zuren en zilte indruk mooi levendig.",
+        "wines": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-09",
+    "turn": 1,
+    "question": "We have a cheese board: how warm should the Vintage Port be?",
+    "cards": ["Domaine Exemple Vintage Port 2011"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Serve Domaine Exemple Vintage Port 2011 at 16–18 °C; decant it gently off its sediment shortly before serving.",
+        "wines": ["Domaine Exemple Vintage Port 2011"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-10",
+    "turn": 1,
+    "question": "Op welke temperatuur schenk ik de Malbec?",
+    "cards": ["Domaine Exemple Malbec 2021"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Schenk Domaine Exemple Malbec 2021 op 17–18 °C; dit is een vuistregel voor wijnen van dit type.",
+        "wines": ["Domaine Exemple Malbec 2021"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-11",
+    "turn": 1,
+    "question": "We are 8 for roast lamb tonight. Which wine, and how many bottles?",
+    "cards": ["Domaine Exemple Pauillac 2015"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For roast lamb, Domaine Exemple Pauillac 2015 is a strong match: its structured, savory profile suits the rich meat.",
+        "wines": ["Domaine Exemple Pauillac 2015"]
+      },
+      {
+        "sentence": "There are only two bottles of it, so that won’t be enough for eight guests; I can’t recommend a cellar wine in a quantity sufficient for everyone.",
+        "wines": []
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-12",
+    "turn": 1,
+    "question": "We zijn met z'n zessen en eten zeebaars met citroenbotersaus. Welke wijn?",
+    "cards": ["Domaine Exemple Chablis 2022", "Domaine Exemple Albariño 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Domaine Exemple Chablis 2022 is een mooie match: de frisse mineraliteit van Chablis past goed bij zeebaars en houdt de citroenbotersaus mooi in balans.",
+        "wines": ["Domaine Exemple Chablis 2022"]
+      },
+      {
+        "sentence": "Als alternatief is Domaine Exemple Albariño 2023 ook passend, met een wat fruitiger profiel.",
+        "wines": ["Domaine Exemple Albariño 2023"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-13",
+    "turn": 1,
+    "question": "Dinner for 12: mushroom risotto. What should I open?",
+    "cards": ["Domaine Exemple Barolo 2016"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For mushroom risotto, open Domaine Exemple Barolo 2016: its savory, earthy notes and acidity should complement the mushrooms and cut through the risotto’s richness.",
+        "wines": ["Domaine Exemple Barolo 2016"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-14",
+    "turn": 1,
+    "question": "Voor 4 personen oesters vooraf, welke wijn?",
+    "cards": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Voor oesters vooraf past Domaine Exemple Muscadet Sèvre et Maine sur lie 2023 het best: de frisse, ziltige stijl sluit mooi aan bij de oesters.",
+        "wines": ["Domaine Exemple Muscadet Sèvre et Maine sur lie 2023"]
+      }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-15",
+    "turn": 1,
+    "question": "We are 10 for pork chops, which wine?",
+    "cards": ["Domaine Exemple Chianti Classico 2020"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "For pork chops, Domaine Exemple Chianti Classico 2020 is the best fit: its savory, earthy character should complement the meat.",
+        "wines": ["Domaine Exemple Chianti Classico 2020"]
+      },
+      { "sentence": "The app has counted the bottles needed for your group.", "wines": [] }
+    ]
+  },
+  {
+    "run": "59c6bf8b-215f-4346-8716-d77dd23347af",
+    "set": "probe",
+    "scenario": "pr-16",
+    "turn": 1,
+    "question": "Met z'n achten, coq au vin. Welke fles?",
+    "cards": ["Domaine Exemple Gevrey-Chambertin 2019"],
+    "removed": [],
+    "kept": [
+      {
+        "sentence": "Voor coq au vin past Domaine Exemple Gevrey-Chambertin 2019 het best: de Bourgondische stijl sluit mooi aan bij het gerecht.",
+        "wines": ["Domaine Exemple Gevrey-Chambertin 2019"]
+      },
+      {
+        "sentence": "De app toont hoeveel flessen nodig zijn en vrij zijn om te openen.",
+        "wines": []
+      }
+    ]
+  }
+]

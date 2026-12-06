@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createOpenAiProvider } from "./openai";
+import { createOpenAiProvider, MIN_REPAIR_MS } from "./openai";
 import type { GenerateObjectRequest } from "./types";
 
 const env = {
@@ -517,5 +517,92 @@ describe("usage for cost accounting", () => {
       request({ model: "chat", images: [], webSearch: true }),
     );
     expect(result.usage).toMatchObject({ webSearchCalls: 2, tokensIn: 9000, reported: true });
+  });
+});
+
+describe("a caller's deadline (the sommelier's, per request)", () => {
+  /** A provider that never answers: the request ends only when its signal aborts. Records when that was. */
+  function hanging() {
+    const aborted: number[] = [];
+    const started = performance.now();
+    const fetcher = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () => {
+          aborted.push(performance.now() - started);
+          reject(init.signal!.reason);
+        });
+      })) as unknown as typeof fetch;
+    return { fetcher, aborted };
+  }
+
+  it("without one, every task is asked exactly as before: each attempt waits its own timeout, and repairs", async () => {
+    const slow = hanging();
+    const result = await createOpenAiProvider(env, slow.fetcher).generateObject(
+      request({ timeoutMs: 40 }),
+    );
+    expect(result).toMatchObject({ ok: false, kind: "timeout" });
+    expect(slow.aborted[0]).toBeGreaterThanOrEqual(35);
+    const { fetcher, calls } = fakeFetch(reply({ producer: 42 }), reply({ producer: "Bollinger" }));
+    expect(
+      await createOpenAiProvider(env, fetcher).generateObject(request({ timeoutMs: 30_000 })),
+    ).toMatchObject({ ok: true, value: { producer: "Bollinger" } });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("an attempt waits no longer than the deadline leaves, however long its own timeout", async () => {
+    const slow = hanging();
+    const started = performance.now();
+    const result = await createOpenAiProvider(env, slow.fetcher).generateObject(
+      request({ timeoutMs: 30_000, timeLeftMs: () => 20.7 }),
+    );
+    expect(result).toMatchObject({ ok: false, kind: "timeout", usage: { reported: false } });
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it("a deadline that leaves nothing still sends a valid (1 ms) timeout, never a thrown error", async () => {
+    const slow = hanging();
+    const result = await createOpenAiProvider(env, slow.fetcher).generateObject(
+      request({ timeoutMs: 30_000, timeLeftMs: () => -5 }),
+    );
+    expect(result).toMatchObject({ ok: false, kind: "timeout" });
+  });
+
+  it("no repair when too little is left: the first answer's usage is kept and the call ends invalid", async () => {
+    const left = [MIN_REPAIR_MS + 20_000, MIN_REPAIR_MS - 1];
+    const { fetcher, calls } = fakeFetch(reply({ producer: 42 }), reply({ producer: "Bollinger" }));
+    const result = await createOpenAiProvider(env, fetcher).generateObject(
+      request({ timeoutMs: 30_000, timeLeftMs: () => left.shift() ?? 0 }),
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      kind: "invalid",
+      usage: { tokensIn: 900, tokensOut: 60, reported: true },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("the repair is made when enough is left, and waits at most what is left", async () => {
+    const { fetcher, calls } = fakeFetch(reply({ producer: 42 }), reply({ producer: "Bollinger" }));
+    const result = await createOpenAiProvider(env, fetcher).generateObject(
+      request({ timeoutMs: 30_000, timeLeftMs: () => MIN_REPAIR_MS }),
+    );
+    expect(result).toMatchObject({ ok: true, value: { producer: "Bollinger" } });
+    expect(calls).toHaveLength(2);
+    const slow = hanging();
+    let asked = 0;
+    const repairs = createOpenAiProvider(env, (async (url: string, init: RequestInit) =>
+      ++asked === 1
+        ? reply({ producer: 42 })
+        : slow.fetcher(url, init)) as unknown as typeof fetch);
+    const started = performance.now();
+    // Asked before the first attempt, before the repair (enough), then for the repair's own wait: 25 ms.
+    const left = [40_000, 30_000];
+    expect(
+      await repairs.generateObject(
+        request({ timeoutMs: 30_000, timeLeftMs: () => left.shift() ?? 25 }),
+      ),
+    ).toMatchObject({ ok: false, kind: "timeout" });
+    expect(asked).toBe(2);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

@@ -1,0 +1,29 @@
+{
+  "measured": true,
+  "passed": false,
+  "failures": [
+    "a menu question cost 6.057 × the same cellar's median V1 question (limit 1.5)",
+    "ordinary questions' median real cost is 1.127 × V1's (limit 1.1)"
+  ],
+  "menuCallsOver": [],
+  "menuTimesSameCellarV1": {
+    "n": 54,
+    "min": 1.103,
+    "median": 2.176,
+    "p95": 4.671,
+    "max": 6.057
+  },
+  "cellarsWithoutV1Data": ["one-red"],
+  "ordinary": {
+    "v6MedianMicro": 71,
+    "v7MedianMicro": 80,
+    "ratio": 1.127,
+    "v7OverV6PerCall": {
+      "n": 582,
+      "min": 0.535,
+      "median": 1.127,
+      "p95": 3.113,
+      "max": 4.718
+    }
+  }
+}

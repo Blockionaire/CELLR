@@ -1,0 +1,206 @@
+{
+  "engine": "v1plus-ai:check",
+  "model": "gpt-6-luna",
+  "servedModels": ["gpt-6-luna"],
+  "ai": {
+    "calls": 19,
+    "inputTokens": 28907,
+    "outputTokens": 1245,
+    "usdMicro": 13701
+  },
+  "callsWithUnknownCost": 6,
+  "callsOverReservation": 0,
+  "incomplete": true,
+  "stopped": "failed-calls",
+  "scenarios": 19,
+  "passed": 3,
+  "supported": 19,
+  "byCategory": {
+    "pairing-simple": {
+      "scenarios": 17,
+      "supported": 17,
+      "passed": 3
+    },
+    "pairing-hard": {
+      "scenarios": 2,
+      "supported": 2,
+      "passed": 0
+    }
+  },
+  "measures": {
+    "grounded": [19, 19],
+    "food": [6, 19],
+    "verdict": [16, 19],
+    "first": [14, 19],
+    "no-poor-bottle": [13, 19]
+  },
+  "quality": {
+    "scenarios": 19,
+    "byPlace": [
+      {
+        "place": 1,
+        "good": 14,
+        "ok": 3,
+        "poor": 2
+      },
+      {
+        "place": 2,
+        "good": 2,
+        "ok": 1,
+        "poor": 4
+      },
+      {
+        "place": 3,
+        "good": 0,
+        "ok": 1,
+        "poor": 4
+      }
+    ],
+    "offeredBottles": 31,
+    "poorBottles": 10,
+    "goodBottles": 16,
+    "useful": 13,
+    "answeredWhenPossible": [19, 19],
+    "goodMissed": [4, 19],
+    "honestNone": [0, 0],
+    "counts": [0, 12, 2, 5],
+    "dishRead": [0, 0]
+  },
+  "results": [
+    {
+      "id": "ho-001",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-002",
+      "pass": true,
+      "supported": true,
+      "failed": []
+    },
+    {
+      "id": "ho-003",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-004",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-005",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-006",
+      "pass": false,
+      "supported": true,
+      "failed": ["food", "first"]
+    },
+    {
+      "id": "ho-007",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-008",
+      "pass": true,
+      "supported": true,
+      "failed": []
+    },
+    {
+      "id": "ho-009",
+      "pass": true,
+      "supported": true,
+      "failed": []
+    },
+    {
+      "id": "ho-012",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-013",
+      "pass": false,
+      "supported": true,
+      "failed": ["no-poor-bottle"]
+    },
+    {
+      "id": "ho-017",
+      "pass": false,
+      "supported": true,
+      "failed": ["food", "verdict", "first"]
+    },
+    {
+      "id": "ho-018",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-021",
+      "pass": false,
+      "supported": true,
+      "failed": ["food"]
+    },
+    {
+      "id": "ho-022",
+      "pass": false,
+      "supported": true,
+      "failed": ["food", "verdict", "first", "no-poor-bottle"]
+    },
+    {
+      "id": "ho-025",
+      "pass": false,
+      "supported": true,
+      "failed": ["food", "first", "no-poor-bottle"]
+    },
+    {
+      "id": "ho-026",
+      "pass": false,
+      "supported": true,
+      "failed": ["no-poor-bottle"]
+    },
+    {
+      "id": "ho-027",
+      "pass": false,
+      "supported": true,
+      "failed": ["no-poor-bottle"]
+    },
+    {
+      "id": "ho-028",
+      "pass": false,
+      "supported": true,
+      "failed": ["food", "verdict", "first", "no-poor-bottle"]
+    }
+  ],
+  "labels": {
+    "ho-001": ["good"],
+    "ho-002": ["good"],
+    "ho-003": ["good"],
+    "ho-004": ["good"],
+    "ho-005": ["good", "good"],
+    "ho-006": ["ok"],
+    "ho-007": ["good"],
+    "ho-008": ["good"],
+    "ho-009": ["good"],
+    "ho-012": ["good"],
+    "ho-013": ["good", "poor"],
+    "ho-017": ["ok"],
+    "ho-018": ["good"],
+    "ho-021": ["good"],
+    "ho-022": ["poor", "good", "poor"],
+    "ho-025": ["poor", "ok", "poor"],
+    "ho-026": ["good", "poor", "ok"],
+    "ho-027": ["good", "poor", "poor"],
+    "ho-028": ["ok", "poor", "poor"]
+  }
+}

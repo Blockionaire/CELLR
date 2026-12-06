@@ -192,6 +192,12 @@ export const AddBottlesSchema = z
     slot: z
       .object({ row: z.number().int().min(1).max(30), col: z.number().int().min(1).max(30) })
       .optional(),
+    /**
+     * A key the client makes up once per "add" (a UUID) and sends again when it retries: the same key never adds
+     * the bottles twice, the answer of the first time comes back instead (`replayed`), also when the retry asks for
+     * something else (`replayedDifferent`). Without it: as before.
+     */
+    idempotencyKey: z.uuid().optional(),
   })
   .refine((v) => v.slot === undefined || v.locationId !== null, {
     message: "A place needs a shelf and a position.",
@@ -271,6 +277,12 @@ export interface DrinkSummary {
 }
 
 /** One card in the cellar: one vintage of one wine, however many bottles of it are in the house. */
+/** How many bottles of one size (in ml). */
+export interface BottleFormatCount {
+  ml: number;
+  count: number;
+}
+
 export interface CellarItem {
   vintageId: string;
   wineId: string;
@@ -284,6 +296,12 @@ export interface CellarItem {
   countryCode: string | null;
   /** Bottles of this vintage currently in the cellar. */
   count: number;
+  /**
+   * The bottle sizes, only when not every one of them is a standard 75 cl bottle: how many there are of each size
+   * (in ml), largest first. Absent: all `count` bottles are 75 cl. Counting wine for guests reads it (a magnum
+   * pours two bottles, a half bottle half of one).
+   */
+  formats?: BottleFormatCount[];
   /** Distinct storage places holding them (labels), in order of appearance. */
   places: string[];
   /** Bottles with no place yet. */
@@ -417,6 +435,14 @@ export interface AddBottlesResult {
   placeLabel: string | null;
   /** The spot the first bottle took, when an exact spot was asked for. */
   firstSlot?: { row: number; col: number } | null;
+  /** True when this answers a repeated request (same `idempotencyKey`): these bottles were added the first time. */
+  replayed?: boolean;
+  /**
+   * True (always together with `replayed`) when the repeated request asked for something else than the first one:
+   * another quantity, place, price, year… Nothing was added or changed now. Everything in this answer describes the
+   * bottles as they WERE added the first time, so the screen can say "these bottles were already added, as shown".
+   */
+  replayedDifferent?: boolean;
 }
 
 // ---- Presentation helpers (pure) --------------------------------------------------------------------
