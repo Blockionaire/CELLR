@@ -269,9 +269,9 @@ are named by a random `id` (also the paging cursor); the global `seq` is never s
 random token. ADR-010 §6, §7, §15.
 
 **A. Nothing before one's joining, read by read.** Also `my_shared_rack_bottles` (no placing time from before, no
-order by time), the owners' invitation answers (`not_now` instead of "they declined" for a decline the caller could
-not know; cancelling an invitation answered before their joining is `not_found`). The table of every read is in
-ADR-010 §15; tests: SQL §10b, §10c, the API spec.
+order by time), the owners' invitation answers (a decline the caller could not know is not told: the invitation is
+made and held until the person's week of quiet is over; cancelling an invitation answered before their joining is
+`not_found`). The table of every read is in ADR-010 §15; tests: SQL §10b, §10c, the API spec.
 
 **B. No bottle is ever stuck.** Proved for every lifecycle (SQL §16, §16b with an invariant over every placement; API
 "no bottle is ever stuck"): the last manager's account goes and their household lives on (the household withdraws;
@@ -300,3 +300,9 @@ Dutch and English, and the owner's legal decisions as questions.
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                                | clean (the two known lint warnings in untouched files); domain 2510, web 2747 (13 skipped), scripts 75 + 316 + 91 + 134 passed |
 | `pnpm architecture:inventory`, `vitest run src/server/system`                                  | regenerated; 27 passed (register 1.23.3)                                                                                       |
 | Browser and API specs                                                                          | run on the UI branch, which contains this branch whole (report §11)                                                            |
+
+**Final attack review (run 8).** The export carries every line about the person (also from an earlier stay), at most
+the newest 5000 with `historyTruncated`; an invitation that a later owner sends to someone who said no before their
+joining is made and held for the week of quiet instead of refused (`not_now` is gone); leaving also clears who sent
+the invitations that are no longer open. Tests: SQL §10c, §15, §19 (the reviewer's rejoin case, truncation), the API
+spec (held invitation, export across a rejoin).
