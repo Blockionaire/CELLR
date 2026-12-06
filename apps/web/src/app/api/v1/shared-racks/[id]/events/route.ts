@@ -9,7 +9,9 @@ type Params = { id: string };
  * → { events, nextBefore }: the rack's history, newest first, a page at a time (`nextBefore` is the next page's
  * `before`, or null). Each event names who did it, whose bottle it was and the wine as it read then, with the spot it
  * came from and went to. `placement` follows one bottle through the rack, also across being taken out and put back.
- * The history is append-only: nothing in it is ever changed or removed.
+ * Only what happened from the caller's own (latest) joining onwards, for owners too (owner decision 2026-12-06).
+ * The history is append-only: no line is ever removed; when an account is deleted, its references and names in it are
+ * cleared (ADR-010 §15).
  */
 export const GET = authed<Params>(async ({ request, ctx, params }) => {
   const id = uuidParam(params.id);

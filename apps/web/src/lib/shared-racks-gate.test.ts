@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sharedRacksAccessIn } from "./shared-racks-gate";
+import { sharedRacksAccessIn as accessIn, type SharedRacksEnv } from "./shared-racks-gate";
 
 const LOCAL_DB = { NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321" };
 const DEV = { NODE_ENV: "development", ...LOCAL_DB };
@@ -12,6 +12,12 @@ const PREVIEW = {
 const PRODUCTION = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" };
 const PROD_DB = { NEXT_PUBLIC_SUPABASE_URL: "https://vvelgyhbjfmjvxkzekyz.supabase.co" };
 const CLOSED = { open: false, writes: false };
+/** A signed-in person, and someone else. */
+const ANN = "3f0e1c62-58a7-4a39-9d0b-7a4f2a1c9e10";
+const BOB = "9b2d6a51-0c3e-4f7a-8e21-5d4c3b2a1f00";
+/** Everything before the pilot was decided for "someone signed in": the same answer must hold for anyone. */
+const sharedRacksAccessIn = (env: SharedRacksEnv, userId: string | null = ANN) =>
+  accessIn(env, userId);
 /** Every other switch there is, set as far open as it goes. */
 const EVERYTHING_ELSE = {
   CELLR_SMART_CELLAR: "write",
@@ -117,5 +123,149 @@ describe("the shared racks gate", () => {
     expect(
       sharedRacksAccessIn({ ...DEV, CELLR_SMART_CELLAR: "off", CELLR_SHARED_RACKS: "1" }).open,
     ).toBe(true);
+  });
+});
+
+/** The authorized production release (lib/smart-cellar-release.ts): a Vercel production deployment declaring its DB. */
+const RELEASE = {
+  ...PRODUCTION,
+  ...PROD_DB,
+  CELLR_SMART_CELLAR_PRODUCTION_DATABASE: "vvelgyhbjfmjvxkzekyz.supabase.co",
+};
+const OPEN_WRITING = { open: true, writes: true };
+
+describe("the closed pilot on production (owner decision 2026-12-06)", () => {
+  it("is open on the authorized release ONLY for a listed person, with CELLR_SHARED_RACKS=1, writing there", () => {
+    const pilot = { ...RELEASE, CELLR_SHARED_RACKS: "1", CELLR_SHARED_RACKS_PILOT_USER_IDS: ANN };
+    expect(accessIn(pilot, ANN)).toEqual(OPEN_WRITING);
+    // a list of several, with spaces, in another case: the same person
+    expect(
+      accessIn(
+        { ...pilot, CELLR_SHARED_RACKS_PILOT_USER_IDS: ` ${BOB} , ${ANN.toUpperCase()} ` },
+        ANN,
+      ),
+    ).toEqual(OPEN_WRITING);
+    expect(accessIn({ ...pilot, CELLR_SHARED_RACKS_PILOT_USER_IDS: `${BOB},${ANN}` }, BOB)).toEqual(
+      OPEN_WRITING,
+    );
+  });
+
+  it("is closed for everyone without a list: merging this changes nothing on production", () => {
+    for (const ids of [undefined, "", "   ", ","])
+      for (const user of [ANN, BOB, null])
+        expect(
+          accessIn(
+            { ...RELEASE, CELLR_SHARED_RACKS: "1", CELLR_SHARED_RACKS_PILOT_USER_IDS: ids },
+            user,
+          ),
+          `${String(ids)} ${String(user)}`,
+        ).toEqual(CLOSED);
+  });
+
+  it("is closed for someone who is not on the list, and for nobody signed in", () => {
+    const pilot = { ...RELEASE, CELLR_SHARED_RACKS: "1", CELLR_SHARED_RACKS_PILOT_USER_IDS: BOB };
+    expect(accessIn(pilot, ANN)).toEqual(CLOSED);
+    expect(accessIn(pilot, null)).toEqual(CLOSED);
+    expect(accessIn(pilot, "")).toEqual(CLOSED);
+    expect(accessIn(pilot, "not-a-user-id")).toEqual(CLOSED);
+  });
+
+  it("fails closed for EVERYONE on a malformed list: no wildcard, no partial list in force", () => {
+    for (const ids of [
+      "*",
+      "all",
+      "true",
+      `${ANN},*`,
+      `${ANN},not-a-uuid`,
+      `${ANN};${BOB}`,
+      `${ANN} ${BOB}`,
+      `{${ANN}}`,
+      `${ANN.slice(0, -1)}`,
+      Array.from({ length: 51 }, () => ANN).join(","),
+    ])
+      for (const user of [ANN, BOB])
+        expect(
+          accessIn(
+            { ...RELEASE, CELLR_SHARED_RACKS: "1", CELLR_SHARED_RACKS_PILOT_USER_IDS: ids },
+            user,
+          ),
+          `${ids.slice(0, 60)} ${user}`,
+        ).toEqual(CLOSED);
+  });
+
+  it("a listed person gets nothing without CELLR_SHARED_RACKS=1 (the kill switch closes the pilot too)", () => {
+    for (const value of [undefined, "", "0", "true", " 1"])
+      expect(
+        accessIn(
+          { ...RELEASE, CELLR_SHARED_RACKS: value, CELLR_SHARED_RACKS_PILOT_USER_IDS: ANN },
+          ANN,
+        ),
+        String(value),
+      ).toEqual(CLOSED);
+  });
+
+  it("a listed person gets nothing on a production that is not the authorized release", () => {
+    const listed = { CELLR_SHARED_RACKS: "1", CELLR_SHARED_RACKS_PILOT_USER_IDS: ANN };
+    for (const env of [
+      { ...PRODUCTION, ...PROD_DB }, // no declaration
+      { ...PRODUCTION, ...PROD_DB, CELLR_SMART_CELLAR_PRODUCTION_DATABASE: "another.supabase.co" },
+      { ...RELEASE, VERCEL_TARGET_ENV: "staging" }, // a custom environment
+      { ...RELEASE, VERCEL: undefined }, // not on Vercel
+      { NODE_ENV: "production", ...PROD_DB }, // a production build that cannot be told
+      { NODE_ENV: "production", ...LOCAL_DB, CELLR_SMART_CELLAR_PRODUCTION_DATABASE: "localhost" },
+      { ...PRODUCTION, ...LOCAL_DB, CELLR_SMART_CELLAR_PRODUCTION_DATABASE: "localhost" }, // not a production DB
+      {},
+    ])
+      expect(accessIn({ ...env, ...listed }, ANN), JSON.stringify(env)).toEqual(CLOSED);
+  });
+
+  it("previews and next dev are unchanged: open for everyone signed in, whatever the list says", () => {
+    for (const ids of [undefined, BOB, "*", "nonsense"])
+      for (const user of [ANN, BOB]) {
+        expect(
+          accessIn(
+            { ...DEV, CELLR_SHARED_RACKS: "1", CELLR_SHARED_RACKS_PILOT_USER_IDS: ids },
+            user,
+          ),
+        ).toEqual(OPEN_WRITING);
+        expect(
+          accessIn(
+            {
+              ...PREVIEW,
+              ...LOCAL_DB,
+              CELLR_SHARED_RACKS: "1",
+              CELLR_SHARED_RACKS_PILOT_USER_IDS: ids,
+            },
+            user,
+          ),
+        ).toEqual(OPEN_WRITING);
+        // and a preview on the production database still never writes, listed or not
+        expect(
+          accessIn(
+            {
+              ...PREVIEW,
+              ...PROD_DB,
+              CELLR_SHARED_RACKS: "1",
+              CELLR_SHARED_RACKS_PILOT_USER_IDS: ids,
+            },
+            user,
+          ),
+        ).toEqual({ open: true, writes: false });
+      }
+  });
+
+  it("a preview never gains production authority from the release declaration or the list", () => {
+    expect(
+      accessIn(
+        {
+          ...PREVIEW,
+          ...PROD_DB,
+          CELLR_SMART_CELLAR_PRODUCTION_DATABASE: "vvelgyhbjfmjvxkzekyz.supabase.co",
+          CELLR_SHARED_RACKS: "1",
+          CELLR_SHARED_RACKS_PILOT_USER_IDS: ANN,
+        },
+        ANN,
+      ).writes,
+    ).toBe(false);
   });
 });

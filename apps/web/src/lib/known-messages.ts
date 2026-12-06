@@ -139,6 +139,7 @@ export const KNOWN_MESSAGES = {
   "That bottle is no longer in this rack.": "sharedRackBottleGone",
   "That bottle is already in a shared rack. Take it out first.": "sharedRackAlreadyPlaced",
   "That bottle isn't in a shared rack.": "sharedRackNotPlaced",
+  "Only the bottle's owner or an owner of this rack can take it out.": "sharedRackTakeOutNotYours",
   "Someone else was changing this rack. Try again.": "sharedRackBusy",
   "A shared rack has no temperature zones.": "sharedRackNoZones",
 } as const;

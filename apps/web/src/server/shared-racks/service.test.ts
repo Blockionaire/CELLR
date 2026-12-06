@@ -241,6 +241,7 @@ describe("a member who is not an owner", () => {
       place: true,
       move: true,
       takeOut: true,
+      takeOutOthers: false,
       manageRack: false,
       invite: false,
     });
@@ -634,6 +635,21 @@ describe("moving and taking out", () => {
     ).toEqual({ placementId: PLACEMENT, outcome: "taken_out" });
     // one call, of the one function: nothing reads or writes the bottle itself
     expect(calls).toEqual([{ method: "takeOut", args: [RACK, PLACEMENT, spot(1, 1)] }]);
+  });
+
+  it("someone else's bottle, as a plain member: refused as forbidden, said apart from 'not found' (owner decision 2026-12-06)", async () => {
+    const { repo, writes } = fakeRepo({ takeOut: { outcome: "forbidden" } });
+    expect(
+      await caught(() =>
+        createSharedRacksService({ repo, access: OPEN }).takeOut(RACK, PLACEMENT, {
+          from: spot(1, 1),
+        }),
+      ),
+    ).toEqual({ code: "FORBIDDEN", message: M.takeOutNotYours, retryable: false });
+    // the one database call that refused it, and nothing else
+    expect(writes().map((c) => c.method)).toEqual(["takeOut"]);
+    expect(M.takeOutNotYours).not.toBe(M.ownerOnly);
+    expect(M.takeOutNotYours).not.toBe(M.rackNotFound);
   });
 
   it("a stale or repeated taking-out is a conflict", async () => {

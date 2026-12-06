@@ -4,25 +4,33 @@ Branch `claude/sc3d-shared-racks-foundation-bqvck4` (base `71aa349`). Decision r
 [ADR-010](ADR-010-shared-racks.md). This run delivers the schema, the API, ownership and authorisation, and their
 tests. **No product screen. Nothing is applied to or opened on production.**
 
+**Owner decisions of 2026-12-06** are built in on this branch (§10 below; ADR-010 §12 and §15): taking out someone
+else's bottle only by its owner or a rack owner; names of a deleted account cleared from the history, the lines kept;
+history from one's own joining onwards; label photos not shared; a closed production pilot for named people, closed
+by default. Migration 0066 was changed in place for it (it is applied nowhere).
+
 ## 1. What was built
 
-| Part             | Where                                                                                     | What it is                                                                                                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database         | `supabase/migrations/20261216000066_shared_racks.sql`                                     | Five tables in `private` (RLS on, no policy, no grant), 21 functions in `public` (the only way in), 12 private helpers and trigger functions, two triggers on `public.bottles`. |
-| Permission suite | `supabase/tests/99_shared_racks.test.sql`                                                 | 178 assertions, as the API's roles.                                                                                                                                             |
-| Concurrency      | `scripts/db-shared-racks-concurrency.sh` (`pnpm db:test:shared-racks`, CI job `database`) | Real sessions of people from different households; the history is replayed to the occupancy after every step.                                                                   |
-| Domain           | `packages/domain/src/shared-racks.ts`                                                     | Views, zod schemas, the permission matrix and lifecycle rules as pure functions, the event vocabulary, a replay of a history.                                                   |
-| Server           | `apps/web/src/server/shared-racks/` (`types`, `repository`, `service`)                    | One database function per repository method, as the signed-in person; the service turns answers into views and refusals.                                                        |
-| Routes           | `apps/web/src/app/api/v1/shared-racks/**` (16 route files, 23 handlers)                   | §3.                                                                                                                                                                             |
-| Gate             | `apps/web/src/lib/shared-racks-gate.ts`, `getSharedRacksAccess()` in `server/env.ts`      | `CELLR_SHARED_RACKS=1`, `next dev` and Vercel previews only; writes only to a database known not to be production. No production clause.                                        |
-| End to end       | `apps/web/e2e/shared-racks-api.spec.ts` (core suite)                                      | Through the app to the real PostgREST and Postgres of the local stack.                                                                                                          |
+| Part             | Where                                                                                      | What it is                                                                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database         | `supabase/migrations/20261216000066_shared_racks.sql`                                      | Five tables in `private` (RLS on, no policy, no grant), 21 functions in `public` (the only way in), 12 private helpers and trigger functions, two triggers on `public.bottles`. |
+| Permission suite | `supabase/tests/99_shared_racks.test.sql`                                                  | Every permission boundary, as the API's roles (counts in §5).                                                                                                                   |
+| Concurrency      | `scripts/db-shared-racks-concurrency.sh` (`pnpm db:test:shared-racks`, CI job `database`)  | Real sessions of people from different households; the history is replayed to the occupancy after every step.                                                                   |
+| Domain           | `packages/domain/src/shared-racks.ts`                                                      | Views, zod schemas, the permission matrix and lifecycle rules as pure functions, the event vocabulary, a replay of a history.                                                   |
+| Server           | `apps/web/src/server/shared-racks/` (`types`, `repository`, `service`)                     | One database function per repository method, as the signed-in person; the service turns answers into views and refusals.                                                        |
+| Routes           | `apps/web/src/app/api/v1/shared-racks/**` (16 route files, 23 handlers)                    | §3.                                                                                                                                                                             |
+| Gate             | `apps/web/src/lib/shared-racks-gate.ts`, `getSharedRacksAccess(userId)` in `server/env.ts` | `CELLR_SHARED_RACKS=1`: `next dev` and Vercel previews for everyone (writes only to a database known not to be production); on production only the closed pilot (§10).          |
+| End to end       | `apps/web/e2e/shared-racks-api.spec.ts` (core suite)                                       | Through the app to the real PostgREST and Postgres of the local stack.                                                                                                          |
 
 Shared files touched, each only by adding: `packages/domain/src/index.ts` (one export), `apps/web/src/server/env.ts`
 (one function), `apps/web/src/server/services.ts` (one service), `apps/web/src/lib/known-messages.ts` and
 `apps/web/messages/{en,nl}.json` (23 keys `errors.known.sharedRack*`: the test of that file requires every sentence
 the server can send to be there), `apps/web/playwright.config.ts` (one setting on two test servers),
 `package.json` (one script), `.github/workflows/ci.yml` (one step), `database.types.ts` (generated), the architecture
-register and inventory, `docs/MIGRATIONS.md` and `docs/BACKUP-RECOVERY.md` (one row each).
+register and inventory, `docs/MIGRATIONS.md` and `docs/BACKUP-RECOVERY.md` (one row each). The second run (owner
+decisions) added: one key `errors.known.sharedRackTakeOutNotYours` (and its sentence in `known-messages.ts`), the
+user id passed to the gate in `server/services.ts`, one variable on the production-build test server in
+`playwright.config.ts`, two rows in `docs/SETUP.md` (`CELLR_SHARED_RACKS`, `CELLR_SHARED_RACKS_PILOT_USER_IDS`).
 
 ## 2. The model in short
 
@@ -41,7 +49,8 @@ register and inventory, `docs/MIGRATIONS.md` and `docs/BACKUP-RECOVERY.md` (one 
 ## 3. The API contract
 
 Base `/api/v1`. All routes need a session (401 otherwise) and the usual same-origin rule for cookie sessions.
-**Gate closed: 404 on every route. Open without writes: every changing route 403.** Errors are the usual body
+**Gate closed (for this person): 404 on every route. Open without writes: every changing route 403.** History is
+answered only from the caller's own (latest) joining onwards, on every filter and page. Errors are the usual body
 `{ error: { code, message, retryable } }`. `spot` is `{ row, col, index }` (index defaults to 1). Ids are UUIDs; a
 path id that is not one is 404.
 
@@ -66,8 +75,8 @@ path id that is not one is 404.
 | `GET /shared-racks/:id/bottles`                        | `?owner=<userId>`                                    | 200 `{ rack, bottles: SharedRackBottleView[] }`                      | 422 owner not an id                                                                                                                                                                                                      |
 | `POST /shared-racks/:id/bottles`                       | `{ bottleId, to: spot }` (strict)                    | 201 `{ placementId, outcome: "placed" \| "already_there", to }`      | 404 not my bottle; 422 unknown field, not a spot of the rack; 409 taken (retryable), not in the cellar, already in a rack, archived                                                                                      |
 | `POST /shared-racks/:id/bottles/:placementId/move`     | `{ from: spot, to: spot }` (strict)                  | 200 `{ placementId, outcome: "moved" \| "already_there", from, to }` | 409 stale, gone, taken (retryable), archived; 422 not a spot of the rack                                                                                                                                                 |
-| `POST /shared-racks/:id/bottles/:placementId/take-out` | `{ from: spot }` (strict)                            | 200 `{ placementId, outcome: "taken_out" }`                          | 409 stale, gone                                                                                                                                                                                                          |
-| `GET /shared-racks/:id/events`                         | `?before&limit(1..100)&owner&actor&placement&bottle` | 200 `{ events: SharedRackEventView[], nextBefore }` newest first     | 422 a bad query. `bottle` answers only for a bottle of my own household                                                                                                                                                  |
+| `POST /shared-racks/:id/bottles/:placementId/take-out` | `{ from: spot }` (strict)                            | 200 `{ placementId, outcome: "taken_out" }`                          | 403 a plain member and someone else's bottle ("Only the bottle's owner or an owner of this rack can take it out."); 409 stale, gone                                                                                      |
+| `GET /shared-racks/:id/events`                         | `?before&limit(1..100)&owner&actor&placement&bottle` | 200 `{ events: SharedRackEventView[], nextBefore }` newest first     | 422 a bad query. `bottle` answers only for a bottle of my own household. Only lines from my own latest joining onwards                                                                                                   |
 | `GET /shared-racks/bottles`                            |                                                      | 200 `{ bottles: MySharedRackBottleView[] }` (my households' bottles) |                                                                                                                                                                                                                          |
 | `DELETE /shared-racks/bottles/:bottleId`               |                                                      | 204 (the owner's side: withdraw, with or without access to the rack) | 404 not my bottle; 409 not in a rack                                                                                                                                                                                     |
 
@@ -98,7 +107,7 @@ Every function is `SECURITY DEFINER`, `search_path = ''`, executable by `authent
 | `shared_racks(p_rack, p_include_archived)`                                               | rows only for racks the caller is an active member of                                                                                                                                              |
 | `shared_rack_members(p_rack)`                                                            | active member                                                                                                                                                                                      |
 | `shared_rack_bottles(p_rack, p_owner)`                                                   | active member; only bottles with a placement in this rack; named columns only                                                                                                                      |
-| `shared_rack_events(p_rack, p_before, p_limit, p_owner, p_actor, p_placement, p_bottle)` | active member; `bottle_id` only on the caller's own bottles; `p_bottle` filters only for a bottle of the caller's own household                                                                    |
+| `shared_rack_events(p_rack, p_before, p_limit, p_owner, p_actor, p_placement, p_bottle)` | active member, lines from their current membership's `joined_at` on; `bottle_id` only on the caller's own bottles; `p_bottle` filters only for a bottle of the caller's own household              |
 | `shared_rack_invitations(p_rack)`                                                        | active **owner**                                                                                                                                                                                   |
 | `my_shared_rack_invitations()`                                                           | the invited person; open, not expired, rack not archived                                                                                                                                           |
 | `my_shared_rack_bottles()`                                                               | bottles of the caller's households; rack and spot only while an active member                                                                                                                      |
@@ -110,7 +119,8 @@ Every function is `SECURITY DEFINER`, `search_path = ''`, executable by `authent
 | `shared_rack_set_member_role`, `shared_rack_remove_member`                               | active owner; never leaves a rack without an owner; removing oneself is refused                                                                                                                    |
 | `shared_rack_leave(p_rack)`                                                              | active member; the last owner is refused                                                                                                                                                           |
 | `shared_rack_place(p_rack, p_bottle, p_row, p_col, p_index)`                             | active member **and** member of the bottle's household; the owner is the caller                                                                                                                    |
-| `shared_rack_move(…)`, `shared_rack_take_out(…)`                                         | active member; any bottle of the rack; conditional on the spot the caller saw                                                                                                                      |
+| `shared_rack_move(…)`                                                                    | active member; any bottle of the rack; conditional on the spot the caller saw                                                                                                                      |
+| `shared_rack_take_out(…)`                                                                | active member: their own bottle; an owner: any bottle (`forbidden` otherwise); conditional on the spot the caller saw                                                                              |
 | `shared_rack_withdraw_bottle(p_bottle)`                                                  | member of the bottle's household; rack membership not needed; named as actor only when in the rack                                                                                                 |
 
 Every write except `create` and `invite` (which have their own budgets) spends from a budget of 1200 writes per
@@ -168,8 +178,8 @@ share through; the script ran clean three times in a row afterwards and is a ste
    and wants the member or rack row; the write holds those and needs a key share on the account row). Postgres ends
    one of the two after its deadlock timeout; either can be retried; nothing is left half done. Not reproduced in a
    test.
-4. **The last owner deleting their account archives the rack** (built, tested at database level). The account screen
-   does not warn about it; `server/account/service.ts` was not changed. Open decision 2 of the ADR.
+4. **The last owner deleting their account archives the rack** (built, tested at database level; the owner decided to
+   keep it, 2026-12-06). The account screen does not warn about it; `server/account/service.ts` was not changed.
 5. **A person who leaves the household that holds their bottle** stays named as the owner of the placement; the
    household's remaining members can still end it from their cellar, and any rack member can record taking it out.
 6. **Export (review N3), not changed, on purpose for now.** A bottle that stands in a shared rack is exported as a
@@ -184,7 +194,8 @@ share through; the script ran clean three times in a row afterwards and is a ste
    into an export (it reads household tables under the unchanged policies).
 7. **A household co-member who is not in the rack** and changes the bottle at home is NOT named in the rack's
    history (review S1, fixed): the line has no actor and says it was done by the owner's household.
-8. **History visibility**: a member sees the whole history of the rack, also from before they joined.
+8. **History visibility**: since the owner's decision (2026-12-06) a member sees the history from their own latest
+   joining onwards. The rack as it stands (bottles, members) is shown in full: those are physical facts.
 9. **`shared_rack_events` grows for ever** by design; the write budget bounds it per person. No retention job.
 10. **A database without the migration** is answered "not set up" by code that is unit-tested; it was not exercised
     end to end (that needs the functions hidden from PostgREST while other specs run).
@@ -201,7 +212,50 @@ share through; the script ran clean three times in a row afterwards and is a ste
 3. **A preview** that should use it: `CELLR_SHARED_RACKS=1` and a database that has the migration and is declared as
    the test database (`CELLR_SMART_CELLAR_WRITE_DATABASE`, the existing rule). A preview on the production database
    never writes.
-4. **Production** is not authorised and cannot be opened by configuration. Opening it is a reviewed change of
-   `lib/shared-racks-gate.ts` (an explicit release clause) plus the migration, both by owner decision.
-5. **Rollback** is unsetting `CELLR_SHARED_RACKS`: every route is 404 again and the data stays. The private flows
+4. **Production** (owner decision 2026-12-06): a closed pilot first, then a separate owner GO. The pilot is
+   `CELLR_SHARED_RACKS=1` plus `CELLR_SHARED_RACKS_PILOT_USER_IDS` (the pilot users' ids) on the authorized production
+   release (`CELLR_SMART_CELLAR_PRODUCTION_DATABASE`), plus the migration by `docs/MIGRATIONS.md` §2, all by the
+   owner. Unset (as merged), production is closed for everybody. Opening it for everyone is a further reviewed change
+   of `lib/shared-racks-gate.ts`.
+5. **Rollback** is unsetting `CELLR_SHARED_RACKS` (the pilot included; removing one id closes it for that person):
+   every route is 404 again and the data stays. The private flows
    keep ending placements correctly while the gate is closed (that is the database's work, not the API's).
+
+## 10. Owner decisions of 2026-12-06 (foundation)
+
+The decisions and what each changed are in ADR-010 §12; privacy and retention in ADR-010 §15. In short, on this
+branch:
+
+| Decision                               | What changed                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Taking out someone else's bottle    | `shared_rack_take_out`: a plain member and someone else's bottle answers `forbidden`, writes nothing (a non-member still `not_found`). Domain `takeOutOthers` + `canTakeOutSharedRackBottle`; service 403 with its own sentence. Never touches the bottle row (pinned again). Moves unchanged.                                                                                          |
+| 2. Last owner deletes their account    | Kept (archive); verified.                                                                                                                                                                                                                                                                                                                                                               |
+| 3. Names after account deletion        | The append-only trigger's one exception clears a deleted account's references AND the names next to them, nothing else; check constraints forbid a name without its existing account (history and placements); no name copied into membership rows; `member_joined` no longer names the inviter; a deleted owner's open invitations for the rack are cancelled.                         |
+| 4. Label photos                        | Not shared; pinned on the functions' signatures (SQL), with real label photos (red team D2) and through the API.                                                                                                                                                                                                                                                                        |
+| 5. Inviting                            | Owners only; pinned (SQL, domain).                                                                                                                                                                                                                                                                                                                                                      |
+| 6. History from one's joining          | `shared_rack_events` reads only from the caller's current `joined_at` (every filter, the cursor, the placement lookup); `gone` only inside that window; `joined_at` = `clock_timestamp()` when accepting. Owners too.                                                                                                                                                                   |
+| 7. Limits                              | Kept; stated in ADR-010 §12 and pinned in `shared-racks.test.ts`.                                                                                                                                                                                                                                                                                                                       |
+| 8. Inviting without friendship         | Kept.                                                                                                                                                                                                                                                                                                                                                                                   |
+| 9. Production: closed pilot, then a GO | `lib/shared-racks-gate.ts`: on the authorized production release, with `CELLR_SHARED_RACKS=1`, open only for the signed-in people in `CELLR_SHARED_RACKS_PILOT_USER_IDS` (admin-list rules: strict ids, max 50, any malformed entry = nobody, no wildcard), decided per request from `ctx.userId`. Unset = closed for all. Registered in the architecture register and `docs/SETUP.md`. |
+
+**Test results of this run** (2026-12-06, on this branch, throwaway databases and the local stack only):
+
+| What                                                                                               | Result                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bash scripts/db-test.sh`                                                                          | 2421 passed, 0 failed, 0 errors; of these `99_shared_racks.test.sql` 229 and `99_shared_racks_redteam.test.sql` 62 (counted per file on a throwaway cluster)                                                                                |
+| `bash scripts/db-shared-racks-concurrency.sh`                                                      | passed, with the new step 2b (a manager's taking-out against their demotion, 20 rounds: 13 first, 7 refused `forbidden`, nothing written) and `forbidden` as a clean answer of the hammer (360 requests: 68 placed, 62 moved, 24 taken out) |
+| `bash scripts/db-shared-racks-roundtrip.sh`                                                        | 68 constraints and indexes read the same after a dump and a restore (the four new check constraints included)                                                                                                                               |
+| `bash scripts/db-smart-cellar-upgrade.sh`                                                          | passed                                                                                                                                                                                                                                      |
+| `pnpm db:types`, `pnpm db:types:check`                                                             | up to date (the public functions' signatures did not change)                                                                                                                                                                                |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`                                                 | clean (lint: the two existing warnings in `playwright.webkit*.config.ts`, files this work does not touch)                                                                                                                                   |
+| `pnpm test`                                                                                        | all passed: domain 2510, web 2743 (13 skipped, as before), the scripts' packages 75 + 316 + 91 + 134                                                                                                                                        |
+| `pnpm architecture:inventory`, `vitest run src/server/system`                                      | regenerated (one env var, one import); 27 passed                                                                                                                                                                                            |
+| `pnpm --filter @cellr/web e2e shared-racks-api --project=desktop --trace off` (after `pnpm build`) | 14 passed. The first run had 2 failures in the new assertions themselves (an expected order, a SQL parameter type in the test), fixed in the spec; the rerun on the same build passed                                                       |
+
+Not run on this branch: the screens' specs (on the UI branch), the whole e2e suite, the restore rehearsal (needs
+Docker), anything against a hosted database. No environment variable was set anywhere.
+
+**Remaining gaps after this run** (besides §7): the export does not include shared-rack data and there is no
+self-service erasure of one's name while keeping the account (ADR-010 §15); the privacy information for users does
+not describe shared racks yet; the pilot can only be opened on the authorized production release, which no local or
+CI server is, so the "listed person on the release" path is proven by the gate's unit tests, not end to end.

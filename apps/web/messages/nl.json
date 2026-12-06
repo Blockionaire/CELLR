@@ -1079,6 +1079,7 @@
       "sharedRackAlreadyPlaced": "Die fles staat al in een gedeelde kast. Haal haar daar eerst uit.",
       "sharedRackInvitationMissing": "Die uitnodiging is er niet meer.",
       "sharedRackNotPlaced": "Die fles staat niet in een gedeelde kast.",
+      "sharedRackTakeOutNotYours": "Alleen de eigenaar van de fles of een eigenaar van deze kast kan haar eruit halen.",
       "sharedRackMissing": "Die gedeelde wijnkast is niet gevonden.",
       "sharedRackAlreadyMember": "Die persoon zit al in deze kast.",
       "sharedRackInviteSelf": "Je kunt jezelf niet uitnodigen.",

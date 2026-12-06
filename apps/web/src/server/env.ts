@@ -94,12 +94,14 @@ export function isAdviceOpen(): boolean {
 }
 
 /**
- * Whether the Shared Racks API answers here and may write (CELLR_SHARED_RACKS=1: `next dev` and Vercel previews
- * only, writing only to a database known not to be production; never production, which is not authorised). The rule
- * and its reasons: lib/shared-racks-gate.ts, ADR-010.
+ * Whether the Shared Racks API answers here and may write, FOR THIS SIGNED-IN PERSON (CELLR_SHARED_RACKS=1: `next dev`
+ * and Vercel previews for everyone, writing only to a database known not to be production; on production only the
+ * closed pilot: the people in CELLR_SHARED_RACKS_PILOT_USER_IDS, on the authorized production release). Decided per
+ * request on the server, from the session's user id, never from anything the browser sends. The rule and its reasons:
+ * lib/shared-racks-gate.ts, ADR-010 §9.
  */
-export function getSharedRacksAccess(): SharedRacksAccess {
-  return sharedRacksAccessIn(process.env);
+export function getSharedRacksAccess(userId: string | null): SharedRacksAccess {
+  return sharedRacksAccessIn(process.env, userId);
 }
 
 export interface AiEnv {

@@ -69,14 +69,19 @@ export interface SharedRackPermissions {
   place: boolean;
   /** Move any bottle to a free spot. */
   move: boolean;
-  /** Record taking any bottle out. Stays possible in an archived rack. */
+  /** Record taking one's OWN bottle out. Stays possible in an archived rack. */
   takeOut: boolean;
+  /**
+   * Record taking SOMEONE ELSE's bottle out: owners (managers) of the rack only (owner decision 2026-12-06). A plain
+   * member takes out only their own bottles. Stays possible in an archived rack.
+   */
+  takeOutOthers: boolean;
 }
 
 /**
- * The permission matrix of ADR-010 §4, as one pure function. A plain member reorganises the rack and records what
- * physically happened; only an owner manages the rack and its people; nobody can change whose bottle it is (there is
- * no permission for it, because there is no such action).
+ * The permission matrix of ADR-010 §4, as one pure function. A plain member reorganises the rack and takes out their
+ * own bottles; only an owner manages the rack and its people, and records taking out someone else's bottle; nobody
+ * can change whose bottle it is (there is no permission for it, because there is no such action).
  */
 export function sharedRackPermissions(
   role: SharedRackRole,
@@ -92,7 +97,20 @@ export function sharedRackPermissions(
     place: !archived,
     move: !archived,
     takeOut: true,
+    takeOutOthers: owner,
   };
+}
+
+/**
+ * Whether this person may record taking THIS bottle out of the rack (owner decision 2026-12-06): their own bottle
+ * always, anyone else's only as an owner (manager) of the rack. The database decides the same in
+ * `shared_rack_take_out` ('forbidden'); a screen asks this so it never offers what would be refused.
+ */
+export function canTakeOutSharedRackBottle(
+  permissions: Pick<SharedRackPermissions, "takeOut" | "takeOutOthers">,
+  bottle: { mine: boolean },
+): boolean {
+  return bottle.mine ? permissions.takeOut : permissions.takeOutOthers;
 }
 
 /** Why someone cannot leave, or null when they can. The last owner hands the role over first, or archives the rack. */
@@ -305,10 +323,15 @@ export const SharedRackSpotSchema = z.strictObject({
 });
 export type SharedRackSpot = z.infer<typeof SharedRackSpotSchema>;
 
-/** Someone named in a rack: by the account while it exists, by the name as it read when it no longer does. */
+/**
+ * Someone named in a rack: by the account and the name as it read then, while the account exists. Once the account is
+ * deleted BOTH are null (owner decision 2026-12-06, ADR-010 §15): the line stays, and no longer says who. A screen
+ * shows such a person as "a former member".
+ */
 export interface SharedRackPerson {
   /** Null once the account is deleted. */
   userId: string | null;
+  /** Null once the account is deleted (and when the person has no name at all). */
   name: string | null;
 }
 
@@ -444,6 +467,7 @@ export interface SharedRackEventView {
 export const sharedRackEventByHousehold = (event: Pick<SharedRackEventView, "detail">): boolean =>
   event.detail?.by === "owners_household";
 
+/** A history as one member may read it: from their own (latest) joining onwards, never anything before. */
 export interface SharedRackEventsView {
   /** Newest first. */
   events: SharedRackEventView[];
@@ -581,7 +605,11 @@ const optionalUuid = z.preprocess(
 /** GET /shared-racks/:id/bottles?owner= */
 export const SharedRackBottlesQuerySchema = z.strictObject({ owner: optionalUuid });
 
-/** GET /shared-racks/:id/events?before=&limit=&owner=&actor=&placement=&bottle= */
+/**
+ * GET /shared-racks/:id/events?before=&limit=&owner=&actor=&placement=&bottle=. Every member, owners included, is
+ * answered only with what happened from their CURRENT membership's joining onwards (owner decision 2026-12-06): every
+ * filter and the cursor work inside that window.
+ */
 export const SharedRackEventsQuerySchema = z.strictObject({
   before: z.preprocess(
     (v) => (v === null || v === "" ? undefined : v),

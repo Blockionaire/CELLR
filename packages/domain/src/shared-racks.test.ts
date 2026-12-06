@@ -14,6 +14,8 @@ import {
   isSharedRackEndingEvent,
   sharedRackEventByHousehold,
   replaySharedRackEvents,
+  canTakeOutSharedRackBottle,
+  SHARED_RACK_LIMITS,
   resolveSharedRack,
   sharedRackInvitationState,
   sharedRackLeaveProblem,
@@ -57,6 +59,7 @@ describe("who may do what in a shared rack", () => {
       place: true,
       move: true,
       takeOut: true,
+      takeOutOthers: false,
     });
     expect(sharedRackPermissions("owner", false)).toEqual({
       manageRack: true,
@@ -67,6 +70,7 @@ describe("who may do what in a shared rack", () => {
       place: true,
       move: true,
       takeOut: true,
+      takeOutOthers: true,
     });
   });
 
@@ -75,17 +79,50 @@ describe("who may do what in a shared rack", () => {
       place: false,
       move: false,
       takeOut: true,
+      takeOutOthers: false,
       manageRack: false,
     });
     expect(sharedRackPermissions("owner", true)).toMatchObject({
       place: false,
       move: false,
       takeOut: true,
+      takeOutOthers: true,
       manageRack: false,
       invite: false,
       archive: false,
       restore: true,
       manageMembers: true,
+    });
+  });
+
+  it("takes out: a plain member only their own bottle, an owner of the rack anyone's (owner decision 2026-12-06)", () => {
+    for (const archived of [false, true]) {
+      const member = sharedRackPermissions("member", archived);
+      const owner = sharedRackPermissions("owner", archived);
+      expect(canTakeOutSharedRackBottle(member, { mine: true }), `archived ${archived}`).toBe(true);
+      expect(canTakeOutSharedRackBottle(member, { mine: false }), `archived ${archived}`).toBe(
+        false,
+      );
+      expect(canTakeOutSharedRackBottle(owner, { mine: true }), `archived ${archived}`).toBe(true);
+      expect(canTakeOutSharedRackBottle(owner, { mine: false }), `archived ${archived}`).toBe(true);
+    }
+  });
+
+  it("only an owner invites, in a rack in use (owner decision 2026-12-06)", () => {
+    expect(sharedRackPermissions("member", false).invite).toBe(false);
+    expect(sharedRackPermissions("member", true).invite).toBe(false);
+    expect(sharedRackPermissions("owner", false).invite).toBe(true);
+    expect(sharedRackPermissions("owner", true).invite).toBe(false);
+  });
+
+  it("the limits the owner kept (2026-12-06): 12 members, 20 open invitations, 20 racks, 14 days", () => {
+    expect(SHARED_RACK_LIMITS).toMatchObject({
+      members: 12,
+      pendingInvitations: 20,
+      racksPerPerson: 20,
+      invitationDays: 14,
+      declineCoolDownDays: 7,
+      openInvitationsPerPerson: 3,
     });
   });
 

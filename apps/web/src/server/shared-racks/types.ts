@@ -111,7 +111,8 @@ export type MoveOutcome =
 export type TakeOutOutcome =
   | { outcome: "taken_out" }
   | { outcome: "stale"; now: SharedRackSpot | null }
-  | { outcome: "not_found" | "gone" };
+  /** forbidden: a plain member, and the bottle is not theirs (owner decision 2026-12-06). Nothing changed. */
+  | { outcome: "not_found" | "gone" | "forbidden" };
 
 export type WithdrawOutcome = "withdrawn" | "not_found" | "not_placed";
 

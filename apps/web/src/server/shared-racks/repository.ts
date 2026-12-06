@@ -228,7 +228,7 @@ const MOVE = [
   "depth_not_enabled",
   "taken",
 ] as const;
-const TAKE_OUT = ["taken_out", "stale", "not_found", "gone"] as const;
+const TAKE_OUT = ["taken_out", "stale", "not_found", "gone", "forbidden"] as const;
 const WITHDRAW = ["withdrawn", "not_found", "not_placed"] as const;
 
 export function createSharedRacksRepository(db: Db): SharedRacksRepository {

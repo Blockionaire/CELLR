@@ -63,6 +63,7 @@ begin
   insert into public.wine_vintages (wine_id, year) values (cw, 2019) returning id into v;
   for i in 1..n loop
     perform test.as_user(i);
+    update public.profiles set display_name = 'Person ' || i where id = auth.uid();   -- (a name the history snapshots)
     h := public.create_household('House ' || i);
     insert into public.cellars (household_id, name) values (h, 'Cellar ' || i) returning id into c;
     insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols)
@@ -199,6 +200,22 @@ select test.rec('D1 own bottle: bottle id given',
   (select bottle_id = qa.b(2) from public.shared_rack_bottles(qa.ru('R')) where placement_id = qa.ru('p2')));
 select test.rec('D1 events of a foreign bottle carry no bottle id',
   not exists (select 1 from public.shared_rack_events(qa.ru('R')) where owner_id = test.uid(1) and bottle_id is not null));
+-- every bottle here has a label photo (front_image_id, a household-scoped file): none of it reaches another household
+select test.rec('D2 label photos are not shared: no image id or storage path in the projection, the history or my rack bottles',
+  (select coalesce(jsonb_agg(to_jsonb(x)), '[]')::text from public.shared_rack_bottles(qa.ru('R')) x) !~ '(labels/|\.jpg|image|photo)'
+  and position(qa.img(1)::text in (select coalesce(jsonb_agg(to_jsonb(x)), '[]')::text from public.shared_rack_bottles(qa.ru('R')) x)) = 0
+  and position(qa.img(2)::text in (select coalesce(jsonb_agg(to_jsonb(x)), '[]')::text from public.shared_rack_bottles(qa.ru('R')) x)) = 0
+  and (select coalesce(jsonb_agg(to_jsonb(x)), '[]')::text from public.shared_rack_events(qa.ru('R'), null, 100) x) !~ '(labels/|\.jpg|image|photo)'
+  and position(qa.img(1)::text in (select coalesce(jsonb_agg(to_jsonb(x)), '[]')::text from public.shared_rack_events(qa.ru('R'), null, 100) x)) = 0
+  and (select coalesce(jsonb_agg(to_jsonb(x)), '[]')::text from public.my_shared_rack_bottles() x) !~ '(labels/|\.jpg|image|photo)');
+select qa.zero('D2 ...and the member still cannot read the other household''s image row', format($q$select count(*) from public.bottle_images where id = %L$q$, qa.img(1)));
+-- who may take a bottle out (owner decision 2026-12-06): the bottle's owner or an owner of the rack, never a plain member
+select test.rec('D3 a plain member cannot take out the rack owner''s bottle: forbidden, distinct from a stranger''s not_found, nothing written',
+  public.shared_rack_take_out(qa.ru('R'), qa.ru('p1'), 2::smallint, 1::smallint, 1::smallint) ->> 'outcome' = 'forbidden');
+select test.su();
+select test.rec('D3 ...the rack owner''s bottle still stands there, and no taking-out was written',
+  (select count(*) from private.shared_rack_placements where id = qa.ru('p1')) = 1
+  and not exists (select 1 from private.shared_rack_events where event_type = 'bottle_taken_out'));
 -- ---- E. revoked member ---------------------------------------------------------------------------------------------
 select test.as_user(1);
 select test.rec('setup: owner removes member 2', public.shared_rack_remove_member(qa.ru('R'), test.uid(2)) ->> 'outcome' = 'removed');
@@ -221,6 +238,54 @@ select qa.refused('G1 superuser DELETE of events refused', 'delete from private.
 select qa.refused('G1 superuser TRUNCATE refused', 'truncate private.shared_rack_events');
 select qa.refused('G1 superuser: setting actor_id NULL for a LIVING account refused', format('update private.shared_rack_events set actor_id = null where actor_id = %L', test.uid(1)));
 select qa.refused('G4 deleting a rack is impossible while it has history', format('delete from private.shared_racks where id = %L', qa.ru('R')));
+-- The one exception (owner decision 2026-12-06): an account's deletion clears its references AND the names next to
+-- them. It cannot be used for anything else.
+select qa.refused('G5 a LIVING account''s name cannot be cleared', format('update private.shared_rack_events set actor_name = null where actor_id = %L', test.uid(1)));
+select qa.refused('G5 ...not together with its reference either', format('update private.shared_rack_events set actor_id = null, actor_name = null where actor_id = %L', test.uid(1)));
+select qa.refused('G5 ...not as owner or subject', format('update private.shared_rack_events set owner_name = null where owner_id = %L', test.uid(1)));
+select qa.refused('G5 ...not a subject either', format('update private.shared_rack_events set subject_id = null, subject_name = null where subject_id = %L', test.uid(2)));
+select qa.refused('G5 an update that changes nothing is no exception', 'update private.shared_rack_events set actor_name = actor_name');
+select test.rec('G5 the trigger cannot be called directly', test.error_of('select private.shared_rack_events_append_only()') like '%can only be called as triggers');
+select test.as_user(1);
+select qa.refused('G5 ...and a signed-in person may not even try', 'select private.shared_rack_events_append_only()');
+select test.su();
+select qa.refused('G5 a line naming someone without an account cannot be written, even by the table owner',
+  format($q$insert into private.shared_rack_events (rack_id, event_type, owner_name) values (%L, 'bottle_placed', 'Somebody')$q$, qa.ru('R')));
+-- A reference to an account that is gone WITHOUT the foreign key having run (the database owner switches every
+-- trigger off with session_replication_role, deletes user 2, and switches them on again): the exception is narrow
+-- even then.
+select test.rec('G6 setup: user 2 is named in the history',
+  (select count(*) from private.shared_rack_events where actor_id = test.uid(2) and actor_name is not null) >= 2);
+set local session_replication_role = replica;
+delete from auth.users where id = test.uid(2);
+set local session_replication_role = origin;
+select qa.refused('G6 gone account: clearing its reference AND changing anything else is refused',
+  format($q$update private.shared_rack_events set actor_id = null, wine = '{}' where actor_id = %L$q$, test.uid(2)));
+select qa.refused('G6 ...replacing its name with another is refused',
+  format($q$update private.shared_rack_events set actor_id = null, actor_name = 'someone else' where actor_id = %L$q$, test.uid(2)));
+select qa.refused('G6 ...clearing its name but keeping the reference is refused',
+  format($q$update private.shared_rack_events set actor_name = null where actor_id = %L$q$, test.uid(2)));
+select qa.refused('G6 ...clearing a LIVING account in the same update is refused',
+  format($q$update private.shared_rack_events set actor_id = null, owner_id = null where actor_id = %L and owner_id = %L$q$, test.uid(2), test.uid(1)));
+select qa.refused('G6 ...pointing it at someone else is refused',
+  format($q$update private.shared_rack_events set actor_id = %L where actor_id = %L$q$, test.uid(4), test.uid(2)));
+-- (one statement for all three references: every row here was written in this same transaction, so Postgres
+-- re-checks the foreign keys a row still has, and one that still names the gone account would be refused for that)
+select test.rec('G6 clearing ONLY the gone account''s references goes through',
+  test.error_of(format($q$update private.shared_rack_events
+       set actor_id = case when actor_id = %1$L then null else actor_id end,
+           owner_id = case when owner_id = %1$L then null else owner_id end,
+           subject_id = case when subject_id = %1$L then null else subject_id end
+     where %1$L in (actor_id, owner_id, subject_id)$q$, test.uid(2))) = '');
+select test.rec('G6 ...and took the names along although it did not ask: no line names user 2, none has a name without its account',
+  not exists (select 1 from private.shared_rack_events where test.uid(2) in (actor_id, owner_id, subject_id))
+  and not exists (select 1 from private.shared_rack_events where 'Person 2' in (actor_name, owner_name, subject_name))
+  and not exists (select 1 from private.shared_rack_events
+                   where (actor_id is null and actor_name is not null) or (owner_id is null and owner_name is not null)
+                      or (subject_id is null and subject_name is not null))
+  and exists (select 1 from private.shared_rack_events where 'Person 1' in (actor_name, owner_name, subject_name)));
+select qa.refused('G6 ...and once cleared, a line is closed again: nothing more changes',
+  format($q$update private.shared_rack_events set actor_name = null where rack_id = %L$q$, qa.ru('R')));
 
 -- ---- H. deletions: the account of user 3 (sole owner of R2 and of household 3) ---------------------------------
 select qa.snap('events_before', 'select count(*) as n from private.shared_rack_events');
@@ -231,6 +296,12 @@ select test.rec('H account + household gone: its placement in R2 ended with a bo
   not exists (select 1 from private.shared_rack_placements where rack_id = qa.ru('R2'))
   and exists (select 1 from private.shared_rack_events where rack_id = qa.ru('R2') and event_type = 'bottle_removed'
                 and owner_id is null));
+select test.rec('H ...and no line anywhere still carries a name without its account',
+  not exists (select 1 from private.shared_rack_events where actor_id = test.uid(3) or owner_id = test.uid(3) or subject_id = test.uid(3))
+  and not exists (select 1 from private.shared_rack_events
+                   where (actor_id is null and actor_name is not null) or (owner_id is null and owner_name is not null)
+                      or (subject_id is null and subject_name is not null))
+  and not exists (select 1 from private.shared_rack_placements where owner_user_id is null and owner_name is not null));
 
 -- ---- replay: occupancy rebuilt from the history equals the placements table ----------------------------------------
 select test.rec('replay: the history rebuilds the occupancy exactly',

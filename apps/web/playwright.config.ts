@@ -160,6 +160,9 @@ export default defineConfig({
         CELLR_SMART_CELLAR_ADVICE: "1",
         // asked for on a production build: shared racks must stay closed here, every route 404 (ADR-010)
         CELLR_SHARED_RACKS: "1",
+        // ...and a closed-pilot list naming one test person (e2e/shared-racks-api.spec.ts): this unmarked build is not
+        // the authorized production release, so it stays closed for that person and for everyone else (ADR-010 §9)
+        CELLR_SHARED_RACKS_PILOT_USER_IDS: "00000000-0000-4000-8000-0000005a1107",
       },
     },
     {
