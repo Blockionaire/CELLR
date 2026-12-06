@@ -636,3 +636,28 @@ art. 21, DPIA screening, roles, the runbook for requests, residual identifiers; 
 | one `pnpm build`, then `e2e shared-racks-api account.spec --trace off`, both projects | 38 passed, 16 skipped (the API spec is desktop only), 0 failed. Two expectations of the API spec follow the departure rule: a bottle a removed member takes back is withdrawn without naming them, and the export after leaving and coming back holds the second stay only |
 
 The screens' specs are on the UI branch, which contains this branch whole.
+
+### 14.1 In the screens (UI branch)
+
+- **Before taking part**: the short layer of the notice (`SharedRackPrivacyBrief`: who sees what, what stays private,
+  forgetting on departure, 36 months, the rights; "information, not consent"; nothing to tick) in the new-rack form and
+  above the invitations, before Accept, with the way to the full text.
+- **The full text** (NL/EN, `sharedRacks.privacy.page`) on `/shared-racks/privacy`. The page checks the gate itself
+  (`notFound()`), and the proxy answers a signed-in person the gate is closed to with a real 404 before anything
+  streams (`refuseSharedRacksPage`, as for the admin pages). Its sections are listed once
+  (`privacy-notice.ts`); a test holds both languages to exactly those keys.
+- **The rack's name**: the create and rename fields say "no personal details: other members see it".
+- **Leaving** says the rack forgets who you were, that coming back restores nothing, and to export first.
+- **History**: an operator's removal (`reason: request`) and the archiving it causes (`last_owner_removed`) have their
+  own sentences; a later line about a former member's bottle reads "someone of a former member's household".
+- **Reminder** (A4): my bottles in a rack archived for over 12 months, in my own cellar's note (per rack I can see,
+  and one line for racks I am not in) and on the archived rack itself; computed when read, nothing is sent.
+
+**Results on this branch** (2026-12-06; local stack and throwaway databases only):
+
+| What                                                                                                               | Result                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                                                    | clean (the two known lint warnings); domain 2515, web 2775 (13 skipped), scripts 75 + 316 + 91 + 134 passed          |
+| `bash scripts/db-test.sh`, `pnpm db:types:check`                                                                   | 2646 passed, 0 failed, 0 errors; up to date                                                                          |
+| `pnpm architecture:inventory`, `vitest run src/server/system`                                                      | no structural change; 27 passed (register 1.23.6)                                                                    |
+| one `pnpm build`, then `e2e shared-racks shared-racks-3d shared-racks-api account.spec --trace off`, both projects | 62 passed, 16 skipped (the specs' own conditions: the API spec is desktop only, a few 3D cases per device), 0 failed |
