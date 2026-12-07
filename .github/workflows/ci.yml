@@ -287,6 +287,10 @@ jobs:
       - run: DB_TEST_MODE=supabase DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres bash scripts/db-test.sh
       # Storage policies through the Storage API, and account deletion through the Auth admin API.
       - run: node scripts/real-stack-smoke.mjs
+      # The privacy replay after a restore (BACKUP-RECOVERY §7.6) as the hosted database owner runs it: `postgres`, not
+      # a superuser here, against Storage's own delete guard. Last: it leaves its synthetic people in the stack.
+      - name: Privacy replay after a restore, as the hosted role
+        run: REPLAY_TEST_MODE=supabase DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres bash scripts/db-restore-privacy-replay.sh
       - if: always()
         run: supabase stop --no-backup
 

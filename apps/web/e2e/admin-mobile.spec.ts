@@ -520,6 +520,17 @@ test.describe("the admin portal on a phone", () => {
     // with a sheet open, too
     await page.getByTestId("admin-menu-button").tap();
     await expect(page.getByTestId("admin-nav-sheet")).toBeVisible();
+    // The sheet and its backdrop fade and slide in (260 ms). Measured mid-way, the text is still partly transparent
+    // and its contrast is not the contrast a person reads: wait until every animation that ends has ended, then audit
+    // exactly as before (an endless one, a spinner, is not waited for).
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    );
     expect(await audit(page), "menu").toEqual([]);
     await close();
   });

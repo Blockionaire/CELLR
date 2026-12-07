@@ -231,7 +231,8 @@ What can still point at a person after a departure or the retention, honestly:
 - **Pseudonymous, not anonymous** (review run 12, M-1). A departure removes the person's name and reference from the
   rack; it does not anonymise. By situation:
   - a standing bottle: named to the members ("X (left)"), pseudonymous to CELLR (the placement keeps its owner);
-  - a former member's lines once the bottle has left: name removed for the members (who may remember); pseudonymous
+  - a former member's lines once the bottle has left: name removed for the members (who may remember; in a rack of
+    two or three members they can often tell who it was anyway, review run 13: the notice says so); pseudonymous
     to CELLR while the person's own cellar record of that bottle exists (`public.bottles` keeps who opened it, when,
     and the wine, which can be matched to an unnamed line: E's run 12 did exactly that);
   - a restricted person or a former member under a hold: name removed for the members; CELLR still names them;
@@ -256,9 +257,10 @@ What can still point at a person after a departure or the retention, honestly:
 - **Backups**: the database provider's daily backups expire after 7 days (`docs/BACKUP-RECOVERY.md` §6.2); off-site
   encrypted dumps are kept at most 35 days **[CONFIRM: owner]** (§6.4 there). A restore brings back what was removed
   after the restore point; `docs/BACKUP-RECOVERY.md` §7.6 replays the deleted accounts, departures and privacy
-  decisions taken since from the project that was lost (`scripts/restore-privacy-replay.sh`), runs the retention, and
+  decisions taken since from the project that was lost (`scripts/restore-privacy-replay.sh`), removes the stored files
+  and photos that project no longer has (so the Storage restore does not bring them back), runs the retention, and
   tells the people whose departure could not be replayed. If the lost project cannot be read at all, nothing records
-  those steps: a suppression list kept outside the database would, and is an owner decision (§6 point 11).
+  those steps: an app-wide Privacy Recovery Ledger is approved for that case and in design (§6 point 11).
 - **The privacy-requests register** keeps the account id with the request (and the deciding admin's id) for 24 months
   after closing; it goes with the account if the account is deleted.
 - **Rate-limit counts** (`private.rate_events`): the shared-rack buckets go at departure and after 24 hours. Other
@@ -285,8 +287,8 @@ What can still point at a person after a departure or the retention, honestly:
 8. The maximum age of off-site dumps (35 days) and the current log periods of the hosted platform **[CONFIRM: owner]**.
 9. The legal hold's bound (answer date + 7 days; 30 days after a grant) **[CONFIRM: owner/lawyer]**.
 10. Four eyes on privacy requests: recorded, not enforced **[CONFIRM: owner]**.
-11. After a restore when the lost project cannot be read: a suppression list outside the database (not built)
-    **[CONFIRM: owner]**, `docs/BACKUP-RECOVERY.md` §7.6.
+11. After a restore when the lost project cannot be read: the app-wide Privacy Recovery Ledger, approved by the owner
+    on 2026-12-07 and in design (not built yet), `docs/BACKUP-RECOVERY.md` §7.6.
 
 ## 7. Technical measures and legal points
 

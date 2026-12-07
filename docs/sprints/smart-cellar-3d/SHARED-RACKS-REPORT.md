@@ -598,6 +598,11 @@ files.
 
 ## 14. Privacy, retention and anonymisation (owner GO and amendment, 2026-12-06)
 
+> **Superseded wording** (review run 13, minor 6): this section records the round of 2026-12-06 in the words of
+> that day. Where it says "anonymisation" or "anonymised" of a departure or of lines past 36 months, read
+> **"no longer named; pseudonymous"**: only a rack purged whole is anonymous (review run 12, M-1, §17 below; ADR-010
+> §15.2).
+
 Built in migration 0066 itself (applied nowhere); ADR-010 §15 is rewritten for it, the notice is
 `SHARED-RACKS-PRIVACY.md` (short layer and full text, NL/EN, with a table of where the code makes each sentence true),
 and the legal assessment is the new `SHARED-RACKS-PRIVACY-ASSESSMENT.md` (per-category table, balancing test with
@@ -679,7 +684,8 @@ after a restore) are updated.
   state (a decline's week of quiet excepted); the bottle id on lines where they were the owner; the placement id of a
   finished stay whose owner is forgotten (`private.shared_rack_unlink`). The departure line is written after the
   membership ended, so it never names them. A standing bottle stays linked and reads "X (left)": pseudonymised while it
-  stands, anonymised once it left and the links are cleared. The replay follows only linked lines; concurrency step 7b
+  stands, and once it left and the links are cleared no longer named, but still pseudonymous to CELLR while the
+  household's own bottle record exists (corrected in review run 13; only a purged rack is anonymous). The replay follows only linked lines; concurrency step 7b
   proves an unlinked stay replays and a half-unlinked one is caught.
 - **Ageing (M-2).** A finished stay whose newest line is older than 36 months is unlinked; a standing placement keeps
   its aged lines (operational). Shared-rack counts older than 24 hours are pruned.
@@ -722,7 +728,8 @@ uses the same bucket again (0002, `consume_rate_limit`): a bucket never used aga
 - **Leaving** says first, in bold, that it cannot be undone, and offers "Download my export first" (version 2, the
   export that still holds the rack's lines; `useExportData(2)`), in English and Dutch.
 - **The notice** (both layers, NL/EN) follows `SHARED-RACKS-PRIVACY.md`: "currently", the controller by reference to
-  the general privacy statement, pseudonymised while a bottle stands and anonymised once it left, the legal hold, what
+  the general privacy statement, pseudonymised while a bottle stands and no longer named once it left (corrected in
+  review run 13: "anonymised" there was wrong, it stays pseudonymous; §17), the legal hold, what
   a removed person can still get, account deletion as one's own erasure, a month extendable by two, the counts against
   abuse, the backups, the export's invitations and the lifted limit, the restriction to the minute.
 - **History**: an operator's removal is now an ordinary departure (`member_left`) and reads as "left"; the sentences
@@ -930,3 +937,64 @@ hold keeps the counts).
 | one `pnpm build`, then `e2e shared-racks shared-racks-3d shared-racks-api account admin-privacy smart-cellar-api --trace off`       | 89 passed, 43 skipped (the specs' own conditions), 0 failed (with the two exports at once: one 200, one 429)                                                                                                                                                                                                                                                       |
 | `e2e admin-mobile`                                                                                                                  | NOT green: "the phone pages pass the accessibility checks" fails on the colour contrast of the phone menu's group headings, also on the round-2 base (`4b5e77b4`, 3 of 3) where nothing of this round is; "Architecture" timed out now and then in the full spec (an Escape that did not close the sheet), and passed 4 of 4 alone on both the base and this round |
 | on the foundation branch: one `pnpm build`, then `e2e shared-racks-api account admin-privacy smart-cellar-api` (and `admin-mobile`) | 76 passed, 1 failed (`admin-mobile` "Architecture", as above), 55 skipped: no failure in the four                                                                                                                                                                                                                                                                  |
+
+## 18. The hang on the real Supabase stack, and review run 13 (2026-12-07)
+
+**The CI blocker: `99_shared_racks_export_pages.test.sql` hung on the real Supabase stack** (job _Database · real
+Supabase stack_, cancelled at its 20 minutes twice). Root cause, reproduced, not assumed: the suite's earlier files
+roll back, and leave dead tuples behind; while this file's 80,000 inserted lines were not yet committed, autovacuum ran
+on `private.shared_rack_events` and recorded `reltuples = 0, relpages = 1579`. PL/pgSQL keeps a generic plan for a
+query from its sixth call on; with those statistics the generic plan of `private.shared_rack_history_page` read the
+whole table for every page. On Postgres 16 with the same statistics forced: pages 1–5 about 16 ms, page 6 onward
+about 1.8 s each; on the local Supabase stack (Postgres 17, JIT on) the whole suite was killed after 9 min 46 s, the
+query still in that function. A production problem, not a test problem (a hosted table can get the same statistics),
+so it is fixed in 0066: the function is planned for every page with its own values
+(`plan_cache_mode = force_custom_plan`), and the page is read as a join of its line numbers to the lines. Measured:
+
+| Where                                                    | Before                   | After                                                                    |
+| -------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| CI, real Supabase stack                                  | over 18 min, cancelled   | to be seen on the next CI run                                            |
+| Local Supabase stack (the CI image), whole suite         | killed after 9 min 46 s  | 2772 passed in 33 s; this file 12.9 s, autovacuum seen running during it |
+| Postgres 16 throwaway cluster, this file                 | 4.3–5 s                  | 4.4–5.7 s (61 pages)                                                     |
+| Postgres 16, statistics forced to the CI state, 61 pages | 1.8 s a page from page 6 | 17 ms a page, 983 ms in all                                              |
+
+**Review run 13.**
+
+- **MA-1 (disaster recovery): deleted files came back after a restore.** The replay deleted only the rows of a deleted
+  account's files, and §7 step 4 then uploaded every file of the Storage backup without a row, so files and photos
+  deleted after the restore point (an account's, or one photo) came back, and bottle photo rows came back with the
+  database. Fixed both ways: the replay now deletes every stored file's row the old project no longer has (4a), every
+  bottle photo row it no longer has, a bottle that still shows one showing none (4b), and clears a picture that names a
+  file that is gone (4c: `web_path` / `texture_path`, an avatar); and the Storage restore has
+  `--only-rows-at-target`, which restores only the files whose row the target has, creates no bucket, and is now the
+  §7 step 4 command. §7.6 said ordinary deletions were "not replayed … lost": wrong, they came back; corrected, with
+  the residual risks (procedure order, pictures in catalog tables, what the incident deleted) and their owner.
+- **The replay as the hosted role.** No `session_replication_role` any more: the stored files' rows are deleted with
+  `storage.allow_delete_query`, the setting Storage's own guard (`storage.protect_delete`) reads. The old project is
+  read in one session inside `begin transaction … read only` (repeatable read), which the server enforces, instead of
+  `PGOPTIONS`, which a pooler may drop. The test now also runs on the real Supabase stack as `postgres`, which is no
+  superuser there (`REPLAY_TEST_MODE=supabase`, a new step in the CI job): passed. Its source is one function
+  (`read_old_project`) that fills six files; the app-wide Privacy Recovery Ledger (approved, in design elsewhere) can
+  be a second source of the same files.
+- **Minor 2: the mask.** Connection strings, `host=`/`user=` values, host names, IP addresses, quoted names and values,
+  `Key (…)=(…)`, `Failing row contains …` and the whole DETAIL of an error are masked; tested with a fake host (an
+  `.invalid` name, nothing leaves the machine) and with a set of recorded error lines.
+- **Minor 1: small racks.** The notice (both layers, English and Dutch), the leave dialog and the restriction text say
+  that in a rack of two or three members the others can often tell who it was anyway. ADR and assessment agree.
+- **Minor 5: the hold kept a bottle's id.** The export says which wine, never which bottle row, so a hold no longer
+  keeps it: a departure under a hold clears it from the lines of the person's bottles while their reference stays,
+  and the history's guard allows that once the line's owner is no longer an active member of the rack (proved from
+  the members table). The retention's sweep and its purge follow the same rule.
+- **Minor 6:** the round of 2026-12-06 (§14) is marked as superseded wording; its line about a standing bottle is
+  corrected.
+- **Minor 3, re-opened by the owner: the direct call of `my_shared_rack_history`.** Measured (4 cores, 60,000 lines):
+  one 1000-line page 11–15 ms, 275–800 buffers, 287 kB of JSON; one person drove 342 pages a second with four parallel
+  calls and kept every core busy. Material, so every call now counts against 1000 pages an hour per person
+  (`private.consume_rate_limit`, bucket `export_history_page`), refused beyond it before anything is read; the
+  function is volatile, so a read-only GET cannot run it. After: the 61-page export passes unchanged, a flood is
+  served 1000 pages and then refused at 0.12 ms a call, another person is not affected. Why this option and not a
+  timeout or a revoke: ADR-010 §15.5.
+- **Minor 4 (accepted):** a failure mid-stream leaves a file that does not parse; documented in ADR-010 §15.5.
+- **The phone menu's accessibility check** measured the sheet while it faded in (260 ms) and failed on colour
+  contrast (on the base branch too). The test now waits until every animation that ends has ended, then runs the same
+  audit: 5 of 5 passed on the phone project.

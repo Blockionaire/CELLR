@@ -16,7 +16,7 @@ grant execute on all functions in schema test to public;
 do $$
 declare
   r uuid; inv uuid; t0 timestamptz := date_trunc('minute', now()) - interval '2 days';
-  hist jsonb; pages int := 0; biggest int := 0; cur uuid; pg jsonb; started timestamptz; ms numeric;
+  hist jsonb; pages int := 0; biggest int := 0; cur uuid; pg jsonb; started timestamptz; ms numeric; served int; refused text;
 begin
   perform test.mk_users(2);
   perform test.as_user(1); perform public.create_household('Ann home');
@@ -92,6 +92,35 @@ begin
   perform test.su();
   perform test.rec('the operator''s break-glass export (a person who cannot sign in): the same 60,000 and more, in one value',
     private.shared_rack_export(test.uid(1)) -> 'history' = hist);
+  -- each page is planned with its own person, cursor and size: a plan kept for any of them read the whole table for
+  -- every page when the statistics did not fit (the real Supabase stack, CI 2026-12-07; ADR-010 §15.5)
+  perform test.rec('the paging function plans every page with its own values (plan_cache_mode = force_custom_plan)',
+    (select 'plan_cache_mode=force_custom_plan' = any(p.proconfig) from pg_proc p
+      where p.oid = 'private.shared_rack_history_page(uuid, uuid, integer)'::regprocedure));
+  -- EVERY PAGE COUNTS (review run 13): a flood of direct calls through the data API is refused at 1000 pages an hour,
+  -- the export above and these calls included; refused before anything is read; per person
+  perform test.as_user(1);
+  served := 0;
+  loop
+    begin
+      perform 1 from public.my_shared_rack_history(null, 1);
+      served := served + 1;
+    exception when sqlstate '54000' then
+      refused := sqlerrm;
+    end;
+    exit when refused is not null or served > 2000;
+  end loop;
+  perform test.su();
+  perform test.rec('a flood of direct calls is refused once 1000 pages were served in the hour (the export''s 61 among them)',
+    refused = 'rate_limited' and served between 1 and 1000 - 61
+    and test.xp_count(format('select 1 from private.rate_events where user_id = %L and bucket = ''export_history_page''', test.uid(1))) = 1000);
+  perform test.as_user(1);
+  perform test.rec('...and stays refused, with no page read', test.denied('select * from public.my_shared_rack_history(null, 1000)'));
+  perform test.as_user(2);
+  perform test.rec('...for her only: Bob still gets his pages', test.count_of('select 1 from public.my_shared_rack_history(null, 1000)') > 0);
+  perform test.su();
+  perform test.rec('the page function counts, so it is volatile: the data API never runs it in a read-only GET',
+    (select p.provolatile = 'v' from pg_proc p where p.oid = 'public.my_shared_rack_history(uuid, integer)'::regprocedure));
   perform test.as_anon();
   perform test.rec('anon gets no page', test.denied('select * from public.my_shared_rack_history()'));
 end $$;

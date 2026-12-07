@@ -642,8 +642,10 @@ $$;
 --   2. AGEING. On a line older than 36 months, and only there: occurred_at may become the start of its day (UTC: only
 --      ever EARLIER, so a line can leave a member's window, never enter it), and the free-text rack names of a
 --      rack_created / rack_renamed line ('name', 'from', 'to' in its detail) may be dropped.
---   2b. UNLINKING. bottle_id may be cleared on a line that is aged or no longer says whose bottle it was (its owner
---      reference is, or is at the same time, NULL); placement_id may be cleared once no bottle stands on that
+--   2b. UNLINKING. bottle_id may be cleared on a line that is aged, or no longer says whose bottle it was (its owner
+--      reference is, or is at the same time, NULL), or whose owner is no longer an active member of that rack (they
+--      left or were removed: under a legal hold their reference stays for their answer, which has no bottle id in it,
+--      section 2); placement_id may be cleared once no bottle stands on that
 --      placement any more (the placement row is gone): what the lines of a bottle's stay say together stops pointing
 --      at anyone once the stay is over and its owner is forgotten (section 3, private.shared_rack_unlink).
 --   Nothing else in the row changes, and an update that changes nothing is no exception.
@@ -680,7 +682,10 @@ begin
             or (old.subject_id is not null and new.subject_id is not distinct from old.subject_id
                 and new.subject_name = private.shared_rack_person_name(old.subject_id)))
        and (new.bottle_id is not distinct from old.bottle_id
-            or (new.bottle_id is null and (aged or new.owner_id is null)))
+            or (new.bottle_id is null
+                and (aged or new.owner_id is null
+                     or not exists (select 1 from private.shared_rack_members m
+                                     where m.rack_id = old.rack_id and m.user_id = old.owner_id and m.status = 'active'))))
        and (new.placement_id is not distinct from old.placement_id
             or (new.placement_id is null
                 and not exists (select 1 from private.shared_rack_placements p where p.id = old.placement_id)))
@@ -910,8 +915,9 @@ begin
   -- A LEGAL HOLD KEEPS EXACTLY WHAT THE PERSON'S EXPORT CONTAINS (section 2, ADR-010 §15.2), and nothing else: what
   -- no answer has in it goes now, held or not. Who put a bottle there, who ended or invited a membership (theirs or
   -- another's), an invitation they sent that is still open, and their counts of writes (private.rate_events) are in
-  -- no export; the placement id that ties a finished stay is not either. (A bottle's id on a line goes with the
-  -- owner's reference, which the history's guard ties it to: kept with that reference while held.)
+  -- no export; the placement id that ties a finished stay is not either, nor the bottle's id on a line (the answer
+  -- says which wine, never which bottle row): under a hold it goes from the lines of their bottles at once, while
+  -- their reference stays (the history's guard allows it once the owner is no longer an active member).
   update private.shared_rack_placements set placed_by = null where rack_id = p_rack and placed_by = p_user;
   update private.shared_rack_members
      set ended_by = null, invited_by = null
@@ -948,6 +954,11 @@ begin
        set invited_by = null
      where rack_id = p_rack and invited_by = p_user
        and not (status = 'declined' and responded_at > now() - interval '7 days');
+  else
+    -- held: their reference stays on the lines of their bottles, the bottle's id does not (it is in no export)
+    update private.shared_rack_events e set bottle_id = null
+     where e.rack_id = p_rack and e.owner_id = p_user and e.bottle_id is not null;
+    get diagnostics n = row_count;
   end if;
   -- last: the finished stays whose owner no line names any more come untied (a stay of a held owner stays tied, as
   -- the owner's reference does; a held person who only acted on someone else's stay does not keep it tied)
@@ -1394,8 +1405,16 @@ $$;
 -- lines of other racks, section 2). Three index ranges (actor, owner, subject: shared_rack_events_*_seq_idx), each
 -- stopped at the page size. A cursor whose line is gone or no longer theirs (its rack purged, or they left it, between
 -- two pages) is refused (`export_cursor_gone`): the export is started again.
+-- PLANNED FOR EACH PAGE WITH ITS OWN VALUES (plan_cache_mode = force_custom_plan): PL/pgSQL keeps a statement's plan,
+-- and from the sixth call on may switch to one plan for any person, cursor and size. Without statistics that fit (a
+-- large insert not yet analysed, or counted by an autovacuum while it was still running: reltuples 0 over many pages)
+-- that generic plan read the whole table for every page: on the real Supabase stack 61 pages of 60,000 lines took
+-- longer than the test job's 20 minutes; the plan for the page's own values reads one index range (CI, 2026-12-07).
+-- The lines are joined to the page by their order number and bounded below by the cursor, so no plan starts the
+-- table from its first line.
 create function private.shared_rack_history_page(p_user uuid, p_after uuid, p_limit int)
-  returns table (id uuid, line jsonb) language plpgsql stable security definer set search_path = '' as $$
+  returns table (id uuid, line jsonb) language plpgsql stable security definer
+  set search_path = '' set plan_cache_mode = force_custom_plan as $$
 declare v_after bigint := 0; v_limit bigint := case when p_limit is null then null else greatest(p_limit, 1) end;
 begin
   if p_user is null then return; end if;
@@ -1407,18 +1426,17 @@ begin
   end if;
   return query
     select e.id, private.shared_rack_history_line(e, p_user)
-      from private.shared_rack_events e
-     where e.seq in (
-             select x.seq from (
-               (select a.seq from private.shared_rack_events a
-                 where a.actor_id = p_user and a.seq > v_after order by a.seq limit v_limit)
-               union
-               (select o.seq from private.shared_rack_events o
-                 where o.owner_id = p_user and o.seq > v_after order by o.seq limit v_limit)
-               union
-               (select b.seq from private.shared_rack_events b
-                 where b.subject_id = p_user and b.seq > v_after order by b.seq limit v_limit)) x
-              order by x.seq limit v_limit)
+      from (select x.seq from (
+              (select a.seq from private.shared_rack_events a
+                where a.actor_id = p_user and a.seq > v_after order by a.seq limit v_limit)
+              union
+              (select o.seq from private.shared_rack_events o
+                where o.owner_id = p_user and o.seq > v_after order by o.seq limit v_limit)
+              union
+              (select b.seq from private.shared_rack_events b
+                where b.subject_id = p_user and b.seq > v_after order by b.seq limit v_limit)) x
+             order by x.seq limit v_limit) pg
+      join private.shared_rack_events e on e.seq = pg.seq and e.seq > v_after
      order by e.seq;
 end $$;
 
@@ -1481,11 +1499,26 @@ create function public.my_shared_rack_export() returns jsonb
   language sql stable security definer set search_path = '' as $$
   select private.shared_rack_export_head(auth.uid())
 $$;
+-- EVERY PAGE COUNTS (review run 13, owner 2026-12-07): the data API lets a signed-in person call this directly, outside
+-- the export route and its limits (one export at a time, 4 an hour). One page of 1000 lines costs the database about
+-- 11-14 ms of CPU and about 290 kB of JSON; unlimited, one person kept every core of the test cluster busy with four
+-- parallel calls (342 pages a second). So each call counts against the person's own budget of 1000 pages an hour
+-- (private.consume_rate_limit, bucket 'export_history_page', next to the route's 'export_stream': reading one's own
+-- export is no activity in a rack), refused beyond it ('rate_limited', 54000), before anything is read. 1000 covers the route's 4 exports an hour of up to 249,000 lines each. The budget's lock is held to
+-- the end of the call, so one person's calls also run one at a time. VOLATILE because it writes that count: the data
+-- API runs it only in a transaction that may write (the app's POST), never in a read-only GET.
 create function public.my_shared_rack_history(p_after uuid default null, p_limit int default 1000)
-  returns table (id uuid, line jsonb) language sql stable security definer set search_path = '' as $$
-  select h.id, h.line
-    from private.shared_rack_history_page(auth.uid(), p_after, least(greatest(coalesce(p_limit, 1000), 1), 1000)) h
-$$;
+  returns table (id uuid, line jsonb) language plpgsql volatile security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then return; end if;
+  if not private.consume_rate_limit(uid, 'export_history_page', 1000, interval '1 hour') then
+    raise exception 'rate_limited' using errcode = '54000';
+  end if;
+  return query
+    select h.id, h.line
+      from private.shared_rack_history_page(uid, p_after, least(greatest(coalesce(p_limit, 1000), 1), 1000)) h;
+end $$;
 
 -- ---- 6. Writing -----------------------------------------------------------------------------------------------------
 -- Each answers a small JSON object: {"outcome": "..."} and, where there is one, an id. An outcome that is not the
@@ -2479,11 +2512,17 @@ begin
     n_swept := n_swept + v_n;
   end loop;
   -- a line whose owner it no longer names does not keep the bottle's id (an account's deletion clears the owner
-  -- through the foreign key, without coming through here)
+  -- through the foreign key, without coming through here), nor one whose owner is no longer an active member of the
+  -- rack (a departure under a hold keeps the reference, not the bottle's id: section 3, private.shared_rack_depart)
   with cleared as (
     update private.shared_rack_events e set bottle_id = null
      where e.seq in (select x.seq from private.shared_rack_events x
-                      where x.owner_id is null and x.bottle_id is not null limit v_batch)
+                      where x.bottle_id is not null
+                        and (x.owner_id is null
+                             or not exists (select 1 from private.shared_rack_members m
+                                             where m.rack_id = x.rack_id and m.user_id = x.owner_id
+                                               and m.status = 'active'))
+                      limit v_batch)
     returning 1)
   select n_swept + count(*) into n_swept from cleared;
   n_swept := n_swept + private.shared_rack_unlink(null);
@@ -2606,12 +2645,22 @@ begin
              owner_name = case when private.shared_rack_held(e.owner_id) then e.owner_name end,
              subject_id = case when private.shared_rack_held(e.subject_id) then e.subject_id end,
              subject_name = case when private.shared_rack_held(e.subject_id) then e.subject_name end,
-             bottle_id = case when private.shared_rack_held(e.owner_id) then e.bottle_id end
+             -- (the bottle's id is in no export: it stays only on a line of an owner who is held AND still an active
+             -- member, as on any member's line; section 3, private.shared_rack_depart)
+             bottle_id = case when private.shared_rack_held(e.owner_id)
+                                   and exists (select 1 from private.shared_rack_members m
+                                                where m.rack_id = e.rack_id and m.user_id = e.owner_id
+                                                  and m.status = 'active')
+                              then e.bottle_id end
        where e.rack_id = v_rack
          and ((e.actor_id is not null and not private.shared_rack_held(e.actor_id))
               or (e.owner_id is not null and not private.shared_rack_held(e.owner_id))
               or (e.subject_id is not null and not private.shared_rack_held(e.subject_id))
-              or (e.bottle_id is not null and not private.shared_rack_held(e.owner_id)));
+              or (e.bottle_id is not null
+                  and not (private.shared_rack_held(e.owner_id)
+                           and exists (select 1 from private.shared_rack_members m
+                                        where m.rack_id = e.rack_id and m.user_id = e.owner_id
+                                          and m.status = 'active'))));
       perform private.shared_rack_unlink(v_rack);
       continue;
     end if;
