@@ -294,6 +294,18 @@ function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
               }
             />
             <Count
+              label="Held without a break, 60+ days"
+              value={view.ops.requests.holds.continuous.over60Days}
+            />
+            <Count
+              label="Longest unbroken hold"
+              value={
+                view.ops.requests.holds.continuous.longestDays === null
+                  ? "none"
+                  : `${view.ops.requests.holds.continuous.longestDays} days`
+              }
+            />
+            <Count
               label="Granted, not closed (32+ days)"
               value={view.ops.requests.grantedOverdue}
             />

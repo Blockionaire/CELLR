@@ -123,22 +123,23 @@ export interface ExportV2SharedRacks {
   }>;
   /**
    * EVERY line of a rack's history in which I acted, owned the bottle or was the one it was about, whenever it was
-   * written (also from an earlier stay, and about my bottle after I left), oldest first. At most the newest 5000:
-   * `historyTruncated` says when there are more (one export is one document); while an access or portability request
-   * of mine is granted and not yet closed, every line (the answer to that request is this export).
+   * written (also from an earlier stay, and about my bottle after I left), oldest first. No limit of lines (owner
+   * decision 2026-12-07, ADR-010 §15.5): the file is written page by page as the database reads it.
    */
-  historyTruncated: boolean;
-  history: Array<{
-    rackId: string;
-    type: string;
-    occurredAt: string;
-    asActor: boolean;
-    asOwner: boolean;
-    asSubject: boolean;
-    wine: { producer: string | null; name: string | null; vintage: number | null } | null;
-    from: ExportV2RackSpot | null;
-    to: ExportV2RackSpot | null;
-  }>;
+  history: ExportV2SharedRackLine[];
+}
+
+/** One line of a shared rack's history in my export: what happened, when, where, and which of the three I was. */
+export interface ExportV2SharedRackLine {
+  rackId: string;
+  type: string;
+  occurredAt: string;
+  asActor: boolean;
+  asOwner: boolean;
+  asSubject: boolean;
+  wine: { producer: string | null; name: string | null; vintage: number | null } | null;
+  from: ExportV2RackSpot | null;
+  to: ExportV2RackSpot | null;
 }
 
 export interface CellrExportV2 extends Omit<CellrExport, "version" | "places" | "bottles"> {

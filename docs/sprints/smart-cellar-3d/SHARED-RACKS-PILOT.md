@@ -81,10 +81,12 @@ page `/shared-racks/privacy` answer 404, no screen renders, requests or download
     leaves: Ann's history no longer names Bob anywhere; Bob's bottle that still stands reads "Bob (left)"; Bob's
     bottles in his own cellar, notes and photos are unchanged.
 11. A privacy request, end to end, with a pilot member's consent and their account: an admin opens System › Privacy,
-    enters the handle, registers an access request, records the identity check, grants it; for 30 days the person's own
-    export holds up to 8,000 lines instead of 5,000; the admin closes it. System › Health counts the legal hold while
-    the request is granted and not closed, and calls a granted request still not closed after 32 days overdue. The
-    page never shows the person's data.
+    enters the handle, registers an access request, records the identity check, grants it; the person downloads their
+    own full export (every line, streamed; one export at a time: a second one started while the first runs is refused
+    with "too many requests"), within the 30 days after the grant; the admin closes it. System › Health counts the
+    legal hold while the request is granted and not closed, calls a granted request still not closed after 32 days
+    overdue, and shows the people held without a break for more than 60 days. An extension after the answer date
+    is refused ("too late"). The page never shows the person's data.
 12. Everything on an iPhone in the installed app, and once with VoiceOver (notice, leave dialog, privacy page).
 
 The 12-month reminder for bottles in an archived rack and the 24-month purge cannot be accepted in a pilot of weeks;

@@ -138,6 +138,10 @@ jobs:
       # compares on a real Supabase stack, checked here without Docker).
       - name: Shared racks · constraints survive a dump and restore
         run: bash scripts/db-shared-racks-roundtrip.sh
+      # ...and after a restore, what people removed after the restore point is removed again (BACKUP-RECOVERY §7.6):
+      # two throwaway databases, a dump before departures and an account deletion, the replay, nothing comes back.
+      - name: Privacy replay after a restore
+        run: bash scripts/db-restore-privacy-replay.sh
 
   e2e:
     name: End to end · shard ${{ matrix.shard }} of ${{ strategy.job-total }}

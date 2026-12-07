@@ -122,7 +122,8 @@ begin
                          'private.shared_rack_request_decide(uuid, boolean, uuid)', 'private.shared_rack_request_close(uuid, uuid)',
                          'private.shared_rack_resync_names(uuid, uuid)', 'private.shared_rack_forget_person(uuid)',
                          'private.shared_rack_remove_person(uuid, uuid)', 'private.shared_rack_retention(int)',
-                         'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)',
+                         'private.shared_rack_export(uuid)', 'private.shared_rack_export_head(uuid)',
+                         'private.shared_rack_history_page(uuid, uuid, int)', 'private.shared_rack_bottles_of(uuid)',
                          'private.shared_rack_masked(uuid, uuid)', 'private.shared_rack_may_forget(uuid, uuid, timestamptz)',
                          'private.shared_rack_request_verify(uuid, uuid)', 'private.shared_rack_request_extend(uuid, text, int)',
                          'private.shared_rack_held(uuid)', 'private.shared_rack_depart(uuid, uuid)',
@@ -360,7 +361,7 @@ begin
     test.pv_count(format('select 1 from private.shared_rack_placements where owner_user_id = %L', test.uid(2))) = 4);
   perform test.as_user(2);
   perform test.rec('...the cost, as the notice says: his own export has no lines of these racks',
-    jsonb_array_length(public.my_shared_rack_export() -> 'history') = 0
+    jsonb_array_length(test.my_history()) = 0
     and jsonb_array_length(public.my_shared_rack_export() -> 'requests') = 3);
   perform test.su();
   perform test.rec('closing the objection (withdrawn) ends it', test.close(q4) ->> 'outcome' = 'closed');
@@ -374,10 +375,11 @@ begin
   -- ================================================================================================
   q5 := private.shared_rack_request_open(test.uid(3), 'access');
   j := test.decide(q5, true);
-  perform test.rec('access granted: the operator gets her whole export (no limit)',
-    j ->> 'outcome' = 'granted' and jsonb_typeof(j -> 'export' -> 'memberships') = 'array'
-    and (j -> 'export' ->> 'history_truncated')::boolean = false
-    and j -> 'export' = private.shared_rack_export(test.uid(3)));
+  perform test.rec('access granted: the answer is her own export (no copy of it in the register''s answer); the operator''s break-glass export is the same document, whole',
+    j = '{"outcome": "granted"}'::jsonb
+    and jsonb_typeof(private.shared_rack_export(test.uid(3)) -> 'memberships') = 'array'
+    and jsonb_array_length(private.shared_rack_export(test.uid(3)) -> 'history')
+        = test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))));
   q6 := private.shared_rack_request_open(test.uid(3), 'portability');
   perform test.rec('a request can be refused, once', test.decide(q6, false) ->> 'outcome' = 'refused'
     and test.decide(q6, true) ->> 'outcome' = 'already_refused'

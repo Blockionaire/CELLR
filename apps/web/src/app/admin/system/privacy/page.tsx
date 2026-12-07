@@ -69,6 +69,10 @@ const RESULT: Partial<
     "warn",
     "This request was already extended once; it cannot be extended again.",
   ],
+  too_late: [
+    "warn",
+    "The first month has passed: a deadline can only be extended within a month of receipt. Answer the request now.",
+  ],
   not_verified: ["warn", "Verify the person's identity before granting the request."],
   granted: [
     "ok",

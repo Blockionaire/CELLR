@@ -816,3 +816,105 @@ one exact comparison that does not know the new `requests_closed` count.
 | `pnpm architecture:inventory`, `architecture:impact`, `vitest run src/server/system`                                             | regenerated; passed (register 1.23.8)                                                                |
 | E's `attacks-r11.sql` + `attacks-r11b.sql`                                                                                       | 22 passed, 4 failed: the four "HOLD bound" checks, by design (§16)                                   |
 | one `pnpm build`, then `e2e shared-racks shared-racks-3d shared-racks-api account.spec admin-privacy --trace off`, both projects | 64 passed, 18 skipped (the specs' own conditions), 0 failed                                          |
+
+## 17. Round 3 and review run 12: the export without a limit, the hold's scope, disaster recovery (2026-12-07)
+
+Owner decisions of 2026-12-07 and E's review run 12. 0066 stays one migration, edited in place; 0064, 0065 and 0067
+are untouched. ADR-010 §15.2–15.7, the notice (en and nl, both layers), the assessment (§0, §4, §5, §6, §7),
+`docs/BACKUP-RECOVERY.md` §7.6 and §8, and `docs/MIGRATIONS.md` are updated.
+
+**Disaster recovery: there was a BLOCKER, and the smallest fix is built.** A restore of an older dump brought back
+every departure, deleted account and privacy decision taken after the restore point, and the retention cannot undo
+those (it sees periods, not steps); §7.6 asked the operator to re-apply them "from the correspondence", which misses
+every departure and account deletion done in the app. Fix (a), built: `scripts/restore-privacy-replay.sh` compares the
+old project (read only) with the restored one and replays, on the restored one only: deleted accounts (as the app
+deletes one), privacy requests taken further (through the register's own functions), departures, and people who left
+and came back; with a run of the retention before and after. Dry run by default, counts only (never an id, a name or
+an address), connection strings from two environment variables, `--apply` in one transaction that re-plans and
+refuses when anything is left, a guard against a plan too large to be a privacy replay. What the register will not
+take again (an extension whose date has passed by now) is left for the operator, never forced. Tested by
+`scripts/db-restore-privacy-replay.sh` on two throwaway databases (CI step "Privacy replay after a restore"),
+including that nothing past its age is left after the restore of an older dump. Fix (b), a suppression list for when
+the old project cannot be read at all, is NOT built: it is an owner decision, described with its privacy properties in
+BACKUP-RECOVERY §7.6.
+
+- **The export has no limit of lines.** `public.my_shared_rack_history(p_after, p_limit)` pages the person's history
+  in SQL (keyset on the line's id, at most 1000 a page, through the private `shared_rack_history_page` over the three
+  per-person indexes; a cursor that is not the caller's own line is refused); `my_shared_rack_export()` gives the
+  head. The route streams version 2 (`server/export/stream.ts`, a pull-based `ReadableStream`): memory stays at one
+  page (60,000 lines, 19.4 MB of body, and 240,000 lines, 77.8 MB, both about 0.25 MB of heap at the peak, measured
+  with a forced collector). The hosting's 4.5 MB body limit does not apply to streamed responses (its documentation of
+  function limits); the 60-second maximum duration does. One export at a time per person (`export_stream`, 1 per 70
+  seconds, longer than a stream can run) and 4 an hour (`export_stream_hour`), before the general 10 an hour; atomic
+  (sliding window under an advisory lock). `historyTruncated`, the 5000 and the 8000 and "a grant lifts the limit"
+  are gone; the 30-day bound of a granted request stays (the time to download). Version 1 is unchanged.
+  `server/export/body.ts` is removed.
+- **DSAR runbook.** An access or portability request is answered with the person's own full export; the break-glass
+  `private.shared_rack_export` only when they cannot sign in (assessment §4).
+- **The hold's scope (M-2).** A hold keeps only its own person's data, and only what their export contains. Held or
+  not, a departure clears at once who put a bottle there, who ended or invited a membership, an open invitation they
+  sent, their rate-limit counts and the tie of a finished stay (`shared_rack_unlink` has no hold check: a held actor
+  does not keep another person's stay tied, M-2(a)); the retention prunes a held person's counts too, and its purge of
+  a rack no longer keeps who ended or invited a held person's membership. Rectification holds nothing, open or granted
+  (M-2(b)). An extension after the answer date is refused by `request_extend` (`too_late`) and by the register's guard
+  (M-2(c)), so an overdue request cannot hold again.
+- **Received at (minor 3).** The guard, `request_open`, the admin wrapper and the portal refuse a receipt in the future
+  or more than three months back. Three months and not a day: the portal registers the day a request was received,
+  which can be days before it is typed in, and three months is the longest a deadline can run (one month plus two);
+  an older receipt is a typing mistake.
+- **Chains of holds (minor 1).** `requests.holds.continuous`: the people held without a break for more than 60 days
+  and the longest stretch in days (each request's hold as an interval; overlapping and touching ones joined per
+  person); System › Health shows both. A late grant still gives the person 30 days from the grant: the delay is the
+  operator's, not theirs.
+- **Capacity (minor 4).** ADR §15.3 now has E's measurements (17–35 s a run, about 205,000 lines, on 1.2 million lines
+  with 16 writers: p99 591 ms against 430 ms, no lock waits) and says that the sweep and the purge work on whole
+  persons and racks, so a run is not bounded by `p_batch`. The "120,000 lines a day per step" is withdrawn. Not
+  refactored.
+- **Pseudonymous, not anonymous (M-1).** Every place that claimed anonymisation where links remain now says: the rack
+  no longer names you; pseudonymous to CELLR while your own cellar record of that bottle exists; the members may
+  remember. Only a purged rack is called anonymous. No product change.
+- **CI failure of concurrency step 7b (urgent).** Root cause: a flaw in the TEST, not in the unlink. The control
+  untied one line of a stay by hand and then restored it by its spot (`to_row`, `to_col`), which also re-tied earlier
+  stays on that spot that the departure had rightly untied, so the replay saw a bottle placed on a spot still taken.
+  Whether that happened depended on which spots the random hammer had used, hence flaky. Fixed: the control unties
+  and restores exactly one line by its order number and asserts one row each way. The unlink itself is one UPDATE
+  statement over whole stays (all or nothing), and a finished stay can get no new line (its placement row is gone and
+  ids are never reused), so it cannot be half untied. New step 7c: 6 sessions hammering while two members leave and
+  rejoin 6 times each and the retention runs 12 times in parallel; the replay still matches the occupancy, every stay
+  is whole, no finished stay of a forgotten owner is left tied, never a deadlock. Five runs of the whole script, all
+  passed (step 7b untied 78, 64, 57, 54 and 67 lines whole and caught the partial untie each time; step 7c untied 13,
+  11, 16, 24 and 15 lines).
+
+**Deviations from E's files.** `attacks-r12.sql`: "R12 B open rectification holds" fails by design (a rectification
+holds nothing now, E's own M-2(b)); "CHAIN ~150 days" fails because the file ages only the previous request, so its
+data spans about 37 days, which the metric reports correctly (our own chain test, three grants 25 days apart, reads
+75); "M invitations: inviter hidden, day only" also counts Ann's invitations to members who are active, which have
+nothing to mask. Its export-cap section was replaced, as the cap is gone, by a check that a page never exceeds 1000.
+`attacks-r12b.sql`: the one failure is the re-link by `bottles.opened_at`, `opened_by` and the year: that is M-1,
+documented as pseudonymous, with no data change (owner decision: no product change). `attacks-r12c.sql`: all pass.
+`attacks-r11.sql`: three "HOLD bound" checks fail by design, as in §16 (the fourth, the old counts, now passes: no
+hold keeps the counts).
+
+**Results on the foundation branch** (throwaway databases only):
+
+| What                                                                            | Result                                                                                                                                  |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `bash scripts/db-test.sh`                                                       | 2769 passed, 0 failed, 0 errors (shared racks: main 321, export pages 10, privacy 90, bound 54, hold 54, red team 110)                  |
+| `db-shared-racks-concurrency.sh`, five times                                    | passed five times (7b and 7c as above)                                                                                                  |
+| `db-restore-privacy-replay.sh`                                                  | passed: the six counts, no id, address or name; nothing deleted comes back, nothing past its age is left; the late extension left alone |
+| `db-shared-racks-roundtrip.sh`                                                  | passed: 90 constraints and indexes identical after dump and restore; the rollback in 0066's header is exact, 0066 reapplies             |
+| `db-smart-cellar-upgrade.sh`, `pnpm db:types:check`                             | passed; up to date                                                                                                                      |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                 | clean (the two known lint warnings in untouched files); domain 2518, web 2768 (13 skipped), scripts 75 + 316 + 91 + 134                 |
+| `architecture:inventory`, `architecture:impact`, `vitest run src/server/system` | regenerated; passed (register 1.23.8)                                                                                                   |
+| E's `attacks-r11.sql` + `r11b`; `r12`; `r12b`; `r12c`                           | 23/3, 43/3, 16/1, 19/0 (passed/failed): every failure as described above                                                                |
+
+### 17.1 In the screens (UI branch)
+
+- **The notice** (`/shared-racks/privacy`, NL/EN, both layers) follows M-1 and the hold's scope: leaving means the rack
+  no longer names you (not "forgets"), the members may remember, and what remains is pseudonymous to CELLR while your
+  own cellar record of that bottle exists; only a rack that goes entirely is anonymous. Only an access or portability
+  request keeps anything, and only your own data; a rectification, erasure, objection or restriction keeps nothing.
+  The export holds every line, one export at a time and a few an hour; who cannot sign in asks us. The leave dialog's
+  warning (`people.leaveForget`) says the same.
+- **The pilot plan** (`SHARED-RACKS-PILOT.md` step 11): the full export within the 30 days, one at a time, the
+  continuous-hold count and the refused late extension.

@@ -6,8 +6,10 @@ import {
   isSharedRacksSchemaMissing,
   mapSharedRacksError,
   readOutcome,
+  SHARED_RACKS_HISTORY_PAGE,
   toEvent,
-  toSharedRacksExport,
+  toSharedRacksExportHead,
+  toSharedRacksHistoryLine,
   toStoredRack,
   toWineSnapshot,
 } from "./repository";
@@ -480,11 +482,51 @@ describe("errors", () => {
     const { repo } = fakeDb({
       my_shared_rack_export: { data: null, error: { code: "PGRST202", message: "Could not find" } },
     });
-    expect(await repo.myExport()).toBeNull();
+    expect(await repo.myExportHead()).toBeNull();
     const broken = fakeDb({
       my_shared_rack_export: { data: null, error: { code: "57014", message: "canceled" } },
     });
-    expect(await caught(() => broken.repo.myExport())).toMatchObject({ code: "INTERNAL" });
+    expect(await caught(() => broken.repo.myExportHead())).toMatchObject({ code: "INTERNAL" });
+  });
+
+  it("reads the history page by page, each after the last line of the one before, until a page is empty", async () => {
+    const lines = Array.from({ length: 2500 }, (_, k) => ({
+      id: `line-${k}`,
+      line: { rack_id: RACK, type: "bottle_moved", occurred_at: String(k) },
+    }));
+    // a Data API that gives at most 700 rows whatever is asked (its max_rows): a short page is not the end
+    const { repo, calls } = fakeDb({
+      my_shared_rack_history: (args) => {
+        const from = args.p_after ? lines.findIndex((l) => l.id === args.p_after) + 1 : 0;
+        return ok(lines.slice(from, from + Math.min(Number(args.p_limit), 700)));
+      },
+    });
+    const pages: string[][] = [];
+    for await (const page of repo.myHistory()) pages.push(page.map((l) => l.occurredAt));
+    expect(pages.map((p) => p.length)).toEqual([700, 700, 700, 400]);
+    expect(pages.flat()).toEqual(lines.map((_, k) => String(k)));
+    expect(calls.map((c) => c.args)).toEqual([
+      { p_limit: SHARED_RACKS_HISTORY_PAGE },
+      { p_after: "line-699", p_limit: SHARED_RACKS_HISTORY_PAGE },
+      { p_after: "line-1399", p_limit: SHARED_RACKS_HISTORY_PAGE },
+      { p_after: "line-2099", p_limit: SHARED_RACKS_HISTORY_PAGE },
+      { p_after: "line-2499", p_limit: SHARED_RACKS_HISTORY_PAGE },
+    ]);
+    // nothing is read before the first page is asked for, and a failing page is an error, never a short history
+    const lazy = fakeDb({});
+    lazy.repo.myHistory();
+    expect(lazy.calls).toEqual([]);
+    const gone = fakeDb({
+      my_shared_rack_history: {
+        data: null,
+        error: { code: "22023", message: "export_cursor_gone" },
+      },
+    });
+    await expect(
+      (async () => {
+        for await (const _ of gone.repo.myHistory()) void _;
+      })(),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
   });
 
   it("a database without the migration is 'not set up', for reads and for writes", async () => {
@@ -519,9 +561,9 @@ describe("errors", () => {
     expect(mapSharedRacksError({ code: "XX000", message: "boom" }).code).toBe("INTERNAL");
   });
 
-  it("reads the person's export: memberships, bottles only named where they have access, invitations, lines about them", () => {
+  it("reads the person's export: memberships, bottles only named where they have access, invitations; and a line about them", () => {
     expect(
-      toSharedRacksExport({
+      toSharedRacksExportHead({
         memberships: [
           {
             rack_id: RACK,
@@ -576,19 +618,6 @@ describe("errors", () => {
             expires_at: "l",
           },
         ],
-        history: [
-          {
-            rack_id: RACK,
-            type: "bottle_moved",
-            occurred_at: "d",
-            as_actor: true,
-            as_owner: false,
-            as_subject: false,
-            wine: { producer: "P", name: "W", year: 2019 },
-            from: { shelf: 1, position: 1, index: 1 },
-            to: { shelf: 2, position: 2, index: 1 },
-          },
-        ],
       }),
     ).toEqual({
       memberships: [
@@ -634,29 +663,38 @@ describe("errors", () => {
           respondedAt: null,
         },
       ],
-      historyTruncated: false,
-      history: [
-        {
-          rackId: RACK,
-          type: "bottle_moved",
-          occurredAt: "d",
-          asActor: true,
-          asOwner: false,
-          asSubject: false,
-          wine: { producer: "P", name: "W", vintage: 2019 },
-          from: { shelf: 1, position: 1, index: 1 },
-          to: { shelf: 2, position: 2, index: 1 },
-        },
-      ],
     });
-    expect(toSharedRacksExport(null)).toEqual({
+    expect(toSharedRacksExportHead(null)).toEqual({
       memberships: [],
       bottles: [],
       requests: [],
       invitations: [],
-      historyTruncated: false,
-      history: [],
     });
-    expect(toSharedRacksExport({ history_truncated: true }).historyTruncated).toBe(true);
+    // the history is not in the head (it comes page by page), whatever the database answers
+    expect(toSharedRacksExportHead({ history: [{ rack_id: RACK }] })).not.toHaveProperty("history");
+    expect(
+      toSharedRacksHistoryLine({
+        rack_id: RACK,
+        type: "bottle_moved",
+        occurred_at: "d",
+        as_actor: true,
+        as_owner: false,
+        as_subject: false,
+        wine: { producer: "P", name: "W", year: 2019 },
+        from: { shelf: 1, position: 1, index: 1 },
+        to: { shelf: 2, position: 2, index: 1 },
+        seq: 99,
+      }),
+    ).toEqual({
+      rackId: RACK,
+      type: "bottle_moved",
+      occurredAt: "d",
+      asActor: true,
+      asOwner: false,
+      asSubject: false,
+      wine: { producer: "P", name: "W", vintage: 2019 },
+      from: { shelf: 1, position: 1, index: 1 },
+      to: { shelf: 2, position: 2, index: 1 },
+    });
   });
 });

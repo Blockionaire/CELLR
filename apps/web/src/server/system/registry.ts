@@ -913,7 +913,7 @@ const components = [
     status: "implemented",
     summary: "The household's data as a file (v1, v2)",
     responsibility:
-      "Exports bottles, tastings, places, favourites and the wishlist; version 2 adds smart places.",
+      "Exports bottles, tastings, places, favourites and the wishlist; version 2 adds smart places and, where Shared Racks is open, the person's own shared-rack data, streamed page by page (one such export at a time per person, a few an hour).",
     inputs: ["Household"],
     outputs: ["Export file"],
     sources: [W + "server/export/"],
@@ -2138,7 +2138,7 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-shared-racks",
     "ops",
-    "hourly retention in bounded batches: deletes old invitations, ended memberships, settled archived racks and closed privacy requests; anonymises history after 36 months; closes granted access and portability requests whose 30-day hold has passed; never a bottle",
+    "hourly retention: deletes old invitations, ended memberships, settled archived racks and closed privacy requests in batches; removes names from history after 36 months (pseudonymous, not anonymous; a purged rack is gone); the sweep and the purge work on whole persons and racks; closes granted access and portability requests whose 30-day hold has passed; never a bottle",
     ev(
       M + "20261216000066_shared_racks.sql",
       "cron.schedule('shared-racks-retention', '29 * * * *', 'select private.shared_rack_retention()')",
@@ -2185,6 +2185,9 @@ const edges: SystemEdge[] = [
     ev("supabase/tests/99_shared_racks_privacy.test.sql", "the privacy requests register"),
     ev("supabase/tests/99_shared_racks_privacy_hold.test.sql", "the LEGAL HOLD"),
     ev("scripts/db-shared-racks-roundtrip.sh", "THE ROLLBACK IN 0066'S HEADER"),
+    ev("supabase/tests/99_shared_racks_export_pages.test.sql", "NO LIMIT OF LINES"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-restore-privacy-replay.sh"),
+    ev("scripts/db-restore-privacy-replay.sh", "NOTHING DELETED COMES BACK"),
   ),
 
   // Households, account, auth
@@ -2704,9 +2707,11 @@ const edges: SystemEdge[] = [
     "svc-export",
     "data-shared-racks",
     "data-read",
-    "export version 2: the person's own shared-rack data (memberships, own bottles, lines about them), only where the Shared Racks gate is open for them (ADR-010 §15)",
-    web(SERVICES, "? () => createSharedRacksRepository(ctx.db).myExport()"),
+    "export version 2: the person's own shared-rack data (memberships, own bottles, requests, invitations) and every line about them, read page by page (1000 a page, no limit of lines), only where the Shared Racks gate is open for them (ADR-010 §15.5)",
+    web(SERVICES, "const head = await racks.myExportHead();"),
+    web(SERVICES, "history: () => racks.myHistory()"),
     web("server/shared-racks/repository.ts", '.rpc("my_shared_rack_export"'),
+    web("server/shared-racks/repository.ts", '.rpc("my_shared_rack_history", args)'),
   ),
   edge(
     "svc-feedback",
@@ -3332,8 +3337,9 @@ const edges: SystemEdge[] = [
     "api-v1",
     "svc-export",
     "request",
-    "the export file's text: indented while small, compact above the size one response can safely carry",
-    web("app/api/v1/export/route.ts", 'from "@/server/export/body"'),
+    "version 2 streamed: the document, then the history page by page as the client reads it (memory stays at one page; a streamed response is not held to the 4.5 MB body limit, ADR-010 §15.5)",
+    web("app/api/v1/export/route.ts", 'from "@/server/export/stream"'),
+    web("server/export/stream.ts", "new ReadableStream"),
   ),
   edge(
     "admin-portal",
@@ -3576,7 +3582,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.8",
+  version: "1.23.9",
   reviewedOn: "2026-12-07",
   repository: "Blockionaire/CELLR",
   components,

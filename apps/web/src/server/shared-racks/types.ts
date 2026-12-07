@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  ExportV2SharedRackLine,
   ExportV2SharedRacks,
   MySharedRackBottleView,
   MySharedRackInvitationView,
@@ -145,8 +146,13 @@ export interface SharedRacksRepository {
   rackInvitations(rackId: string): Promise<SharedRackInvitationView[]>;
   myInvitations(): Promise<MySharedRackInvitationView[]>;
   myBottles(): Promise<MySharedRackBottleView[]>;
-  /** My own shared-rack data for my export (version 2): memberships, my households' bottles, lines about me. */
-  myExport(): Promise<ExportV2SharedRacks | null>;
+  /**
+   * My own shared-rack data for my export (version 2) but the history: memberships, my households' bottles, my
+   * requests, my invitations. Null on a database without shared racks.
+   */
+  myExportHead(): Promise<Omit<ExportV2SharedRacks, "history"> | null>;
+  /** Every line about me, oldest first, a page (at most 1000 lines) at a time: read only as the pages are asked for. */
+  myHistory(): AsyncGenerator<ExportV2SharedRackLine[], void, undefined>;
 
   create(name: string, layout: RackLayoutWrite): Promise<CreateOutcome>;
   rename(rackId: string, name: string): Promise<RenameOutcome>;

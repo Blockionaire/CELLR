@@ -135,4 +135,20 @@ begin
   return private.shared_rack_request_close(q, test.admin_id());
 end $$;
 
+-- Shared racks (0066): the signed-in person's whole history as their own export reads it, page by page
+-- (public.my_shared_rack_history, its cursor the last line's id), in the order it was written.
+create function test.my_history(p_page int default 1000) returns jsonb language plpgsql as $$
+declare acc jsonb := '[]'; pg jsonb; cur uuid;
+begin
+  loop
+    select coalesce(jsonb_agg(h.line order by h.n), '[]'), (array_agg(h.id order by h.n desc))[1]
+      into pg, cur
+      from public.my_shared_rack_history(cur, p_page) with ordinality h(id, line, n);
+    exit when jsonb_array_length(pg) = 0;
+    acc := acc || pg;
+    exit when jsonb_array_length(pg) < least(greatest(p_page, 1), 1000);
+  end loop;
+  return acc;
+end $$;
+
 grant execute on all functions in schema test to public;

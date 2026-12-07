@@ -1431,7 +1431,6 @@ test.describe("my own export (final hardening C1)", () => {
       sharedRacks?: {
         memberships: Array<{ rackId: string; rack: string; role: string; status: string }>;
         bottles: Array<{ wine: string; rack: string | null; spot: unknown }>;
-        historyTruncated: boolean;
         history: Array<{
           rackId: string;
           type: string;
@@ -1478,7 +1477,6 @@ test.describe("my own export (final hardening C1)", () => {
     ]);
     // every line about him that still names him (the second stay), oldest first; the first stay names him nowhere
     expect(mine.history.map((e) => e.type)).toEqual(["member_joined", "bottle_placed"]);
-    expect(mine.historyTruncated).toBe(false);
     expect(mine.history.length).toBe(
       (
         await sql<{ n: number }>(
@@ -1493,6 +1491,13 @@ test.describe("my own export (final hardening C1)", () => {
       expect(JSON.stringify(mine), secret).not.toContain(secret);
     // version 1 is as it was
     expect((await bob.as<Export>("get", "/export")).body).not.toHaveProperty("sharedRacks");
+    // the history is streamed page by page, without a limit of lines; one such export at a time per person (owner
+    // decision 2026-12-07, ADR-010 §15.5): two at once from Ann, one is answered and the other refused, plainly
+    const twice = await Promise.all([
+      ann.as("get", "/export?version=2"),
+      ann.as("get", "/export?version=2"),
+    ]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 429]);
     // where Shared Racks is closed (the production build), version 2 has no such section at all
     const closed = await bob.on<Export>(PRODUCTION_BUILD, "get", "/export?version=2");
     expect(closed.status).toBe(200);
