@@ -468,9 +468,11 @@ ages those. The request must be answerable with what was there when it came in. 
 own data, and only what the answer contains** (review run 12, M-2): never another person's reference on the same
 line or row, never another person's row; and, held or not, the departure clears at once what no export contains:
 who put a bottle there, who ended or invited a membership (their own row and others'), an open invitation they sent
-(cancelled), their rate-limit buckets, and the tie of a finished stay (`private.shared_rack_unlink` has no hold check:
-a held person who only moved someone else's bottle does not keep that person's stay tied; the bottle id on a line
-goes with the owner's reference, which the history's guard ties it to). The retention's purge of a rack (step e)
+(cancelled), their rate-limit buckets, the tie of a finished stay (`private.shared_rack_unlink` has no hold check:
+a held person who only moved someone else's bottle does not keep that person's stay tied), and the bottle's id on the
+lines of their bottles (review run 13: the export says which wine, never which bottle row, so the hold keeps their
+reference on those lines and not the id; the history's guard allows clearing it once the owner is no longer an
+active member of the rack, which the members table proves). The retention's purge of a rack (step e)
 follows the same scope. Closing (or refusing) the request applies everything that was held, in the same transaction
 (`private.shared_rack_request_close` runs the departure for every rack the person no longer belongs to). An hourly,
 idempotent sweep in the retention (step s, at most 500 person-rack pairs per run) clears whatever remains, so nothing
@@ -686,6 +688,29 @@ are gone). How:
   and bucket (`private.consume_rate_limit`), so two requests at the same moment cannot both pass. A second export
   while one runs answers 429. Each counts before anything is read.
 - **Authorised** as before: the person's own session and the Shared Racks gate; no admin is involved.
+- **Known limits** (review run 13, minors 3 and 4; the first protected, the second accepted):
+  - `public.my_shared_rack_history` is a data API function, so a signed-in person can call it directly, outside
+    `/api/v1/export` and its stream limits. It gives only their own lines (a wrapper of `auth.uid()`, a cursor that is
+    not one of theirs refused) and at most 1000 per call, so a direct caller gains no data, only load. **Assessed and
+    protected** (owner, 2026-12-07; measured on the test cluster, 4 cores, 60,000 lines): one page of 1000 lines costs
+    11–15 ms of database time, 275–800 shared buffers (2–6 MB read from cache) and 287 kB of JSON; one person with
+    one connection drove 89 pages a second, with four parallel calls 342 a second, which kept every core busy (eight
+    calls: no more, the CPU was the limit), about 100 MB of JSON a second to send. That is material (one account can
+    starve the database for everyone and run up egress), so each call now counts against the person's budget of
+    **1000 pages an hour** (`private.consume_rate_limit`, bucket `export_history_page`) and is refused beyond it
+    (`rate_limited`) before anything is read. Why this one: it holds for every path to the function, including direct
+    data API calls; a `statement_timeout` would not limit the rate (each call is short), and revoking direct execute
+    would need a service-role path in the route, a wider privilege on the server. 1000 covers the route's 4 exports an
+    hour of up to 249,000 lines each. The budget's lock is held until the call ends, so one person's calls also run one
+    at a time. Measured after: the 61-page export of 60,000 lines passes unchanged (about 11 ms a page, the check adds
+    under 1 ms); a flood is served 1000 pages and then refused, at 0.12 ms a refused call; other people are not
+    affected. The function is now `volatile` (it writes the count), so the data API runs it only in a transaction that
+    may write (the app's POST), never in a read-only GET (`99_shared_racks_export_pages.test.sql`).
+  - A failure in the middle of a stream (the database or the network after the first bytes) cannot change the HTTP
+    status any more: the client receives a document that stops mid-way and is not valid JSON. A truncated export is
+    therefore never mistaken for a complete one (it does not parse), but the person gets no error message, only a
+    file that does not open; trying again gives a whole one. Accepted: the alternative (buffering the whole export
+    before sending) is the limit this design removed.
 - Version 1 is unchanged (not streamed, no shared-rack data).
 
 Tests: `99_shared_racks_export_pages.test.sql` (60,000 of Ann's lines between 20,000 of Bob's: 61 pages, every line
@@ -732,13 +757,16 @@ invitations' moments are given to the day (UTC), so none of them can be matched 
 - Backups keep deleted data until they expire (`docs/BACKUP-RECOVERY.md` §4.5 and §6.4); a restored dump brings back
   what the retention and the departures had removed. After a restore, `scripts/restore-privacy-replay.sh` compares the
   project that was lost (when it can still be read) with the restored one and re-applies the deleted accounts, the
-  departures and the privacy decisions taken after the restore point, then runs the retention (BACKUP-RECOVERY §7.6).
-  When the old project cannot be read at all, nothing records what happened after the restore point: a suppression
-  list kept outside the database would, and is an owner decision (BACKUP-RECOVERY §7.6).
+  departures and the privacy decisions taken after the restore point, removes the stored files and photos the lost
+  project no longer has (the Storage restore then brings back only the files whose row is left:
+  `--only-rows-at-target`), then runs the retention (BACKUP-RECOVERY §7.6).
+  When the old project cannot be read at all, nothing records what happened after the restore point: an app-wide
+  Privacy Recovery Ledger is approved for that case and in design, not built yet (BACKUP-RECOVERY §7.6).
 - There is no self-service form for a request beyond the export and leaving; requests come in by the general contact
   route and are registered by an admin in System › Privacy.
 - The remaining members may remember who did what; removing a name from what CELLR stores does not make people
-  forget. And what is removed is the name, not every link: a former member's lines stay pseudonymous to CELLR while
+  forget. In a rack of two or three members, an unnamed or masked line often says who it was by elimination (review
+  run 13); the notice says so in both layers, and the leave and restriction texts too. And what is removed is the name, not every link: a former member's lines stay pseudonymous to CELLR while
   their own cellar record of the bottle exists (§15.2); only a purged rack is anonymous.
 - Masked lines at minute precision may still be told apart from lines that no longer name anyone for other reasons.
 - A standing bottle's placement keeps its lines linked (§15.2, §15.3): who owns it is visible, so its masked or aged

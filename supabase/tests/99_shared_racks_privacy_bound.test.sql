@@ -299,6 +299,9 @@ begin
   perform test.rec('Bob, held, is removed: his own lines stay, but his row does not keep who removed him',
     test.bd_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', r3, test.uid(2))) > 0
     and test.bd_val(format('select coalesce(ended_by::text, ''-'') from private.shared_rack_members where rack_id = %L and user_id = %L', r3, test.uid(2))) = '-');
+  perform test.rec('...and his lines keep him, not his bottle''s id: no export has it, so no hold keeps it (review run 13)',
+    test.bd_count(format('select 1 from private.shared_rack_events where rack_id = %L and owner_id = %L', r3, test.uid(2))) > 0
+    and test.bd_count(format('select 1 from private.shared_rack_events where rack_id = %L and bottle_id = %L', r3, b5)) = 0);
   perform test.rec('Eve leaves the same day: on the very lines that keep Bob, she is cleared at once; her counts go, and his (no export has them)',
     test.bd_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', r3, test.uid(5))) = 0
     and test.bd_count(format('select 1 from private.shared_rack_events where rack_id = %L and owner_id = %L and actor_id is null and event_type = ''bottle_moved''', r3, test.uid(2))) >= 1

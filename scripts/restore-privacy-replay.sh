@@ -5,8 +5,8 @@
 # left, a person removed from a rack, a privacy request decided or closed. This compares the two and plans, for the
 # RESTORED project only:
 #   1. accounts that the old project no longer has      → deleted again, as the app deletes an account: the household
-#      they were alone in, its stored files' rows (only those the old project no longer has either), then the sign-in
-#      (whose foreign keys and triggers take the rest, as in the app's path: server/account/service.ts);
+#      they were alone in, then the sign-in (whose foreign keys and triggers take the rest, as in the app's path:
+#      server/account/service.ts; their stored files are step 4);
 #   2. privacy requests decided or closed in the old project, or registered there after the restore point → taken
 #      through the same steps again (register, verify, extend, decide, close: the register's own functions, never by
 #      hand), in the order they were received;
@@ -14,24 +14,60 @@
 #      again (private.shared_rack_remove_person: the rack forgets them, as a departure does); and a person who left
 #      and joined again after the restore point (active in both, joined later in the old one) is removed and made a
 #      member again as the old project has them, so the lines of the stay they left forget them there too;
-#   0./4. a run of the shared-rack retention before (what is past its age goes first, as the old project's hourly runs
+#   4. stored files and photos the old project no longer has (deleted with an account, or by the person: a photo, a
+#      label picture, an avatar) → their rows deleted in the restored project too, BEFORE the Storage restore of
+#      §7 step 4, which then brings back the files of the rows that are left only (`--only-rows-at-target`), so a
+#      deleted file does not come back: (a) every stored file's row (storage.objects) that the old project no longer
+#      has, by bucket and name; (b) every bottle photo row (public.bottle_images) it no longer has, a bottle that
+#      still shows one in the restored project showing none (front_image_id / back_image_id cleared, nothing else of
+#      the bottle); (c) a picture of a photo or an avatar that names a file the old project no longer has: cleared, as
+#      the app clears it (bottle_images.web_path / texture_path, profiles.avatar_path);
+#   0./5. a run of the shared-rack retention before (what is past its age goes first, as the old project's hourly runs
 #      took it, before a replayed request could hold it) and one after, which sweeps what the steps left due.
-# What it does not replay is everything else after the restore point: that is what the restore is for.
+# What it does not replay is everything else after the restore point (a bottle moved, a name changed, a photo
+# uploaded): that is what the restore is for, and it is back as it was at the restore point.
 #
 #   REPLAY_OLD_DB_URL=… REPLAY_RESTORED_DB_URL=… bash scripts/restore-privacy-replay.sh             (dry run: counts)
 #   REPLAY_OLD_DB_URL=… REPLAY_RESTORED_DB_URL=… bash scripts/restore-privacy-replay.sh --apply     (one transaction)
 #
 # - The connection strings come from those two environment variables only, never from the repository; take them from
 #   the two projects' settings (the database owner's connection), and unset them afterwards.
-# - The OLD project is only read, in read-only transactions. The DRY RUN writes nothing anywhere: it plans in a
+# - The OLD project is only read: in ONE session, inside `begin transaction ... read only` (repeatable read, so every
+#   table is read at the same moment), which the server enforces whatever the connection's settings; it does not rely
+#   on connection options, which a pooler may drop. The DRY RUN writes nothing anywhere: it plans in a
 #   transaction on the restored project that is rolled back. --apply plans and applies in ONE transaction there, then
 #   plans again and must find nothing left to do; anything that fails undoes all of it.
-# - It prints COUNTS ONLY: never an id, a name or an address (its error messages are masked too). The ids it needs
-#   from the old project are kept in a private temporary folder for the run and deleted when it ends.
+# - It prints COUNTS ONLY: never an id, a name or an address. Everything psql says passes through mask(): ids,
+#   e-mail addresses, connection strings, host names and IP addresses, quoted identifiers and values, and the DETAIL
+#   of an error (`Key (…)=(…)`, `Failing row contains …`) are masked. The ids it needs from the old project are kept in
+#   a private temporary folder for the run and deleted when it ends.
+# - It needs no superuser: it runs as the database owner of a hosted project (`postgres`, not a superuser there). The
+#   stored files' rows are deleted with `storage.allow_delete_query`, the setting Storage's own guard reads
+#   (storage.protect_delete), for that statement's transaction only; nothing is switched off.
 # - A plan larger than a privacy replay should be (more accounts or departures than people would delete or leave in
-#   the days between a backup and an incident) usually means the incident itself removed them: then look first.
+#   the days between a backup and an incident; for files and photos: more than 2,500 files or 1,000 photo rows)
+#   usually means the incident itself removed them: then look first.
 #   --apply refuses such a plan unless --allow-large-plan is given.
 set -euo pipefail
+
+# No id, name, address or host leaves this script: everything psql says is masked. (Sourced, it defines mask() only:
+# scripts/db-restore-privacy-replay.sh tests it.)
+mask() {
+  sed -E \
+    -e 's#(postgres(ql)?|https?)://[^[:space:]"]*#<connection>#g' \
+    -e 's/(host|hostaddr|user|dbname|password)=[^[:space:]]*/\1=<masked>/g' \
+    -e 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g' \
+    -e 's/[^[:space:]@"()]+@[^[:space:]@"()]+/<address>/g' \
+    -e 's/"[^"]*"/"<masked>"/g' \
+    -e 's/Key \(.*/Key (<masked>)/' \
+    -e 's/(DETAIL|HINT):.*/\1:  <masked>/' \
+    -e 's/Failing row contains.*/Failing row contains (<masked>)/' \
+    -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g' \
+    -e 's/([0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:)*[0-9a-fA-F]{0,4}::[0-9a-fA-F:]*/<ip>/g' \
+    -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\.[A-Za-z]{2,}/<host>/g' \
+    -e 's/postgres\.[A-Za-z0-9]+/postgres.<masked>/g'
+}
+(return 0 2>/dev/null) && return 0
 
 APPLY=0
 LARGE=0
@@ -42,31 +78,53 @@ for arg in "$@"; do
     *) echo "usage: bash scripts/restore-privacy-replay.sh [--apply] [--allow-large-plan]" >&2; exit 2 ;;
   esac
 done
+
 : "${REPLAY_OLD_DB_URL:?set REPLAY_OLD_DB_URL to the OLD project's database connection string}"
 : "${REPLAY_RESTORED_DB_URL:?set REPLAY_RESTORED_DB_URL to the RESTORED project's database connection string}"
 [ "$REPLAY_OLD_DB_URL" != "$REPLAY_RESTORED_DB_URL" ] || { echo "the old and the restored project are the same: refused" >&2; exit 2; }
 
 WORK="$(umask 077 && mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-# no id, name or address leaves this script: every uuid and e-mail address in what psql says is masked
-mask() { sed -E 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g; s/[^[:space:]@]+@[^[:space:]@]+/<address>/g'; }
-old() { PGOPTIONS="-c default_transaction_read_only=on" psql "$REPLAY_OLD_DB_URL" -X -q -At -v ON_ERROR_STOP=1 "$@" 2>&1 | mask; }
 
-# ---- What the old project knows now (read only) ----------------------------------------------------------------------
-old -c "\\copy (select id from auth.users) to '$WORK/users.csv' csv"
-old -c "\\copy (select id from public.households) to '$WORK/households.csv' csv"
-old -c "\\copy (select id from storage.objects) to '$WORK/objects.csv' csv"
-old -c "\\copy (select rack_id, user_id, status, role, joined_at from private.shared_rack_members) to '$WORK/members.csv' csv"
-old -c "\\copy (select id, user_id, rack_id, kind, status, received_at, opened_by, identity_verified_at, verified_by, extended_to, extension_reason, due_at, decided_at, decided_by, closed_at, closed_by from private.shared_rack_privacy_requests) to '$WORK/requests.csv' csv"
+# ---- THE SOURCE: what happened after the restore point --------------------------------------------------------------
+# The plan reads ONLY these six files of the run, never the source itself: users.csv, households.csv (ids),
+# objects.csv (bucket, name), images.csv (ids), members.csv and requests.csv (the columns below). Today the one source
+# is the old project (read_old_project). Another source can be added next to it by filling the same files, e.g. the
+# app-wide Privacy Recovery Ledger for when the old project is gone (approved, in design: BACKUP-RECOVERY §7.6; not
+# built here).
+#
+# The old project: one session, one read-only transaction, one moment. (`read only` is the transaction's own mode,
+# enforced by the server: any write in it fails; the check below makes the session prove it before anything is read.)
+read_old_project() {
+cat >"$WORK/old.sql" <<SQL
+\\set ON_ERROR_STOP 1
+begin transaction isolation level repeatable read read only;
+do \$ro\$ begin
+  if current_setting('transaction_read_only') <> 'on' then raise exception 'the old project is not read read-only'; end if;
+end \$ro\$;
+\\copy (select id from auth.users) to '$WORK/users.csv' csv
+\\copy (select id from public.households) to '$WORK/households.csv' csv
+\\copy (select bucket_id, name from storage.objects) to '$WORK/objects.csv' csv
+\\copy (select id from public.bottle_images) to '$WORK/images.csv' csv
+\\copy (select rack_id, user_id, status, role, joined_at from private.shared_rack_members) to '$WORK/members.csv' csv
+\\copy (select id, user_id, rack_id, kind, status, received_at, opened_by, identity_verified_at, verified_by, extended_to, extension_reason, due_at, decided_at, decided_by, closed_at, closed_by from private.shared_rack_privacy_requests) to '$WORK/requests.csv' csv
+rollback;
+SQL
+out="$(psql "$REPLAY_OLD_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/old.sql" 2>&1 | mask)" \
+  || { echo "the old project could not be read:"; echo "$out"; exit 1; }
+}
+read_old_project
 
 # ---- The plan, and with --apply its application, on the restored project ---------------------------------------------
 cat >"$WORK/replay.sql" <<SQL
 \\set ON_ERROR_STOP 1
 \\pset footer off
 begin;
+set local client_min_messages = warning;
 create temp table old_users (id uuid primary key);
 create temp table old_households (id uuid primary key);
-create temp table old_objects (id uuid primary key);
+create temp table old_objects (bucket_id text, name text, primary key (bucket_id, name));
+create temp table old_images (id uuid primary key);
 create temp table old_members (rack_id uuid, user_id uuid, status text, role text, joined_at timestamptz);
 create temp table old_requests (id uuid primary key, user_id uuid, rack_id uuid, kind text, status text,
   received_at timestamptz, opened_by uuid, identity_verified_at timestamptz, verified_by uuid, extended_to timestamptz,
@@ -75,13 +133,15 @@ create temp table old_requests (id uuid primary key, user_id uuid, rack_id uuid,
 \\copy old_users from '$WORK/users.csv' csv
 \\copy old_households from '$WORK/households.csv' csv
 \\copy old_objects from '$WORK/objects.csv' csv
+\\copy old_images from '$WORK/images.csv' csv
 \\copy old_members from '$WORK/members.csv' csv
 \\copy old_requests from '$WORK/requests.csv' csv
 
 create temp table plan (step text primary key, n bigint not null);
 create function pg_temp.plan() returns void language plpgsql as \$f\$
 begin
-  drop table if exists plan_accounts, plan_households, plan_objects, plan_requests, plan_departures, plan_rejoins;
+  drop table if exists plan_accounts, plan_households, plan_objects, plan_images, plan_pictures, plan_requests,
+    plan_departures, plan_rejoins;
   create temp table plan_accounts as
     select u.id from auth.users u where not exists (select 1 from old_users o where o.id = u.id);
   -- a household goes with the account when everyone in it is an account that goes, and the old project no longer has it
@@ -91,13 +151,27 @@ begin
        and exists (select 1 from public.household_members m join plan_accounts a on a.id = m.user_id where m.household_id = h.id)
        and not exists (select 1 from public.household_members m where m.household_id = h.id
                         and m.user_id not in (select id from plan_accounts));
-  -- a stored file's row goes when the old project no longer has it AND it is the account's or such a household's
+  -- a stored file's row goes when the old project no longer has that file (by bucket and name): deleted with an
+  -- account or by the person. The Storage restore (§7 step 4, --only-rows-at-target) then does not bring it back.
   create temp table plan_objects as
     select o.id from storage.objects o
-     where not exists (select 1 from old_objects x where x.id = o.id)
-       and (o.owner in (select id from plan_accounts)
-            or string_to_array(o.name, '/') && (select coalesce(array_agg(id::text), '{}')
-                                                  from (select id from plan_accounts union select id from plan_households) g));
+     where not exists (select 1 from old_objects x where x.bucket_id = o.bucket_id and x.name = o.name);
+  -- a bottle photo's row goes when the old project no longer has it (one of a household that goes is counted here too)
+  create temp table plan_images as
+    select i.id from public.bottle_images i where not exists (select 1 from old_images x where x.id = i.id);
+  -- a photo that stays, or a profile, whose picture names a file the old project no longer has: cleared, as the app
+  -- clears it (a label picture taken off, an avatar removed)
+  create temp table plan_pictures as
+    select 'image' as kind, i.id from public.bottle_images i
+     where i.id not in (select id from plan_images)
+       and ((i.web_path is not null
+             and not exists (select 1 from old_objects x where x.bucket_id = 'bottle-images' and x.name = i.web_path))
+            or (i.texture_path is not null
+                and not exists (select 1 from old_objects x where x.bucket_id = 'bottle-images' and x.name = i.texture_path)))
+    union all
+    select 'profile', p.id from public.profiles p
+     where p.avatar_path is not null and p.id not in (select id from plan_accounts)
+       and not exists (select 1 from old_objects x where x.bucket_id = 'user-avatars' and x.name = p.avatar_path);
   -- a request the old project took further than the restored one has it (or registered after the restore point), of
   -- a person who is in the restored project and stays
   -- (one registered after the restore point is here under a new id: it is found by person, right, rack and receipt)
@@ -126,17 +200,21 @@ begin
   insert into plan values
     ('1a accounts to delete again', (select count(*) from plan_accounts)),
     ('1b households that go with them', (select count(*) from plan_households)),
-    ('1c stored files (rows) that go with them', (select count(*) from plan_objects)),
     ('2 privacy requests to take further', (select count(*) from plan_requests)),
     ('3a rack departures to replay', (select count(*) from plan_departures)),
-    ('3b left and joined again after the restore point', (select count(*) from plan_rejoins));
+    ('3b left and joined again after the restore point', (select count(*) from plan_rejoins)),
+    ('4a stored files (rows) the old project no longer has', (select count(*) from plan_objects)),
+    ('4b bottle photos (rows) the old project no longer has', (select count(*) from plan_images)),
+    ('4c pictures that name a file the old project no longer has', (select count(*) from plan_pictures));
 end \$f\$;
 
 do \$plan\$ begin perform pg_temp.plan(); end \$plan\$;
 \\echo '-- the plan (counts only)'
 select step || ': ' || n from plan order by step;
 select (select n from plan where step = '1a accounts to delete again') > 25
-    or (select n from plan where step = '3a rack departures to replay') > 250 as large \\gset
+    or (select n from plan where step = '3a rack departures to replay') > 250
+    or (select n from plan where step = '4a stored files (rows) the old project no longer has') > 2500
+    or (select n from plan where step = '4b bottle photos (rows) the old project no longer has') > 1000 as large \\gset
 SQL
 
 if [ "$APPLY" = 0 ]; then
@@ -158,14 +236,31 @@ rollback;
 -- 0. one run of the retention first: what is past its age goes as the hourly runs of the old project took it,
 --    before a request replayed below could hold it again
 select private.shared_rack_retention() is not null as retention_ran \gset
--- 1. accounts, as the app deletes one: the household they were alone in, its files' rows, then the sign-in
-delete from public.households where id in (select id from plan_households);
--- (the platform may refuse deleting a stored file's row directly; it is the restore's own way of loading data, §6.6,
--- for these rows only, before the Storage restore of §7 step 4 brings any file back for them)
-set local session_replication_role = replica;
+-- 4a. the stored files' rows first (the old project has no such file; the account deletion below would otherwise meet
+--     them). Storage refuses deleting its rows by SQL unless storage.allow_delete_query is on (storage.protect_delete:
+--     outside a restore that would leave the bytes behind). Here no byte is there yet: the Storage restore of §7 step 4
+--     comes after this, and brings back the files of the rows that are left only (--only-rows-at-target). On for this
+--     one statement, in this transaction only; no superuser, nothing switched off.
+set local storage.allow_delete_query = 'true';
 delete from storage.objects where id in (select id from plan_objects);
-set local session_replication_role = origin;
+set local storage.allow_delete_query = 'false';
+-- 1. accounts, as the app deletes one: the household they were alone in (its bottles and photos with it), then the
+--    sign-in
+delete from public.households where id in (select id from plan_households);
 delete from auth.users where id in (select id from plan_accounts);
+-- 4b. the bottle photos the old project no longer has: a bottle that still shows one shows none (only that pointer of
+--     the bottle is cleared: never its household, its wine, its place or anything else), then the photo's row
+update public.bottles set front_image_id = null where front_image_id in (select id from plan_images);
+update public.bottles set back_image_id = null where back_image_id in (select id from plan_images);
+delete from public.bottle_images where id in (select id from plan_images);
+-- 4c. a picture that names a file the old project no longer has: cleared, as the app clears it
+update public.bottle_images i
+   set web_path = case when exists (select 1 from old_objects x where x.bucket_id = 'bottle-images' and x.name = i.web_path)
+                       then i.web_path end,
+       texture_path = case when exists (select 1 from old_objects x where x.bucket_id = 'bottle-images' and x.name = i.texture_path)
+                           then i.texture_path end
+ where i.id in (select id from plan_pictures where kind = 'image');
+update public.profiles p set avatar_path = null where p.id in (select id from plan_pictures where kind = 'profile');
 -- 2. the requests, through the register's own functions, in the order they were received
 create temp table replay_manual (id uuid);
 do $f$
@@ -224,7 +319,7 @@ begin
      where m.rack_id = d.rack_id and m.user_id = d.user_id;
   end loop;
 end $f$;
--- 4. one run of the retention
+-- 5. one run of the retention
 select private.shared_rack_retention() is not null as retention_ran \gset
 \echo '-- applied:'
 select 'requests the register refused to take further (do them by hand from the correspondence): ' || count(*) from replay_manual;

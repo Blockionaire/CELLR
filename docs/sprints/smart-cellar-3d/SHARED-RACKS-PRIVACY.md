@@ -15,14 +15,14 @@ CELLR's privacy statement before Shared Racks opens beyond the pilot **[CONFIRM:
 **Nederlands.** _Voordat je meedoet._ De andere leden van de kast zien je naam, jouw flessen in de kast (wijn,
 jaargang, plek) en wat je in de kast doet, vanaf het moment dat zij lid werden. Je prijzen, notities, beoordelingen,
 foto's, andere flessen en je huishouden blijven privé. Ga je weg, dan noemt de kast je niet meer (dat is
-onomkeerbaar; een fles die nog in de kast staat, blijft van jou tot ze eruit is; de leden kunnen het zich herinneren); je flessen blijven altijd van jou.
+onomkeerbaar; een fles die nog in de kast staat, blijft van jou tot ze eruit is; de leden kunnen het zich herinneren, en in een kast met twee of drie leden weten de anderen vaak toch wie het was); je flessen blijven altijd van jou.
 Op dit moment zegt de geschiedenis na 36 maanden niet meer wie iets deed. Je kunt je gegevens exporteren en je
 rechten uitoefenen. _Dit is informatie, geen toestemming._ [Alles lezen]
 
 **English.** _Before you take part._ The other members of the rack see your name, your bottles in the rack (wine,
 vintage, spot) and what you do in the rack, from the moment they joined. Your prices, notes, ratings, photos, other
 bottles and household stay private. If you leave, the rack no longer names you (that cannot be undone; a bottle that
-still stands in the rack stays known as yours until it comes out; the members may remember); your bottles always stay yours. Currently, after 36
+still stands in the rack stays known as yours until it comes out; the members may remember, and in a rack of two or three members the others can often tell who it was anyway); your bottles always stay yours. Currently, after 36
 months the history no longer says who did something. You can export your data and use your rights. _This is
 information, not consent._ [Read everything]
 
@@ -94,7 +94,7 @@ om eerst je export te downloaden. **Weggaan is onomkeerbaar.**
   **gepseudonimiseerd**: zolang zo'n fles nog in de kast staat, bestaat de koppeling met jou in de kast zelf; is ze
   eruit, dan noemt de kast je niet meer, maar kan CELLR de regels nog met je in verband brengen zolang je eigen
   kelder die fles nog kent (wie haar opende, wanneer, welke wijn). De andere leden kunnen zich herinneren wie wat
-  deed. Alleen een kast die na haar archief helemaal verdwijnt, is daarna anoniem.
+  deed, en in een kast met twee of drie leden weten de anderen vaak toch wie het was, ook zonder naam. Alleen een kast die na haar archief helemaal verdwijnt, is daarna anoniem.
 - Loopt er nog een verzoek van je om inzage of overdracht, dan bewaren we wat je export daarvoor bevat (alleen jouw
   gegevens, niets van anderen), ook als je weggaat: tot het is afgehandeld, maar hoogstens tot een week na de datum
   waarop we moeten antwoorden; wijzen we het toe, dan nog 30 dagen, zodat je je export kunt downloaden. Intussen zien
@@ -125,7 +125,8 @@ reden.
 - **Beperking (art. 18):** zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was, en tonen die
   regels de tijd op de minuut; de ledenlijst toont niet wanneer je lid werd, en je flessen en uitnodigingen alleen de
   dag; er wordt niets gewist, en het is terug te draaien. Van wie een fles is die nog in de
-  kast staat, blijven de leden zien: dat is nodig om haar terug te geven.
+  kast staat, blijven de leden zien: dat is nodig om haar terug te geven. In een kast met twee of drie leden weten de
+  anderen vaak toch wie het was.
 - Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens.
 
 ## English (full text)
@@ -190,7 +191,8 @@ download your export first. **Leaving cannot be undone.**
   take it back from your own cellar. What the rack knows about you is then not anonymous but
   **pseudonymised**: while such a bottle still stands, the link to you exists in the rack itself; once it has left,
   the rack no longer names you, but CELLR could still relate the lines to you while your own cellar record of that
-  bottle exists (who opened it, when, which wine). The other members may remember who did what. Only a rack that
+  bottle exists (who opened it, when, which wine). The other members may remember who did what, and in a rack of
+  two or three members the others can often tell who it was anyway, without a name. Only a rack that
   goes entirely after its archive is anonymous afterwards.
 - If a request of yours for access or portability is still being handled, we keep what your export contains for it
   (only your data, nothing of anyone else), also when you leave: until it is dealt with, but at most until a week
@@ -221,7 +223,8 @@ request is complex or there are many requests, and then you hear so within the f
 - **Restriction (art. 18):** while it holds, the other members do not see who you were in the history, and those
   lines show their time to the minute; the member list does not show when you joined, and your bottles and invitations
   show only the day; nothing is erased, and it can be undone. Whose a bottle is that still stands in
-  the rack, the members keep seeing: that is needed to hand it back.
+  the rack, the members keep seeing: that is needed to hand it back. In a rack of two or three members the others can
+  often tell who it was anyway.
 - You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens).
 
 ## Consistency: what the notice says, and where the code makes it true

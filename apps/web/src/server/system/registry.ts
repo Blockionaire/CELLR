@@ -2175,6 +2175,7 @@ const edges: SystemEdge[] = [
     ev("supabase/tests/99_shared_racks_export_pages.test.sql", "NO LIMIT OF LINES"),
     ev(".github/workflows/ci.yml", "bash scripts/db-restore-privacy-replay.sh"),
     ev("scripts/db-restore-privacy-replay.sh", "NOTHING DELETED COMES BACK"),
+    ev(".github/workflows/ci.yml", "REPLAY_TEST_MODE=supabase"),
   ),
 
   // Households, account, auth
@@ -3569,7 +3570,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.8",
+  version: "1.23.10",
   reviewedOn: "2026-12-07",
   repository: "Blockionaire/CELLR",
   components,

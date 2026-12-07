@@ -298,6 +298,13 @@ Existing objects at the target:
 | a row without a readable file (what a database restore leaves) | reported, exit 1                  | **file written**      | file written       |
 | different content                                              | reported, exit 1, **not touched** | not touched           | **replaced**       |
 
+**`--only-rows-at-target`** (a recovery, §7 step 4): an object of the backup is restored only when the target's database
+has its row. Nothing is uploaded without a row and no bucket is created; the objects without a row are counted in the
+plan and the report (`skipped-no-row`, not a problem). After a database restore and the privacy replay of §7.6, the
+target's rows are exactly the files that should exist: a file deleted after the restore point (by the person, or with
+their account) has no row there any more, so it does not come back. Without the option such a file **would** come back:
+the Storage backup still has it, and the restore uploads every object it has that the target lacks.
+
 **After a partial or failed restore**, run the same command again: identical objects are skipped, the rest is
 retried. Nothing has to be cleaned up first. If an object keeps failing, its error is in the report.
 
@@ -488,11 +495,13 @@ Storage backup brings the bytes.
 4. **Storage**, into that same new project:
 
    ```bash
-   pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref>
+   pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref> --only-rows-at-target
    ```
 
-   Read the plan: after a database restore most objects show as _rows without a file_. Then the same with
-   `--execute --fill-missing`. The report must say VERIFIED: every object read back with the right SHA-256, every
+   **Only after the privacy replay of §7.6**, and always with `--only-rows-at-target`: then only the files whose row
+   the restored database still has come back, and a file deleted after the restore point does not. Read the plan:
+   after a database restore most objects show as _rows without a file_; the files deleted since show as _without a row
+   at the target (not restored)_. Then the same with `--execute --fill-missing --only-rows-at-target`. The report must say VERIFIED: every object read back with the right SHA-256, every
    metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup never
    had (uploaded after it, or deleted before it): list them for the owner.
 
@@ -516,7 +525,10 @@ A restored database is the database of the restore point: what was erased, remov
 includes what people did to have their data removed: an account deleted, a shared rack left, a person removed from a
 rack, a privacy request decided or closed. The retention alone does not undo that (it only sees periods, not those
 steps), so the restored project must be told about them. **Do this after §7 step 3 (database) and before step 4
-(Storage) and step 5 (switching the app)**, while the old project still exists:
+(Storage) and step 5 (switching the app)**, while the old project still exists. Before step 4 matters: the replay
+deletes the rows of the stored files the old project no longer has, while no byte of them is in the new project yet,
+and step 4 (`--only-rows-at-target`) then restores the files of the rows that are left only. A Storage restore run
+before the replay, or without that option, brings deleted files back (see the residual risks below).
 
 1. **Dry run.** With the two connection strings in the environment (the database owner's connection of each
    project, taken from the projects' settings, never written down anywhere else; unset them afterwards):
@@ -525,23 +537,33 @@ steps), so the restored project must be told about them. **Do this after §7 ste
    REPLAY_OLD_DB_URL=… REPLAY_RESTORED_DB_URL=… bash scripts/restore-privacy-replay.sh
    ```
 
-   It reads the OLD project only (in read-only transactions), plans on the RESTORED project in a transaction that is
-   rolled back, and prints **counts only**, never an id, a name or an address:
+   It reads the OLD project only, in one session and one `begin transaction … read only` (the server refuses any
+   write in it; the script does not depend on connection options, which a pooler may drop), plans on the RESTORED
+   project in a transaction that is rolled back, and prints **counts only**, never an id, a name or an address (what
+   psql says passes through a mask: ids, addresses, connection strings, hosts, IP addresses, quoted names and values,
+   and the DETAIL of an error are masked, so a connection error names no host or project). It needs no superuser: it
+   runs as a hosted project's database owner (`postgres`, not a superuser there), and deletes the stored files' rows
+   with `storage.allow_delete_query`, the setting Storage's own delete guard reads, for its transaction only.
 
-   | Step       | What it replays in the restored project                                                                                                                                                                                                                                                  |
-   | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | 0          | one run of the shared-rack retention FIRST: what is past its age goes, as the old project's hourly runs took it, before a replayed request could hold it again                                                                                                                           |
-   | 1a, 1b, 1c | accounts the old project no longer has: deleted again as the app deletes one (the household they were alone in, its stored files' rows that the old project no longer has either, then the sign-in, whose foreign keys and triggers take the rest)                                       |
-   | 2          | privacy requests that the old project took further (or registered after the restore point): registered, verified, extended, decided and closed again through the register's own functions, in the order received. What the register will not take again is left for the operator (below) |
-   | 3a         | a (rack, person) active in the restored project and not in the old one: removed again (`private.shared_rack_remove_person`, the rack no longer names them, as a departure)                                                                                                               |
-   | 3b         | a person who left and joined again after the restore point: removed (so the stay they left forgets them) and made a member again as the old project has them                                                                                                                             |
-   | 4          | one more run of the retention, which sweeps what the steps left due                                                                                                                                                                                                                      |
+   | Step   | What it replays in the restored project                                                                                                                                                                                                                                                  |
+   | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | 0      | one run of the shared-rack retention FIRST: what is past its age goes, as the old project's hourly runs took it, before a replayed request could hold it again                                                                                                                           |
+   | 1a, 1b | accounts the old project no longer has: deleted again as the app deletes one (the household they were alone in, then the sign-in, whose foreign keys and triggers take the rest; their stored files are 4a)                                                                              |
+   | 2      | privacy requests that the old project took further (or registered after the restore point): registered, verified, extended, decided and closed again through the register's own functions, in the order received. What the register will not take again is left for the operator (below) |
+   | 3a     | a (rack, person) active in the restored project and not in the old one: removed again (`private.shared_rack_remove_person`, the rack no longer names them, as a departure)                                                                                                               |
+   | 3b     | a person who left and joined again after the restore point: removed (so the stay they left forgets them) and made a member again as the old project has them                                                                                                                             |
+   | 4a     | every stored file's row (`storage.objects`) the old project no longer has, by bucket and name: a photo, label picture or avatar deleted by the person, or a file of a deleted account. Deleted before step 4 of §7, which then does not bring the file back (`--only-rows-at-target`)    |
+   | 4b     | every bottle photo row (`public.bottle_images`) the old project no longer has; a bottle that still shows one in the restored project shows none (only its `front_image_id` / `back_image_id` is cleared, nothing else of the bottle)                                                     |
+   | 4c     | a photo that stays, or a profile, whose picture names a file the old project no longer has (a replaced label picture, a removed avatar): that picture is cleared, as the app clears it (`bottle_images.web_path` / `texture_path`, `profiles.avatar_path`)                               |
+   | 5      | one more run of the retention, which sweeps what the steps left due                                                                                                                                                                                                                      |
 
-   Not replayed: everything else after the restore point (an ordinary photo deleted, a bottle moved). That is what the
-   restore is for; it is lost.
+   Not replayed: every other change after the restore point (a bottle moved or deleted, a name changed, a photo
+   uploaded). Those are **back as they were at the restore point**: a bottle deleted since is there again, an old
+   display name is back. That is what a restore does, and the reason it is a decision (§7 step 1). Deleted files and
+   photos are the exception above (4a–4c): they do not come back.
 
-2. **Look at the plan.** A plan with more than 25 accounts or more than 250 departures is larger than the days
-   between a backup and an incident should give, and usually means the incident itself removed them (a mass deletion,
+2. **Look at the plan.** A plan with more than 25 accounts, more than 250 departures, more than 2,500 stored files
+   or more than 1,000 photo rows is larger than the days between a backup and an incident should give, and usually means the incident itself removed them (a mass deletion,
    a broken job): find out first. `--apply` refuses such a plan unless `--allow-large-plan` is given as well.
 3. **Apply**: the same command with `--apply`. It plans and applies in ONE transaction, then plans again: anything
    left (but the requests below) means `REFUSED`, the whole transaction is rolled back and the script exits 1. A
@@ -559,17 +581,42 @@ steps), so the restored project must be told about them. **Do this after §7 ste
 Tested by `scripts/db-restore-privacy-replay.sh` (`pnpm db:test:restore-replay`, CI step "Privacy replay after a
 restore") on two throwaway databases of one throwaway cluster: a dump is the restore point; after it the old database
 deletes an account, sees one member leave, one removed, one leave and come back, an erasure granted and closed, an
-access request registered and one extended whose date then passes, and an ordinary photo deleted; the dump is
-restored into the second database. The test proves the restore brings that back, that the dry run prints the six
-counts and no id, address or name and changes nothing, and that after `--apply` every line, membership, invitation,
-account, household and file row the restored database has is in the old one and says no more there, nothing past
-its age is left (lines past 36 months, memberships past 12), the ordinary photo deletion is not replayed, the person
-who came back is a member again, the late extension is left for the operator and not forced, and a second dry run
-finds nothing else to do.
+access request registered and one extended whose date then passes, a bottle photo deleted (with its label picture),
+an avatar removed and a label picture replaced; the dump is restored into the second database. The test proves the
+restore brings that back, that the dry run prints the eight counts and no id, address or name and changes nothing,
+and that after `--apply` every line, membership, invitation, account, household, stored file's row and photo the
+restored database has is in the old one and says no more there (so `--only-rows-at-target` brings back no deleted
+file), no picture names a file that is gone, the bottle stays without its deleted photo, nothing past its age is
+left (lines past 36 months, memberships past 12), the person who came back is a member again, the late extension is
+left for the operator and not forced, a second dry run finds nothing else to do, and a connection error to a fake
+host prints no host, project or password. The same test runs **on the real Supabase stack as `postgres`**
+(`REPLAY_TEST_MODE=supabase`, CI job _Database · real Supabase stack_): not a superuser there, as on a hosted
+project, and against Storage's own delete guard. The stack's database is then the restored project and a second
+database on the same server holds what the old project would. The Storage side (`--only-rows-at-target`) is tested
+in `scripts/storage-backup/test/verify-restore.test.ts`.
+
+**Residual risks of the replay** (owner of each: the project owner, who runs the recovery):
+
+- **The order and the option are procedure.** Nothing in the tools stops a Storage restore that runs before the
+  replay, or without `--only-rows-at-target`: then deleted files come back (for a file the replay later deletes the
+  row of, the bytes stay in Storage without a row, invisible to the app but present). If that happened: run the
+  replay, then list the objects that have no row (the restore report's "objects at the target that are not in this
+  backup" and a Storage listing against `storage.objects`) and delete them through the Storage API.
+- **Pictures in other tables are not cleared.** A photo sent for the bottle library (`bottle_photo_submissions`), a
+  published bottle picture (`wine_bottle_art`) or a catalog label that was deleted after the restore point keeps its
+  row, which then names a file that does not come back: no data returns, the app shows no picture there. These are
+  catalog records an admin handles, not something a person deleted to be forgotten; the account deletion of 1a takes
+  a deleted person's own ones with it.
+- **What the incident itself deleted** looks like what people deleted. The large-plan guard (step 2) is the only
+  check; the operator decides.
 
 **When the old project cannot be read at all** (it is gone, or the incident is that it cannot be reached), nothing
 records what people did after the restore point: the replay cannot run, and only the correspondence and the people
-themselves can say. A **suppression list** would close that gap, and is **an owner decision, not built**: a journal
+themselves can say. **A central, app-wide Privacy Recovery Ledger for this case is approved and in design** (owner,
+2026-12-07; designed separately, not built here). Until it is built, this gap stands. The replay is ready for it: it
+plans only from what it read into six files of the run (accounts, households, stored files, photos, memberships,
+requests: `read_old_project` in the script), so a ledger can later be a second source next to the old project
+without changing the plan or the application. The earlier sketch of such a list, for the ledger's designers: a journal
 kept outside the database (for example a private storage bucket of its own) to which every deletion, departure and
 decided request appends a pseudonymous tombstone: a keyed hash of the account id (HMAC with a secret kept apart from
 the database and the backups), the kind of step and the day; kept as long as the oldest backup can be (35 days) plus
@@ -584,12 +631,12 @@ second register of exactly the identities these decisions remove.
 
 ## 8. Tests
 
-| What                                                                                                                                                                                                                                                                                                                   | Command                                          | Where it runs                                                            |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
-| 75 unit and integration tests against an in-process mock of the Storage API                                                                                                                                                                                                                                            | `pnpm --filter @cellr/storage-backup test`       | `pnpm test`, CI on every pull request                                    |
-| Storage round trip against two real local Supabase stacks: backup → verify (+ database count, live drift) → restore → independent read-back → conflict (exit 1, content kept) → conflict with the report name taken → `--overwrite` (content replaced) → row without a file → refusals → encrypted archive (19 checks) | `pnpm --filter @cellr/storage-backup real-stack` | CI job _Backup & recovery_, on every pull request                        |
-| Database logical dump → restore into an empty stack → fingerprint, row-count and migration-history equivalence → Storage files on top (7 checks)                                                                                                                                                                       | `bash scripts/db-backup/rehearse-restore.sh`     | Same CI job                                                              |
-| Privacy after a restore (§7.6): an older dump restored, the replay's dry run (counts only) and `--apply`; nothing deleted after the restore point comes back, nothing past its age is left, a late extension is left for the operator                                                                                  | `bash scripts/db-restore-privacy-replay.sh`      | CI job _Database · migrations + permission suite_, on every pull request |
+| What                                                                                                                                                                                                                                                                                                                        | Command                                          | Where it runs                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 76 unit and integration tests against an in-process mock of the Storage API                                                                                                                                                                                                                                                 | `pnpm --filter @cellr/storage-backup test`       | `pnpm test`, CI on every pull request                                                                                                       |
+| Storage round trip against two real local Supabase stacks: backup → verify (+ database count, live drift) → restore → independent read-back → conflict (exit 1, content kept) → conflict with the report name taken → `--overwrite` (content replaced) → row without a file → refusals → encrypted archive (19 checks)      | `pnpm --filter @cellr/storage-backup real-stack` | CI job _Backup & recovery_, on every pull request                                                                                           |
+| Database logical dump → restore into an empty stack → fingerprint, row-count and migration-history equivalence → Storage files on top (7 checks)                                                                                                                                                                            | `bash scripts/db-backup/rehearse-restore.sh`     | Same CI job                                                                                                                                 |
+| Privacy after a restore (§7.6): an older dump restored, the replay's dry run (counts only) and `--apply`; nothing deleted after the restore point comes back (files and photos included), nothing past its age is left, a late extension is left for the operator, errors are masked; again as `postgres` on the real stack | `bash scripts/db-restore-privacy-replay.sh`      | CI job _Database · migrations + permission suite_, on every pull request; `REPLAY_TEST_MODE=supabase`: job _Database · real Supabase stack_ |
 
 All with synthetic data only. The mock's behaviour (errors as HTTP 400 with the status in the body, `id: null`
 folders, MD5 ETags, `x-upsert`, the 500 for a row without a file) was taken from the real Storage server, not from
