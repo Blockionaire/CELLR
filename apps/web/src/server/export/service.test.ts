@@ -432,6 +432,7 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
       ],
       bottles: [],
       requests: [],
+      invitations: [],
       historyTruncated: false,
       history: [],
     };

@@ -107,7 +107,12 @@ const components = [
     responsibility:
       "Server-rendered admin pages; each checks the admin session itself and answers 404 otherwise. Changes go through Server Actions that check again and are audited. Mobile-first since Mobile Admin Portal 2.0: a header and a tab bar below 1024 px (the sidebar above), lists as cards, the architecture as a list with a map mode. Installs as its own home-screen app, CELLR Admin (public manifest /admin.webmanifest: names and icons only).",
     inputs: ["Verified admin session (CELLR_ADMIN_USER_IDS)"],
-    outputs: ["Catalogue decisions", "Bottle art", "Source decisions"],
+    outputs: [
+      "Catalogue decisions",
+      "Bottle art",
+      "Source decisions",
+      "Shared Racks privacy requests handled (System › Privacy)",
+    ],
     sources: [W + "app/admin/", W + "app/admin.webmanifest/", W + "features/admin/"],
     hosts: ["github.com"],
   },
@@ -1028,7 +1033,7 @@ const components = [
     status: "implemented",
     summary: "verifyAdmin + every admin read and decision",
     responsibility:
-      "Verifies the admin session (allowlist + auth server) and is the only door from admin pages to privileged reads and audited decisions.",
+      "Verifies the admin session (allowlist + auth server) and is the only door from admin pages to privileged reads and audited decisions (System › Privacy's request steps among them: sharedRackRequests).",
     inputs: ["Session", "CELLR_ADMIN_USER_IDS"],
     outputs: ["Admin views", "Audited changes"],
     sources: [W + "server/admin/"],
@@ -1346,7 +1351,7 @@ const components = [
     status: "implemented",
     summary: "Racks, members, invitations, occupancy, history (private schema)",
     responsibility:
-      "Seven tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle), shared_rack_events (append-only, with exceptions that prove themselves from the data), shared_rack_privacy_requests (the operator's register of privacy requests, no free text) and shared_rack_retention_runs (counts per retention run, 90 days). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Placements are operational data kept while the bottle stands; the history, ended memberships and invitations are historical data with their own periods (daily retention, ADR-010 §15). Because the tables are private they are not in the generated inventory (which lists the public schema).",
+      "Seven tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle), shared_rack_events (append-only, with exceptions that prove themselves from the data), shared_rack_privacy_requests (the register of privacy requests, no free text, guarded by its own trigger: only the allowed state steps, dates from the clock, the deciding and closing admin recorded) and shared_rack_retention_runs (counts per retention run, 90 days). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Placements are operational data kept while the bottle stands; the history, ended memberships and invitations are historical data with their own periods (daily retention, ADR-010 §15). A departure clears what still points back at the person (names and references, the bottle's id, a finished stay's placement, the membership row's moments, accepted invitations, the shared-rack buckets of private.rate_events); an open access, portability or rectification request is a legal hold that defers this until it closes, and the daily sweep applies whatever was held or missed. Because the tables are private they are not in the generated inventory (which lists the public schema).",
     inputs: [],
     outputs: [],
     sources: [M + "20261216000066_shared_racks.sql"],
@@ -1358,6 +1363,14 @@ const components = [
         title: "Retention periods and legal bases are product proposals, not yet confirmed",
         detail:
           "30 days (invitations), 12 months (ended memberships), 36 months (identifiable history), 24 months after an archived rack settled, 24 months for closed privacy requests: proposed by the product owner and documented in SHARED-RACKS-PRIVACY-ASSESSMENT.md with the balancing test; confirmation by the owner and a lawyer is open. Shared Racks stays closed until then.",
+      },
+      {
+        id: "R-SR-PRIV-2",
+        severity: "low",
+        title:
+          "Pseudonymised, not anonymous, while a bottle stands; a restricted owner stays visible",
+        detail:
+          "While a former member's (or a restricted member's) bottle stands in the rack, the lines of its stay keep its placement and the rack shows whose bottle it is: operationally necessary (the members must be able to hand it back), decided by the owner on 2026-12-06. Those lines are pseudonymised until the bottle has left and its lines are untied; a placement that still stands keeps its aged lines tied too. The register guard reduces mistakes but does not stop an operator who owns the database (ADR-010 §15.4). Deleting a leaver's shared-rack rate counts lets a leave and rejoin start a fresh hourly budget (bounded by the invitation limit). The hosted platform's request logs are outside the database and kept by the platform (runbook).",
       },
     ],
   },
@@ -2147,6 +2160,22 @@ const edges: SystemEdge[] = [
     ),
   ),
   edge(
+    "privileged-ops",
+    "data-shared-racks",
+    "data-write",
+    "System › Privacy: a privacy request from receipt to closing (open, verify identity, extend, decide, close; an operator's removal), with the admin's id recorded; one person's unfinished requests read, never their data (service role)",
+    web("server/privileged/shared-racks-privacy.ts", '"admin_shared_rack_request_decide"'),
+    web("server/privileged/shared-racks-privacy.ts", '"admin_shared_rack_requests"'),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create function public.admin_shared_rack_request_decide(p_admin uuid, p_request uuid, p_grant boolean)",
+    ),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create trigger shared_rack_privacy_requests_guard before insert or update or delete",
+    ),
+  ),
+  edge(
     "github-actions",
     "data-shared-racks",
     "verifies",
@@ -2154,6 +2183,8 @@ const edges: SystemEdge[] = [
     ev(".github/workflows/ci.yml", "bash scripts/db-shared-racks-concurrency.sh"),
     ev("supabase/tests/99_shared_racks.test.sql", "every permission boundary"),
     ev("supabase/tests/99_shared_racks_privacy.test.sql", "the privacy requests register"),
+    ev("supabase/tests/99_shared_racks_privacy_hold.test.sql", "the LEGAL HOLD"),
+    ev("scripts/db-shared-racks-roundtrip.sh", "THE ROLLBACK IN 0066'S HEADER"),
   ),
 
   // Households, account, auth
@@ -3538,8 +3569,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.6",
-  reviewedOn: "2026-12-06",
+  version: "1.23.7",
+  reviewedOn: "2026-12-07",
   repository: "Blockionaire/CELLR",
   components,
   edges,

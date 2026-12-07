@@ -35,6 +35,9 @@
 #     it (nothing moved from where it was not, nothing placed on a taken spot), so no line is lost or doubled;
 #   - every 'placed' / 'moved' / 'taken_out' that was ANSWERED has exactly one line of history, and no more exist;
 #   - not one deadlock and not one unexpected error.
+#   7b. A FINISHED STAY OF SOMEONE WHO LEFT is untied (its lines lose the placement id, all of them at once) while a
+#      bottle of theirs that still stands keeps its lines tied; the replay leaves the untied stay out and still gives
+#      exactly the occupancy, and a stay untied only in part would make it fail.
 #   8. CONTROL: with the append-only guard switched off by the database owner and ONE line removed, the replay says
 #      so. (So the replay can see a lost line; it is not a check that always passes.)
 # Uses a throwaway Postgres like scripts/db-test.sh.   bash scripts/db-shared-racks-concurrency.sh
@@ -102,7 +105,10 @@ su "create function test.replay(p_rack uuid) returns text language plpgsql as \$
     begin
       create temp table if not exists _occ (placement_id uuid primary key, r int, c int, i int, unique (r, c, i)) on commit drop;
       delete from _occ;
-      for e in select * from private.shared_rack_events x where x.rack_id = p_rack order by x.seq loop
+      -- a line without a placement belongs to a stay that is OVER and whose lines were untied together (its owner
+      -- forgotten, or its newest line past 36 months: ADR-010 §15); such a stay was untied whole, so it is left out
+      -- whole and the rest still replays to exactly the occupancy
+      for e in select * from private.shared_rack_events x where x.rack_id = p_rack and x.placement_id is not null order by x.seq loop
         if e.event_type = 'bottle_placed' then
           begin
             insert into _occ values (e.placement_id, e.to_row, e.to_col, e.to_index);
@@ -300,24 +306,31 @@ left_check() {   # $1: which round; $2: the placement that should still stand un
   [ "$(su "select count(*) from private.shared_rack_placements where id = '$2' and owner_user_id = test.uid(3) and owner_name = 'Person 3' and placed_by is null")" = 1 ] \
     || fail "$1: the bottle that still stands does not keep its owner (or still says who put it there)"
 }
+# (a line about a former member's bottle keeps neither the bottle's id nor, once it is out, its placement: lines are
+# found by what happened where)
+opened_lines() { su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'bottle_opened'"; }
 take_home() { [ "$(as 1 "$(rpc "shared_rack_take_out('$RACK', '$1', ${2}::smallint, ${3}::smallint, 1::smallint)")")" = taken_out ] || fail "the owner could not take a former member's bottle out"; }
 budget
 # the leaving held open: the opening at home waits for it (it asks for their member row), and then names nobody
 read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"
+o0=$(opened_lines)
 as_slow 3 "$(rpc "shared_rack_leave('$RACK')")" >"$OUT/v-a" & sleep 0.25
 as 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/v-b"; wait
 [ "$(cat "$OUT/v-a")" = left ] || fail "the leaving held open answered $(cat "$OUT/v-a")"
 [ "$(su "select status from public.bottles where id = '$BB'")" = opened ] || fail "opening at home behind a leaving did not go through: $(cat "$OUT/v-b")"
-[ "$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and bottle_id = '$BB' and event_type = 'bottle_opened' and actor_id is null and owner_id is null and detail ->> 'by' = 'owners_household'")" = 1 ] \
+[ "$(opened_lines)" = $((o0 + 1)) ] && [ "$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'bottle_opened'
+     and (from_row, from_col) = ($RB, $CB) and actor_id is null and owner_id is null and bottle_id is null and placement_id is null
+     and detail ->> 'by' = 'owners_household' and seq > (select max(seq) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'member_left')")" = 1 ] \
   || fail "the opening after the leaving is not one line that names nobody"
 left_check "held leaving" "$PA"; take_home "$PA" "$RA" "$CA"
 join 3; budget
 # the opening at home held open: the leaving waits for it, and then clears its line too
 read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"
+o0=$(opened_lines)
 as_slow 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/v-b" & sleep 0.25
 as 3 "$(rpc "shared_rack_leave('$RACK')")" >"$OUT/v-a"; wait
 [ "$(cat "$OUT/v-a")" = left ] || fail "the leaving behind a held opening answered $(cat "$OUT/v-a")"
-[ "$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and bottle_id = '$BB' and event_type = 'bottle_opened'")" = 1 ] || fail "the opening before the leaving has not exactly one line"
+[ "$(opened_lines)" = $((o0 + 1)) ] || fail "the opening before the leaving has not exactly one line"
 left_check "held opening" "$PA"; take_home "$PA" "$RA" "$CA"
 # 20 times freely: the leaving, an owner moving their bottle, and their opening of another at home, all at once
 moved=0
@@ -510,9 +523,38 @@ unknown=$(cat "$OUT"/h-* | grep -vcE '^(place:(placed|taken|no_bottle|already_pl
 invariants "step 7"
 echo "• 9 sessions of three people, 360 requests on one rack: $placed placed, $moved moved, $taken taken out, the rest clean refusals ($(cat "$OUT"/h-* | grep -cE ':(taken|stale|gone|already_placed|already_there|forbidden)$' || true)); every answer has its one line of history, and the history replays to exactly the occupancy"
 
+# ---- 7b. A finished stay of someone who left is untied whole; the replay still holds -------------------------------
+budget
+b1=$(bottle 2); b2=$(bottle 2)
+s1=$(free_spot)
+P1=$(as 2 "select public.shared_rack_place('$RACK', '$b1', ${s1% *}::smallint, ${s1#* }::smallint, 1::smallint) ->> 'placement_id'")
+s2=$(free_spot)
+P2=$(as 2 "select public.shared_rack_place('$RACK', '$b2', ${s2% *}::smallint, ${s2#* }::smallint, 1::smallint) ->> 'placement_id'")
+[ -n "$P1" ] && [ -n "$P2" ] || fail "7b: person 2 could not place two bottles ($P1 / $P2)"
+s3=$(free_spot)
+[ "$(as 2 "$(rpc "shared_rack_move('$RACK', '$P1', ${s1% *}::smallint, ${s1#* }::smallint, 1::smallint, ${s3% *}::smallint, ${s3#* }::smallint, 1::smallint)")")" = moved ] || fail "7b: the move failed"
+budget
+[ "$(as 2 "$(rpc "shared_rack_leave('$RACK')")")" = left ] || fail "7b: person 2 could not leave"
+[ "$(as 1 "$(rpc "shared_rack_take_out('$RACK', '$P1', ${s3% *}::smallint, ${s3#* }::smallint, 1::smallint)")")" = taken_out ] || fail "7b: the owner could not take the bottle out"
+[ "$(su "select count(*) from private.shared_rack_events where placement_id = '$P1'")" = 0 ] || fail "7b: the finished stay of a former member is still tied together"
+[ "$(su "select count(*) from private.shared_rack_events where placement_id = '$P2'")" -ge 1 ] || fail "7b: the standing bottle's lines lost their placement"
+untied=$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and placement_id is null and event_type like 'bottle_%'")
+[ "$(su "select test.replay('$RACK')")" = ok ] || fail "7b: with the untied stay left out the history no longer replays: $(su "select test.replay('$RACK')")"
+# ...and an untied stay is untied WHOLE: untying only its first line (by hand, past the guard) makes the replay fail
+su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
+    update private.shared_rack_events set placement_id = null where seq = (select min(seq) from private.shared_rack_events where placement_id = '$P2');
+    alter table private.shared_rack_events enable trigger shared_rack_events_no_change" >/dev/null
+v=$(su "select test.replay('$RACK')")
+[ "$v" != ok ] || fail "7b: a stay untied in part went unnoticed by the replay"
+su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
+    update private.shared_rack_events set placement_id = '$P2' where rack_id = '$RACK' and placement_id is null and event_type = 'bottle_placed' and (to_row, to_col) = (${s2% *}, ${s2#* });
+    alter table private.shared_rack_events enable trigger shared_rack_events_no_change" >/dev/null
+invariants "step 7b"
+echo "• a former member's finished stay: $untied lines untied whole, their standing bottle still tied, the history without them replays to exactly the occupancy; a stay untied in part is caught (\"$v\")"
+
 # ---- 8. Control: the replay sees a lost line -------------------------------------------------------------------------
 su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
-    delete from private.shared_rack_events where seq = (select min(seq) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'bottle_placed');
+    delete from private.shared_rack_events where seq = (select min(seq) from private.shared_rack_events where rack_id = '$RACK' and event_type = 'bottle_placed' and placement_id is not null);
     alter table private.shared_rack_events enable trigger shared_rack_events_no_change" >/dev/null
 v=$(su "select test.replay('$RACK')")
 [ "$v" != ok ] || fail "control: one line of history was removed and the replay did not notice, so the checks above prove nothing"

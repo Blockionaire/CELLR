@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { defaultStorageConfig } from "./storage-config";
 import {
+  AdminSharedRackRequestsSchema,
+  AdminSharedRackStepSchema,
+  sharedRackRequestDue,
   SHARED_RACK_ENDING_EVENTS,
   SHARED_RACK_EVENT_TYPES,
   archivedRackReminders,
@@ -491,6 +494,7 @@ describe("the operator's view of privacy and retention", () => {
       racksUnsettled: 0,
       racks: 0,
       requests: 0,
+      departures: 0,
     },
     archivedWithBottles: { racks: 1, bottles: 3 },
     requests: {
@@ -531,5 +535,49 @@ describe("the operator's view of privacy and retention", () => {
     expect(sharedRacksPrivacyAttention(ops, new Date("2026-12-07T17:00:00Z"))).toEqual([
       "retention_late",
     ]);
+  });
+});
+
+describe("the admin portal's privacy requests (System › Privacy)", () => {
+  const request = {
+    id: "0b6f2c1e-6a1d-4f7e-9a3b-2c4d5e6f7a8b",
+    kind: "access",
+    scope: "all",
+    status: "open",
+    receivedAt: "2026-12-01T10:00:00Z",
+    dueAt: "2027-01-01T10:00:00Z",
+    extendedTo: null,
+    extensionReason: null,
+    identityVerified: false,
+    decidedAt: null,
+  };
+  it("reads one person's unfinished requests, and nothing more", () => {
+    expect(
+      AdminSharedRackRequestsSchema.parse({ outcome: "found", requests: [request] }),
+    ).toMatchObject({ outcome: "found" });
+    expect(AdminSharedRackRequestsSchema.parse({ outcome: "not_found" })).toEqual({
+      outcome: "not_found",
+    });
+    // a key the database might add (an id of the person, their name) is refused, never shown unread
+    expect(() =>
+      AdminSharedRackRequestsSchema.parse({
+        outcome: "found",
+        requests: [{ ...request, userId: "0b6f2c1e-6a1d-4f7e-9a3b-2c4d5e6f7a8c" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      AdminSharedRackRequestsSchema.parse({ outcome: "found", requests: [], export: {} }),
+    ).toThrow();
+  });
+  it("a step answers its outcome only: an export is never accepted", () => {
+    expect(AdminSharedRackStepSchema.parse({ outcome: "granted" })).toEqual({ outcome: "granted" });
+    expect(() => AdminSharedRackStepSchema.parse({ outcome: "granted", export: {} })).toThrow();
+    expect(() => AdminSharedRackStepSchema.parse({ outcome: "whatever" })).toThrow();
+  });
+  it("the deadline that counts is the extension, else a month after receipt", () => {
+    expect(sharedRackRequestDue(request)).toBe(request.dueAt);
+    expect(sharedRackRequestDue({ ...request, extendedTo: "2027-03-01T10:00:00Z" })).toBe(
+      "2027-03-01T10:00:00Z",
+    );
   });
 });

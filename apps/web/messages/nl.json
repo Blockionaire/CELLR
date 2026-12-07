@@ -3493,7 +3493,11 @@
       "leaveWhat": "Je kunt {rack} dan niet meer openen.",
       "leaveBottles": "Je flessen blijven van jou. Ze blijven staan tot iemand vastlegt dat ze eruit zijn gehaald; je eigen kelder blijft ze tonen, en je kunt altijd aangeven dat ze er niet meer staan.",
       "lastOwner": "Je bent de laatste eigenaar, dus je kunt nog niet weg. Maak eerst iemand anders eigenaar, of archiveer de kast bij de instellingen.",
-      "leaveForget": "De kast vergeet dan wie je was: de geschiedenis houdt wat er gebeurde, maar niet meer dat jij het was, en terugkomen brengt daar niets van terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren."
+      "leaveForget": "De kast vergeet dan wie je was: de geschiedenis houdt wat er gebeurde, maar niet meer dat jij het was, en terugkomen brengt daar niets van terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren.",
+      "leaveIrreversible": "Weggaan is onomkeerbaar.",
+      "leaveExport": "Eerst mijn export downloaden",
+      "leaveExported": "Je export is gedownload.",
+      "leaveExportFailed": "De export kon niet worden gemaakt. Probeer het opnieuw voordat je weggaat."
     },
     "activity": {
       "title": "Geschiedenis",
@@ -3543,9 +3547,7 @@
       "bottle_opened_household": "Iemand uit het huishouden van {owner} heeft {wine} geopend.",
       "bottle_gifted_household": "Iemand uit het huishouden van {owner} heeft {wine} weggegeven.",
       "bottle_removed_household": "Iemand uit het huishouden van {owner} heeft {wine} verwijderd uit de kelder waar ze bij hoort.",
-      "bottle_deleted_household": "Iemand uit het huishouden van {owner} heeft {wine} gewist uit de kelder waar ze bij hoort.",
-      "member_removed_request": "Een lid is door CELLR uit de kast gehaald.",
-      "rack_archived_last_owner": "De kast is gearchiveerd: de laatste eigenaar is er door CELLR uit gehaald."
+      "bottle_deleted_household": "Iemand uit het huishouden van {owner} heeft {wine} gewist uit de kelder waar ze bij hoort."
     },
     "form": {
       "template": "Soort kast",
@@ -3612,7 +3614,7 @@
     },
     "privacy": {
       "briefTitle": "Voordat je meedoet",
-      "brief": "De andere leden van de kast zien je naam, jouw flessen in de kast (wijn, jaargang, plek) en wat je in de kast doet, vanaf het moment dat zij lid werden. Je prijzen, notities, beoordelingen, foto’s, andere flessen en je huishouden blijven privé. Ga je weg, dan vergeet de kast wie je was; je flessen blijven altijd van jou. Na 36 maanden zegt de geschiedenis niet meer wie iets deed. Je kunt je gegevens exporteren en je rechten uitoefenen.",
+      "brief": "De andere leden van de kast zien je naam, jouw flessen in de kast (wijn, jaargang, plek) en wat je in de kast doet, vanaf het moment dat zij lid werden. Je prijzen, notities, beoordelingen, foto’s, andere flessen en je huishouden blijven privé. Ga je weg, dan vergeet de kast wie je was (dat is onomkeerbaar; een fles die nog in de kast staat, blijft van jou tot ze eruit is); je flessen blijven altijd van jou. Op dit moment zegt de geschiedenis na 36 maanden niet meer wie iets deed. Je kunt je gegevens exporteren en je rechten uitoefenen.",
       "briefNote": "Dit is informatie, geen toestemming.",
       "readAll": "Alles over privacy lezen",
       "nameHint": "Geen persoonsgegevens in de naam: andere leden zien hem.",
@@ -3621,7 +3623,7 @@
         "intro": "Met een gedeelde kast gebruik je samen met mensen buiten je huishouden één echte wijnkast, bijvoorbeeld op kantoor. Elke fles blijft van degene van wie ze is. Dit is informatie, geen toestemming: meedoen hangt er niet van af dat je ergens mee instemt.",
         "who": {
           "title": "Wie is verantwoordelijk",
-          "1": "CELLR is verwerkingsverantwoordelijke voor wat het over gedeelde kasten opslaat. Gedeelde kasten zijn er in de pilot voor privépersonen, niet voor organisaties."
+          "1": "CELLR is verwerkingsverantwoordelijke voor wat het over gedeelde kasten opslaat. Wie CELLR is en hoe je ons bereikt, staat in de algemene privacyverklaring van CELLR. Gedeelde kasten zijn er op dit moment, in de pilot, voor privépersonen, niet voor organisaties."
         },
         "see": {
           "title": "Wat de andere leden van de kast zien",
@@ -3641,28 +3643,31 @@
           "2": "De geschiedenis (wie wat deed met wiens fles) en het voorkomen van misbruik: een gerechtvaardigd belang van de leden en van CELLR, afgewogen tegen jouw belangen (art. 6 lid 1 sub f AVG). Je kunt daartegen bezwaar maken (hieronder)."
         },
         "howLong": {
-          "title": "Hoe lang",
+          "title": "Hoe lang (op dit moment)",
           "1": "Waar je fles staat: zolang ze in de kast staat.",
-          "2": "De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut.",
-          "3": "Je lidmaatschap nadat je wegging: 12 maanden. Uitnodigingen: 30 dagen nadat ze beantwoord of verlopen zijn.",
+          "2": "De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut. Is de fles dan al uit de kast, dan zegt de regel ook niet meer bij welk verblijf van een fles hij hoorde.",
+          "3": "Je lidmaatschap nadat je wegging: 12 maanden, en dan alleen de dag waarop het begon en eindigde. Uitnodigingen: 30 dagen nadat ze beantwoord of verlopen zijn.",
           "4": "Een gearchiveerde kast: 24 maanden nadat de laatste fles eruit is, verdwijnt ze helemaal, met haar geschiedenis. Staat er na 12 maanden archief nog een fles van je in, dan herinnert CELLR je eraan in je eigen kelder.",
-          "5": "Een privacyverzoek: 24 maanden nadat het is afgehandeld.",
-          "6": "Kopieën in back-ups verdwijnen na 7 dagen."
+          "5": "Een privacyverzoek: 24 maanden nadat het is afgehandeld, als verantwoording dat het is afgehandeld.",
+          "6": "Back-ups: de dagelijkse back-ups van onze databaseleverancier verdwijnen na 7 dagen; versleutelde kopieën die CELLR zelf bewaart, na hoogstens 35 dagen. Moeten we een back-up terugzetten, dan voeren we je privacybeslissingen van daarna opnieuw uit; lukt dat voor een vertrek niet, dan laten we het je weten.",
+          "7": "Tellers tegen misbruik (hoe vaak je iets deed in een gedeelde kast): 24 uur, en meteen weg als je weggaat."
         },
         "leaving": {
           "title": "Weggaan, verwijderd worden, je account verwijderen",
-          "1": "Als je weggaat of wordt verwijderd, kun je de kast niet meer zien, en vergeet de kast wie je was: in elke regel van haar geschiedenis waarin je stond, blijft staan wat er gebeurde, maar niet meer dat jij het was. Ook later noemt geen regel van die kast je nog. Kom je terug, dan komt niets daarvan terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren.",
-          "2": "Je flessen blijven altijd van jou. Een fles van je die nog in de kast staat, houdt je naam tot ze eruit is (de leden moeten weten van wie ze is); je kunt haar altijd vanuit je eigen kelder terugnemen.",
-          "3": "Als je je account verwijdert, gebeurt hetzelfde in alle kasten. Was je de laatste eigenaar, dan wordt de kast gearchiveerd; ieder huishouden neemt zijn eigen flessen terug."
+          "1": "Weggaan is onomkeerbaar. Als je weggaat of wordt verwijderd, kun je de kast niet meer zien, en vergeet de kast wie je was: in elke regel van haar geschiedenis waarin je stond, blijft staan wat er gebeurde, maar niet meer dat jij het was; ook welke fles van jou het was en wie je uitnodigde, verdwijnt. Ook later noemt geen regel van die kast je nog. Kom je terug, dan komt niets daarvan terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren (in het venster om weg te gaan staat daar een knop voor).",
+          "2": "Je flessen blijven altijd van jou, en niets van je eigen kelder verandert. Een fles van je die nog in de kast staat, houdt je naam tot ze eruit is (de leden moeten weten van wie ze is; zij zien je naam met “weg”); je kunt haar altijd vanuit je eigen kelder terugnemen. Zolang zo’n fles nog in de kast staat, is wat de kast over haar weet gepseudonimiseerd (de koppeling met jou bestaat nog); zodra ze eruit is en de koppelingen gewist zijn, is het geanonimiseerd.",
+          "3": "Loopt er nog een verzoek van je om inzage, overdracht of rectificatie, dan bewaren we wat dat verzoek betreft tot het is afgehandeld, ook als je weggaat; daarna wissen we het alsnog, uiterlijk de dag erna.",
+          "4": "Ben je door een eigenaar verwijderd, dan bevat je export nog je flessen die in die kast staan, en kun je ze vanuit je eigen kelder terugnemen; vraag je inzage, dan krijg je wat nog over je is opgeslagen.",
+          "5": "Als je je account verwijdert, gebeurt hetzelfde in alle kasten, en verdwijnen ook je privacyverzoeken: dat is het wissen van alles, door jezelf. Was je de laatste eigenaar, dan wordt de kast gearchiveerd; ieder huishouden neemt zijn eigen flessen terug."
         },
         "rights": {
           "title": "Je rechten",
-          "1": "Elk recht staat op zichzelf; geen ervan beëindigt je lidmaatschap. Stuur je verzoek naar het privacyadres uit de privacyverklaring van CELLR; je krijgt binnen een maand antwoord.",
-          "2": "Inzage en meenemen: de export van je gegevens (versie 2) bevat je kasten, je flessen in een kast, je privacyverzoeken en elke regel van de geschiedenis die over jou gaat (de nieuwste 5000). Wil je alles, ook boven de 5000, vraag het ons.",
+          "1": "Elk recht staat op zichzelf; geen ervan beëindigt je lidmaatschap. Stuur je verzoek naar het privacyadres uit de privacyverklaring van CELLR. Je krijgt binnen een maand antwoord; die termijn kan met twee maanden worden verlengd als het verzoek ingewikkeld is of er veel verzoeken zijn, en dan hoor je dat binnen de eerste maand, met de reden.",
+          "2": "Inzage en meenemen: de export van je gegevens (versie 2) bevat je kasten, je flessen in een kast, je privacyverzoeken, de uitnodigingen aan en van jou (zonder gegevens van anderen) en elke regel van de geschiedenis die over jou gaat (de nieuwste 5000). Wil je alles, ook boven de 5000, vraag het ons: zodra we je verzoek toewijzen, bevat je eigen export alles, tot het verzoek is afgehandeld.",
           "3": "Rectificatie: je naam pas je zelf aan in je profiel; op verzoek zetten we hem ook in de geschiedenis en bij je flessen goed.",
           "4": "Wissen terwijl je lid blijft: de regels tot dat moment zeggen niet meer dat jij het was. Wat je daarna doet, wordt weer met je naam getoond.",
           "5": "Bezwaar: wordt het toegewezen, dan zeggen je oude regels niet meer dat jij het was, en zolang het geldt noemt ook geen nieuwe regel je. Gevolg: je export bevat dan geen regels van die kast, en de andere leden zien niet meer wat jij deed. Trek je het in, dan word je vanaf dan weer genoemd.",
-          "6": "Beperking: zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was; er wordt niets gewist, en het is terug te draaien. Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens."
+          "6": "Beperking: zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was, en tonen die regels de tijd op de minuut; er wordt niets gewist, en het is terug te draaien. Van wie een fles is die nog in de kast staat, blijven de leden zien: dat is nodig om haar terug te geven. Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens."
         }
       }
     }

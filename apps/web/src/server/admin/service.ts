@@ -112,7 +112,16 @@ import { reasonOf, withTimeout } from "@/server/health/probes";
 import { runManualRound, type RoundResult } from "@/server/health/round";
 import { logWarn } from "@/server/log";
 import { readHealth } from "@/server/privileged/health";
-import { readSharedRacksPrivacy } from "@/server/privileged/shared-racks-privacy";
+import {
+  closeSharedRackRequest,
+  decideSharedRackRequest,
+  extendSharedRackRequest,
+  findSharedRackRequests,
+  openSharedRackRequest,
+  readSharedRacksPrivacy,
+  removeSharedRackPerson,
+  verifySharedRackRequest,
+} from "@/server/privileged/shared-racks-privacy";
 import { assertAdmin, verifyAdmin, type AdminSession } from "./access";
 import { ModerationSchema, moderateReview, reviewQueue } from "@/server/privileged/reviews-admin";
 
@@ -376,6 +385,21 @@ export function adminHealthConfig(session: AdminSession) {
     vercel: h.vercel !== null,
   };
 }
+
+/**
+ * System › Privacy: a privacy request about shared racks, handled without SQL (0066, section 9). Each step takes the
+ * admin session again; the privileged functions pass the admin's own id to the database, which records it.
+ */
+export type { SharedRackStepResult } from "@/server/privileged/shared-racks-privacy";
+export const sharedRackRequests = {
+  find: findSharedRackRequests,
+  open: openSharedRackRequest,
+  verify: verifySharedRackRequest,
+  extend: extendSharedRackRequest,
+  decide: decideSharedRackRequest,
+  close: closeSharedRackRequest,
+  removePerson: removeSharedRackPerson,
+};
 
 /** "Measure now": one round, as the heartbeat runs it (bounded by the same one-a-minute rule). */
 export const systemHealth = {

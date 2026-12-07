@@ -789,8 +789,10 @@ begin
     and public.shared_rack_leave(rack) ->> 'outcome' = 'not_found'
     and test.sr_count('select 1 from private.shared_rack_events') = n
     and test.sr_count(format('select 1 from private.shared_rack_placements where id = %L and (loc_row, loc_col) = (5, 12)', p3)) = 1);
-  perform test.rec('the invitation they once accepted does not let them back in',
-    public.shared_rack_respond_invitation(inv3, true) ->> 'outcome' = 'already_accepted'
+  -- (the invitation they accepted went with their departure: ADR-010 §15)
+  perform test.rec('the invitation they once accepted does not let them back in: it is gone',
+    public.shared_rack_respond_invitation(inv3, true) ->> 'outcome' = 'not_found'
+    and test.sr_count(format('select 1 from private.shared_rack_invitations where id = %L', inv3)) = 0
     and test.count_of(format('select 1 from public.shared_racks(%L)', rack)) = 0);
   perform test.rec('their bottle is still theirs, untouched', (select status = 'in_cellar' and household_id = h3 and location_id is null from public.bottles where id = b3));
   perform test.rec('they are told it stands in a rack they cannot open, not which or where',
@@ -802,12 +804,14 @@ begin
   perform test.as_user(1);
   perform test.rec('...not even the owner of the rack, as a bottle (taking it out is the rack''s way)', public.shared_rack_withdraw_bottle(b3) ->> 'outcome' = 'not_found');
   perform test.as_user(3);
-  -- (a former member is not named in the rack's history again: the line says whose household, not who)
+  -- (a former member is not named in the rack's history again: the line says whose household, not who; it does not
+  -- keep the bottle's id, and once the bottle is out the lines of its stay no longer share its placement)
   perform test.rec('its owner withdraws it without access to the rack', public.shared_rack_withdraw_bottle(b3) ->> 'outcome' = 'withdrawn'
     and public.shared_rack_withdraw_bottle(b3) ->> 'outcome' = 'not_placed'
     and test.sr_count(format('select 1 from private.shared_rack_placements where id = %L', p3)) = 0
-    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_withdrawn' and bottle_id = %L
-         and actor_id is null and actor_name is null and detail ->> 'by' = 'owners_household' and owner_id is null and owner_name is null$q$, rack, b3)) = 1);
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'bottle_withdrawn' and bottle_id is null
+         and actor_id is null and actor_name is null and detail ->> 'by' = 'owners_household' and owner_id is null and owner_name is null$q$, rack)) = 1
+    and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and (placement_id = %L or bottle_id = %L)', rack, p3, b3)) = 0);
   perform test.as_user(1);
   j := public.shared_rack_invite(rack, test.uid(3));
   perform test.as_user(3);
@@ -1191,7 +1195,9 @@ begin
   perform test.rec('...Bob still reads all four lines, and none says it was her',
     test.count_of(format('select 1 from public.shared_rack_events(%L) where event_type in (''member_joined'', ''bottle_placed'', ''bottle_taken_out'', ''member_left'')', rack3)) = 4
     and test.count_of(format('select 1 from public.shared_rack_events(%L) where %L in (actor_id, owner_id, subject_id) or ''Ida'' in (actor_name, owner_name, subject_name)', rack3, test.uid(9))) = 0
-    and test.count_of(format('select 1 from public.shared_rack_events(%L, p_placement => %L) where actor_id is null and owner_id is null', rack3, px)) = 2);
+    -- ...and her stay is over and forgotten: its lines no longer share the placement (nothing ties them together)
+    and test.count_of(format('select 1 from public.shared_rack_events(%L, p_placement => %L)', rack3, px)) = 0
+    and test.sr_count(format('select 1 from private.shared_rack_events where placement_id = %L', px)) = 0);
   inv2 := (public.shared_rack_invite(rack3, test.uid(9)) ->> 'invitation_id')::uuid;
   perform test.as_user(9);
   perform test.rec('...and joins again', public.shared_rack_respond_invitation(inv2, true) ->> 'outcome' = 'accepted');
@@ -1235,7 +1241,7 @@ begin
        from unnest(array['anon', 'authenticated', 'service_role']) r2,
             unnest(array['private.shared_rack_retention(int)', 'private.shared_rack_remove_person(uuid, uuid)',
                          'private.shared_rack_request_open(uuid, text, uuid, timestamptz)',
-                         'private.shared_rack_request_decide(uuid, boolean)', 'private.shared_rack_request_close(uuid)',
+                         'private.shared_rack_request_decide(uuid, boolean, uuid)', 'private.shared_rack_request_close(uuid, uuid)',
                          'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)']) f));
   if to_regclass('cron.job') is not null then
     perform test.rec('the retention is scheduled daily', test.sr_count(
@@ -1365,11 +1371,12 @@ begin
   -- ================================================================================================
   perform test.rec('Ida is in the Rejoin rack, Bob owns it alone', test.sr_count(format($q$select 1 from private.shared_rack_members where rack_id = %L and status = 'active'$q$, rack3)) = 2);
   jr := private.shared_rack_remove_person(test.uid(9), rack3);
-  perform test.rec('removed on request: her membership ends, and the rack forgets her as on any departure',
+  perform test.rec('removed on request: her membership ends, the rack forgets her as on any departure, and the members read an ordinary "a former member left"',
     jr = '{"racks_left": 1, "racks_archived": 0}'::jsonb
     and test.sr_count(format($q$select 1 from private.shared_rack_members where rack_id = %L and user_id = %L and status = 'removed' and ended_by is null$q$, rack3, test.uid(9))) = 1
     and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack3, test.uid(9))) = 0
-    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'member_removed' and actor_id is null and subject_id is null and detail ->> 'reason' = 'request'$q$, rack3)) = 1);
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'member_left' and actor_id is null and subject_id is null and detail is null and seq = (select max(seq) from private.shared_rack_events where rack_id = %L)$q$, rack3, rack3)) = 1
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and (event_type = 'member_removed' or detail ? 'reason')$q$, rack3)) = 0);
   perform test.as_user(9);
   perform test.rec('...she reads nothing of it any more', test.count_of(format('select 1 from public.shared_racks(%L)', rack3)) = 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L)', rack3)) = 0);
@@ -1380,7 +1387,7 @@ begin
     (jr ->> 'racks_left')::int >= 2 and (jr ->> 'racks_archived')::int >= 1
     and test.sr_count(format($q$select 1 from private.shared_rack_members where user_id = %L and status = 'active'$q$, test.uid(2))) = 0
     and test.sr_count(format($q$select 1 from private.shared_racks where id = %L and archived_at is not null$q$, rack3)) = 1
-    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'rack_archived' and actor_id is null and detail ->> 'reason' = 'last_owner_removed'$q$, rack3)) = 1
+    and test.sr_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'rack_archived' and actor_id is null and detail is null$q$, rack3)) = 1
     and test.sr_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(2))) = 0);
   perform test.rec('...his bottles that still stand keep his name (whose to hand back), and are his household''s, untouched',
     m > 0 and test.sr_count(format($q$select 1 from private.shared_rack_placements where owner_user_id = %L and owner_name = 'Bob'$q$, test.uid(2))) = m

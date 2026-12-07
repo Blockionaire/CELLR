@@ -1594,11 +1594,14 @@ test.describe("invitations", () => {
       (await ann.as<{ memberCount: number }>("get", `/shared-racks/${rack}`)).body.memberCount,
     ).toBe(2);
 
-    // a removed member does not get back in with the invitation they once accepted
+    // a removed member does not get back in with the invitation they once accepted: the departure deleted it
+    // (an accepted invitation would otherwise keep who invited whom, ADR-010 §15.2)
     expect((await ann.as("delete", `/shared-racks/${rack}/members/${bob.userId}`)).status).toBe(
       204,
     );
-    expect((await answer(bob, toBob, true)).body).toMatchObject({ outcome: "accepted" });
+    const replay = await answer(bob, toBob, true);
+    expect(replay.status).toBe(404);
+    expect(replay.body).toMatchObject({ error: { code: "NOT_FOUND" } });
     expect((await bob.as("get", `/shared-racks/${rack}`)).status).toBe(404);
   });
 });

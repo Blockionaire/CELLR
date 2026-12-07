@@ -407,6 +407,10 @@ with `tar` + `age` as in §4.5. **All six files together** are the backup:
 - Without the two history files the restored project's `migration list` is empty while its schema is at 0046: a
   `db push` would then try 0001 again. With them, `migration list` shows exactly what production had.
 
+**Maximum age.** A logical dump holds personal data that people may since have had erased, or that the retention has
+since removed (Shared Racks: ADR-010 §15). Delete an encrypted dump (both copies) once it is older than **35 days**
+**[CONFIRM: owner]**, keeping at least the newest one. The Shared Racks privacy notice promises this period.
+
 ### 6.5 Parts that need special attention when restoring a database
 
 | Part                                    | Why                                                                                                                                                                                                                                                          | What to do                                                                                                                           |
@@ -492,7 +496,8 @@ Storage backup brings the bytes.
    metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup never
    had (uploaded after it, or deleted before it): list them for the owner.
 
-5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED.
+5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED
+   and the privacy steps of §7.6 are done.
 6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost.
 
 **A partial restore** (stopped, network, quota) is resumed by running the same command again. A restore that fails on
@@ -504,6 +509,27 @@ Not automated, on purpose: the tool refuses the production ref, and a test canno
 production (for example a few photos deleted by mistake, with the rest of production healthy) is an owner decision with
 its own reviewed change: a separate pull request that adds a production-recovery path with an explicit key list,
 dry run, no overwrite, and review. Until then the safe route is §7 into a new project.
+
+### 7.6 Privacy after a restore
+
+A restored database is the database of the restore point: what was erased, anonymised or purged after it is back.
+Before the app is switched to it (§7 step 5), and again after any restore of a logical dump:
+
+1. **Run the retention once**, in the restored project's SQL editor: `select private.shared_rack_retention();` (and
+   the other purge jobs of §6.5 run on their own schedule). It ages, purges and sweeps whatever is due again, including
+   the departures it can see (a former member found in a line is cleared by its sweep).
+2. **Re-apply the privacy decisions taken after the restore point**, from the request correspondence (kept outside the
+   database and outside the repository): a granted erasure or objection is registered and granted
+   again in System › Privacy (§15.5 of ADR-010), a deleted account is deleted again, a rectification is granted again.
+   Do not rebuild them from memory: only from that correspondence.
+3. **Departures after the restore point** are lost with everything else after it: the person is a member again in the
+   restored database. Where the correspondence or the person shows that they had left, remove them again
+   (System › Privacy › Remove), and **tell the people whose departure could not be replayed** that it was undone by
+   the restore and what they can do (leave again).
+4. Note in the incident notes which decisions were re-applied, without names or ids in the repository.
+
+There is no separate ledger table of privacy decisions: it would be a second register of exactly the identities these
+decisions remove.
 
 ## 8. Tests
 

@@ -93,7 +93,8 @@ export interface ExportV2SharedRacks {
   }>;
   /**
    * My own privacy requests about shared racks (ADR-010 §15): which right, which rack (null: all of mine), where it
-   * stands and when. Kept 24 months after it was closed or refused.
+   * stands and when (an extended deadline, and for a granted erasure or objection the moment up to which the history
+   * forgot me). Kept 24 months after it was closed or refused.
    */
   requests: Array<{
     kind: string;
@@ -101,13 +102,28 @@ export interface ExportV2SharedRacks {
     status: string;
     receivedAt: string;
     dueAt: string;
+    extendedTo: string | null;
     decidedAt: string | null;
     closedAt: string | null;
+    cutoff: string | null;
+  }>;
+  /**
+   * The invitations to me and those I sent, without the other person (that is their data): which rack, which way,
+   * where it stands and when.
+   */
+  invitations: Array<{
+    rackId: string;
+    direction: "received" | "sent";
+    status: string;
+    createdAt: string;
+    expiresAt: string;
+    respondedAt: string | null;
   }>;
   /**
    * EVERY line of a rack's history in which I acted, owned the bottle or was the one it was about, whenever it was
    * written (also from an earlier stay, and about my bottle after I left), oldest first. At most the newest 5000:
-   * `historyTruncated` says when there are more (one export is one document).
+   * `historyTruncated` says when there are more (one export is one document); while an access or portability request
+   * of mine is granted and not yet closed, every line (the answer to that request is this export).
    */
   historyTruncated: boolean;
   history: Array<{

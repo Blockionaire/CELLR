@@ -8,6 +8,7 @@
 # "a AND b AND c"). Such a constraint is correct, but differs after a restore, and the rehearsal fails.
 # This does the same round trip without Docker: the schema is dumped with pg_dump, restored into a second database of
 # the same throwaway cluster, and the definition of EVERY constraint and index of the shared-rack tables is compared.
+# And the rollback written in the header of 0066 runs as it stands and leaves the schema exactly as before 0066.
 #   bash scripts/db-shared-racks-roundtrip.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,3 +49,32 @@ if ! diff "$OUT/postgres.txt" "$OUT/restored.txt" >"$OUT/diff.txt"; then
   exit 1
 fi
 echo "• $n constraints and indexes of the shared-rack tables read the same after a dump and a restore"
+
+# THE ROLLBACK IN 0066'S HEADER, as written: on a third database, every migration before 0066, the schema dumped; then
+# 0066, then the header's statements (without the pg_cron line: there is no pg_cron here), and the schema must be
+# exactly what it was; then 0066 again, which must apply.
+M66="$(ls "$ROOT"/supabase/migrations/*_shared_racks.sql)"
+run "$PGBIN/createdb" -h "$CLUSTER/sock" -p "$PORT" -U postgres rb
+RB=(psql -h "$CLUSTER/sock" -p "$PORT" -U postgres -d rb -X -q -v ON_ERROR_STOP=1)
+# (the roles are the cluster's and exist already: the shim without them)
+grep -v '^create role ' "$ROOT/supabase/tests/shim.sql" | "${RB[@]}" >/dev/null 2>&1 || fail "shim did not apply"
+for f in "$ROOT"/supabase/migrations/*.sql; do
+  [ "$f" = "$M66" ] && break
+  "${RB[@]}" -f "$f" >/dev/null 2>&1 || fail "$(basename "$f") did not apply"
+done
+schema() {   # (without the random \restrict token that pg_dump writes into each dump)
+  run "$PGBIN/pg_dump" -h "$CLUSTER/sock" -p "$PORT" -U postgres -d rb --schema-only \
+    | grep -v '^--' | grep -v '^$' | grep -Ev '^\\(un)?restrict ' | sort
+}
+schema >"$OUT/pre.txt"
+"${RB[@]}" -f "$M66" >/dev/null 2>&1 || fail "0066 did not apply"
+sed -n '/^-- Rollback/,/^-- The ordinary way back/p' "$M66" | sed '1d;$d' | sed 's/^-- //; s/^  *//' \
+  | grep -v 'cron.unschedule' >"$OUT/rollback.sql"
+[ "$(grep -c '^drop function' "$OUT/rollback.sql")" -ge 60 ] || fail "the header's rollback has too few statements"
+"${RB[@]}" -f "$OUT/rollback.sql" >"$OUT/rollback.log" 2>&1 || fail "the header's rollback failed: $(grep ERROR "$OUT/rollback.log" | head -3)"
+schema >"$OUT/post.txt"
+if ! diff "$OUT/pre.txt" "$OUT/post.txt" >"$OUT/rb-diff.txt"; then
+  echo "✗ after the header's rollback the schema differs from the one before 0066:"; head -20 "$OUT/rb-diff.txt"; exit 1
+fi
+"${RB[@]}" -f "$M66" >/dev/null 2>&1 || fail "0066 did not apply again after the rollback"
+echo "• the rollback in 0066's header leaves the schema exactly as before 0066, and 0066 applies again"

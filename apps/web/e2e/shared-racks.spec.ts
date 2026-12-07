@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect as baseExpect, test } from "@playwright/test";
 import {
   APP_URL,
@@ -159,6 +160,27 @@ test("three households share one rack: invite, place, move, take out, open at ho
     // after accepting, the rack is the place on screen, and in his row of places
     await expect(bob.page.getByTestId("shared-rack-name")).toHaveText(rackName);
     await focusKept(bob.page);
+    await expect(
+      bob.page.getByRole("button", { name: `Shared rack ${rackName}, 2 members` }),
+    ).toBeVisible();
+    // leaving says first that it cannot be undone, and offers the export that still holds this rack's lines
+    await bob.page.getByTestId("shared-rack-people-open").click();
+    await focusInSheet(bob.page);
+    await bob.page.getByTestId("shared-rack-leave").click();
+    await expect(bob.page.getByTestId("shared-rack-leave-irreversible")).toHaveText(
+      "Leaving cannot be undone.",
+    );
+    const download = bob.page.waitForEvent("download");
+    await bob.page.getByTestId("shared-rack-leave-export").click();
+    const file = await download;
+    const exported = JSON.parse(await readFile((await file.path())!, "utf8")) as {
+      version?: number;
+      sharedRacks?: { memberships?: unknown[] };
+    };
+    expect(exported.version).toBe(2);
+    expect(exported.sharedRacks?.memberships).toHaveLength(1);
+    // he does not leave: closing the sheet leaves him a member
+    await bob.page.keyboard.press("Escape");
     await expect(
       bob.page.getByRole("button", { name: `Shared rack ${rackName}, 2 members` }),
     ).toBeVisible();

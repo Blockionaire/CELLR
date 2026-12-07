@@ -519,7 +519,7 @@ describe("errors", () => {
     expect(mapSharedRacksError({ code: "XX000", message: "boom" }).code).toBe("INTERNAL");
   });
 
-  it("reads the person's export: memberships, bottles only named where they have access, lines about them", () => {
+  it("reads the person's export: memberships, bottles only named where they have access, invitations, lines about them", () => {
     expect(
       toSharedRacksExport({
         memberships: [
@@ -552,9 +552,27 @@ describe("errors", () => {
             status: "granted",
             received_at: "e",
             due_at: "f",
+            extended_to: "f2",
             decided_at: "g",
             closed_at: null,
             cutoff: "g",
+          },
+        ],
+        invitations: [
+          {
+            rack_id: RACK,
+            direction: "sent",
+            status: "declined",
+            created_at: "h",
+            expires_at: "i",
+            responded_at: "j",
+          },
+          {
+            rack_id: RACK,
+            direction: "received",
+            status: "pending",
+            created_at: "k",
+            expires_at: "l",
           },
         ],
         history: [
@@ -590,8 +608,28 @@ describe("errors", () => {
           status: "granted",
           receivedAt: "e",
           dueAt: "f",
+          extendedTo: "f2",
           decidedAt: "g",
           closedAt: null,
+          cutoff: "g",
+        },
+      ],
+      invitations: [
+        {
+          rackId: RACK,
+          direction: "sent",
+          status: "declined",
+          createdAt: "h",
+          expiresAt: "i",
+          respondedAt: "j",
+        },
+        {
+          rackId: RACK,
+          direction: "received",
+          status: "pending",
+          createdAt: "k",
+          expiresAt: "l",
+          respondedAt: null,
         },
       ],
       historyTruncated: false,
@@ -613,6 +651,7 @@ describe("errors", () => {
       memberships: [],
       bottles: [],
       requests: [],
+      invitations: [],
       historyTruncated: false,
       history: [],
     });

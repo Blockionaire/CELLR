@@ -249,11 +249,7 @@ export function eventLine(event: SharedRackEventView): EventLine {
     return { key: "member_removed_account", forSomeoneElse: false };
   if (event.type === "rack_archived" && event.detail?.reason === "owner_account_deleted")
     return { key: "rack_archived_account", forSomeoneElse: false };
-  // an operator took someone out on a written request (not a privacy right: those never end a membership)
-  if (event.type === "member_removed" && event.detail?.reason === "request")
-    return { key: "member_removed_request", forSomeoneElse: false };
-  if (event.type === "rack_archived" && event.detail?.reason === "last_owner_removed")
-    return { key: "rack_archived_last_owner", forSomeoneElse: false };
+  // an operator's removal is written as an ordinary departure (`member_left`, no detail): it reads as "left"
   const kind =
     event.type === "bottle_removed" && event.detail?.reason === "deleted"
       ? "bottle_deleted"

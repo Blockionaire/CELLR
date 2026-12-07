@@ -301,7 +301,7 @@ function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
             invitations, {view.ops.overdue.memberships} ended memberships,{" "}
             {view.ops.overdue.historyLines} history lines, {view.ops.overdue.racksUnsettled} empty
             archived racks not settled, {view.ops.overdue.racks} racks, {view.ops.overdue.requests}{" "}
-            requests.
+            requests, {view.ops.overdue.departures} departures not yet cleared.
           </p>
         </div>
       )}

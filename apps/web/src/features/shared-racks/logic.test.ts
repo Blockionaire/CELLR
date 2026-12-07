@@ -278,14 +278,8 @@ describe("a line of history", () => {
         event({ type: "rack_archived", owner: null, detail: { reason: "owner_account_deleted" } }),
       ).key,
     ).toBe("rack_archived_account");
-    expect(
-      eventLine(event({ type: "member_removed", owner: null, detail: { reason: "request" } })).key,
-    ).toBe("member_removed_request");
-    expect(
-      eventLine(
-        event({ type: "rack_archived", owner: null, detail: { reason: "last_owner_removed" } }),
-      ).key,
-    ).toBe("rack_archived_last_owner");
+    // an operator's removal arrives as an ordinary departure and reads as one
+    expect(eventLine(event({ type: "member_left", owner: null })).key).toBe("member_left");
     expect(eventLine(event({ type: "member_joined", owner: null })).key).toBe("member_joined");
   });
 });

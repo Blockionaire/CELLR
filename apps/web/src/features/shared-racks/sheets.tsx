@@ -23,6 +23,7 @@ import {
   type StorageTemplateId,
 } from "@cellr/domain";
 import { checkMessage, errorMessage } from "@/lib/api";
+import { useExportData } from "@/features/account/hooks";
 import { useRacks } from "@/features/cellar/hooks";
 import { Button, buttonStyles } from "@/ui/button";
 import { Field } from "@/ui/field";
@@ -386,6 +387,8 @@ export function PeopleSheet({
   const setRole = useSetMemberRole(rack.id);
   const remove = useRemoveMember(rack.id);
   const leave = useLeaveSharedRack(rack.id);
+  // the export that holds this rack's lines (version 2): offered in the leave dialog, before they are gone
+  const exportData = useExportData(2);
   const [pending, setPending] = useState<Pending | null>(null);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ q: string; person: FoundPerson | null } | null>(null);
@@ -645,8 +648,28 @@ export function PeopleSheet({
                   onCancel={() => setPending(null)}
                 >
                   <p>{t("people.leaveWhat", { rack: rack.name })}</p>
+                  <p
+                    className="font-semibold text-ink"
+                    data-testid="shared-rack-leave-irreversible"
+                  >
+                    {t("people.leaveIrreversible")}
+                  </p>
                   <p className="text-ink-2">{t("people.leaveBottles")}</p>
                   <p className="text-ink-2">{t("people.leaveForget")}</p>
+                  <Button
+                    size="md"
+                    variant="secondary"
+                    loading={exportData.isPending}
+                    onClick={() =>
+                      exportData.mutate(undefined, {
+                        onSuccess: () => toast.show(t("people.leaveExported")),
+                        onError: () => toast.show(t("people.leaveExportFailed"), { tone: "error" }),
+                      })
+                    }
+                    data-testid="shared-rack-leave-export"
+                  >
+                    {t("people.leaveExport")}
+                  </Button>
                 </Confirm>
               ) : (
                 <Button
