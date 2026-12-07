@@ -725,6 +725,8 @@ export const SharedRacksPrivacyOpsSchema = z.strictObject({
     racksUnsettled: count,
     racks: count,
     requests: count,
+    /** people who left more than two days ago, not under a legal hold, of whom a rack still keeps more than it may */
+    departures: count,
   }),
   archivedWithBottles: z.strictObject({ racks: count, bottles: count }),
   requests: z.strictObject({
@@ -756,3 +758,85 @@ export function sharedRacksPrivacyAttention(
   if (Object.values(o.overdue).some((n) => n > 0)) out.push("retention_behind");
   return out;
 }
+
+// ---- The admin portal's handling of privacy requests (System › Privacy) ---------------------------------------------
+
+/** The rights a request about shared racks can be about (0066, section 8). */
+export const SHARED_RACK_REQUEST_KINDS = [
+  "access",
+  "portability",
+  "rectification",
+  "erasure",
+  "objection",
+  "restriction",
+] as const;
+export type SharedRackRequestKind = (typeof SHARED_RACK_REQUEST_KINDS)[number];
+
+/** Why a request's deadline may be extended (art. 12(3) GDPR): a fixed list, never free text. */
+export const SHARED_RACK_EXTENSION_REASONS = ["complexity", "number_of_requests"] as const;
+export type SharedRackExtensionReason = (typeof SHARED_RACK_EXTENSION_REASONS)[number];
+
+/**
+ * public.admin_shared_rack_requests(): one person's requests that are not finished, as the admin sees them. Strict:
+ * kind, scope, state and dates only; never an id of the person, a rack or any of their data.
+ */
+export const AdminSharedRackRequestsSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({ outcome: z.literal("forbidden") }),
+  z.strictObject({ outcome: z.literal("not_found") }),
+  z.strictObject({
+    outcome: z.literal("found"),
+    requests: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        kind: z.enum(SHARED_RACK_REQUEST_KINDS),
+        scope: z.enum(["all", "one_rack"]),
+        status: z.enum(["open", "granted"]),
+        receivedAt: z.string(),
+        dueAt: z.string(),
+        extendedTo: z.string().nullable(),
+        extensionReason: z.enum(SHARED_RACK_EXTENSION_REASONS).nullable(),
+        identityVerified: z.boolean(),
+        decidedAt: z.string().nullable(),
+      }),
+    ),
+  }),
+]);
+export type AdminSharedRackRequests = z.infer<typeof AdminSharedRackRequestsSchema>;
+export type AdminSharedRackRequest = Extract<
+  AdminSharedRackRequests,
+  { outcome: "found" }
+>["requests"][number];
+
+/** What a step of the admin portal answers: an outcome, nothing else (the removal adds two counts). */
+export const ADMIN_SHARED_RACK_OUTCOMES = [
+  "forbidden",
+  "not_found",
+  "invalid",
+  "opened",
+  "verified",
+  "already_verified",
+  "extended",
+  "already_extended",
+  "not_verified",
+  "granted",
+  "refused",
+  "closed",
+  "not_decided",
+  "already_open",
+  "already_granted",
+  "already_refused",
+  "already_closed",
+  "removed",
+] as const;
+export type AdminSharedRackOutcome = (typeof ADMIN_SHARED_RACK_OUTCOMES)[number];
+export const AdminSharedRackStepSchema = z.strictObject({
+  outcome: z.enum(ADMIN_SHARED_RACK_OUTCOMES),
+  id: z.uuid().optional(),
+  racksLeft: count.optional(),
+  racksArchived: count.optional(),
+});
+export type AdminSharedRackStep = z.infer<typeof AdminSharedRackStepSchema>;
+
+/** Pure: the deadline that counts for a request: its extension, else a month after receipt. */
+export const sharedRackRequestDue = (r: Pick<AdminSharedRackRequest, "dueAt" | "extendedTo">) =>
+  r.extendedTo ?? r.dueAt;

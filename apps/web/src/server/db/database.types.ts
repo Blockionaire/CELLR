@@ -3432,6 +3432,31 @@ export type Database = {
         Args: { p_from: string; p_now?: string; p_to: string };
         Returns: Json;
       };
+      admin_shared_rack_remove_person: {
+        Args: { p_admin: string; p_person: string };
+        Returns: Json;
+      };
+      admin_shared_rack_request_close: {
+        Args: { p_admin: string; p_request: string };
+        Returns: Json;
+      };
+      admin_shared_rack_request_decide: {
+        Args: { p_admin: string; p_grant: boolean; p_request: string };
+        Returns: Json;
+      };
+      admin_shared_rack_request_extend: {
+        Args: { p_admin: string; p_months: number; p_reason: string; p_request: string };
+        Returns: Json;
+      };
+      admin_shared_rack_request_open: {
+        Args: { p_admin: string; p_kind: string; p_person: string; p_received_at?: string };
+        Returns: Json;
+      };
+      admin_shared_rack_request_verify: {
+        Args: { p_admin: string; p_request: string };
+        Returns: Json;
+      };
+      admin_shared_rack_requests: { Args: { p_admin: string; p_person: string }; Returns: Json };
       admin_shared_racks_privacy: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_unpublish_bottle_art: { Args: { p_art: string }; Returns: boolean };
       admin_unpublish_catalog_label: {

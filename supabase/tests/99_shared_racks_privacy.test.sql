@@ -119,11 +119,27 @@ begin
     (select bool_and(not has_function_privilege(x, g, 'execute'))
        from unnest(array['anon', 'authenticated', 'service_role']) x,
             unnest(array['private.shared_rack_request_open(uuid, text, uuid, timestamptz)',
-                         'private.shared_rack_request_decide(uuid, boolean)', 'private.shared_rack_request_close(uuid)',
+                         'private.shared_rack_request_decide(uuid, boolean, uuid)', 'private.shared_rack_request_close(uuid, uuid)',
                          'private.shared_rack_resync_names(uuid, uuid)', 'private.shared_rack_forget_person(uuid)',
                          'private.shared_rack_remove_person(uuid, uuid)', 'private.shared_rack_retention(int)',
                          'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)',
-                         'private.shared_rack_masked(uuid, uuid)', 'private.shared_rack_may_forget(uuid, uuid, timestamptz)']) g));
+                         'private.shared_rack_masked(uuid, uuid)', 'private.shared_rack_may_forget(uuid, uuid, timestamptz)',
+                         'private.shared_rack_request_verify(uuid)', 'private.shared_rack_request_extend(uuid, text, int)',
+                         'private.shared_rack_held(uuid)', 'private.shared_rack_depart(uuid, uuid)',
+                         'private.shared_rack_unlink(uuid, uuid)', 'private.shared_rack_sweep_person(uuid)',
+                         'private.shared_rack_lock_racks_of(uuid)', 'private.shared_rack_admin_person(text)',
+                         'private.shared_rack_admin_ok(uuid)']) g));
+  perform test.rec('the admin portal''s request functions are for the service role only',
+    (select bool_and(has_function_privilege('service_role', g, 'execute')
+                     and not has_function_privilege('authenticated', g, 'execute')
+                     and not has_function_privilege('anon', g, 'execute'))
+       from unnest(array['public.admin_shared_rack_requests(uuid, text)',
+                         'public.admin_shared_rack_request_open(uuid, text, text, timestamptz)',
+                         'public.admin_shared_rack_request_verify(uuid, uuid)',
+                         'public.admin_shared_rack_request_extend(uuid, uuid, text, int)',
+                         'public.admin_shared_rack_request_decide(uuid, uuid, boolean)',
+                         'public.admin_shared_rack_request_close(uuid, uuid)',
+                         'public.admin_shared_rack_remove_person(uuid, text)']) g));
   perform test.rec('the operator''s counts are for the service role only',
     has_function_privilege('service_role', 'public.admin_shared_racks_privacy()', 'execute')
     and not has_function_privilege('authenticated', 'public.admin_shared_racks_privacy()', 'execute')
@@ -238,7 +254,8 @@ begin
   perform test.rec('...the register holds no free text and no contact details (its columns, all of them)',
     (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
       where table_schema = 'private' and table_name = 'shared_rack_privacy_requests')
-    = array['id', 'user_id', 'rack_id', 'kind', 'status', 'received_at', 'due_at', 'decided_at', 'closed_at', 'cutoff']);
+    = array['id', 'user_id', 'rack_id', 'kind', 'status', 'received_at', 'due_at', 'decided_at', 'closed_at', 'cutoff',
+            'decided_by', 'closed_by', 'identity_verified_at', 'extended_to', 'extension_reason']);
   perform test.as_service();
   j := public.admin_shared_racks_privacy();
   perform test.rec('the operator sees one open request, none past due, and when the nearest is due',
@@ -364,9 +381,9 @@ begin
     and private.shared_rack_request_close(q6) ->> 'outcome' = 'already_refused');
   q7 := private.shared_rack_request_open(test.uid(3), 'objection', s);
   perform test.rec('an open request cannot be closed before it is decided', private.shared_rack_request_close(q7) ->> 'outcome' = 'not_decided');
-  perform test.rec('...and the states hold together in the table itself',
-    test.error_of(format('update private.shared_rack_privacy_requests set status = ''granted'' where id = %L', q7)) like '23514:%'
-    and test.error_of(format('update private.shared_rack_privacy_requests set cutoff = now() where id = %L', q5)) like '23514:%');
+  perform test.rec('...and the states hold together in the table itself (its own guard, for every role)',
+    test.error_of(format('update private.shared_rack_privacy_requests set status = ''closed'' where id = %L', q7)) like 'P0001:%'
+    and test.error_of(format('update private.shared_rack_privacy_requests set cutoff = now() where id = %L', q5)) like 'P0001:%');
 
   -- ================================================================================================
   -- 10. The red team: the exceptions behind the rights prove themselves, and nothing else passes
@@ -417,6 +434,15 @@ begin
   update private.shared_rack_events set occurred_at = occurred_at - interval '37 months';
   update private.shared_rack_members set ended_at = ended_at - interval '13 months' where status <> 'active';
   set local session_replication_role = origin;
+  -- Cy's access request (q5) is granted and not closed: a LEGAL HOLD. The retention leaves what names her as it is
+  n := test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3)));
+  j := private.shared_rack_retention();
+  perform test.rec('under a legal hold (an access request granted, not closed) the retention ages none of her lines and keeps her ended membership',
+    n > 0 and test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = n
+    and test.pv_count(format($q$select 1 from private.shared_rack_members where user_id = %L and status <> 'active'$q$, test.uid(3))) = 1);
+  perform test.rec('...closing the request applies it at once, in the same transaction',
+    private.shared_rack_request_close(q5) ->> 'outcome' = 'closed'
+    and test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = 0);
   j := private.shared_rack_retention();
   perform test.rec('...after the retention anonymised every line and deleted the ended memberships too',
     (j ->> 'history_lines')::int > 0 and (j ->> 'memberships')::int > 0
@@ -429,10 +455,13 @@ begin
   -- ================================================================================================
   -- 12. The retention keeps the register and its own run log short; the operator's counts say no names
   -- ================================================================================================
+  -- (time is moved by hand, past the register's own guard: it refuses every change of a date)
+  set local session_replication_role = replica;
   update private.shared_rack_privacy_requests set closed_at = now() - interval '25 months', decided_at = now() - interval '25 months' where id = q1;
   update private.shared_rack_privacy_requests set closed_at = now() - interval '23 months', decided_at = now() - interval '23 months' where id = q2;
   update private.shared_rack_privacy_requests set decided_at = now() - interval '25 months' where id = q6;
   update private.shared_rack_privacy_requests set received_at = now() - interval '30 months', due_at = now() - interval '29 months' where id = q7;
+  set local session_replication_role = origin;
   perform test.as_service();
   j := public.admin_shared_racks_privacy();
   perform test.rec('the operator sees the overdue requests and the open one past due',

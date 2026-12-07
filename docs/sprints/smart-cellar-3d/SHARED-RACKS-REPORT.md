@@ -347,3 +347,58 @@ art. 21, DPIA screening, roles, the runbook for requests, residual identifiers; 
 | one `pnpm build`, then `e2e shared-racks-api account.spec --trace off`, both projects | 38 passed, 16 skipped (the API spec is desktop only), 0 failed. Two expectations of the API spec follow the departure rule: a bottle a removed member takes back is withdrawn without naming them, and the export after leaving and coming back holds the second stay only |
 
 The screens' specs are on the UI branch, which contains this branch whole.
+
+## 14. Review run 10: legal hold, departure clearing and System › Privacy (2026-12-07)
+
+The owner accepted departure anonymisation on conditions (export before leaving, a clear warning that leaving is
+irreversible, the person's own data untouched, what stays identifiable stays in scope of access, pending requests not
+frustrated, no extra identification register). 0066 stays one migration and was edited in place; 0064, 0065 and 0067
+are untouched. ADR-010 §15, the notice, the assessment and `docs/BACKUP-RECOVERY.md` (§6.4 maximum age, §7.6 privacy
+after a restore) are updated.
+
+- **Legal hold (B-1).** An access, portability or rectification request that is open or granted holds the person's
+  data (`private.shared_rack_held`): leaving still ends the membership, but nothing is cleared, and the retention
+  neither deletes nor ages their rows (rate-limit counts included). Closing or refusing the request applies what was
+  held in the same transaction; a daily sweep (step s, at most 500 person-rack pairs) clears whatever remains.
+- **What a departure clears (B-2).** The person's shared-rack rate-limit counts; the ended member row keeps only the
+  day (UTC) and no `ended_by` / `invited_by`; accepted invitations to them are deleted, `invited_by` cleared in every
+  state (a decline's week of quiet excepted); the bottle id on lines where they were the owner; the placement id of a
+  finished stay whose owner is forgotten (`private.shared_rack_unlink`). The departure line is written after the
+  membership ended, so it never names them. A standing bottle stays linked and reads "X (left)": pseudonymised while it
+  stands, anonymised once it left and the links are cleared. The replay follows only linked lines; concurrency step 7b
+  proves an unlinked stay replays and a half-unlinked one is caught.
+- **Ageing (M-2).** A finished stay whose newest line is older than 36 months is unlinked; a standing placement keeps
+  its aged lines (operational). Shared-rack counts older than 24 hours are pruned.
+- **Restriction (M-1).** Masked lines show the minute; the owner of a standing bottle stays visible (operational).
+- **Invitations list (M-3).** Names an inviter only while they are an active member.
+- **Register and System › Privacy (M-4).** `private.shared_rack_requests_guard`: insert only as open with the due date
+  computed; immutable identity columns; open → granted | refused → (granted) closed, stamped with the admin; identity
+  verified once; one extension of at most two months with a reason; the cutoff once at a grant; deletion only when the
+  account is gone or 24 months after closing; no truncate. New columns `decided_by`, `closed_by`,
+  `identity_verified_at`, `extended_to`, `extension_reason`. Seven `public.admin_shared_rack_*` wrappers (service role
+  only) feed `/admin/system/privacy` (allowlist + admin session in every page and action): the admin types a handle or
+  id and sees only unfinished requests, never data. A granted access or portability request lifts the 5000-line limit
+  of the person's own export until it is closed. The SQL editor is break-glass only.
+- **Backups (M-5).** The notice states 7 days for the provider's backups and at most 35 days for off-site dumps
+  [CONFIRM: owner]; BACKUP-RECOVERY §7.6 runs the retention after a restore, re-applies decisions from the
+  correspondence and tells people whose departure could not be replayed. No ledger table.
+- **Minors.** `forget_person` acts only for a granted erasure or objection (m-1); ADR §15.4 says the proof guards
+  against mistakes, not against an operator with SQL (m-2); the rollback header lists every object and is tested by
+  the roundtrip script (m-3); an operator's removal reads as "left" (m-5); notice and assessment wording, including a
+  table of technical measures with their tests against legal points (m-6); `cutoff` and `extendedTo` in the TS export
+  mapping, and the invitations to and from the person (m-7).
+
+**Findings outside this change.** `private.rate_events` buckets of other features are pruned only when the same person
+uses the same bucket again (0002, `consume_rate_limit`): a bucket never used again stays until the account goes.
+
+**Results on the foundation branch** (throwaway databases only):
+
+| What                                                                                 | Result                                                                                                                                                  |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bash scripts/db-test.sh`                                                            | 2702 passed, 0 failed, 0 errors (shared racks: main 319, privacy 90, hold 53, red team 110)                                                             |
+| `db-shared-racks-concurrency.sh`                                                     | passed, with the new step 7b (a former member's finished stay untied whole, the standing bottle tied, the replay exact; a half-untied stay caught)      |
+| `db-shared-racks-roundtrip.sh`                                                       | passed: 84 constraints and indexes identical after dump and restore; the rollback in 0066's header leaves the schema as before 0066, and 0066 reapplies |
+| `db-smart-cellar-upgrade.sh`, `pnpm db:types:check`                                  | passed; up to date                                                                                                                                      |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                      | clean (the two known lint warnings in untouched files); domain 2518, web 2757 (13 skipped), scripts 75 + 316 + 91 + 134                                 |
+| `pnpm architecture:inventory`, `architecture:impact`, `vitest run src/server/system` | regenerated; the impact names the seven `admin_shared_rack_*` functions; 27 passed (register 1.23.6)                                                    |
+| one `pnpm build`, then `e2e admin-privacy shared-racks-api account.spec --trace off` | 40 passed, 18 skipped (the admin and API specs are desktop only), 0 failed                                                                              |
