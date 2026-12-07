@@ -479,16 +479,38 @@ the rack's lock (`private.shared_rack_end_membership`, then `private.shared_rack
 still stands: its placement keeps its owner (id and name), and its lines keep the placement id, because the members
 must know whose it is to hand it back (category (i)); the members see it as "X (left)". While that bottle stands, the
 history of it is pseudonymised (the link exists in the placement); once it has left and the links are cleared (the
-departure, the bottle's taking out, or the next daily sweep), it is anonymised. The notice says exactly this.
+departure, the bottle's taking out, or the next hourly sweep), it is anonymised. The notice says exactly this.
 
-**Legal hold.** While the person has an access, portability or rectification request that is open or granted and not
-yet closed (`private.shared_rack_held`), the departure still ends the membership, but nothing of theirs is cleared:
-the references, the member row, the invitations, their rate-limit buckets, and the retention neither deletes nor ages
-their rows. The request must be answerable with what was there when it came in. Closing (or refusing) the request
-applies everything that was held, in the same transaction (`private.shared_rack_request_close` runs the departure for
-every rack the person no longer belongs to). A daily, idempotent sweep in the retention (step s, at most 500
-person-rack pairs per run) clears whatever remains, so nothing held is forgotten when a request is closed in a way the
-code did not foresee. Erasure, objection and restriction requests do not hold anything: they only ever take away.
+**Legal hold.** While the person has a request that holds (`private.shared_rack_held`), the departure still ends the
+membership, but nothing of theirs is cleared: the references, the member row, the invitations, their rate-limit
+buckets, and the retention neither deletes nor ages their rows. The request must be answerable with what was there
+when it came in. Closing (or refusing) the request applies everything that was held, in the same transaction
+(`private.shared_rack_request_close` runs the departure for every rack the person no longer belongs to). An hourly,
+idempotent sweep in the retention (step s, at most 500 person-rack pairs per run) clears whatever remains, so nothing
+held is forgotten when a request is closed in a way the code did not foresee.
+
+**The hold is bounded, in one place** (`private.shared_rack_hold_ends`, review run 11):
+
+| Request                                      | Holds until                                                  | Then                                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| access, portability, rectification: **open** | its answer date (the extension counts) **+ 7 days** of grace | the hold lapses; the request stays open and keeps counting as past due (§15.6)                     |
+| access, portability: **granted**             | **30 days after the decision**                               | the retention closes it as `expired` (step h, by nobody) and applies what was held in the same run |
+| rectification: **granted**                   | nothing                                                      | the resync answered it at the decision, which applies what was held at once                        |
+| erasure, objection, restriction; refused     | nothing                                                      | they only ever take away                                                                           |
+
+The 30 days are the time the person has to download their own export, and the same function lifts the export's
+limit for exactly that window (§15.5): one bound for both. A granted rectification holds nothing because there is
+nothing left to answer once the names are resynced; holding the person's references for longer would only keep data
+for no purpose. An answer that is late does not keep everyone's data either: past its date plus the grace, the open
+request no longer holds, and the operator's view says it is past due. So each period of §15.3 holds **at most plus the
+bound**: at most the answer date (one month, or three with the extension) plus 7 days for an open request, or 30 days
+after its grant; a new request starts a new bound, which is the person's own choice. Proved by
+`99_shared_racks_privacy_bound.test.sql` §1–4 (day 29 held, day 31 not; past due plus grace; retention applying
+everything afterwards; 37 months converging once the request's clock has moved too).
+
+**While held, the others see less.** A former member under a hold is read by the remaining members as MASKED, exactly
+like a restriction (`private.shared_rack_masked_users`): no id, no name, the moments to the minute. What is held is
+held for the person's own request, not for the rack: their own export still has every line (test §1).
 
 The app tells the person all of this BEFORE they leave (the leave dialog): that leaving is irreversible, that their
 export no longer holds that rack's lines afterwards, with a direct link to download the export first. Their own cellar
@@ -505,17 +527,24 @@ member row (the order a bottle opened at home takes them in). `scripts/db-shared
 each side open against the other and runs 20 free rounds of leave + owner move + opening at home. Opening and closing a
 request lock the person's racks first, in the same order (`private.shared_rack_lock_racks_of`).
 
-### 15.3 Retention (daily, `shared-racks-retention`)
+### 15.3 Retention (hourly, `shared-racks-retention`)
 
-`private.shared_rack_retention()`, scheduled by 0066 with pg_cron at 04:29 UTC (skipped with a warning where pg_cron
-is absent, like 0046 and 0060). Every step is bounded and idempotent; it writes its counts (and only counts) to
-`private.shared_rack_retention_runs`.
+`private.shared_rack_retention()`, scheduled by 0066 with pg_cron every hour at minute 29 (`'29 * * * *'`; skipped
+with a warning where pg_cron is absent, like 0046 and 0060). Every step is bounded and idempotent; it writes its
+counts (and only counts) to `private.shared_rack_retention_runs`.
+
+**Capacity.** One run handles at most `p_batch` rows per step (5000), 500 person-rack pairs in the sweep and 100 racks
+in the purge. Hourly, that is at most **120,000 lines a day** per step (ageing, bottle ids, unlinking), 12,000
+person-rack pairs and 2,400 racks: a backlog of a million lines is gone in nine days, and a normal day's work (a few
+hundred lines) in one run. A daily run would have handled only 5000 lines a day, which a busy rack's history
+could outgrow. A run that is cut short is finished by the next; the view says when it falls behind (§15.6).
 
 | Step | What goes or changes                                                                                                                                                                                                                                                                                                                  | Period **[CONFIRM: owner/lawyer]**    |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| h    | a granted access or portability request is closed as `expired` (by nobody), so its hold ends and the sweep below applies what it held                                                                                                                                                                                                 | 30 days after its decision            |
 | a    | an invitation that is not open (answered, cancelled) is deleted; an expired one too                                                                                                                                                                                                                                                   | 30 days after the answer / the expiry |
 | b    | an ended membership row is deleted                                                                                                                                                                                                                                                                                                    | 12 months after it ended              |
-| s    | the sweep: anything a departure would have cleared and that is still there (a hold that ended, a crash) is cleared; bottle ids go from lines whose owner is no longer named; finished stays are unlinked                                                                                                                              | daily, at most 500 person-rack pairs  |
+| s    | the sweep: anything a departure would have cleared and that is still there (a hold that ended, a crash) is cleared; bottle ids go from lines whose owner is no longer named; finished stays are unlinked                                                                                                                              | hourly, at most 500 person-rack pairs |
 | c    | a line of history, **in every rack**, stops saying who (ids and names), which bottle (bottle id) and the minute (the start of its day, UTC: only ever earlier, so it can leave a member's window, never enter one); a `rack_created` / `rack_renamed` line drops the rack names. Once its stay is finished, its placement id goes too | 36 months after it happened           |
 | d    | an archived rack without a bottle is SETTLED (when it was not already)                                                                                                                                                                                                                                                                | the first run after it emptied        |
 | e    | a rack SETTLED long enough goes whole: history, invitations, members, the rack                                                                                                                                                                                                                                                        | 24 months after it settled            |
@@ -523,7 +552,8 @@ is absent, like 0046 and 0060). Every step is bounded and idempotent; it writes 
 | g    | a rate-limit bucket of Shared Racks (`private.rate_events`, `shared_rack_*`)                                                                                                                                                                                                                                                          | 24 hours                              |
 
 Steps a, b, c, e and g leave alone whatever belongs to a person under a legal hold (§15.2); the hold ends when the
-request is closed. A standing bottle's placement keeps its aged lines linked (only their names, bottle id and minute
+request is closed or refused, and at the latest at its bound (§15.2). So every period here holds at most plus that
+bound. A standing bottle's placement keeps its aged lines linked (only their names, bottle id and minute
 go): the members need to know where the bottle came from while it stands, and the link goes when it leaves.
 
 **An archived rack** (owner amendment A1–A2) stays readable to its members and its bottles can always be taken out;
@@ -531,7 +561,7 @@ nothing new goes in (`shared_rack_place` and `shared_rack_move` answer `archived
 refuses an insert into an archived rack). The purge clock starts when the LAST bottle left, not at archiving:
 `private.shared_racks.settled_at` is set at archiving when the rack is empty, by the taking-out of its last bottle
 (behind the rack's lock), or by step (d) when the last bottle left from its household's side (that path never takes
-the rack's lock, §14 S3; so settling is at most a day late, never early); restoring clears it. A check constraint
+the rack's lock, §14 S3; so settling is at most an hour late, never early); restoring clears it. A check constraint
 keeps `settled_at` null for a rack that is not archived. An archived rack with a bottle in it is never deleted and its
 bottles are never released by the retention: that stays with the bottle's household (withdraw) and the rack's owners
 (take out). Bottles always stay their owner's (A5).
@@ -573,10 +603,23 @@ organisational measures), not by the database.
 
 The request register has its own guard (`private.shared_rack_requests_guard`): a request is inserted only as `open`
 with its due date computed (received + 1 month); who, which rack, which right, received and due never change; `open`
-goes to `granted` or `refused`, `granted` to `closed`, each stamped from the clock with the admin who did it; identity
-is recorded as verified once while open; the deadline moves only by one extension, while open, of at most two months
+goes to `granted` or `refused`, `granted` to `closed`, each stamped from the clock with the admin who did it (a
+decision or a closing without an admin is refused, and a grant before the identity is verified, for every kind: each
+right acts on, or shows, someone's data, and a refusal needs no verification because it may be refused for that
+very reason); the one closing by nobody is the retention's `expired`, allowed only from the row itself (a granted
+access or portability request past `private.shared_rack_hold_ends`); who registered a request (`opened_by`) never
+changes, and who verified it (`verified_by`) only together with the verification; identity is recorded as verified
+once while open; the deadline moves only by one extension, while open, of at most two months
 past the due date and with a reason; the cutoff is set once, at the grant of an erasure or objection; a row is deleted
 only when its account is gone or 24 months after it was closed or refused; TRUNCATE is refused.
+
+**Trust boundary of the admin wrappers.** The `public.admin_shared_rack_*` functions trust their caller: only the
+service role may execute them, and they take the admin's account id (`p_admin`) as an argument, checking only that it
+is an existing account. The authorisation is the app's: the admin allowlist (`CELLR_ADMIN_USER_IDS`) and the admin
+session check of every page and server action (`server/admin/service.ts`). Anyone holding the service role key can
+therefore act as any admin; that key is a server secret and is never sent to a browser. There is deliberately no
+second allowlist in the database (it would have to be kept in step with the app's, and the service role can change
+it anyway). E's review run 11 shows the boundary: the service role with any existing account as `p_admin` is accepted.
 
 ### 15.5 Privacy requests: each right on its own
 
@@ -585,8 +628,11 @@ deletion, or the operator's removal (`private.shared_rack_remove_person`) when t
 cannot do it themselves or when it is necessary (abuse), decided on the facts.
 
 `private.shared_rack_privacy_requests` is the register: who, which rack (NULL: all), which right, `open` → `granted` |
-`refused`, `granted` → `closed`, received, due (received + 1 month), the extension (to, reason), identity verified,
-decided (when, by which admin), closed (when, by which admin), and the cutoff of an erasure or objection. No free text,
+`refused`, `granted` → `closed`, received, due (received + 1 month), the extension (to, reason), who registered it,
+identity verified (when, by which admin), decided (when, by which admin), closed (when, by which admin, or `expired`
+by the retention), and the cutoff of an erasure or objection. **Four eyes** (that who verifies or decides is not who
+registered) is recorded, not enforced: it is an owner decision **[CONFIRM: owner]**, and with one admin it could not
+be met. No free text,
 no contact details, no grant to any API role. It is its own audit trail: closed and refused rows are kept 24 months.
 
 Requests are handled in **System › Privacy** (`/admin/system/privacy`), behind the admin allowlist and the admin
@@ -598,13 +644,20 @@ identity is verified), never their data. The steps are register, verify identity
 the register. The SQL editor is break-glass only (`SHARED-RACKS-PRIVACY-ASSESSMENT.md` §4). A request registered there
 always covers all of the person's racks.
 
-| Right               | What granting does                                                                                                                                                                                                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access, portability | the person downloads their own export (`my_shared_rack_export`); while the request is granted and not closed, it has no limit of 5000 lines. It includes their requests and the invitations sent to or by them (never another person's data). The admin never handles the data          |
-| Rectification       | `private.shared_rack_resync_names`: every name snapshot of theirs that a reference to them still carries (history, and the owner's name on their standing bottles) becomes their current profile name                                                                                   |
-| Erasure (staying)   | their lines of the rack(s) up to the cutoff (the moment it is granted, from the clock, after the rack, placement and member-row locks) no longer say who; who put a bottle there too. They stay a member; what they do afterwards is named again                                        |
-| Objection (upheld)  | the same, and while it stays granted no new line names them either (`shared_rack_named`). The cost, told in the notice: their own export has no lines of that rack from then on, and the other members no longer see who did what. Closing it (withdrawn) names them again from then on |
-| Restriction         | while granted, the other members are not told who they were in the history (ids, names, the person filters) nor who put a bottle there (`shared_rack_events`, `shared_rack_bottles`); nothing stored changes; closing it lifts it                                                       |
+| Right               | What granting does                                                                                                                                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access, portability | the person downloads their own export (`my_shared_rack_export`); for the 30 days after the grant (the hold's bound) its limit is 8000 lines instead of 5000 (see below). It includes their requests and the invitations sent to or by them (never another person's data). The admin never handles the data |
+| Rectification       | `private.shared_rack_resync_names`: every name snapshot of theirs that a reference to them still carries (history, and the owner's name on their standing bottles) becomes their current profile name                                                                                                      |
+| Erasure (staying)   | their lines of the rack(s) up to the cutoff (the moment it is granted, from the clock, after the rack, placement and member-row locks) no longer say who; who put a bottle there too. They stay a member; what they do afterwards is named again                                                           |
+| Objection (upheld)  | the same, and while it stays granted no new line names them either (`shared_rack_named`). The cost, told in the notice: their own export has no lines of that rack from then on, and the other members no longer see who did what. Closing it (withdrawn) names them again from then on                    |
+| Restriction         | while granted, the other members are not told who they were in the history (ids, names, the person filters) nor who put a bottle there (`shared_rack_events`, `shared_rack_bottles`); nothing stored changes; closing it lifts it                                                                          |
+
+**The export's size.** One response of the hosting carries about 4.5 MB. Measured on history lines: about 340–400
+bytes a line as compact JSON and 550–610 indented (`apps/web/src/server/export/body.ts`, which indents only below 3 MB
+and writes compact JSON above it). 8000 lines are at most about 3.2 MB compact, so a lifted export always fits; an
+unlimited one did not (60,000 lines measured 13 MB). A person with more than 8000 lines is answered on the break-glass
+path (`SHARED-RACKS-PRIVACY-ASSESSMENT.md` §4: `private.shared_rack_export` without a limit, delivered as a
+file); the export says `history_truncated` so the person and the admin know. No pagination in the app.
 
 Concurrency: `scripts/db-shared-racks-concurrency.sh` step 3c grants an objection 20 times against the person's own
 taking-out, an owner's move and an opening at home: never a line that names them afterwards, never a deadlock.
@@ -614,9 +667,13 @@ taking-out, an owner's move and an opening at home: never a line that names them
 `public.admin_shared_racks_privacy()` (service role only) feeds a section of System › Health: the last retention run
 and its counts, how many runs in 90 days, what is overdue by more than two days per step (departures not yet cleared
 included), racks archived 12 months with bottles (and how many bottles), and open requests, past due, the nearest due
-date, objections and restrictions in effect. Counts and two moments only: never a name, an id or a rack's name (pinned
+date, objections and restrictions in effect, the legal holds in force and the age in days of the oldest
+(`requests.holds`), granted requests not closed 32 days after their decision (`requests.grantedOverdue`: the 30-day
+bound and two days of slack, an attention item), and how many requests the last run closed as expired. Counts and two
+moments only: never a name, an id or a rack's name (pinned
 in SQL and by a strict schema in the domain). The job itself is in the health catalogue (`EXPECTED_CRON_JOBS`), so
-pg_cron's run history is checked like the other jobs'. Handling a request is System › Privacy (§15.5).
+pg_cron's run history is checked like the other jobs' (late after three of its hourly intervals, the same three hours
+after which the section says the retention is late). Handling a request is System › Privacy (§15.5).
 
 **What members see under a restriction.** A line whose person is masked shows its time to the minute (UTC), not to
 the second, so that it cannot be matched to an unmasked line of the same moment. The ownership of a bottle that still
@@ -625,6 +682,10 @@ category (i)); the masking covers the history and who put it there.
 
 **The invitations list** names a person (the inviter, and the inviter of a decline) only while they are an active
 member of the rack.
+
+**A masked person's moments** (restricted, or a former member under a hold; review run 11): the member list gives no
+joining moment for them (and sorts them by name, not by it), and their bottles' placed and moved moments and their
+invitations' moments are given to the day (UTC), so none of them can be matched to a masked line of the history.
 
 ### 15.7 Gaps, honestly
 
@@ -636,3 +697,8 @@ member of the rack.
   route and are registered by an admin in System › Privacy.
 - The remaining members may remember who did what; anonymising what CELLR stores does not make people forget.
 - Masked lines at minute precision may still be told apart from lines that were anonymised for other reasons.
+- A standing bottle's placement keeps its lines linked (§15.2, §15.3): who owns it is visible, so its masked or aged
+  lines can be tied to that owner while it stands. Accepted, because the members must know whose it is.
+- The register's guard is a trigger: a superuser can switch it off (`session_replication_role = replica`), as for the
+  history (§15.4). Accepted (review run 11): guarded by who has that access.
+- Four eyes on privacy requests is recorded, not enforced (§15.5, owner decision).

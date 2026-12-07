@@ -43,7 +43,8 @@ page `/shared-racks/privacy` answer 404, no screen renders, requests or download
    `private` tables, the functions with their grants (no `anon`; the `admin_*` functions to `service_role` only),
    `pnpm db:types:check`, `compare.sh` against the repository, the shared-racks catalogue audit (no `private` schema
    exposed by the data API, every new function `security definer` with a pinned `search_path`), and the retention job:
-   `select jobname, schedule, active from cron.job where jobname = 'shared-racks-retention';` one row, active. The
+   `select jobname, schedule, active from cron.job where jobname = 'shared-racks-retention';` one row, schedule
+   `29 * * * *` (hourly), active. The
    migration only warns if it cannot schedule the job, so this check is the proof. Run
    `select private.shared_rack_retention();` once: every count 0.
 3. **Apply 0066 on production**, same procedure, after P6. It is additive and atomic (measured: about 0.08 s on 300,000
@@ -80,8 +81,10 @@ page `/shared-racks/privacy` answer 404, no screen renders, requests or download
     leaves: Ann's history no longer names Bob anywhere; Bob's bottle that still stands reads "Bob (left)"; Bob's
     bottles in his own cellar, notes and photos are unchanged.
 11. A privacy request, end to end, with a pilot member's consent and their account: an admin opens System › Privacy,
-    enters the handle, registers an access request, records the identity check, grants it; the person's own export
-    now has no 5,000-line limit; the admin closes it. The page never shows the person's data.
+    enters the handle, registers an access request, records the identity check, grants it; for 30 days the person's own
+    export holds up to 8,000 lines instead of 5,000; the admin closes it. System › Health counts the legal hold while
+    the request is granted and not closed, and calls a granted request still not closed after 32 days overdue. The
+    page never shows the person's data.
 12. Everything on an iPhone in the installed app, and once with VoiceOver (notice, leave dialog, privacy page).
 
 The 12-month reminder for bottles in an archived rack and the 24-month purge cannot be accepted in a pilot of weeks;
@@ -89,23 +92,26 @@ they are proven by the database suite and the browser spec (backdated).
 
 ## 5. Evidence before the GOs
 
-| Check                                                                                                         | Result                                                                           |
-| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Database suite (RLS, functions, triggers, red team, privacy, legal hold)                                      | 2,702 passed, 0 failed (implementer, foundation and UI branch)                   |
-| Concurrency (incl. leave vs retention, purge vs restore, erasure vs account deletion, replay after unlinking) | passed                                                                           |
-| Dump/restore round trip, and the rollback in 0066's header (back to the schema before 0066, then 0066 again)  | 84 constraints and indexes identical; rollback exact                             |
-| Migration on volume (300,000 bottles, 2,000 users): atomic, run time, locks, backward compatibility           | review run 10: atomic, 0.08 s, no rewrite, main's suite passes with 0066 applied |
-| Browser (`shared-racks`, `shared-racks-3d`, `shared-racks-api`, `account`, `admin-privacy`), both projects    | 64 passed, 18 skipped (desktop-only specs), 0 failed                             |
-| Independent reviews (runs 2, 7–11)                                                                            | run 10: 2 blockers, 5 majors, all fixed; run 11: see the pull request            |
-| Full GitHub CI incl. every end-to-end shard on the final commit of #143                                       | see the pull request                                                             |
+| Check                                                                                                         | Result                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Database suite (RLS, functions, triggers, red team, privacy, legal hold and its bound)                        | 2,737 passed, 0 failed (implementer, foundation and UI branch)                                                               |
+| Concurrency (incl. leave vs retention, purge vs restore, erasure vs account deletion, replay after unlinking) | passed                                                                                                                       |
+| Dump/restore round trip, and the rollback in 0066's header (back to the schema before 0066, then 0066 again)  | 87 constraints and indexes identical; rollback exact                                                                         |
+| Migration on volume (300,000 bottles, 2,000 users): atomic, run time, locks, backward compatibility           | review run 10: atomic, 0.08 s, no rewrite, main's suite passes with 0066 applied                                             |
+| Browser (`shared-racks`, `shared-racks-3d`, `shared-racks-api`, `account`, `admin-privacy`), both projects    | 64 passed, 18 skipped (desktop-only specs), 0 failed                                                                         |
+| Independent reviews (runs 2, 7–11)                                                                            | run 10: 2 blockers, 5 majors, all fixed; run 11: no blockers, 1 major and 8 minors, fixed (one accepted); see the report §16 |
+| Full GitHub CI incl. every end-to-end shard on the final commit of #143                                       | see the pull request                                                                                                         |
 
 ## 6. Watch during the pilot (two weeks proposed)
 
 Daily, read-only:
 
 - Vercel runtime errors on `/api/v1/shared-racks/*` and `/admin/system/privacy`.
-- System › Health: the `shared-racks-retention` job ran within its interval and did not fail; the privacy section's
-  overdue counts are all 0; no privacy request past due.
+- System › Health: the `shared-racks-retention` job ran within its interval (hourly; the section says "late" after
+  three hours without a run) and did not fail; the privacy section's overdue counts are all 0; no privacy request
+  past due; no granted request still open after 32 days ("Granted, not closed"); the legal holds in force match the
+  requests being handled, and the oldest hold is not older than its bound (an open request: its answer date + 7
+  days; a granted access or portability request: 30 days, then the retention closes it as expired).
 - Database invariants: no two placements on one whole spot; every placement's bottle `in_cellar` with `location_id`
   null; the replay of every line **with a placement id** equals the occupancy (lines without one are finished stays
   that a departure or the ageing unlinked); every placement's household has someone who can take it home.
@@ -113,8 +119,8 @@ Daily, read-only:
 
 **Stop rule:** any sign that someone outside a rack saw its contents; any history line naming someone who left; any
 wrong owner; any bottle that cannot be taken home; any change to a person's own cellar data; any private-cellar flow
-broken for a pilot member; the retention job failing two days running; a privacy request past due; any runtime error
-that repeats.
+broken for a pilot member; the retention job failing, or late (no run for three hours), on two days running; a
+privacy request past due; a granted request not closed after 32 days; any runtime error that repeats.
 
 ## 7. Rollback and forward fix
 

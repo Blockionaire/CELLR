@@ -230,13 +230,15 @@ const PRIVACY_UNAVAILABLE = {
 
 const ATTENTION = {
   requests_past_due: "A privacy request is past its one-month answer date.",
-  retention_late: "The retention has not run in the last 36 hours (shared-racks-retention, daily).",
+  requests_granted_overdue:
+    "A granted privacy request was not closed within 32 days of its decision: close it in System › Privacy.",
+  retention_late: "The retention has not run in the last 3 hours (shared-racks-retention, hourly).",
   retention_behind: "The retention left work older than its period: see Overdue.",
 } as const;
 
 /**
  * Shared Racks privacy and retention (ADR-010 §15): counts only, never a name, an id or a rack's name. The runbook for
- * requests is docs/sprints/smart-cellar-3d/SHARED-RACKS-PRIVACY-ASSESSMENT.md; requests are handled in the SQL editor.
+ * requests is docs/sprints/smart-cellar-3d/SHARED-RACKS-PRIVACY-ASSESSMENT.md; requests are handled in System › Privacy.
  */
 function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
   return (
@@ -244,7 +246,7 @@ function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
       title="Shared Racks: privacy and retention"
       id="shared-racks-privacy"
       tag="Read-only"
-      note="Whether the daily retention runs and keeps up, and whether privacy requests are answered within their month. No names, ids or rack names are read here."
+      note="Whether the hourly retention runs and keeps up, and whether privacy requests are answered within their month. No names, ids or rack names are read here."
     >
       {view.state === "unavailable" ? (
         <p className="text-small text-ink-2" data-testid="shared-racks-privacy-unavailable">
@@ -282,6 +284,19 @@ function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
             />
             <Count label="Objections in effect" value={view.ops.requests.objections} />
             <Count label="Restrictions in effect" value={view.ops.requests.restrictions} />
+            <Count label="Legal holds in force" value={view.ops.requests.holds.active} />
+            <Count
+              label="Oldest hold"
+              value={
+                view.ops.requests.holds.oldestDays === null
+                  ? "none"
+                  : `${view.ops.requests.holds.oldestDays} days`
+              }
+            />
+            <Count
+              label="Granted, not closed (32+ days)"
+              value={view.ops.requests.grantedOverdue}
+            />
             <Count
               label="Archived 12+ months with bottles"
               value={`${view.ops.archivedWithBottles.racks} (${view.ops.archivedWithBottles.bottles} bottles)`}
@@ -292,7 +307,8 @@ function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
               Last run: {view.ops.lastRun.invitations} invitations, {view.ops.lastRun.memberships}{" "}
               ended memberships and {view.ops.lastRun.racks} racks deleted;{" "}
               {view.ops.lastRun.historyLines} history lines anonymised;{" "}
-              {view.ops.lastRun.racksSettled} racks settled; {view.ops.lastRun.requests} privacy
+              {view.ops.lastRun.racksSettled} racks settled; {view.ops.lastRun.requestsClosed}{" "}
+              granted requests closed as their hold expired; {view.ops.lastRun.requests} privacy
               requests deleted.
             </p>
           )}

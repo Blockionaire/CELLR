@@ -16,6 +16,7 @@ export const PRIVACY_NOTICE_SECTIONS = [
       "howLong.4",
       "howLong.7",
       "howLong.5",
+      "howLong.8",
       "howLong.6",
     ],
   },

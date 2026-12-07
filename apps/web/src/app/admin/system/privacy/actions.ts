@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
@@ -14,6 +14,7 @@ import {
   sharedRackRequests,
   type SharedRackStepResult,
 } from "@/server/admin/service";
+import { isProductionBuild } from "@/lib/public-env";
 import { PERSON_COOKIE, PRIVACY_PATH, PERSON_MAX } from "./person";
 
 /**
@@ -57,8 +58,9 @@ export async function lookUpPersonAction(form: FormData) {
   (await cookies()).set(PERSON_COOKIE, typed, {
     httpOnly: true,
     sameSite: "strict",
-    // https wherever the app is served over https (always, outside a local machine)
-    secure: (await headers()).get("x-forwarded-proto") === "https",
+    // from the build, never from a request header a proxy (or a client) sets: every production build is served over
+    // https (a browser keeps a Secure cookie on http://localhost too, for `next start` on a local machine)
+    secure: isProductionBuild(),
     path: PRIVACY_PATH,
     maxAge: 15 * 60,
   });

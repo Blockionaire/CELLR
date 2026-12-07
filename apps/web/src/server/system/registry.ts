@@ -1351,7 +1351,7 @@ const components = [
     status: "implemented",
     summary: "Racks, members, invitations, occupancy, history (private schema)",
     responsibility:
-      "Seven tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle), shared_rack_events (append-only, with exceptions that prove themselves from the data), shared_rack_privacy_requests (the register of privacy requests, no free text, guarded by its own trigger: only the allowed state steps, dates from the clock, the deciding and closing admin recorded) and shared_rack_retention_runs (counts per retention run, 90 days). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Placements are operational data kept while the bottle stands; the history, ended memberships and invitations are historical data with their own periods (daily retention, ADR-010 §15). A departure clears what still points back at the person (names and references, the bottle's id, a finished stay's placement, the membership row's moments, accepted invitations, the shared-rack buckets of private.rate_events); an open access, portability or rectification request is a legal hold that defers this until it closes, and the daily sweep applies whatever was held or missed. Because the tables are private they are not in the generated inventory (which lists the public schema).",
+      "Seven tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle), shared_rack_events (append-only, with exceptions that prove themselves from the data), shared_rack_privacy_requests (the register of privacy requests, no free text, guarded by its own trigger: only the allowed state steps, dates from the clock, the registering, verifying, deciding and closing admin recorded; a decision needs an admin, a grant a verified identity, and only the retention closes by nobody, once a hold's bound has passed) and shared_rack_retention_runs (counts per retention run, 90 days). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Placements are operational data kept while the bottle stands; the history, ended memberships and invitations are historical data with their own periods (hourly retention in bounded batches, ADR-010 §15). A departure clears what still points back at the person (names and references, the bottle's id, a finished stay's placement, the membership row's moments, accepted invitations, the shared-rack buckets of private.rate_events); an open access, portability or rectification request, and a granted access or portability request, is a legal hold that defers this, BOUNDED in one place (private.shared_rack_hold_ends: an open request until its answer date + 7 days, a granted one 30 days after its decision, after which the retention closes it as expired); meanwhile the remaining members read the held former member as masked, and the hourly sweep applies whatever was held or missed. Because the tables are private they are not in the generated inventory (which lists the public schema).",
     inputs: [],
     outputs: [],
     sources: [M + "20261216000066_shared_racks.sql"],
@@ -2138,10 +2138,10 @@ const edges: SystemEdge[] = [
     "pg-cron",
     "data-shared-racks",
     "ops",
-    "daily retention: deletes old invitations, ended memberships, settled archived racks and closed privacy requests; anonymises history after 36 months; never a bottle",
+    "hourly retention in bounded batches: deletes old invitations, ended memberships, settled archived racks and closed privacy requests; anonymises history after 36 months; closes granted access and portability requests whose 30-day hold has passed; never a bottle",
     ev(
       M + "20261216000066_shared_racks.sql",
-      "cron.schedule('shared-racks-retention', '29 4 * * *', 'select private.shared_rack_retention()')",
+      "cron.schedule('shared-racks-retention', '29 * * * *', 'select private.shared_rack_retention()')",
     ),
     ev(
       M + "20261216000066_shared_racks.sql",
@@ -3329,6 +3329,13 @@ const edges: SystemEdge[] = [
     web("app/admin/layout.tsx", 'from "../splash-screens"'),
   ),
   edge(
+    "api-v1",
+    "svc-export",
+    "request",
+    "the export file's text: indented while small, compact above the size one response can safely carry",
+    web("app/api/v1/export/route.ts", 'from "@/server/export/body"'),
+  ),
+  edge(
     "admin-portal",
     "api-v1",
     "control",
@@ -3569,7 +3576,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.7",
+  version: "1.23.8",
   reviewedOn: "2026-12-07",
   repository: "Blockionaire/CELLR",
   components,

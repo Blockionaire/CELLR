@@ -478,13 +478,14 @@ describe("the reminder for bottles left in a long-archived rack", () => {
 describe("the operator's view of privacy and retention", () => {
   const ops = {
     lastRun: {
-      ranAt: "2026-12-06T04:29:00Z",
+      ranAt: "2026-12-06T11:29:00Z",
       invitations: 1,
       memberships: 0,
       historyLines: 12,
       racksSettled: 0,
       racks: 0,
       requests: 0,
+      requestsClosed: 0,
     },
     runs90d: 40,
     overdue: {
@@ -503,6 +504,8 @@ describe("the operator's view of privacy and retention", () => {
       nearestDue: "2026-12-20T00:00:00Z",
       objections: 0,
       restrictions: 1,
+      holds: { active: 1, oldestDays: 3 },
+      grantedOverdue: 0,
     },
   };
   const now = new Date("2026-12-06T12:00:00Z");
@@ -517,6 +520,18 @@ describe("the operator's view of privacy and retention", () => {
         .success,
     ).toBe(false);
     expect(SharedRacksPrivacyOpsSchema.safeParse({ ...ops, runs90d: -1 }).success).toBe(false);
+    expect(
+      SharedRacksPrivacyOpsSchema.safeParse({
+        ...ops,
+        requests: { ...ops.requests, holds: { active: 0, oldestDays: null } },
+      }).success,
+    ).toBe(true);
+    expect(
+      SharedRacksPrivacyOpsSchema.safeParse({
+        ...ops,
+        requests: { ...ops.requests, holds: { ...ops.requests.holds, people: [ID] } },
+      }).success,
+    ).toBe(false);
   });
 
   it("says what needs attention, worst first", () => {
@@ -527,12 +542,19 @@ describe("the operator's view of privacy and retention", () => {
           ...ops,
           lastRun: null,
           overdue: { ...ops.overdue, historyLines: 2 },
-          requests: { ...ops.requests, pastDue: 1 },
+          requests: { ...ops.requests, pastDue: 1, grantedOverdue: 1 },
         },
         now,
       ),
-    ).toEqual(["requests_past_due", "retention_late", "retention_behind"]);
-    expect(sharedRacksPrivacyAttention(ops, new Date("2026-12-07T17:00:00Z"))).toEqual([
+    ).toEqual([
+      "requests_past_due",
+      "requests_granted_overdue",
+      "retention_late",
+      "retention_behind",
+    ]);
+    // hourly: two missed runs are not yet late, three are
+    expect(sharedRacksPrivacyAttention(ops, new Date("2026-12-06T14:29:00Z"))).toEqual([]);
+    expect(sharedRacksPrivacyAttention(ops, new Date("2026-12-06T14:30:00Z"))).toEqual([
       "retention_late",
     ]);
   });

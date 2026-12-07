@@ -715,6 +715,8 @@ export const SharedRacksPrivacyOpsSchema = z.strictObject({
       racksSettled: count,
       racks: count,
       requests: count,
+      /** granted access or portability requests the run closed because their hold's bound had passed */
+      requestsClosed: count,
     })
     .nullable(),
   runs90d: count,
@@ -735,23 +737,35 @@ export const SharedRacksPrivacyOpsSchema = z.strictObject({
     nearestDue: z.string().nullable(),
     objections: count,
     restrictions: count,
+    /** legal holds in force (private.shared_rack_hold_ends) and the age in days of the oldest request holding one */
+    holds: z.strictObject({ active: count, oldestDays: count.nullable() }),
+    /** granted requests still not closed more than 32 days after their decision (the 30-day bound and two of slack) */
+    grantedOverdue: count,
   }),
 });
 export type SharedRacksPrivacyOps = z.infer<typeof SharedRacksPrivacyOpsSchema>;
 
-/** How long the retention may go without a run before the view says so: it runs daily (shared-racks-retention). */
-export const SHARED_RACKS_RETENTION_LATE_HOURS = 36;
+/**
+ * How long the retention may go without a run before the view says so: it runs hourly (shared-racks-retention), so
+ * three missed runs.
+ */
+export const SHARED_RACKS_RETENTION_LATE_HOURS = 3;
+
+export type SharedRacksPrivacyAttention =
+  "requests_past_due" | "requests_granted_overdue" | "retention_late" | "retention_behind";
 
 /**
- * Pure: what needs an operator's attention, worst first. `late` when the retention has not run for 36 hours (or never),
- * `overdue` when it ran but left work older than its period, `pastDue` when a privacy request is past its month.
+ * Pure: what needs an operator's attention, worst first. `requests_past_due` when a privacy request is past its
+ * answer date, `requests_granted_overdue` when a granted request was not closed within the hold's bound, `late` when
+ * the retention has not run for three hours (or never), `behind` when it ran but left work older than its period.
  */
 export function sharedRacksPrivacyAttention(
   o: SharedRacksPrivacyOps,
   now: Date,
-): Array<"requests_past_due" | "retention_late" | "retention_behind"> {
-  const out: Array<"requests_past_due" | "retention_late" | "retention_behind"> = [];
+): SharedRacksPrivacyAttention[] {
+  const out: SharedRacksPrivacyAttention[] = [];
   if (o.requests.pastDue > 0) out.push("requests_past_due");
+  if (o.requests.grantedOverdue > 0) out.push("requests_granted_overdue");
   const ran = o.lastRun ? Date.parse(o.lastRun.ranAt) : NaN;
   if (!Number.isFinite(ran) || now.getTime() - ran > SHARED_RACKS_RETENTION_LATE_HOURS * 3_600_000)
     out.push("retention_late");

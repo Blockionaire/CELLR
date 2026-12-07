@@ -363,7 +363,8 @@ for round in $(seq 1 20); do
   read -r PA BA RA CA <<<"$(put3)"; read -r PB BB RB CB <<<"$(put3)"; read -r PC BC RC CC <<<"$(put3)"
   to=$(free_spot)
   Q=$(su "select private.shared_rack_request_open(test.uid(3), 'objection', '$RACK')")
-  su "select private.shared_rack_request_decide('$Q', true) ->> 'outcome'" >"$OUT/q-a" &
+  su "select private.shared_rack_request_verify('$Q', test.admin_id())" >/dev/null
+  su "select private.shared_rack_request_decide('$Q', true, test.admin_id()) ->> 'outcome'" >"$OUT/q-a" &
   as 1 "$(rpc "shared_rack_move('$RACK', '$PA', ${RA}::smallint, ${CA}::smallint, 1::smallint, ${to% *}::smallint, ${to#* }::smallint, 1::smallint)")" >"$OUT/q-c" &
   as 3 "update public.bottles set status = 'opened' where id = '$BB'" >"$OUT/q-b" &
   as 3 "$(rpc "shared_rack_take_out('$RACK', '$PC', ${RC}::smallint, ${CC}::smallint, 1::smallint)")" >"$OUT/q-d" & wait
@@ -374,7 +375,7 @@ for round in $(seq 1 20); do
   [ "$(named3)" = 0 ] || fail "round $round: a line of the rack still names the person whose objection was granted"
   [ "$(su "select count(*) from private.shared_rack_members where rack_id = '$RACK' and user_id = test.uid(3) and status = 'active'")" = 1 ]     || fail "round $round: the objection ended the membership"
   [ "$(su "select count(*) from private.shared_rack_placements where id = '$PA' and owner_user_id = test.uid(3)")" = 1 ]     || fail "round $round: the standing bottle lost its owner"
-  [ "$(su "select private.shared_rack_request_close('$Q') ->> 'outcome'")" = closed ] || fail "round $round: the objection could not be closed"
+  [ "$(su "select private.shared_rack_request_close('$Q', test.admin_id()) ->> 'outcome'")" = closed ] || fail "round $round: the objection could not be closed"
   take_home "$PA" "${to% *}" "${to#* }"
   objected=$((objected + 1))
 done

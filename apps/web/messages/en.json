@@ -3645,29 +3645,30 @@
         "howLong": {
           "title": "How long (currently)",
           "1": "Where your bottle stands: as long as it stands in the rack.",
-          "2": "The history: after 36 months a line no longer says who did something, which bottle it was, or the minute. If the bottle has left the rack by then, the line no longer says which stay of a bottle it belonged to either.",
+          "2": "The history: after 36 months a line no longer says who did something, which bottle it was, or the minute. As long as the bottle is still in the rack, its lines stay tied to that stay; if the bottle has left the rack by then, the line no longer says which stay of a bottle it belonged to either.",
           "3": "Your membership after you left: 12 months, and then only the day it began and ended. Invitations: 30 days after they were answered or expired.",
           "4": "An archived rack: 24 months after its last bottle came out it goes entirely, with its history. If a bottle of yours is still in it after 12 months archived, CELLR reminds you in your own cellar.",
           "5": "A privacy request: 24 months after it was dealt with, as the record that it was.",
           "6": "Backups: our database provider’s daily backups are gone after 7 days; encrypted copies CELLR keeps itself after at most 35 days. If we must restore a backup, we apply your privacy decisions taken since then again; if that cannot be done for a departure, we tell you.",
-          "7": "Counts against abuse (how often you did something in a shared rack): 24 hours, and gone at once when you leave."
+          "7": "Counts against abuse (how often you did something in a shared rack): 24 hours, and gone at once when you leave.",
+          "8": "A request of yours can make us keep something longer (see Leaving): at most until a week after the date we must answer it, or 30 days after we grant access or portability. Every period above is at most that much longer."
         },
         "leaving": {
           "title": "Leaving, being removed, deleting your account",
           "1": "Leaving cannot be undone. When you leave or are removed, you can no longer see the rack, and the rack forgets who you were: every line of its history you were in keeps what happened, but no longer that it was you; which bottle of yours it was and who invited you go too. No later line of that rack names you either. If you come back, none of it comes back. Your export no longer holds those lines afterwards: export first if you want to keep them (the leave dialog has a button for it).",
           "2": "Your bottles always stay yours, and nothing in your own cellar changes. A bottle of yours that still stands in the rack keeps your name until it comes out (the members must know whose it is; they see your name with “left”); you can always take it back from your own cellar. While such a bottle still stands, what the rack knows about it is pseudonymised (the link to you still exists); once it has left and the links are cleared, it is anonymised.",
-          "3": "If a request of yours for access, portability or rectification is still being handled, we keep what it covers until it is dealt with, also when you leave; then we clear it after all, at the latest the next day.",
+          "3": "If a request of yours for access, portability or rectification is still being handled, we keep what it covers, also when you leave: until it is dealt with, but at most until a week after the date we must answer it; once we grant access or portability, 30 more days so you can download your export. Meanwhile the other members no longer see who you were. Then we clear it after all, within the hour.",
           "4": "If an owner removed you, your export still holds your bottles that stand in that rack, and you can take them back from your own cellar; if you ask for access, you get what is still stored about you.",
           "5": "When you delete your account, the same happens in every rack, and your privacy requests go too: that is the erasure of everything, by yourself. If you were the last owner, the rack is archived; each household takes its own bottles home."
         },
         "rights": {
           "title": "Your rights",
           "1": "Each right stands on its own; none of them ends your membership. Send your request to the privacy address in CELLR’s privacy statement. You get an answer within a month; that can be extended by two months when the request is complex or there are many requests, and then you hear so within the first month, with the reason.",
-          "2": "Access and portability: your data export (version 2) holds your racks, your bottles in a rack, your privacy requests, the invitations to and from you (without anyone else’s data) and every line of history about you (the newest 5000). If you want everything, also beyond 5000, ask us: once we grant your request, your own export holds everything until the request is dealt with.",
+          "2": "Access and portability: your data export (version 2) holds your racks, your bottles in a rack, your privacy requests, the invitations to and from you (without anyone else’s data) and every line of history about you (the newest 5000). If you want more, ask us: for 30 days after we grant your request, your own export holds up to 8000 lines; if you have even more, we send you the rest ourselves.",
           "3": "Rectification: you change your name yourself in your profile; on request we also correct it in the history and on your bottles.",
           "4": "Erasure while you stay a member: the lines up to that moment no longer say it was you. What you do afterwards is shown with your name again.",
           "5": "Objection: if it is upheld, your past lines no longer say it was you, and while it holds no new line names you either. The consequence: your export then holds no lines of that rack, and the other members no longer see what you did. If you withdraw it, you are named again from then on.",
-          "6": "Restriction: while it holds, the other members do not see who you were in the history, and those lines show their time to the minute; nothing is erased, and it can be undone. Whose a bottle is that still stands in the rack, the members keep seeing: that is needed to hand it back. You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens)."
+          "6": "Restriction: while it holds, the other members do not see who you were in the history, and those lines show their time to the minute; the member list does not show when you joined, and your bottles and invitations show only the day; nothing is erased, and it can be undone. Whose a bottle is that still stands in the rack, the members keep seeing: that is needed to hand it back. You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens)."
         }
       }
     }

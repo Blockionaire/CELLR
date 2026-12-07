@@ -3645,29 +3645,30 @@
         "howLong": {
           "title": "Hoe lang (op dit moment)",
           "1": "Waar je fles staat: zolang ze in de kast staat.",
-          "2": "De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut. Is de fles dan al uit de kast, dan zegt de regel ook niet meer bij welk verblijf van een fles hij hoorde.",
+          "2": "De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut. Zolang de fles nog in de kast staat, blijven haar regels aan dat verblijf gekoppeld; is de fles dan al uit de kast, dan zegt de regel ook niet meer bij welk verblijf van een fles hij hoorde.",
           "3": "Je lidmaatschap nadat je wegging: 12 maanden, en dan alleen de dag waarop het begon en eindigde. Uitnodigingen: 30 dagen nadat ze beantwoord of verlopen zijn.",
           "4": "Een gearchiveerde kast: 24 maanden nadat de laatste fles eruit is, verdwijnt ze helemaal, met haar geschiedenis. Staat er na 12 maanden archief nog een fles van je in, dan herinnert CELLR je eraan in je eigen kelder.",
           "5": "Een privacyverzoek: 24 maanden nadat het is afgehandeld, als verantwoording dat het is afgehandeld.",
           "6": "Back-ups: de dagelijkse back-ups van onze databaseleverancier verdwijnen na 7 dagen; versleutelde kopieën die CELLR zelf bewaart, na hoogstens 35 dagen. Moeten we een back-up terugzetten, dan voeren we je privacybeslissingen van daarna opnieuw uit; lukt dat voor een vertrek niet, dan laten we het je weten.",
-          "7": "Tellers tegen misbruik (hoe vaak je iets deed in een gedeelde kast): 24 uur, en meteen weg als je weggaat."
+          "7": "Tellers tegen misbruik (hoe vaak je iets deed in een gedeelde kast): 24 uur, en meteen weg als je weggaat.",
+          "8": "Een verzoek van je kan ervoor zorgen dat we iets langer bewaren (zie Weggaan): hoogstens tot een week na de datum waarop we moeten antwoorden, of 30 dagen nadat we inzage of overdracht toewijzen. Elke termijn hierboven wordt hoogstens zoveel langer."
         },
         "leaving": {
           "title": "Weggaan, verwijderd worden, je account verwijderen",
           "1": "Weggaan is onomkeerbaar. Als je weggaat of wordt verwijderd, kun je de kast niet meer zien, en vergeet de kast wie je was: in elke regel van haar geschiedenis waarin je stond, blijft staan wat er gebeurde, maar niet meer dat jij het was; ook welke fles van jou het was en wie je uitnodigde, verdwijnt. Ook later noemt geen regel van die kast je nog. Kom je terug, dan komt niets daarvan terug. Je export bevat die regels daarna niet meer: exporteer eerst als je ze wilt bewaren (in het venster om weg te gaan staat daar een knop voor).",
           "2": "Je flessen blijven altijd van jou, en niets van je eigen kelder verandert. Een fles van je die nog in de kast staat, houdt je naam tot ze eruit is (de leden moeten weten van wie ze is; zij zien je naam met “weg”); je kunt haar altijd vanuit je eigen kelder terugnemen. Zolang zo’n fles nog in de kast staat, is wat de kast over haar weet gepseudonimiseerd (de koppeling met jou bestaat nog); zodra ze eruit is en de koppelingen gewist zijn, is het geanonimiseerd.",
-          "3": "Loopt er nog een verzoek van je om inzage, overdracht of rectificatie, dan bewaren we wat dat verzoek betreft tot het is afgehandeld, ook als je weggaat; daarna wissen we het alsnog, uiterlijk de dag erna.",
+          "3": "Loopt er nog een verzoek van je om inzage, overdracht of rectificatie, dan bewaren we wat dat verzoek betreft, ook als je weggaat: tot het is afgehandeld, maar hoogstens tot een week na de datum waarop we moeten antwoorden; wijzen we inzage of overdracht toe, dan nog 30 dagen, zodat je je export kunt downloaden. Intussen zien de andere leden niet meer wie je was. Daarna wissen we het alsnog, binnen het uur.",
           "4": "Ben je door een eigenaar verwijderd, dan bevat je export nog je flessen die in die kast staan, en kun je ze vanuit je eigen kelder terugnemen; vraag je inzage, dan krijg je wat nog over je is opgeslagen.",
           "5": "Als je je account verwijdert, gebeurt hetzelfde in alle kasten, en verdwijnen ook je privacyverzoeken: dat is het wissen van alles, door jezelf. Was je de laatste eigenaar, dan wordt de kast gearchiveerd; ieder huishouden neemt zijn eigen flessen terug."
         },
         "rights": {
           "title": "Je rechten",
           "1": "Elk recht staat op zichzelf; geen ervan beëindigt je lidmaatschap. Stuur je verzoek naar het privacyadres uit de privacyverklaring van CELLR. Je krijgt binnen een maand antwoord; die termijn kan met twee maanden worden verlengd als het verzoek ingewikkeld is of er veel verzoeken zijn, en dan hoor je dat binnen de eerste maand, met de reden.",
-          "2": "Inzage en meenemen: de export van je gegevens (versie 2) bevat je kasten, je flessen in een kast, je privacyverzoeken, de uitnodigingen aan en van jou (zonder gegevens van anderen) en elke regel van de geschiedenis die over jou gaat (de nieuwste 5000). Wil je alles, ook boven de 5000, vraag het ons: zodra we je verzoek toewijzen, bevat je eigen export alles, tot het verzoek is afgehandeld.",
+          "2": "Inzage en meenemen: de export van je gegevens (versie 2) bevat je kasten, je flessen in een kast, je privacyverzoeken, de uitnodigingen aan en van jou (zonder gegevens van anderen) en elke regel van de geschiedenis die over jou gaat (de nieuwste 5000). Wil je meer, vraag het ons: 30 dagen nadat we je verzoek toewijzen, bevat je eigen export tot 8000 regels; heb je er nog meer, dan sturen we je de rest zelf.",
           "3": "Rectificatie: je naam pas je zelf aan in je profiel; op verzoek zetten we hem ook in de geschiedenis en bij je flessen goed.",
           "4": "Wissen terwijl je lid blijft: de regels tot dat moment zeggen niet meer dat jij het was. Wat je daarna doet, wordt weer met je naam getoond.",
           "5": "Bezwaar: wordt het toegewezen, dan zeggen je oude regels niet meer dat jij het was, en zolang het geldt noemt ook geen nieuwe regel je. Gevolg: je export bevat dan geen regels van die kast, en de andere leden zien niet meer wat jij deed. Trek je het in, dan word je vanaf dan weer genoemd.",
-          "6": "Beperking: zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was, en tonen die regels de tijd op de minuut; er wordt niets gewist, en het is terug te draaien. Van wie een fles is die nog in de kast staat, blijven de leden zien: dat is nodig om haar terug te geven. Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens."
+          "6": "Beperking: zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was, en tonen die regels de tijd op de minuut; de ledenlijst toont niet wanneer je lid werd, en je flessen en uitnodigingen alleen de dag; er wordt niets gewist, en het is terug te draaien. Van wie een fles is die nog in de kast staat, blijven de leden zien: dat is nodig om haar terug te geven. Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens."
         }
       }
     }

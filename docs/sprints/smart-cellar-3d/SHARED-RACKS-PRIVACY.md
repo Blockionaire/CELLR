@@ -65,14 +65,18 @@ om te delen of ooit gewijzigd, ook niet als je weggaat of iets laat wissen.
 **Hoe lang (op dit moment)** **[CONFIRM: owner/lawyer]**
 
 - Waar je fles staat: zolang ze in de kast staat.
-- De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut. Is
-  de fles dan al uit de kast, dan zegt de regel ook niet meer bij welk verblijf van een fles hij hoorde.
+- De geschiedenis: na 36 maanden zegt een regel niet meer wie iets deed, welke fles het was, of op welke minuut.
+  Zolang de fles nog in de kast staat, blijven haar regels aan dat verblijf gekoppeld; is de fles dan al uit de kast,
+  dan zegt de regel ook niet meer bij welk verblijf van een fles hij hoorde.
 - Je lidmaatschap nadat je wegging: 12 maanden, en dan alleen de dag waarop het begon en eindigde. Uitnodigingen: 30
   dagen nadat ze beantwoord of verlopen zijn.
 - Een gearchiveerde kast: 24 maanden nadat de laatste fles eruit is, verdwijnt ze helemaal, met haar geschiedenis.
   Staat er na 12 maanden archief nog een fles van je in, dan herinnert CELLR je eraan in je eigen kelder.
 - Tellers tegen misbruik (hoe vaak je iets deed in een gedeelde kast): 24 uur, en meteen weg als je weggaat.
 - Een privacyverzoek: 24 maanden nadat het is afgehandeld, als verantwoording dat het is afgehandeld.
+- Een verzoek van je kan ervoor zorgen dat we iets langer bewaren (zie Weggaan): hoogstens tot een week na de datum
+  waarop we moeten antwoorden, of 30 dagen nadat we inzage of overdracht toewijzen. Elke termijn hierboven wordt
+  hoogstens zoveel langer.
 - Back-ups: de dagelijkse back-ups van onze databaseleverancier verdwijnen na 7 dagen; versleutelde kopieën die CELLR
   zelf bewaart, na hoogstens [35] dagen **[CONFIRM: owner]**. Moeten we een back-up terugzetten, dan voeren we je
   privacybeslissingen van daarna opnieuw uit; lukt dat voor een vertrek niet, dan laten we het je weten.
@@ -89,8 +93,10 @@ om eerst je export te downloaden. **Weggaan is onomkeerbaar.**
   vanuit je eigen kelder terugnemen. Zolang zo'n fles nog in de kast staat, is wat de kast over haar weet
   **gepseudonimiseerd** (de koppeling met jou bestaat nog); zodra ze eruit is en de koppelingen gewist zijn, is het
   **geanonimiseerd**.
-- Loopt er nog een verzoek van je om inzage, overdracht of rectificatie, dan bewaren we wat dat verzoek betreft tot
-  het is afgehandeld, ook als je weggaat; daarna wissen we het alsnog, uiterlijk de dag erna.
+- Loopt er nog een verzoek van je om inzage, overdracht of rectificatie, dan bewaren we wat dat verzoek betreft, ook
+  als je weggaat: tot het is afgehandeld, maar hoogstens tot een week na de datum waarop we moeten antwoorden; wijzen
+  we inzage of overdracht toe, dan nog 30 dagen, zodat je je export kunt downloaden. Intussen zien de andere leden niet
+  meer wie je was. Daarna wissen we het alsnog, binnen het uur.
 - Ben je door een eigenaar verwijderd, dan bevat je export nog je flessen die in die kast staan, en kun je ze vanuit je
   eigen kelder terugnemen; vraag je inzage, dan krijg je wat nog over je is opgeslagen.
 - Als je je account verwijdert, gebeurt hetzelfde in alle kasten, en verdwijnen ook je privacyverzoeken: dat is het
@@ -104,8 +110,8 @@ reden.
 
 - **Inzage en meenemen (art. 15 en 20):** de export van je gegevens (versie 2, in de app) bevat je kasten, je flessen
   in een kast, je privacyverzoeken, de uitnodigingen aan en van jou (zonder gegevens van anderen) en elke regel van de
-  geschiedenis die over jou gaat (de nieuwste 5000). Wil je alles, ook boven de 5000, vraag het ons: zodra we je
-  verzoek toewijzen, bevat je eigen export alles, tot het verzoek is afgehandeld.
+  geschiedenis die over jou gaat (de nieuwste 5000). Wil je meer, vraag het ons: 30 dagen nadat we je verzoek
+  toewijzen, bevat je eigen export tot 8000 regels; heb je er nog meer, dan sturen we je de rest zelf.
 - **Rectificatie (art. 16):** je naam pas je zelf aan in je profiel; op verzoek zetten we hem ook in de geschiedenis
   en bij je flessen goed.
 - **Wissen terwijl je lid blijft (art. 17):** de regels tot dat moment zeggen niet meer dat jij het was. Wat je daarna
@@ -114,7 +120,8 @@ reden.
   geldt noemt ook geen nieuwe regel je. Gevolg: je export bevat dan geen regels van die kast, en de andere leden zien
   niet meer wat jij deed. Trek je het in, dan word je vanaf dan weer genoemd.
 - **Beperking (art. 18):** zolang ze geldt, zien de andere leden in de geschiedenis niet wie je was, en tonen die
-  regels de tijd op de minuut; er wordt niets gewist, en het is terug te draaien. Van wie een fles is die nog in de
+  regels de tijd op de minuut; de ledenlijst toont niet wanneer je lid werd, en je flessen en uitnodigingen alleen de
+  dag; er wordt niets gewist, en het is terug te draaien. Van wie een fles is die nog in de
   kast staat, blijven de leden zien: dat is nodig om haar terug te geven.
 - Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens.
 
@@ -153,14 +160,17 @@ by a shared rack, also not when you leave or have something erased.
 **How long (currently)** **[CONFIRM: owner/lawyer]**
 
 - Where your bottle stands: as long as it stands in the rack.
-- The history: after 36 months a line no longer says who did something, which bottle it was, or the minute. If the
-  bottle has left the rack by then, the line no longer says which stay of a bottle it belonged to either.
+- The history: after 36 months a line no longer says who did something, which bottle it was, or the minute. As long
+  as the bottle is still in the rack, its lines stay tied to that stay; if the bottle has left the rack by then, the
+  line no longer says which stay of a bottle it belonged to either.
 - Your membership after you left: 12 months, and then only the day it began and ended. Invitations: 30 days after they
   were answered or expired.
 - An archived rack: 24 months after its last bottle came out it goes entirely, with its history. If a bottle of yours
   is still in it after 12 months archived, CELLR reminds you in your own cellar.
 - Counts against abuse (how often you did something in a shared rack): 24 hours, and gone at once when you leave.
 - A privacy request: 24 months after it was dealt with, as the record that it was.
+- A request of yours can make us keep something longer (see Leaving): at most until a week after the date we must
+  answer it, or 30 days after we grant access or portability. Every period above is at most that much longer.
 - Backups: our database provider's daily backups are gone after 7 days; encrypted copies CELLR keeps itself after at
   most [35] days **[CONFIRM: owner]**. If we must restore a backup, we apply your privacy decisions taken since then
   again; if that cannot be done for a departure, we tell you.
@@ -176,8 +186,10 @@ download your export first. **Leaving cannot be undone.**
   rack keeps your name until it comes out (the members must know whose it is; they see "name (left)"); you can always
   take it back from your own cellar. While such a bottle still stands, what the rack knows about it is
   **pseudonymised** (the link to you still exists); once it has left and the links are cleared, it is **anonymised**.
-- If a request of yours for access, portability or rectification is still being handled, we keep what it covers until
-  it is dealt with, also when you leave; then we clear it after all, at the latest the next day.
+- If a request of yours for access, portability or rectification is still being handled, we keep what it covers,
+  also when you leave: until it is dealt with, but at most until a week after the date we must answer it; once we
+  grant access or portability, 30 more days so you can download your export. Meanwhile the other members no longer
+  see who you were. Then we clear it after all, within the hour.
 - If an owner removed you, your export still holds your bottles that stand in that rack, and you can take them back
   from your own cellar; if you ask for access, you get what is still stored about you.
 - When you delete your account, the same happens in every rack, and your privacy requests go too: that is the erasure
@@ -190,8 +202,8 @@ request is complex or there are many requests, and then you hear so within the f
 
 - **Access and portability (art. 15 and 20):** your data export (version 2, in the app) holds your racks, your bottles
   in a rack, your privacy requests, the invitations to and from you (without anyone else's data) and every line of
-  history about you (the newest 5000). If you want everything, also beyond 5000, ask us: once we grant your request,
-  your own export holds everything until the request is dealt with.
+  history about you (the newest 5000). If you want more, ask us: for 30 days after we grant your request, your own
+  export holds up to 8000 lines; if you have even more, we send you the rest ourselves.
 - **Rectification (art. 16):** you change your name yourself in your profile; on request we also correct it in the
   history and on your bottles.
 - **Erasure while you stay a member (art. 17):** the lines up to that moment no longer say it was you. What you do
@@ -200,37 +212,42 @@ request is complex or there are many requests, and then you hear so within the f
   names you either. The consequence: your export then holds no lines of that rack, and the other members no longer see
   what you did. If you withdraw it, you are named again from then on.
 - **Restriction (art. 18):** while it holds, the other members do not see who you were in the history, and those
-  lines show their time to the minute; nothing is erased, and it can be undone. Whose a bottle is that still stands in
+  lines show their time to the minute; the member list does not show when you joined, and your bottles and invitations
+  show only the day; nothing is erased, and it can be undone. Whose a bottle is that still stands in
   the rack, the members keep seeing: that is needed to hand it back.
 - You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens).
 
 ## Consistency: what the notice says, and where the code makes it true
 
-| The notice says                                                               | Made true by                                                                                                        | Pinned by                                                                                                             |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Members see the history from their own joining                                | `shared_rack_events` and every read read from `joined_at` (ADR-010 §6)                                              | `99_shared_racks.test.sql` §10b, `e2e/shared-racks-api.spec.ts`                                                       |
-| A household member who is not in the rack is not named                        | `shared_rack_follow_bottle`, `shared_rack_withdraw_bottle` (`by: owners_household`)                                 | red team, concurrency step 3b                                                                                         |
-| Prices, notes, photos, the household stay private                             | the projection of `shared_rack_bottles` (ADR-010 §5)                                                                | `99_shared_racks.test.sql` §5, red team D2                                                                            |
-| Nothing of your own cellar is ever changed                                    | no function of 0066 writes `public.bottles` except to take a bottle off its private place when you put it in a rack | `99_shared_racks_privacy.test.sql` §11 (checksum), `99_shared_racks.test.sql` §20–21                                  |
-| Leaving: the rack forgets who you were; no later line names you               | `shared_rack_end_membership`, `shared_rack_named`                                                                   | `99_shared_racks.test.sql` §10c, §12, §19; concurrency step 3b                                                        |
-| Coming back restores nothing; export first                                    | the lines are cleared, not hidden                                                                                   | `99_shared_racks.test.sql` §19                                                                                        |
-| A standing bottle keeps your name until it comes out                          | placements are operational data (ADR-010 §15.1)                                                                     | `99_shared_racks.test.sql` §20, `99_shared_racks_privacy.test.sql` §7–8                                               |
-| 36 months: no longer who, which bottle, the minute                            | `shared_rack_retention` step (c)                                                                                    | `99_shared_racks.test.sql` §20, red team G8                                                                           |
-| Membership 12 months, invitations 30 days                                     | steps (a), (b)                                                                                                      | `99_shared_racks.test.sql` §20                                                                                        |
-| An archived rack goes 24 months after its last bottle came out                | `settled_at`, steps (d), (e), `shared_rack_purgeable`                                                               | `99_shared_racks_privacy.test.sql` §2, red team G9                                                                    |
-| Reminder after 12 months archived                                             | `my_shared_rack_bottles().archived_long`, `archivedRackReminders`                                                   | `99_shared_racks_privacy.test.sql` §3, `shared-racks.test.ts`                                                         |
-| A privacy request: 24 months after it was dealt with                          | step (f)                                                                                                            | `99_shared_racks_privacy.test.sql` §12                                                                                |
-| None of the rights ends your membership                                       | `shared_rack_request_decide` never ends a membership                                                                | `99_shared_racks_privacy.test.sql` §7–8, concurrency step 3c                                                          |
-| Export: racks, bottles, requests, invitations, lines (5000); all once granted | `my_shared_rack_export` (limit 5000, none while an access or portability request is granted)                        | `99_shared_racks.test.sql` §19, `99_shared_racks_privacy.test.sql` §9, `99_shared_racks_privacy_hold.test.sql` §2, §4 |
-| Leaving also clears the bottle, the invitations, the moments, the counts      | `shared_rack_depart`, `shared_rack_unlink`                                                                          | `99_shared_racks_privacy_hold.test.sql` §1; concurrency step 7b                                                       |
-| Pseudonymised while a bottle stands; anonymised once it left                  | the standing placement keeps owner and links; `shared_rack_unlink` on taking out, departure and the sweep           | `99_shared_racks_privacy_hold.test.sql` §1; concurrency step 7b                                                       |
-| An open access request is not frustrated by leaving; cleared afterwards       | `shared_rack_held`, `shared_rack_request_close` / refusal, the sweep (step s)                                       | `99_shared_racks_privacy_hold.test.sql` §2                                                                            |
-| Within a month, extendable by two months, with a reason                       | the register's guard (`due_at` fixed, one extension of at most two months)                                          | `99_shared_racks_privacy_hold.test.sql` §3                                                                            |
-| Restriction: to the minute; a standing bottle's owner stays visible           | `shared_rack_events` masking (minute), `shared_rack_bottles`                                                        | `99_shared_racks_privacy_hold.test.sql` §4                                                                            |
-| Counts against abuse: 24 hours, gone on leaving                               | `shared_rack_depart`, retention step (g)                                                                            | `99_shared_racks_privacy_hold.test.sql` §1–2                                                                          |
-| Deleting the account takes the requests with it                               | `on delete cascade` of the register                                                                                 | `99_shared_racks_privacy_hold.test.sql` §6                                                                            |
-| Rectification in the history and on your bottles                              | `shared_rack_resync_names`, trigger exception 1b                                                                    | `99_shared_racks_privacy.test.sql` §6, §10                                                                            |
-| Erasure: lines up to that moment; afterwards named again                      | `shared_rack_forget_person`, the cutoff, `shared_rack_may_forget`                                                   | `99_shared_racks_privacy.test.sql` §7, §10                                                                            |
-| Objection: past and, while it holds, new lines; the export's cost             | the same, plus `shared_rack_named`                                                                                  | `99_shared_racks_privacy.test.sql` §8, concurrency step 3c                                                            |
-| Restriction: others do not see who; nothing erased; reversible                | masking in `shared_rack_events` and `shared_rack_bottles`; `shared_rack_request_close`                              | `99_shared_racks_privacy.test.sql` §5                                                                                 |
-| Shown before taking part; information, not consent                            | the create and accept dialogs, the page `/shared-racks/privacy` (UI)                                                | `e2e/shared-racks.spec.ts`                                                                                            |
+| The notice says                                                                            | Made true by                                                                                                        | Pinned by                                                                                                             |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Members see the history from their own joining                                             | `shared_rack_events` and every read read from `joined_at` (ADR-010 §6)                                              | `99_shared_racks.test.sql` §10b, `e2e/shared-racks-api.spec.ts`                                                       |
+| A household member who is not in the rack is not named                                     | `shared_rack_follow_bottle`, `shared_rack_withdraw_bottle` (`by: owners_household`)                                 | red team, concurrency step 3b                                                                                         |
+| Prices, notes, photos, the household stay private                                          | the projection of `shared_rack_bottles` (ADR-010 §5)                                                                | `99_shared_racks.test.sql` §5, red team D2                                                                            |
+| Nothing of your own cellar is ever changed                                                 | no function of 0066 writes `public.bottles` except to take a bottle off its private place when you put it in a rack | `99_shared_racks_privacy.test.sql` §11 (checksum), `99_shared_racks.test.sql` §20–21                                  |
+| Leaving: the rack forgets who you were; no later line names you                            | `shared_rack_end_membership`, `shared_rack_named`                                                                   | `99_shared_racks.test.sql` §10c, §12, §19; concurrency step 3b                                                        |
+| Coming back restores nothing; export first                                                 | the lines are cleared, not hidden                                                                                   | `99_shared_racks.test.sql` §19                                                                                        |
+| A standing bottle keeps your name until it comes out                                       | placements are operational data (ADR-010 §15.1)                                                                     | `99_shared_racks.test.sql` §20, `99_shared_racks_privacy.test.sql` §7–8                                               |
+| 36 months: no longer who, which bottle, the minute                                         | `shared_rack_retention` step (c)                                                                                    | `99_shared_racks.test.sql` §20, red team G8                                                                           |
+| A standing bottle's lines stay tied to its stay                                            | step (c) keeps the placement id while the placement exists; `shared_rack_unlink` after                              | red team G8                                                                                                           |
+| A request keeps data longer: at most a week past its date, or 30 days after a grant        | `shared_rack_hold_ends` (one place), `shared_rack_held`, retention step (h)                                         | `99_shared_racks_privacy_bound.test.sql` §1–4                                                                         |
+| Membership 12 months, invitations 30 days                                                  | steps (a), (b)                                                                                                      | `99_shared_racks.test.sql` §20                                                                                        |
+| An archived rack goes 24 months after its last bottle came out                             | `settled_at`, steps (d), (e), `shared_rack_purgeable`                                                               | `99_shared_racks_privacy.test.sql` §2, red team G9                                                                    |
+| Reminder after 12 months archived                                                          | `my_shared_rack_bottles().archived_long`, `archivedRackReminders`                                                   | `99_shared_racks_privacy.test.sql` §3, `shared-racks.test.ts`                                                         |
+| A privacy request: 24 months after it was dealt with                                       | step (f)                                                                                                            | `99_shared_racks_privacy.test.sql` §12                                                                                |
+| None of the rights ends your membership                                                    | `shared_rack_request_decide` never ends a membership                                                                | `99_shared_racks_privacy.test.sql` §7–8, concurrency step 3c                                                          |
+| Export: racks, bottles, requests, invitations, lines (5000); 8000 for 30 days once granted | `my_shared_rack_export` (5000; 8000 within `shared_rack_hold_ends` of a granted access or portability request)      | `99_shared_racks.test.sql` §19, `99_shared_racks_privacy.test.sql` §9, `99_shared_racks_privacy_hold.test.sql` §2, §4 |
+| Leaving also clears the bottle, the invitations, the moments, the counts                   | `shared_rack_depart`, `shared_rack_unlink`                                                                          | `99_shared_racks_privacy_hold.test.sql` §1; concurrency step 7b                                                       |
+| Pseudonymised while a bottle stands; anonymised once it left                               | the standing placement keeps owner and links; `shared_rack_unlink` on taking out, departure and the sweep           | `99_shared_racks_privacy_hold.test.sql` §1; concurrency step 7b                                                       |
+| An open access request is not frustrated by leaving; cleared afterwards, within the hour   | `shared_rack_held`, `shared_rack_request_close` / refusal, the hourly sweep (step s)                                | `99_shared_racks_privacy_hold.test.sql` §2                                                                            |
+| Meanwhile the other members no longer see who you were                                     | `shared_rack_masked_users` (a held former member)                                                                   | `99_shared_racks_privacy_bound.test.sql` §1                                                                           |
+| Within a month, extendable by two months, with a reason                                    | the register's guard (`due_at` fixed, one extension of at most two months)                                          | `99_shared_racks_privacy_hold.test.sql` §3                                                                            |
+| Restriction: to the minute; a standing bottle's owner stays visible                        | `shared_rack_events` masking (minute), `shared_rack_bottles`                                                        | `99_shared_racks_privacy_hold.test.sql` §4                                                                            |
+| Restriction: no joining moment; bottles and invitations to the day                         | `shared_rack_members`, `shared_rack_bottles`, `shared_rack_invitations`                                             | `99_shared_racks_privacy_bound.test.sql` §5                                                                           |
+| Counts against abuse: 24 hours, gone on leaving                                            | `shared_rack_depart`, retention step (g)                                                                            | `99_shared_racks_privacy_hold.test.sql` §1–2                                                                          |
+| Deleting the account takes the requests with it                                            | `on delete cascade` of the register                                                                                 | `99_shared_racks_privacy_hold.test.sql` §6                                                                            |
+| Rectification in the history and on your bottles                                           | `shared_rack_resync_names`, trigger exception 1b                                                                    | `99_shared_racks_privacy.test.sql` §6, §10                                                                            |
+| Erasure: lines up to that moment; afterwards named again                                   | `shared_rack_forget_person`, the cutoff, `shared_rack_may_forget`                                                   | `99_shared_racks_privacy.test.sql` §7, §10                                                                            |
+| Objection: past and, while it holds, new lines; the export's cost                          | the same, plus `shared_rack_named`                                                                                  | `99_shared_racks_privacy.test.sql` §8, concurrency step 3c                                                            |
+| Restriction: others do not see who; nothing erased; reversible                             | masking in `shared_rack_events` and `shared_rack_bottles`; `shared_rack_request_close`                              | `99_shared_racks_privacy.test.sql` §5                                                                                 |
+| Shown before taking part; information, not consent                                         | the create and accept dialogs, the page `/shared-racks/privacy` (UI)                                                | `e2e/shared-racks.spec.ts`                                                                                            |

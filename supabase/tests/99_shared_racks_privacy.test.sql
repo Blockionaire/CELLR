@@ -118,14 +118,16 @@ begin
   perform test.rec('no API role can call a request function, the removal, the retention or the private reads',
     (select bool_and(not has_function_privilege(x, g, 'execute'))
        from unnest(array['anon', 'authenticated', 'service_role']) x,
-            unnest(array['private.shared_rack_request_open(uuid, text, uuid, timestamptz)',
+            unnest(array['private.shared_rack_request_open(uuid, text, uuid, timestamptz, uuid)',
                          'private.shared_rack_request_decide(uuid, boolean, uuid)', 'private.shared_rack_request_close(uuid, uuid)',
                          'private.shared_rack_resync_names(uuid, uuid)', 'private.shared_rack_forget_person(uuid)',
                          'private.shared_rack_remove_person(uuid, uuid)', 'private.shared_rack_retention(int)',
                          'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)',
                          'private.shared_rack_masked(uuid, uuid)', 'private.shared_rack_may_forget(uuid, uuid, timestamptz)',
-                         'private.shared_rack_request_verify(uuid)', 'private.shared_rack_request_extend(uuid, text, int)',
+                         'private.shared_rack_request_verify(uuid, uuid)', 'private.shared_rack_request_extend(uuid, text, int)',
                          'private.shared_rack_held(uuid)', 'private.shared_rack_depart(uuid, uuid)',
+                         'private.shared_rack_masked_users(uuid)',
+                         'private.shared_rack_hold_ends(text, text, timestamptz, timestamptz, timestamptz)',
                          'private.shared_rack_unlink(uuid, uuid)', 'private.shared_rack_sweep_person(uuid)',
                          'private.shared_rack_lock_racks_of(uuid)', 'private.shared_rack_admin_person(text)',
                          'private.shared_rack_admin_ok(uuid)']) g));
@@ -255,7 +257,8 @@ begin
     (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
       where table_schema = 'private' and table_name = 'shared_rack_privacy_requests')
     = array['id', 'user_id', 'rack_id', 'kind', 'status', 'received_at', 'due_at', 'decided_at', 'closed_at', 'cutoff',
-            'decided_by', 'closed_by', 'identity_verified_at', 'extended_to', 'extension_reason']);
+            'decided_by', 'closed_by', 'closed_reason', 'opened_by', 'verified_by', 'identity_verified_at',
+            'extended_to', 'extension_reason']);
   perform test.as_service();
   j := public.admin_shared_racks_privacy();
   perform test.rec('the operator sees one open request, none past due, and when the nearest is due',
@@ -273,7 +276,7 @@ begin
     test.count_of(format($q$select 1 from public.shared_rack_events(%L, null, 100) where 'Bob' in (actor_name, owner_name, subject_name)$q$, r)) > 0
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100, p_actor => %L)', r, test.uid(2))) > 0);
   perform test.su();
-  perform test.rec('the restriction is granted', private.shared_rack_request_decide(q1, true) ->> 'outcome' = 'granted');
+  perform test.rec('the restriction is granted', test.decide(q1, true) ->> 'outcome' = 'granted');
   perform test.as_user(3);
   perform test.rec('...Cy reads every line still, and none says who Bob was',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', r)) = m
@@ -290,14 +293,14 @@ begin
     test.count_of(format($q$select 1 from public.shared_rack_events(%L, null, 100) where actor_name = 'Bob'$q$, s)) > 0);
   perform test.su();
   perform test.rec('...not one stored line changed', test.pv_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', r, test.uid(2))) = n);
-  perform test.rec('closing it lifts it', private.shared_rack_request_close(q1) ->> 'outcome' = 'closed');
+  perform test.rec('closing it lifts it', test.close(q1) ->> 'outcome' = 'closed');
   perform test.as_user(3);
   perform test.rec('...Cy reads Bob by name again', test.count_of(format($q$select 1 from public.shared_rack_events(%L, null, 100) where 'Bob' in (actor_name, owner_name, subject_name)$q$, r)) > 0);
   perform test.su();
   perform test.rec('state changes are idempotent: deciding or closing a closed request again changes nothing',
-    private.shared_rack_request_decide(q1, true) ->> 'outcome' = 'already_closed'
-    and private.shared_rack_request_close(q1) ->> 'outcome' = 'already_closed'
-    and private.shared_rack_request_decide(gen_random_uuid(), true) ->> 'outcome' = 'not_found');
+    test.decide(q1, true) ->> 'outcome' = 'already_closed'
+    and test.close(q1) ->> 'outcome' = 'already_closed'
+    and test.decide(gen_random_uuid(), true) ->> 'outcome' = 'not_found');
 
   -- ================================================================================================
   -- 6. RECTIFICATION (Bob): every snapshot of his name becomes what he is called now, and only that
@@ -308,20 +311,20 @@ begin
   perform test.rec('setup: his lines still carry the name he had', test.pv_count(format($q$select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id) and 'Bob' in (actor_name, owner_name, subject_name)$q$, test.uid(2))) > 0
     and test.pv_count(format($q$select 1 from private.shared_rack_placements where owner_user_id = %L and owner_name = 'Bob'$q$, test.uid(2))) = 3);
   q2 := private.shared_rack_request_open(test.uid(2), 'rectification');
-  j := private.shared_rack_request_decide(q2, true);
+  j := test.decide(q2, true);
   perform test.rec('rectification granted: his lines and his standing bottles carry his name now',
     j ->> 'outcome' = 'granted' and (j ->> 'history_lines')::int > 0 and (j ->> 'placements')::int = 3);
   perform test.rec('...no line that points at him says ''Bob'' any more, and every one says ''Robert''',
     test.pv_count(format($q$select 1 from private.shared_rack_events where (actor_id = %1$L and actor_name is distinct from 'Robert') or (owner_id = %1$L and owner_name is distinct from 'Robert') or (subject_id = %1$L and subject_name is distinct from 'Robert')$q$, test.uid(2))) = 0
     and test.pv_count(format($q$select 1 from private.shared_rack_placements where owner_user_id = %L and owner_name = 'Robert'$q$, test.uid(2))) = 3);
   perform test.rec('...a second resync finds nothing to change', private.shared_rack_resync_names(test.uid(2)) = '{"history_lines": 0, "placements": 0}'::jsonb);
-  perform private.shared_rack_request_close(q2);
+  perform test.close(q2);
 
   -- ================================================================================================
   -- 7. ERASURE while staying (Cy, the Office): the lines up to the cutoff forget her; she stays a member
   -- ================================================================================================
   q3 := private.shared_rack_request_open(test.uid(3), 'erasure', r);
-  j := private.shared_rack_request_decide(q3, true);
+  j := test.decide(q3, true);
   perform test.rec('erasure granted: her lines of the Office no longer say who she was',
     j ->> 'outcome' = 'granted' and (j ->> 'history_lines')::int >= 2
     and test.pv_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', r, test.uid(3))) = 0
@@ -340,7 +343,7 @@ begin
   -- 8. OBJECTION upheld (Bob, every rack): the past forgets him and no new line names him while it holds
   -- ================================================================================================
   q4 := private.shared_rack_request_open(test.uid(2), 'objection');
-  j := private.shared_rack_request_decide(q4, true);
+  j := test.decide(q4, true);
   perform test.rec('objection granted: no line of any rack names Bob',
     j ->> 'outcome' = 'granted'
     and test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(2))) = 0
@@ -360,7 +363,7 @@ begin
     jsonb_array_length(public.my_shared_rack_export() -> 'history') = 0
     and jsonb_array_length(public.my_shared_rack_export() -> 'requests') = 3);
   perform test.su();
-  perform test.rec('closing the objection (withdrawn) ends it', private.shared_rack_request_close(q4) ->> 'outcome' = 'closed');
+  perform test.rec('closing the objection (withdrawn) ends it', test.close(q4) ->> 'outcome' = 'closed');
   perform test.as_user(2);
   perform test.rec('...he is named again from then on', test.pv_move(r, test.pv_pl(b1), 3, 2, 3, 3) = 'moved');
   perform test.su();
@@ -370,17 +373,17 @@ begin
   -- 9. ACCESS and PORTABILITY, refusals, and the rest of the states
   -- ================================================================================================
   q5 := private.shared_rack_request_open(test.uid(3), 'access');
-  j := private.shared_rack_request_decide(q5, true);
+  j := test.decide(q5, true);
   perform test.rec('access granted: the operator gets her whole export (no limit)',
     j ->> 'outcome' = 'granted' and jsonb_typeof(j -> 'export' -> 'memberships') = 'array'
     and (j -> 'export' ->> 'history_truncated')::boolean = false
     and j -> 'export' = private.shared_rack_export(test.uid(3)));
   q6 := private.shared_rack_request_open(test.uid(3), 'portability');
-  perform test.rec('a request can be refused, once', private.shared_rack_request_decide(q6, false) ->> 'outcome' = 'refused'
-    and private.shared_rack_request_decide(q6, true) ->> 'outcome' = 'already_refused'
-    and private.shared_rack_request_close(q6) ->> 'outcome' = 'already_refused');
+  perform test.rec('a request can be refused, once', test.decide(q6, false) ->> 'outcome' = 'refused'
+    and test.decide(q6, true) ->> 'outcome' = 'already_refused'
+    and test.close(q6) ->> 'outcome' = 'already_refused');
   q7 := private.shared_rack_request_open(test.uid(3), 'objection', s);
-  perform test.rec('an open request cannot be closed before it is decided', private.shared_rack_request_close(q7) ->> 'outcome' = 'not_decided');
+  perform test.rec('an open request cannot be closed before it is decided', test.close(q7) ->> 'outcome' = 'not_decided');
   perform test.rec('...and the states hold together in the table itself (its own guard, for every role)',
     test.error_of(format('update private.shared_rack_privacy_requests set status = ''closed'' where id = %L', q7)) like 'P0001:%'
     and test.error_of(format('update private.shared_rack_privacy_requests set cutoff = now() where id = %L', q5)) like 'P0001:%');
@@ -394,7 +397,7 @@ begin
   perform test.rec('...an OPEN objection (Ann, the Office) opens nothing',
     test.error_of(format('update private.shared_rack_events set actor_id = null where rack_id = %L and actor_id = %L', r, test.uid(1))) like 'P0001:%');
   q9 := private.shared_rack_request_open(test.uid(1), 'erasure', s);
-  perform private.shared_rack_request_decide(q9, true);
+  perform test.decide(q9, true);
   perform test.rec('...a GRANTED erasure for the Hall clears Ann there and opens nothing in the Office',
     test.pv_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', s, test.uid(1))) = 0
     and test.pv_count(format('select 1 from private.shared_rack_events where rack_id = %L and actor_id = %L', r, test.uid(1))) > 0
@@ -441,7 +444,7 @@ begin
     n > 0 and test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = n
     and test.pv_count(format($q$select 1 from private.shared_rack_members where user_id = %L and status <> 'active'$q$, test.uid(3))) = 1);
   perform test.rec('...closing the request applies it at once, in the same transaction',
-    private.shared_rack_request_close(q5) ->> 'outcome' = 'closed'
+    test.close(q5) ->> 'outcome' = 'closed'
     and test.pv_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = 0);
   j := private.shared_rack_retention();
   perform test.rec('...after the retention anonymised every line and deleted the ended memberships too',
@@ -481,7 +484,8 @@ begin
   perform test.rec('...the run log holds counts only (its columns, all of them)',
     (select array_agg(column_name::text order by ordinal_position) from information_schema.columns
       where table_schema = 'private' and table_name = 'shared_rack_retention_runs')
-    = array['id', 'ran_at', 'invitations', 'memberships', 'history_lines', 'racks_settled', 'racks', 'requests']);
+    = array['id', 'ran_at', 'invitations', 'memberships', 'history_lines', 'racks_settled', 'racks', 'requests',
+            'requests_closed']);
   perform test.as_service();
   j := public.admin_shared_racks_privacy();
   perform test.rec('the operator''s view: the last run with its counts, nothing overdue',
