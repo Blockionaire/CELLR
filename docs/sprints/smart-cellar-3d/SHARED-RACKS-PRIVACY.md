@@ -98,7 +98,7 @@ om eerst je export te downloaden. **Weggaan is onomkeerbaar.**
 - Loopt er nog een verzoek van je om inzage of overdracht, dan bewaren we wat je export daarvoor bevat (alleen jouw
   gegevens, niets van anderen), ook als je weggaat: tot het is afgehandeld, maar hoogstens tot een week na de datum
   waarop we moeten antwoorden; wijzen we het toe, dan nog 30 dagen, zodat je je export kunt downloaden. Intussen zien
-  de andere leden niet meer wie je was. Daarna wissen we het alsnog, binnen het uur. Een verzoek om rectificatie,
+  de andere leden niet meer wie je was (in een kast met twee of drie leden weten ze het vaak toch). Daarna wissen we het alsnog, binnen het uur. Een verzoek om rectificatie,
   wissen, bezwaar of beperking houdt niets vast.
 - Ben je door een eigenaar verwijderd, dan bevat je export nog je flessen die in die kast staan, en kun je ze vanuit je
   eigen kelder terugnemen; vraag je inzage, dan krijg je wat nog over je is opgeslagen.
@@ -197,7 +197,7 @@ download your export first. **Leaving cannot be undone.**
 - If a request of yours for access or portability is still being handled, we keep what your export contains for it
   (only your data, nothing of anyone else), also when you leave: until it is dealt with, but at most until a week
   after the date we must answer it; once we grant it, 30 more days so you can download your export. Meanwhile the
-  other members no longer see who you were. Then we clear it after all, within the hour. A request for
+  other members no longer see who you were (in a rack of two or three members they can often tell anyway). Then we clear it after all, within the hour. A request for
   rectification, erasure, objection or restriction keeps nothing.
 - If an owner removed you, your export still holds your bottles that stand in that rack, and you can take them back
   from your own cellar; if you ask for access, you get what is still stored about you.
