@@ -619,3 +619,16 @@ so it is fixed in 0066: the function is planned for every page with its own valu
 - **The phone menu's accessibility check** measured the sheet while it faded in (260 ms) and failed on colour
   contrast (on the base branch too). The test now waits until every animation that ends has ended, then runs the same
   audit: 5 of 5 passed on the phone project.
+
+**Results on the foundation branch** (throwaway databases and the local Supabase stack only):
+
+| What                                                                                      | Result                                                                                                                 |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `bash scripts/db-test.sh`                                                                 | 2775 passed, 0 failed, 0 errors (shared racks: main 321, export pages 15, privacy 90, bound 55, hold 54, red team 110) |
+| the CI job _Database · real Supabase stack_, locally: `db-test` (supabase), smoke, replay | 2772 passed in 33 s (before the budget's tests); smoke all passed; the replay as `postgres` passed                     |
+| `db-restore-privacy-replay.sh` (throwaway cluster)                                        | passed: eight counts, nothing deleted comes back (files and photos included), masked errors                            |
+| `db-shared-racks-concurrency.sh`, three times; `db-shared-racks-roundtrip.sh`             | passed; passed                                                                                                         |
+| `pnpm db:types:check`                                                                     | up to date                                                                                                             |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                           | clean (the two known lint warnings); domain 2518, web 2768 (13 skipped), scripts 76 + 316 + 91 + 134                   |
+| `architecture:inventory`, `architecture:impact`, `vitest run src/server/system`           | regenerated (unchanged); passed (register 1.23.10)                                                                     |
+| `e2e admin-mobile -g accessibility --project=phone --repeat-each=5`                       | 5 passed                                                                                                               |
