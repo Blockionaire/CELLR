@@ -1,7 +1,7 @@
 -- Shared racks (0066), privacy after review run 10 (owner decisions of 2026-12-06, ADR-010 §15): what a departure
 -- leaves that could point back at the person (the bottle's id, the placement of a finished stay, the membership row's
 -- moments, accepted invitations, the counts of private.rate_events), the LEGAL HOLD of an access, portability or
--- rectification request against leaving and the retention, the daily sweep that clears what was held or missed, the
+-- rectification request against leaving and the retention, the hourly sweep that clears what was held or missed, the
 -- requests register's own guard, the admin portal's wrappers (service role only), the restriction's minute precision,
 -- the export's invitations, an operator's removal that reads as a leave, and the account's deletion taking its requests.
 -- People: 1 Ann (owner), 2 Bob, 3 Cy, 4 Dee (members), 5 Eve (invited, says no), 6 Fay (an admin account).
@@ -113,7 +113,7 @@ begin
   update private.shared_rack_invitations set responded_at = responded_at - interval '8 days' where id = inv;
   set local session_replication_role = origin;
   perform private.shared_rack_retention();
-  perform test.rec('after the week of quiet the daily sweep clears the decline''s inviter',
+  perform test.rec('after the week of quiet the hourly sweep clears the decline''s inviter',
     test.hd_count(format('select 1 from private.shared_rack_invitations where id = %L and invited_by is null', inv)) = 1);
 
   -- ================================================================================================
@@ -143,13 +143,13 @@ begin
     and test.hd_count(format($q$select 1 from private.rate_events where user_id = %L and bucket = 'shared_rack_write'$q$, test.uid(3))) > 0);
   perform test.rec('the operator''s view does not count a held departure as overdue',
     (public.admin_shared_racks_privacy() -> 'overdue' ->> 'departures')::int = 0);
-  perform private.shared_rack_request_decide(q, true);
+  perform test.decide(q, true);
   perform test.as_user(3);
   perform test.rec('granted: her OWN export is the answer, without the limit of lines while the request is open',
     (public.my_shared_rack_export(1) ->> 'history_truncated')::boolean = false
     and jsonb_array_length(public.my_shared_rack_export(1) -> 'history') = n);
   perform test.su();
-  j := private.shared_rack_request_close(q);
+  j := test.close(q);
   perform test.rec('closing the request applies what was held, in the same transaction',
     j ->> 'outcome' = 'closed'
     and test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = 0
@@ -163,14 +163,14 @@ begin
     test.hd_count(format('select 1 from private.shared_rack_members where user_id = %L', test.uid(3))) = 0
     and test.hd_count(format($q$select 1 from private.rate_events where user_id = %L and bucket like 'shared\_rack\_%%'$q$, test.uid(3))) = 0);
   perform test.rec('a second run finds nothing more to do',
-    (private.shared_rack_retention() - 'racks_settled') = '{"invitations":0,"memberships":0,"history_lines":0,"racks":0,"requests":0}'::jsonb);
+    (private.shared_rack_retention() - 'racks_settled') = '{"invitations":0,"memberships":0,"history_lines":0,"racks":0,"requests":0,"requests_closed":0}'::jsonb);
 
-  -- the daily sweep heals what a departure left (here: a line put back by hand, past the guard)
+  -- the hourly sweep heals what a departure left (here: a line put back by hand, past the guard)
   set local session_replication_role = replica;
   update private.shared_rack_events set actor_id = test.uid(2), actor_name = 'Bob'
    where seq = (select min(seq) from private.shared_rack_events where rack_id = r and actor_id is null);
   set local session_replication_role = origin;
-  perform test.rec('the daily sweep clears a former member found in a line again',
+  perform test.rec('the hourly sweep clears a former member found in a line again',
     (private.shared_rack_retention() ->> 'history_lines')::int >= 1
     and test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(2))) = 0);
 
@@ -183,7 +183,7 @@ begin
   perform private.shared_rack_retention();
   perform test.rec('a former member under a hold stays in the line the sweep would have cleared',
     test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(2))) = 1);
-  j := private.shared_rack_request_decide(q, false);
+  j := test.decide(q, false);
   perform test.rec('refusing the request applies what was held at once',
     j ->> 'outcome' = 'refused'
     and test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(2))) = 0);
@@ -221,12 +221,12 @@ begin
     and test.hd_val(format($q$select (extended_to = due_at + interval '2 months')::text from private.shared_rack_privacy_requests where id = %L$q$, q)) = 'true');
   perform test.rec('forget_person does nothing for a request that is not a granted erasure or objection (m-1)',
     private.shared_rack_forget_person(q) ->> 'outcome' = 'not_applicable');
-  perform private.shared_rack_request_decide(q, true);
+  perform test.decide(q, true);
   t := test.hd_val(format('select cutoff::text from private.shared_rack_privacy_requests where id = %L', q));
   perform test.rec('...and sets the cutoff once: a second call changes nothing',
     t is not null and private.shared_rack_forget_person(q) ->> 'outcome' = 'not_applicable'
     and test.hd_val(format('select cutoff::text from private.shared_rack_privacy_requests where id = %L', q)) = t);
-  perform private.shared_rack_request_close(q);
+  perform test.close(q);
 
   -- ================================================================================================
   -- 4. The admin portal's wrappers (M-4): service role only, the admin's id recorded, never the person's data

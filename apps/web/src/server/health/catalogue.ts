@@ -33,7 +33,7 @@ export const EXPECTED_CRON_JOBS = [
   {
     name: "shared-racks-retention",
     purpose:
-      "Shared Racks retention: deletes old invitations, ended memberships and settled archived racks, anonymises history after 36 months",
+      "Shared Racks retention, hourly in bounded batches: deletes old invitations, ended memberships and settled archived racks, anonymises history after 36 months, closes granted privacy requests whose hold has expired",
   },
   { name: "sommelier-conversations-purge", purpose: "Deletes expired sommelier conversations" },
 ] as const;

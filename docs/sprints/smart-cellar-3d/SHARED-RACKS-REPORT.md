@@ -319,7 +319,7 @@ art. 21, DPIA screening, roles, the runbook for requests, residual identifiers; 
   transaction; no later line names them (`shared_rack_named`, race-free with `FOR SHARE`); coming back restores
   nothing. A standing bottle keeps its owner until it comes out. `shared_racks.created_by` is gone (the
   `rack_created` line says who made it, and forgets them like every line).
-- **Retention** `private.shared_rack_retention()`, daily pg_cron job `shared-racks-retention` (04:29 UTC; skipped with
+- **Retention** `private.shared_rack_retention()`, pg_cron job `shared-racks-retention` (daily at first, hourly since review run 11, §15; skipped with
   a warning without pg_cron): invitations 30 days after the answer or the expiry, ended memberships 12 months, history
   anonymised after 36 months in every rack, archived racks SETTLED (`settled_at`: the last bottle out) and deleted 24
   months later, closed or refused privacy requests 24 months, run counts 90 days. Bounded, idempotent, counts only.
@@ -359,7 +359,7 @@ after a restore) are updated.
 - **Legal hold (B-1).** An access, portability or rectification request that is open or granted holds the person's
   data (`private.shared_rack_held`): leaving still ends the membership, but nothing is cleared, and the retention
   neither deletes nor ages their rows (rate-limit counts included). Closing or refusing the request applies what was
-  held in the same transaction; a daily sweep (step s, at most 500 person-rack pairs) clears whatever remains.
+  held in the same transaction; a sweep (step s, hourly since review run 11, at most 500 person-rack pairs) clears whatever remains.
 - **What a departure clears (B-2).** The person's shared-rack rate-limit counts; the ended member row keeps only the
   day (UTC) and no `ended_by` / `invited_by`; accepted invitations to them are deleted, `invited_by` cleared in every
   state (a decline's week of quiet excepted); the bottle id on lines where they were the owner; the placement id of a
@@ -402,3 +402,62 @@ uses the same bucket again (0002, `consume_rate_limit`): a bucket never used aga
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                      | clean (the two known lint warnings in untouched files); domain 2518, web 2757 (13 skipped), scripts 75 + 316 + 91 + 134                                 |
 | `pnpm architecture:inventory`, `architecture:impact`, `vitest run src/server/system` | regenerated; the impact names the seven `admin_shared_rack_*` functions; 27 passed (register 1.23.6)                                                    |
 | one `pnpm build`, then `e2e admin-privacy shared-racks-api account.spec --trace off` | 40 passed, 18 skipped (the admin and API specs are desktop only), 0 failed                                                                              |
+
+## 15. Review run 11: the hold's bound, hourly retention and the masked person's moments (2026-12-07)
+
+No blockers; one major (M-A) and eight minors. 0066 stays one migration, edited in place; 0064, 0065 and 0067 are
+untouched. ADR-010 §15.2–15.7, the notice (en and nl), the assessment (§0, §4, §5, §6, §7), `docs/BACKUP-RECOVERY.md`
+and `docs/MIGRATIONS.md` are updated.
+
+- **The hold is bounded (M-A a).** One function, `private.shared_rack_hold_ends`: an open access, portability or
+  rectification request holds until its answer date (the extension counts) + 7 days, then lapses (the request stays
+  open and past due); a granted access or portability request holds 30 days after its decision, the same window in
+  which the person's export is lifted (to 8000 lines); a granted rectification holds nothing (the resync answered it,
+  and the grant applies what was held at once). The retention's new step (h) closes a granted access or portability
+  request past its bound as `expired`, by nobody (`closed_by` null, `closed_reason` 'expired', counted in
+  `requests_closed`); the register's guard allows exactly that, proved from the row, and only then. Every period holds
+  at most plus the bound.
+- **Visible (M-A b).** `admin_shared_racks_privacy().requests.holds` (active, oldest in days) and `grantedOverdue`
+  (granted, not closed 32 days after the decision; an attention item), `lastRun.requestsClosed`; shown in System ›
+  Health. Counts only; the strict domain schema follows.
+- **Masked while held (M-A c).** A former member under a hold is read by the remaining members as masked, like a
+  restriction (`private.shared_rack_masked_users`); their own export keeps every line.
+- **A masked person's moments (m-A).** The member list gives no joining moment for them (and sorts by name); their
+  bottles' placed and moved moments and their invitations' moments are given to the day (UTC); the inviter's name of an
+  invitation by a masked person is not given.
+- **The register (m-B, m-D).** A decision or a closing needs an admin; a grant needs a verified identity, for every
+  kind (each right acts on, or shows, someone's data on their word; a refusal needs none). New `opened_by` (never
+  changes) and `verified_by` (only with the verification). The private functions answer `admin_required` and
+  `not_verified` on the break-glass path; the guard refuses the same by hand. Four eyes is recorded, not enforced (an
+  owner decision).
+- **Trust boundary (m-C).** ADR §15.4: the wrappers trust the service role; the app's allowlist and admin session are
+  the authorisation. No database allowlist.
+- **Export size (m-E).** The lifted export is capped at 8000 lines (measured 340–400 bytes a line compact, 550–610
+  indented; 60,000 lines measured 13 MB, beyond one response of about 4.5 MB). The route writes indented JSON up to 3
+  MB and compact JSON above (`server/export/body.ts`). More than 8000 lines: the break-glass path in the runbook.
+- **Cookie (m-F).** The person cookie of System › Privacy is `secure` from the build (`isProductionBuild`), not from a
+  request header.
+- **m-G** accepted; **m-H**: the notice says that a standing bottle's lines stay tied to its stay.
+- **Hourly (scale).** `'29 * * * *'`; at most 120,000 lines a day per step, 12,000 person-rack pairs, 2,400 racks (ADR
+  §15.3). The view calls the retention late after three hours, the health catalogue after three of its intervals.
+
+**Deviations.** E's "HOLD bound" checks of `attacks-r11.sql` (lines older than 36 months, the settled rack, the ended
+membership, the old counts) still fail BY DESIGN: their request is granted at the moment of the run, so its 30-day
+bound has not passed and the hold keeps everything; `99_shared_racks_privacy_bound.test.sql` §4 runs the same 37
+months with the request's clock moved too, and converges. `attacks-r10.sql` calls the private request functions
+without an admin and grants without a verified identity, which m-B now refuses; with those calls given an admin and a
+verification, only its documented placement-link limits fail (a standing bottle keeps its lines linked, ADR §15.7) and
+one exact comparison that does not know the new `requests_closed` count.
+
+**Results on the foundation branch** (throwaway databases only):
+
+| What                                                                                 | Result                                                                                                                      |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `bash scripts/db-test.sh`                                                            | 2737 passed, 0 failed, 0 errors (shared racks: main 319, privacy 90, bound 35, hold 53, red team 110)                       |
+| `db-shared-racks-concurrency.sh`                                                     | passed (step 3c now registers, verifies, decides and closes with an admin)                                                  |
+| `db-shared-racks-roundtrip.sh`                                                       | passed: 87 constraints and indexes identical after dump and restore; the rollback in 0066's header is exact, 0066 reapplies |
+| `db-smart-cellar-upgrade.sh`, `pnpm db:types:check`                                  | passed; up to date                                                                                                          |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`                      | clean (the two known lint warnings in untouched files); domain 2518, web 2759 (13 skipped), scripts 75 + 316 + 91 + 134     |
+| `pnpm architecture:inventory`, `architecture:impact`, `vitest run src/server/system` | regenerated; the schedule `29 * * * *` and the new import of `server/export/` are in it; passed (register 1.23.7)           |
+| one `pnpm build`, then `e2e admin-privacy shared-racks-api account.spec --trace off` | 40 passed, 18 skipped (the admin and API specs are desktop only), 0 failed                                                  |
+| E's `attacks-r11.sql` + `attacks-r11b.sql`                                           | 22 passed, 4 failed: the four "HOLD bound" checks, by design (above)                                                        |

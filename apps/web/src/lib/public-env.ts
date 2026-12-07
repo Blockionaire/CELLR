@@ -34,3 +34,6 @@ export function getPublicEnv(): PublicEnv {
 
 /** True under `next dev`. (NODE_ENV is not configuration, but it is read here so no other file touches process.env.) */
 export const isDevelopment = (): boolean => process.env.NODE_ENV === "development";
+
+/** True in a production build (`next build` / `next start`, and every deployment); same note as above. */
+export const isProductionBuild = (): boolean => process.env.NODE_ENV === "production";

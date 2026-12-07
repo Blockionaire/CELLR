@@ -1233,19 +1233,19 @@ begin
   perform test.rec('anon cannot ask for anyone''s export', test.denied('select public.my_shared_rack_export()'));
 
   -- ================================================================================================
-  -- 20. Retention (owner decisions 2026-12-06, ADR-010 §15): private.shared_rack_retention(), daily by pg_cron
+  -- 20. Retention (owner decisions 2026-12-06, ADR-010 §15): private.shared_rack_retention(), hourly by pg_cron
   -- ================================================================================================
   perform test.su();
   perform test.rec('nobody signed in, and not the service role, can run the retention or a removal on request',
     (select bool_and(not has_function_privilege(r2, f, 'execute'))
        from unnest(array['anon', 'authenticated', 'service_role']) r2,
             unnest(array['private.shared_rack_retention(int)', 'private.shared_rack_remove_person(uuid, uuid)',
-                         'private.shared_rack_request_open(uuid, text, uuid, timestamptz)',
+                         'private.shared_rack_request_open(uuid, text, uuid, timestamptz, uuid)',
                          'private.shared_rack_request_decide(uuid, boolean, uuid)', 'private.shared_rack_request_close(uuid, uuid)',
                          'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)']) f));
   if to_regclass('cron.job') is not null then
-    perform test.rec('the retention is scheduled daily', test.sr_count(
-      $q$select 1 from cron.job where jobname = 'shared-racks-retention' and schedule = '29 4 * * *' and active$q$) = 1);
+    perform test.rec('the retention is scheduled hourly', test.sr_count(
+      $q$select 1 from cron.job where jobname = 'shared-racks-retention' and schedule = '29 * * * *' and active$q$) = 1);
   else
     perform test.rec('(pg_cron is not here: the migration skipped the job with a warning; the schedule is checked on a real Supabase stack)', true);
   end if;
@@ -1344,7 +1344,7 @@ begin
   perform test.su();
   jr := private.shared_rack_retention();
   perform test.rec('the retention is idempotent: a second run finds nothing to do',
-    jr = '{"invitations": 0, "memberships": 0, "history_lines": 0, "racks_settled": 0, "racks": 0, "requests": 0}'::jsonb);
+    jr = '{"invitations": 0, "memberships": 0, "history_lines": 0, "racks_settled": 0, "racks": 0, "requests": 0, "requests_closed": 0}'::jsonb);
   -- a rack that may go whole: archived, empty, SETTLED more than 24 months ago (the red team and
   -- 99_shared_racks_privacy test each condition on its own)
   set local session_replication_role = replica;

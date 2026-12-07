@@ -163,6 +163,7 @@ export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
       extendedTo: text(q.extended_to),
       decidedAt: text(q.decided_at),
       closedAt: text(q.closed_at),
+      closedReason: text(q.closed_reason),
       cutoff: text(q.cutoff),
     })),
     invitations: list(d.invitations).map((i) => ({

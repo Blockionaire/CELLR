@@ -25,7 +25,7 @@ point here for backups.
 > - Since 0046 production has a second pg_cron job, `sommelier-conversations-purge`. `export-platform-objects.sql`
 >   exports every named job, so a logical dump taken now includes both (§6.4).
 > - Migration 0066 (Shared Racks, **not applied**) schedules one more job once it is applied: `shared-racks-retention`
->   (daily, 04:29 UTC; `private.shared_rack_retention()`). The same export takes it; after a restore check that it is
+>   (hourly, at minute 29; `private.shared_rack_retention()`). The same export takes it; after a restore check that it is
 >   there and active, like the others. It only deletes and anonymises by its periods (ADR-010 §15): restoring an older
 >   dump brings back data it had already removed, and its next run removes that again.
 

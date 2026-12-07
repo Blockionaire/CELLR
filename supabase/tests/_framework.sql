@@ -119,4 +119,20 @@ begin
   return n;
 end $$;
 
+-- Shared racks (0066): an admin's steps on a privacy request, as the portal takes them. The register refuses a
+-- decision or a closing that names no admin, and a grant before the person's identity is verified (section 2).
+create function test.admin_id() returns uuid language sql immutable as
+  $$ select '00000000-0000-4000-8000-00000000ad01'::uuid $$;
+
+create function test.decide(q uuid, grant_it boolean) returns jsonb language plpgsql as $$
+begin
+  if grant_it then perform private.shared_rack_request_verify(q, test.admin_id()); end if;
+  return private.shared_rack_request_decide(q, grant_it, test.admin_id());
+end $$;
+
+create function test.close(q uuid) returns jsonb language plpgsql as $$
+begin
+  return private.shared_rack_request_close(q, test.admin_id());
+end $$;
+
 grant execute on all functions in schema test to public;

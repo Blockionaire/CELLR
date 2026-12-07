@@ -94,7 +94,8 @@ export interface ExportV2SharedRacks {
   /**
    * My own privacy requests about shared racks (ADR-010 §15): which right, which rack (null: all of mine), where it
    * stands and when (an extended deadline, and for a granted erasure or objection the moment up to which the history
-   * forgot me). Kept 24 months after it was closed or refused.
+   * forgot me). Kept 24 months after it was closed or refused. `closedReason` "expired": closed by the system when its
+   * hold's bound passed (30 days after an access or portability request was granted), else null.
    */
   requests: Array<{
     kind: string;
@@ -105,6 +106,7 @@ export interface ExportV2SharedRacks {
     extendedTo: string | null;
     decidedAt: string | null;
     closedAt: string | null;
+    closedReason: string | null;
     cutoff: string | null;
   }>;
   /**

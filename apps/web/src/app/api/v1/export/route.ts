@@ -1,5 +1,6 @@
 import { DomainError, exportFileName } from "@cellr/domain";
 import { authed } from "@/server/http";
+import { exportBody } from "@/server/export/body";
 import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
 
@@ -19,7 +20,7 @@ export const GET = authed(async ({ request, ctx }) => {
   await services.limiter.enforce(LIMITS.export);
   const data =
     version === "2" ? await services.export.everythingV2() : await services.export.everything();
-  return new Response(JSON.stringify(data, null, 2), {
+  return new Response(exportBody(data), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${exportFileName(new Date(data.exportedAt))}"`,
