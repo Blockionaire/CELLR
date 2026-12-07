@@ -1394,8 +1394,16 @@ $$;
 -- lines of other racks, section 2). Three index ranges (actor, owner, subject: shared_rack_events_*_seq_idx), each
 -- stopped at the page size. A cursor whose line is gone or no longer theirs (its rack purged, or they left it, between
 -- two pages) is refused (`export_cursor_gone`): the export is started again.
+-- PLANNED FOR EACH PAGE WITH ITS OWN VALUES (plan_cache_mode = force_custom_plan): PL/pgSQL keeps a statement's plan,
+-- and from the sixth call on may switch to one plan for any person, cursor and size. Without statistics that fit (a
+-- large insert not yet analysed, or counted by an autovacuum while it was still running: reltuples 0 over many pages)
+-- that generic plan read the whole table for every page: on the real Supabase stack 61 pages of 60,000 lines took
+-- longer than the test job's 20 minutes; the plan for the page's own values reads one index range (CI, 2026-12-07).
+-- The lines are joined to the page by their order number and bounded below by the cursor, so no plan starts the
+-- table from its first line.
 create function private.shared_rack_history_page(p_user uuid, p_after uuid, p_limit int)
-  returns table (id uuid, line jsonb) language plpgsql stable security definer set search_path = '' as $$
+  returns table (id uuid, line jsonb) language plpgsql stable security definer
+  set search_path = '' set plan_cache_mode = force_custom_plan as $$
 declare v_after bigint := 0; v_limit bigint := case when p_limit is null then null else greatest(p_limit, 1) end;
 begin
   if p_user is null then return; end if;
@@ -1407,18 +1415,17 @@ begin
   end if;
   return query
     select e.id, private.shared_rack_history_line(e, p_user)
-      from private.shared_rack_events e
-     where e.seq in (
-             select x.seq from (
-               (select a.seq from private.shared_rack_events a
-                 where a.actor_id = p_user and a.seq > v_after order by a.seq limit v_limit)
-               union
-               (select o.seq from private.shared_rack_events o
-                 where o.owner_id = p_user and o.seq > v_after order by o.seq limit v_limit)
-               union
-               (select b.seq from private.shared_rack_events b
-                 where b.subject_id = p_user and b.seq > v_after order by b.seq limit v_limit)) x
-              order by x.seq limit v_limit)
+      from (select x.seq from (
+              (select a.seq from private.shared_rack_events a
+                where a.actor_id = p_user and a.seq > v_after order by a.seq limit v_limit)
+              union
+              (select o.seq from private.shared_rack_events o
+                where o.owner_id = p_user and o.seq > v_after order by o.seq limit v_limit)
+              union
+              (select b.seq from private.shared_rack_events b
+                where b.subject_id = p_user and b.seq > v_after order by b.seq limit v_limit)) x
+             order by x.seq limit v_limit) pg
+      join private.shared_rack_events e on e.seq = pg.seq and e.seq > v_after
      order by e.seq;
 end $$;
 

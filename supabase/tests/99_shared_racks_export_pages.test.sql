@@ -92,6 +92,11 @@ begin
   perform test.su();
   perform test.rec('the operator''s break-glass export (a person who cannot sign in): the same 60,000 and more, in one value',
     private.shared_rack_export(test.uid(1)) -> 'history' = hist);
+  -- each page is planned with its own person, cursor and size: a plan kept for any of them read the whole table for
+  -- every page when the statistics did not fit (the real Supabase stack, CI 2026-12-07; ADR-010 §15.5)
+  perform test.rec('the paging function plans every page with its own values (plan_cache_mode = force_custom_plan)',
+    (select 'plan_cache_mode=force_custom_plan' = any(p.proconfig) from pg_proc p
+      where p.oid = 'private.shared_rack_history_page(uuid, uuid, integer)'::regprocedure));
   perform test.as_anon();
   perform test.rec('anon gets no page', test.denied('select * from public.my_shared_rack_history()'));
 end $$;
