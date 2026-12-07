@@ -38,6 +38,9 @@
 #   7b. A FINISHED STAY OF SOMEONE WHO LEFT is untied (its lines lose the placement id, all of them at once) while a
 #      bottle of theirs that still stands keeps its lines tied; the replay leaves the untied stay out and still gives
 #      exactly the occupancy, and a stay untied only in part would make it fail.
+#   7c. UNTYING UNDER CHURN: six sessions hammer a second rack while two of its members leave and join again over and
+#      over and the hourly retention runs alongside, many times: every stay is untied whole or not at all (the replay
+#      holds after it), and once the retention has run, no finished stay whose owner is forgotten is still tied.
 #   8. CONTROL: with the append-only guard switched off by the database owner and ONE line removed, the replay says
 #      so. (So the replay can see a lost line; it is not a check that always passes.)
 # Uses a throwaway Postgres like scripts/db-test.sh.   bash scripts/db-shared-racks-concurrency.sh
@@ -541,17 +544,58 @@ budget
 [ "$(su "select count(*) from private.shared_rack_events where placement_id = '$P2'")" -ge 1 ] || fail "7b: the standing bottle's lines lost their placement"
 untied=$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and placement_id is null and event_type like 'bottle_%'")
 [ "$(su "select test.replay('$RACK')")" = ok ] || fail "7b: with the untied stay left out the history no longer replays: $(su "select test.replay('$RACK')")"
-# ...and an untied stay is untied WHOLE: untying only its first line (by hand, past the guard) makes the replay fail
-su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
-    update private.shared_rack_events set placement_id = null where seq = (select min(seq) from private.shared_rack_events where placement_id = '$P2');
-    alter table private.shared_rack_events enable trigger shared_rack_events_no_change" >/dev/null
+# ...and an untied stay is untied WHOLE: untying only its first line (by hand, past the guard) makes the replay fail.
+# The line is put back by its own seq, exactly one row: by its spot it would also tie earlier untied stays that began
+# on that spot (person 2's finished stays of step 7), which made this step fail at random (CI, 2026-12-07)
+seq2=$(su "select min(seq) from private.shared_rack_events where placement_id = '$P2'")
+[ -n "$seq2" ] || fail "7b: the standing bottle has no line"
+[ "$(su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
+    with u as (update private.shared_rack_events set placement_id = null where seq = $seq2 returning 1) select count(*) from u;
+    alter table private.shared_rack_events enable trigger shared_rack_events_no_change" | grep -E '^[0-9]+$')" = 1 ] \
+  || fail "7b: untying one line by hand did not touch exactly one line"
 v=$(su "select test.replay('$RACK')")
 [ "$v" != ok ] || fail "7b: a stay untied in part went unnoticed by the replay"
-su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
-    update private.shared_rack_events set placement_id = '$P2' where rack_id = '$RACK' and placement_id is null and event_type = 'bottle_placed' and (to_row, to_col) = (${s2% *}, ${s2#* });
-    alter table private.shared_rack_events enable trigger shared_rack_events_no_change" >/dev/null
+[ "$(su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;
+    with u as (update private.shared_rack_events set placement_id = '$P2' where seq = $seq2 and placement_id is null returning 1) select count(*) from u;
+    alter table private.shared_rack_events enable trigger shared_rack_events_no_change" | grep -E '^[0-9]+$')" = 1 ] \
+  || fail "7b: putting the one line back did not touch exactly one line"
 invariants "step 7b"
 echo "• a former member's finished stay: $untied lines untied whole, their standing bottle still tied, the history without them replays to exactly the occupancy; a stay untied in part is caught (\"$v\")"
+
+# ---- 7c. Untying under churn: departures, joins and the retention racing the hammer ----------------------------------
+# A stay is untied by ONE statement (private.shared_rack_unlink: the stays whose placement is gone and whose newest line
+# names no owner, all their lines at once). A finished stay can get no new line (its placement is gone and a placement
+# id is never used again), so a stay is untied whole or not at all, whoever runs it and whatever runs beside it.
+RACK7=$RACK
+new_rack 'Churn'
+for u in 1 2 3; do for _ in $(seq 1 20); do bottle $u >/dev/null; done; done
+budget
+for s in $(seq 1 6); do
+  u=$((s % 3 + 1))
+  { for _ in $(seq 1 30); do echo "begin; select test.as_user($u); select test.hammer('$RACK'); commit;"; done; } \
+    | psql "$PGURL" -X -qtA 2>&1 | grep -v '^$' >"$OUT/c-h-$s" &
+done
+for u in 2 3; do
+  { for _ in $(seq 1 6); do
+      su "delete from private.rate_events where user_id = test.uid($u) and bucket like 'shared_rack%'" >/dev/null
+      as "$u" "$(rpc "shared_rack_leave('$RACK')")"
+      inv=$(as 1 "select public.shared_rack_invite('$RACK', test.uid($u)) ->> 'invitation_id'")
+      as "$u" "$(rpc "shared_rack_respond_invitation('$inv', true)")"
+    done; } >"$OUT/c-m-$u" 2>&1 &
+done
+{ for _ in $(seq 1 12); do su "select private.shared_rack_retention() is not null"; done; } >"$OUT/c-r" 2>&1 &
+wait
+grep -qE '^(left|not_found)$' "$OUT/c-m-2" || fail "7c: person 2 never left: $(sort "$OUT/c-m-2" | uniq -c | tr '\n' ' ')"
+su "select private.shared_rack_retention()" >/dev/null
+invariants "step 7c"
+tied=$(su "select count(*) from (select e.placement_id from private.shared_rack_events e
+             where e.rack_id = '$RACK' and e.placement_id is not null
+               and not exists (select 1 from private.shared_rack_placements p where p.id = e.placement_id)
+             group by e.placement_id having (array_agg(e.owner_id order by e.seq desc))[1] is null) s")
+[ "$tied" = 0 ] || fail "7c: after the retention, $tied finished stay(s) of a forgotten owner are still tied"
+untied=$(su "select count(*) from private.shared_rack_events where rack_id = '$RACK' and placement_id is null and event_type like 'bottle_%'")
+echo "• untying under churn: 6 sessions hammering while two members left and joined 6 times each and the retention ran 12 times: $untied lines untied, every stay whole (the history still replays to exactly the occupancy), no finished stay of a forgotten owner left tied, never a deadlock"
+RACK=$RACK7
 
 # ---- 8. Control: the replay sees a lost line -------------------------------------------------------------------------
 su "alter table private.shared_rack_events disable trigger shared_rack_events_no_change;

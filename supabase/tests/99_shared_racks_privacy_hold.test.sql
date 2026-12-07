@@ -123,9 +123,12 @@ begin
   perform test.su();
   q := private.shared_rack_request_open(test.uid(3), 'access');
   n := test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3)));
+  insert into private.rate_events (user_id, bucket, at) values (test.uid(3), 'shared_rack_write', now() - interval '2 days');
   perform test.as_user(3);
   perform test.rec('Cy, with an access request open, leaves', public.shared_rack_leave(r) ->> 'outcome' = 'left');
   perform test.su();
+  perform test.rec('...her counts of writes go at once all the same: no export has them, so no hold keeps them (ADR-010 §15.2)',
+    test.hd_count(format($q$select 1 from private.rate_events where user_id = %L and bucket like 'shared\_rack\_%%'$q$, test.uid(3))) = 0);
   perform test.rec('...her lines still name her (the answer covers them), and the line that says someone left does not',
     test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = n
     and test.hd_count(format($q$select 1 from private.shared_rack_events where rack_id = %L and event_type = 'member_left'
@@ -135,19 +138,16 @@ begin
   set local session_replication_role = replica;
   update private.shared_rack_members set ended_at = ended_at - interval '13 months' where user_id = test.uid(3);
   set local session_replication_role = origin;
-  insert into private.rate_events (user_id, bucket, at) values (test.uid(3), 'shared_rack_write', now() - interval '2 days');
   j := private.shared_rack_retention();
-  perform test.rec('the retention under the hold: her membership row, her lines and her counts stay',
+  perform test.rec('the retention under the hold: her membership row and her lines stay',
     test.hd_count(format('select 1 from private.shared_rack_members where user_id = %L', test.uid(3))) = 1
-    and test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = n
-    and test.hd_count(format($q$select 1 from private.rate_events where user_id = %L and bucket = 'shared_rack_write'$q$, test.uid(3))) > 0);
+    and test.hd_count(format('select 1 from private.shared_rack_events where %L in (actor_id, owner_id, subject_id)', test.uid(3))) = n);
   perform test.rec('the operator''s view does not count a held departure as overdue',
     (public.admin_shared_racks_privacy() -> 'overdue' ->> 'departures')::int = 0);
   perform test.decide(q, true);
   perform test.as_user(3);
-  perform test.rec('granted: her OWN export is the answer, without the limit of lines while the request is open',
-    (public.my_shared_rack_export(1) ->> 'history_truncated')::boolean = false
-    and jsonb_array_length(public.my_shared_rack_export(1) -> 'history') = n);
+  perform test.rec('granted: her OWN export is the answer, with every line the hold kept (all of it, page by page)',
+    jsonb_array_length(test.my_history()) = n and jsonb_array_length(test.my_history(1)) = n);
   perform test.su();
   j := test.close(q);
   perform test.rec('closing the request applies what was held, in the same transaction',
@@ -156,7 +156,8 @@ begin
     and test.hd_count(format('select 1 from private.shared_rack_events where bottle_id = %L', c1)) = 0
     and test.hd_count(format($q$select 1 from private.shared_rack_members where user_id = %L and joined_at = date_trunc('day', joined_at, 'UTC')$q$, test.uid(3))) = 1);
   perform test.as_user(3);
-  perform test.rec('...and her export has its limit again', (public.my_shared_rack_export(1) -> 'history') = '[]'::jsonb);
+  perform test.rec('...and her export no longer has those lines (she left the rack; the hold kept them only while it ran)',
+    test.my_history() = '[]'::jsonb);
   perform test.su();
   j := private.shared_rack_retention();
   perform test.rec('the next retention deletes her old membership and the counts older than 24 hours',

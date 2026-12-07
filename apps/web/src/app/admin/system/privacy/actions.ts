@@ -84,7 +84,10 @@ export async function openRequestAction(form: FormData) {
   const now = new Date();
   // the day it was received; today counts from now (a request is never received in the future)
   const received = day === now.toISOString().slice(0, 10) ? now : new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(received.getTime()) || received > now) done("invalid");
+  // ...and not before the latest deadline a request can have (three months: the database refuses it too)
+  const earliest = new Date(now);
+  earliest.setUTCMonth(earliest.getUTCMonth() - 3);
+  if (Number.isNaN(received.getTime()) || received > now || received < earliest) done("invalid");
   done(await sharedRackRequests.open(session, who, kind, received));
 }
 

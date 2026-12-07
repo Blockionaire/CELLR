@@ -5,6 +5,7 @@ import {
   SHARED_RACK_EVENT_TYPES,
   sharedRackInvitationState,
   type ExportV2RackSpot,
+  type ExportV2SharedRackLine,
   type ExportV2SharedRacks,
   type SharedRackEventType,
   type SharedRackEventView,
@@ -124,12 +125,19 @@ const list = (value: unknown): Record<string, unknown>[] =>
     ? value.filter((v): v is Record<string, unknown> => !!v && typeof v === "object")
     : [];
 
+/** Lines of history asked for in one page of public.my_shared_rack_history (the most it gives). */
+export const SHARED_RACKS_HISTORY_PAGE = 1000;
+
+/** The export's shared-rack section without its history, which is written page by page (ADR-010 §15.5). */
+export type SharedRacksExportHead = Omit<ExportV2SharedRacks, "history">;
+
 /**
  * Pure: public.my_shared_rack_export() in the export's words (export version 2, `sharedRacks`). Only what the database
  * gave: the person's own memberships, their households' bottles in a rack, their own privacy requests about shared
- * racks, the invitations to and from them (without the other person), and every line about them.
+ * racks, and the invitations to and from them (without the other person). The lines about them come separately, page
+ * by page (toSharedRacksHistoryLine).
  */
-export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
+export function toSharedRacksExportHead(data: unknown): SharedRacksExportHead {
   const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
   return {
     memberships: list(d.memberships).map((m) => ({
@@ -174,18 +182,22 @@ export function toSharedRacksExport(data: unknown): ExportV2SharedRacks {
       expiresAt: String(i.expires_at),
       respondedAt: text(i.responded_at),
     })),
-    historyTruncated: d.history_truncated === true,
-    history: list(d.history).map((e) => ({
-      rackId: String(e.rack_id),
-      type: String(e.type),
-      occurredAt: String(e.occurred_at),
-      asActor: e.as_actor === true,
-      asOwner: e.as_owner === true,
-      asSubject: e.as_subject === true,
-      wine: exportWine(e.wine),
-      from: exportSpot(e.from),
-      to: exportSpot(e.to),
-    })),
+  };
+}
+
+/** Pure: one line of public.my_shared_rack_history() in the export's words. */
+export function toSharedRacksHistoryLine(value: unknown): ExportV2SharedRackLine {
+  const e = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return {
+    rackId: String(e.rack_id),
+    type: String(e.type),
+    occurredAt: String(e.occurred_at),
+    asActor: e.as_actor === true,
+    asOwner: e.as_owner === true,
+    asSubject: e.as_subject === true,
+    wine: exportWine(e.wine),
+    from: exportSpot(e.from),
+    to: exportSpot(e.to),
   };
 }
 
@@ -451,14 +463,32 @@ export function createSharedRacksRepository(db: Db): SharedRacksRepository {
       }));
     },
 
-    async myExport() {
+    async myExportHead() {
       const { data, error } = await db.rpc("my_shared_rack_export");
       if (error) {
         // a database without shared racks has none of my data: the export is written without the section
         if (isSharedRacksSchemaMissing(error)) return null;
         throw mapSharedRacksError(error);
       }
-      return toSharedRacksExport(data);
+      return toSharedRacksExportHead(data);
+    },
+
+    async *myHistory() {
+      // Page after page, each after the last line of the one before (its id), until a page comes back EMPTY: a short
+      // page is not taken as the end, as the Data API may give fewer rows than asked for (its max_rows).
+      let after: string | null = null;
+      for (;;) {
+        const args: Functions["my_shared_rack_history"]["Args"] =
+          after === null
+            ? { p_limit: SHARED_RACKS_HISTORY_PAGE }
+            : { p_after: after, p_limit: SHARED_RACKS_HISTORY_PAGE };
+        const { data, error } = await db.rpc("my_shared_rack_history", args);
+        if (error) throw mapSharedRacksError(error);
+        const rows: Functions["my_shared_rack_history"]["Returns"] = data ?? [];
+        if (rows.length === 0) return;
+        yield rows.map((r) => toSharedRacksHistoryLine(r.line));
+        after = rows[rows.length - 1]!.id;
+      }
     },
 
     async create(name, layout) {

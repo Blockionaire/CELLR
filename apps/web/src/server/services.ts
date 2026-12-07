@@ -384,7 +384,11 @@ export function servicesFor(ctx: RequestContext) {
         : null,
       // the person's own shared-rack data (ADR-010 §15), only where Shared Racks is open for them
       sharedRacks: getSharedRacksAccess(ctx.userId).open
-        ? () => createSharedRacksRepository(ctx.db).myExport()
+        ? async () => {
+            const racks = createSharedRacksRepository(ctx.db);
+            const head = await racks.myExportHead();
+            return head ? { head, history: () => racks.myHistory() } : null;
+          }
         : null,
     }),
     stats: createStatsService({

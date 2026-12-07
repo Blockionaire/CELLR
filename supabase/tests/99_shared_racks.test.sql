@@ -316,7 +316,8 @@ begin
                       where n.nspname = 'public' and (p.proname like 'shared\_rack%' or p.proname like 'my\_shared\_rack%')
                         and a ~ '(image|photo|picture|label|path|url|file)'$q$) = 0
     and test.sr_count($q$select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                      where n.nspname = 'public' and (p.proname like 'shared\_rack%' or p.proname like 'my\_shared\_rack%')$q$) = 22);
+                      where n.nspname = 'public' and (p.proname like 'shared\_rack%' or p.proname like 'my\_shared\_rack%')$q$) = 23);
+    -- (23: the export's history pages, my_shared_rack_history, came with the end of its limit, 2026-12-07)
   perform test.rec('filtered by owner', test.count_of(format('select 1 from public.shared_rack_bottles(%L, %L)', rack, test.uid(2))) = 1
     and test.count_of(format('select 1 from public.shared_rack_bottles(%L, %L)', rack, test.uid(4))) = 0);
   perform test.rec('a bottle that is NOT in the rack is not in the projection, whoever owns it',
@@ -736,7 +737,7 @@ begin
     test.sr_count(format('select 1 from private.shared_rack_members where rack_id = %L and user_id <> %L and %L in (ended_by, invited_by)', rack, test.uid(5), test.uid(5))) = 0
     and test.sr_count(format('select 1 from private.shared_rack_placements where rack_id = %L and placed_by = %L', rack, test.uid(5))) = 0);
   perform test.rec('...her own export no longer has the lines of this rack (she was told to export before leaving)',
-    not exists (select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e where e ->> 'rack_id' = rack::text)
+    not exists (select 1 from jsonb_array_elements(test.my_history()) e where e ->> 'rack_id' = rack::text)
     and exists (select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'memberships') ms
                  where ms ->> 'rack_id' = rack::text and ms ->> 'status' = 'left'));
 
@@ -1152,22 +1153,23 @@ begin
   -- 19. My own export (scope C1): only what is about me, only what I could see, never anyone else's name or id
   -- ================================================================================================
   perform test.as_user(2);
-  j := public.my_shared_rack_export();
+  j := public.my_shared_rack_export() || jsonb_build_object('history', test.my_history());
   perform test.rec('Bob''s export: his memberships, with role, status and times',
     jsonb_array_length(j -> 'memberships') = test.sr_count(format('select 1 from private.shared_rack_members where user_id = %L', test.uid(2)))
     and exists (select 1 from jsonb_array_elements(j -> 'memberships') ms
                  where ms ->> 'rack_id' = rack::text and ms ->> 'role' = 'owner' and ms ->> 'status' = 'active' and ms ->> 'rack' = 'Office rack 2'));
   perform test.rec('...EVERY line in which he acted, owned the bottle or was the one it was about, whenever it was written',
     jsonb_array_length(j -> 'history') = test.sr_count(format('select 1 from private.shared_rack_events e where %L in (e.actor_id, e.owner_id, e.subject_id)', test.uid(2)))
-    and (j ->> 'history_truncated')::boolean = false
     and jsonb_array_length(j -> 'history') > 5
+    -- (the same lines whatever the page size: the pages neither skip nor repeat a line)
+    and test.my_history(1) = j -> 'history' and test.my_history(4) = j -> 'history'
     and not exists (select 1 from jsonb_array_elements(j -> 'history') e
                      where not ((e ->> 'as_actor')::boolean or (e ->> 'as_owner')::boolean or (e ->> 'as_subject')::boolean)));
   perform test.rec('...and nobody else in it: no other person''s id or name',
     position(test.uid(1)::text in j::text) = 0 and position(test.uid(3)::text in j::text) = 0
     and position(test.uid(4)::text in j::text) = 0 and j::text !~ '(Ann|Cy|Dee|Eve|Ida)');
   perform test.as_user(9);
-  j := public.my_shared_rack_export();
+  j := public.my_shared_rack_export() || jsonb_build_object('history', test.my_history());
   perform test.rec('Ida''s export (joined, left, joined again, left): the rack by its name when she left, and no line of it: a rack she left names her nowhere (owner decision 2026-12-06)',
     (select ms ->> 'status' = 'left' and ms ->> 'rack' = 'Office rack' and ms ->> 'ended_at' is not null
        from jsonb_array_elements(j -> 'memberships') ms where ms ->> 'rack_id' = rack::text)
@@ -1188,7 +1190,7 @@ begin
   select placement_id into px from public.shared_rack_bottles(rack3) where is_mine;
   perform test.rec('...takes it out', test.take_out(rack3, px, 1, 1) = 'taken_out');
   perform test.rec('...before she leaves, her export has her lines of that rack',
-    (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e
+    (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(test.my_history()) e
       where e ->> 'rack_id' = rack3::text) = array['member_joined', 'bottle_placed', 'bottle_taken_out']);
   perform test.rec('...she leaves', public.shared_rack_leave(rack3) ->> 'outcome' = 'left');
   perform test.as_user(2);
@@ -1202,35 +1204,45 @@ begin
   perform test.as_user(9);
   perform test.rec('...and joins again', public.shared_rack_respond_invitation(inv2, true) ->> 'outcome' = 'accepted');
   perform test.rec('...her export has the rack again, and only what happened since (nothing comes back)',
-    (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e
+    (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(test.my_history()) e
           where e ->> 'rack_id' = rack3::text) = array['member_joined']
     and test.sr_count(format('select 1 from private.shared_rack_events where rack_id = %L and %L in (actor_id, owner_id, subject_id)', rack3, test.uid(9))) = 1
-    and position(test.uid(2)::text in public.my_shared_rack_export()::text) = 0);
+    and position(test.uid(2)::text in public.my_shared_rack_export()::text || test.my_history()::text) = 0);
   perform test.rec('...she puts the bottle in again', test.place(rack3, bx, 2, 2) = 'placed');
   perform test.rec('...and takes it out again', test.take_out(rack3, (select placement_id from public.shared_rack_bottles(rack3) where is_mine), 2, 2) = 'taken_out');
-  perform test.rec('...the newest lines only when asked for fewer, and said so (an export is one document; at most 5000 lines)',
-    jsonb_array_length(public.my_shared_rack_export(2) -> 'history') = 2
-    and (public.my_shared_rack_export(2) ->> 'history_truncated')::boolean
-    and (select array_agg(e ->> 'type' order by e ->> 'occurred_at') from jsonb_array_elements(public.my_shared_rack_export(2) -> 'history') e)
-        = array['bottle_placed', 'bottle_taken_out']
-    and jsonb_array_length(public.my_shared_rack_export(100000) -> 'history') = 3
-    and not (public.my_shared_rack_export() ->> 'history_truncated')::boolean);
-  -- the operator's export for an access request: the same document, for any person, without a limit
-  j := public.my_shared_rack_export();
+  -- NO LIMIT OF LINES (owner decision 2026-12-07): the history comes in pages of at most 1000, keyed by the line's id
+  perform test.rec('...her history comes page by page, all of it, in the order it was written, at any page size',
+    (select array_agg(e ->> 'type') from jsonb_array_elements(test.my_history(1)) e)
+        = array['member_joined', 'bottle_placed', 'bottle_taken_out']
+    and test.my_history(1) = test.my_history() and test.my_history(2) = test.my_history()
+    and test.count_of('select 1 from public.my_shared_rack_history(null, 2)') = 2
+    and test.count_of('select 1 from public.my_shared_rack_history(null, 0)') = 1
+    and test.count_of('select 1 from public.my_shared_rack_history(null, null)') = 3);
+  perform test.rec('...the cursor is the line''s id and the line has no order number of the database (seq counts other racks)',
+    (select bool_and(h.id is not null and not h.line ? 'seq' and not h.line ? 'id')
+       from public.my_shared_rack_history() h)
+    and test.count_of(format('select 1 from public.my_shared_rack_history(%L)',
+          (select h.id from public.my_shared_rack_history(null, 1) h))) = 2);
+  perform test.rec('...a cursor that is not a line of hers is refused alike, whether it exists or not',
+    test.error_of(format('select * from public.my_shared_rack_history(%L)', gen_random_uuid())) = '22023:export_cursor_gone'
+    and test.error_of(format('select * from public.my_shared_rack_history(%L)',
+          test.sr_val(format('select id::text from private.shared_rack_events where rack_id = %L and actor_id = %L limit 1',
+                             rack3, test.uid(2))))) = '22023:export_cursor_gone');
+  -- the operator's break-glass export, for a person who cannot sign in: the same document, in one value
+  j := public.my_shared_rack_export() || jsonb_build_object('history', test.my_history());
   perform test.su();
-  perform test.rec('the operator''s export (SQL editor) is the person''s own export, and has no limit',
+  perform test.rec('the operator''s export (SQL editor) is the person''s own export, whole, in one value',
     private.shared_rack_export(test.uid(9)) = j
-    and jsonb_array_length(private.shared_rack_export(test.uid(9), 1) -> 'history') = 1
-    and (private.shared_rack_export(test.uid(9), 1) ->> 'history_truncated')::boolean
-    and not (private.shared_rack_export(test.uid(9)) ->> 'history_truncated')::boolean
-    and private.shared_rack_export(null) is null);
+    and private.shared_rack_export(null) is null
+    and not exists (select 1 from private.shared_rack_history_page(null, null, null)));
   perform test.su();
   perform test.as_user(9);
   perform test.rec('...and nobody signed in can call it, or the private list of bottles behind it',
     test.denied(format('select private.shared_rack_export(%L)', test.uid(2)))
     and test.denied(format('select * from private.shared_rack_bottles_of(%L)', test.uid(2))));
   perform test.as_anon();
-  perform test.rec('anon cannot ask for anyone''s export', test.denied('select public.my_shared_rack_export()'));
+  perform test.rec('anon cannot ask for anyone''s export, or a page of it',
+    test.denied('select public.my_shared_rack_export()') and test.denied('select * from public.my_shared_rack_history()'));
 
   -- ================================================================================================
   -- 20. Retention (owner decisions 2026-12-06, ADR-010 §15): private.shared_rack_retention(), hourly by pg_cron
@@ -1242,7 +1254,8 @@ begin
             unnest(array['private.shared_rack_retention(int)', 'private.shared_rack_remove_person(uuid, uuid)',
                          'private.shared_rack_request_open(uuid, text, uuid, timestamptz, uuid)',
                          'private.shared_rack_request_decide(uuid, boolean, uuid)', 'private.shared_rack_request_close(uuid, uuid)',
-                         'private.shared_rack_export(uuid, int)', 'private.shared_rack_bottles_of(uuid)']) f));
+                         'private.shared_rack_export(uuid)', 'private.shared_rack_export_head(uuid)',
+                         'private.shared_rack_history_page(uuid, uuid, int)', 'private.shared_rack_bottles_of(uuid)']) f));
   if to_regclass('cron.job') is not null then
     perform test.rec('the retention is scheduled hourly', test.sr_count(
       $q$select 1 from cron.job where jobname = 'shared-racks-retention' and schedule = '29 * * * *' and active$q$) = 1);
@@ -1340,7 +1353,7 @@ begin
   perform test.rec('...Bob reads the lines left in his window without a name, and his export has none of them',
     test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100)', rack)) = least(cardinality(ids_after), 100)
     and test.count_of(format('select 1 from public.shared_rack_events(%L, null, 100) where actor_name is not null or owner_name is not null or subject_name is not null or bottle_id is not null', rack)) = 0
-    and not exists (select 1 from jsonb_array_elements(public.my_shared_rack_export() -> 'history') e where e ->> 'rack_id' = rack::text));
+    and not exists (select 1 from jsonb_array_elements(test.my_history()) e where e ->> 'rack_id' = rack::text));
   perform test.su();
   jr := private.shared_rack_retention();
   perform test.rec('the retention is idempotent: a second run finds nothing to do',

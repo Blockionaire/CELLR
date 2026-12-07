@@ -737,8 +737,16 @@ export const SharedRacksPrivacyOpsSchema = z.strictObject({
     nearestDue: z.string().nullable(),
     objections: count,
     restrictions: count,
-    /** legal holds in force (private.shared_rack_hold_ends) and the age in days of the oldest request holding one */
-    holds: z.strictObject({ active: count, oldestDays: count.nullable() }),
+    /**
+     * legal holds in force (private.shared_rack_hold_ends) and the age in days of the oldest request holding one;
+     * `continuous`: of the people held now, how many have been held without a break (a chain of requests) for more
+     * than 60 days, and the longest such stretch in days
+     */
+    holds: z.strictObject({
+      active: count,
+      oldestDays: count.nullable(),
+      continuous: z.strictObject({ over60Days: count, longestDays: count.nullable() }),
+    }),
     /** granted requests still not closed more than 32 days after their decision (the 30-day bound and two of slack) */
     grantedOverdue: count,
   }),
@@ -831,6 +839,7 @@ export const ADMIN_SHARED_RACK_OUTCOMES = [
   "already_verified",
   "extended",
   "already_extended",
+  "too_late",
   "not_verified",
   "granted",
   "refused",

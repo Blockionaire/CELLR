@@ -504,7 +504,7 @@ describe("the operator's view of privacy and retention", () => {
       nearestDue: "2026-12-20T00:00:00Z",
       objections: 0,
       restrictions: 1,
-      holds: { active: 1, oldestDays: 3 },
+      holds: { active: 1, oldestDays: 3, continuous: { over60Days: 0, longestDays: 3 } },
       grantedOverdue: 0,
     },
   };
@@ -523,7 +523,10 @@ describe("the operator's view of privacy and retention", () => {
     expect(
       SharedRacksPrivacyOpsSchema.safeParse({
         ...ops,
-        requests: { ...ops.requests, holds: { active: 0, oldestDays: null } },
+        requests: {
+          ...ops.requests,
+          holds: { active: 0, oldestDays: null, continuous: { over60Days: 0, longestDays: null } },
+        },
       }).success,
     ).toBe(true);
     expect(
