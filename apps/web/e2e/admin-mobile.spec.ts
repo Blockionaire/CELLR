@@ -161,7 +161,7 @@ test.describe("the admin portal on a phone", () => {
 
     // the menu lists every page of the portal, and returns focus to the menu button when closed
     await page.getByTestId("admin-menu-button").tap();
-    await expect(sheet.getByRole("link")).toHaveCount(13);
+    await expect(sheet.getByRole("link")).toHaveCount(14);
     await expect(sheet.getByRole("link", { name: "Corrections" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -183,6 +183,7 @@ test.describe("the admin portal on a phone", () => {
       ["Beta feedback", /\/admin\/feedback$/],
       ["Architecture", /\/admin\/system$/],
       ["Health", /\/admin\/system\/health$/],
+      ["Privacy", /\/admin\/system\/privacy$/],
       ["Overview", /\/admin$/],
     ];
     for (const [label, url] of pages) {
