@@ -16,6 +16,10 @@ export interface ScreenNotes {
   tradeoffs: string[];
   /** Changes in behaviour, not only in presentation: built in production only after separate approval. */
   needsApproval: string[];
+  /** Phase 1d: what of the existing screen is kept on purpose. */
+  kept?: string[];
+  /** Phase 1d: is this better than the existing screen, and on what grounds; if not, the advice is to keep it. */
+  verdict?: string[];
 }
 
 export const SCREENS: ReadonlyArray<{ key: ScreenKey; label: string; href: string }> = [

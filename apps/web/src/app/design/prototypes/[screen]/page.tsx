@@ -4,41 +4,84 @@ import type { ReactNode } from "react";
 import { CellarPrototype } from "@/features/design/prototypes/cellar";
 import { HomePrototype } from "@/features/design/prototypes/home";
 import { InsightsPrototype } from "@/features/design/prototypes/insights";
-import { NOTES, SCREENS, type ScreenKey } from "@/features/design/prototypes/notes";
+import { BulkPrototype } from "@/features/design/prototypes/d/bulk";
+import { CellarPrototype1d } from "@/features/design/prototypes/d/cellar";
+import { HomePrototypeA, HomePrototypeB } from "@/features/design/prototypes/d/home";
+import { InsightsPrototype1d } from "@/features/design/prototypes/d/insights";
+import { RacksPrototype } from "@/features/design/prototypes/d/racks";
+import { ScanPrototypeA, ScanPrototypeB } from "@/features/design/prototypes/d/scan";
+import { SommelierPrototype1d } from "@/features/design/prototypes/d/sommelier";
+import { WinePrototype1d } from "@/features/design/prototypes/d/wine";
+import { isScreen, variantOf, type Screen } from "@/features/design/prototypes/variants";
 import { ScanPrototype } from "@/features/design/prototypes/scan";
-import { isDesignGalleryEnabled } from "@/server/env";
+import { isPrototypeGalleryEnabled } from "@/server/env";
 import { SommelierPrototype } from "@/features/design/prototypes/sommelier";
 import { WinePrototype } from "@/features/design/prototypes/wine";
 
 type Props = {
   params: Promise<{ screen: string }>;
-  searchParams: Promise<{ w?: string | string[] }>;
+  searchParams: Promise<{ w?: string | string[]; v?: string | string[] }>;
 };
 
-const isScreen = (value: string): value is ScreenKey => SCREENS.some((s) => s.key === value);
+const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+  // closed: the answer names nothing of what is here
+  if (!isPrototypeGalleryEnabled()) return { robots: { index: false, follow: false } };
   const { screen } = await params;
-  return { title: isScreen(screen) ? NOTES[screen].title : "Prototype" };
+  const { v } = await searchParams;
+  return { title: isScreen(screen) ? variantOf(screen, one(v)).notes.title : "Prototype" };
 }
 
 export default async function PrototypeScreenPage({ params, searchParams }: Props) {
   // closed in the layout as well: a page never relies on its layout alone to stay out of production
-  if (!isDesignGalleryEnabled()) notFound();
+  if (!isPrototypeGalleryEnabled()) notFound();
   const { screen } = await params;
   if (!isScreen(screen)) notFound();
 
-  const { w } = await searchParams;
-  const asked = Array.isArray(w) ? w[0] : w;
+  const { w, v } = await searchParams;
+  const asked = one(w);
+  const variant = variantOf(screen, one(v)).key;
   // the wine page looks the id up in the prototype cellar (a scanned bottle lives only there) and falls back itself
 
-  const screens: Record<ScreenKey, ReactNode> = {
-    home: <HomePrototype />,
-    cellar: <CellarPrototype />,
-    wine: <WinePrototype key={asked ?? "first"} id={asked} />,
-    sommelier: <SommelierPrototype />,
-    insights: <InsightsPrototype />,
-    scan: <ScanPrototype />,
+  // Each screen's variants (features/design/prototypes/variants.ts); "1c" is the Phase 1c prototype, kept to compare.
+  const screens: Record<Screen, () => ReactNode> = {
+    home: () =>
+      variant === "1c" ? (
+        <HomePrototype />
+      ) : variant === "b" ? (
+        <HomePrototypeB />
+      ) : (
+        <HomePrototypeA />
+      ),
+    cellar: () =>
+      variant === "1c" ? (
+        <CellarPrototype />
+      ) : (
+        <CellarPrototype1d variant={variant === "b" ? "b" : "a"} />
+      ),
+    racks: () => <RacksPrototype style={variant === "a" || variant === "b" ? variant : "c"} />,
+    wine: () =>
+      variant === "1c" ? (
+        <WinePrototype key={asked ?? "first"} id={asked} />
+      ) : (
+        <WinePrototype1d
+          key={`${asked ?? "first"}-${variant}`}
+          id={asked}
+          nav={variant === "b" ? "tabs" : "anchors"}
+        />
+      ),
+    sommelier: () => (variant === "1c" ? <SommelierPrototype /> : <SommelierPrototype1d />),
+    insights: () => (variant === "1c" ? <InsightsPrototype /> : <InsightsPrototype1d />),
+    scan: () =>
+      variant === "1c" ? (
+        <ScanPrototype />
+      ) : variant === "b" ? (
+        <ScanPrototypeB />
+      ) : (
+        <ScanPrototypeA />
+      ),
+    bulk: () => <BulkPrototype />,
   };
-  return screens[screen];
+  return screens[screen]();
 }

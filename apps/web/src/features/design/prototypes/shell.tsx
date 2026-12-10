@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -15,16 +15,22 @@ import {
   SommelierIcon,
   type IconProps,
 } from "@/ui/icons";
+import { Logo } from "@/ui/logo";
 import { Sheet } from "@/ui/sheet";
 import { StatusPill } from "@/ui/status-pill";
 import { ThemeSelector, type ThemePreference } from "@/ui/theme";
-import { NOTES, SCREENS, type ScreenKey, type ScreenNotes } from "./notes";
+import type { ScreenNotes } from "./notes";
+import { SCREENS, VARIANTS, screenOf, variantOf, type Screen, type Variant } from "./variants";
 
 /**
  * What stands around every screen prototype of Redesign 2.0: a line that says it is a prototype on made-up data, the
- * way to the other five, the theme switch, and the review notes. On a phone the prototype fills the screen as the
- * app would, under one slim line, and the notes open in a sheet; on a desktop it stands in a phone-sized frame with
- * the notes beside it.
+ * way to the other screens, the variants of this screen, the theme switch, and the review notes. On a phone the
+ * prototype fills the screen as the app would, under two slim lines, and the notes open in a sheet; on a desktop it
+ * stands in a phone-sized frame with the notes beside it, or (for a variant that has a wide layout) in a wide frame
+ * with the app's side bar.
+ *
+ * Everything that belongs to the prototype and not to the design carries `data-prototype-chrome`, so a comparison
+ * picture can leave it out without the prototype itself ever being served without it.
  */
 const THEMES = [
   { value: "system", label: "Systeem" },
@@ -39,21 +45,21 @@ const TABS: ReadonlyArray<{
   Icon: (p: IconProps) => ReactNode;
   primary?: boolean;
   /** The prototype screens that light this tab. */
-  screens: readonly ScreenKey[];
+  screens: readonly Screen[];
 }> = [
   {
     key: "home",
     label: "Home",
     href: "/design/prototypes/home",
     Icon: HomeIcon,
-    screens: ["home", "insights"],
+    screens: ["home"],
   },
   {
     key: "cellar",
     label: "Kelder",
     href: "/design/prototypes/cellar",
     Icon: CellarIcon,
-    screens: ["cellar", "wine"],
+    screens: ["cellar", "wine", "racks", "insights"],
   },
   {
     key: "scan",
@@ -61,7 +67,7 @@ const TABS: ReadonlyArray<{
     href: "/design/prototypes/scan",
     Icon: ScanIcon,
     primary: true,
-    screens: ["scan"],
+    screens: ["scan", "bulk"],
   },
   {
     key: "sommelier",
@@ -73,9 +79,6 @@ const TABS: ReadonlyArray<{
   { key: "profile", label: "Profiel", href: null, Icon: ProfileIcon, screens: [] },
 ];
 
-const screenOf = (pathname: string): ScreenKey =>
-  SCREENS.find((s) => pathname.startsWith(s.href))?.key ?? "home";
-
 export function PrototypeShell({
   initialTheme,
   children,
@@ -84,13 +87,38 @@ export function PrototypeShell({
   children: ReactNode;
 }) {
   const screen = screenOf(usePathname());
-  const notes = NOTES[screen];
+  const params = useSearchParams();
+  const variant = variantOf(screen, params.get("v"));
+  const wide = params.get("d") === "desktop" && variant.desktop === true;
+  const notes = variant.notes;
   const [about, setAbout] = useState(false);
+  /** This screen's address with another variant or frame, keeping what else it was asked (the wine, a filter). */
+  const hrefWith = (change: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(change)) {
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+    }
+    const query = next.toString();
+    return `/design/prototypes/${screen}${query ? `?${query}` : ""}`;
+  };
+
+  const chooser = (onNavigate?: () => void) => (
+    <VariantLinks
+      screen={screen}
+      current={variant}
+      hrefOf={(key) => hrefWith({ v: key, d: null })}
+      {...(onNavigate ? { onNavigate } : {})}
+    />
+  );
 
   return (
     <div className="min-h-dvh lg:px-8 lg:pb-16">
       {/* desktop: the review header */}
-      <header className="mx-auto hidden max-w-6xl flex-wrap items-center justify-between gap-4 py-6 lg:flex">
+      <header
+        data-prototype-chrome
+        className="mx-auto hidden max-w-6xl flex-wrap items-center justify-between gap-4 py-6 lg:flex"
+      >
         <div className="flex items-center gap-4">
           <Link
             href="/design"
@@ -105,45 +133,101 @@ export function PrototypeShell({
         <ThemeSelector label="Thema" initial={initialTheme} options={THEMES} />
       </header>
       <nav
+        data-prototype-chrome
         aria-label="Prototypes"
-        className="mx-auto hidden max-w-6xl flex-wrap gap-2 pb-6 lg:flex"
+        className="mx-auto hidden max-w-6xl flex-wrap gap-2 pb-3 lg:flex"
       >
         <ScreenLinks current={screen} />
       </nav>
+      <div
+        data-prototype-chrome
+        className="mx-auto hidden max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 pb-6 lg:flex"
+      >
+        <nav aria-label="Varianten van dit scherm" className="flex flex-wrap items-center gap-2">
+          <span className="text-caption font-medium uppercase tracking-[0.12em] text-ink-2">
+            Variant
+          </span>
+          {chooser()}
+        </nav>
+        {variant.desktop && (
+          <nav aria-label="Formaat" className="flex items-center gap-2">
+            <span className="text-caption font-medium uppercase tracking-[0.12em] text-ink-2">
+              Formaat
+            </span>
+            <ChoiceLink href={hrefWith({ d: null })} current={!wide}>
+              Telefoon
+            </ChoiceLink>
+            <ChoiceLink href={hrefWith({ d: "desktop" })} current={wide}>
+              Desktop
+            </ChoiceLink>
+          </nav>
+        )}
+      </div>
 
-      <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[390px_minmax(0,1fr)] lg:items-start lg:gap-12">
+      <div
+        className={cn(
+          "mx-auto max-w-6xl",
+          !wide && "lg:grid lg:grid-cols-[390px_minmax(0,1fr)] lg:items-start lg:gap-12",
+        )}
+      >
         {/* the device: the whole page on a phone, a frame on a desktop */}
         <div
           data-prototype={screen}
-          // On a desktop the frame is 390 wide but the window is not, so everything that follows the window's width
-          // is put back to its phone value here: the gutter, the section gap and the page title's size.
-          className="relative bg-canvas lg:sticky lg:top-6 lg:h-[844px] lg:overflow-hidden lg:rounded-[44px] lg:border lg:border-hairline lg:shadow-overlay lg:[--gutter:1.25rem] lg:[--section-gap:2.5rem] lg:[&_header_h1]:text-headline lg:[&_header:has(>div>h1)]:pb-3 lg:[&_header:has(>div>h1)]:pt-5"
+          data-variant={variant.key}
+          data-frame={wide ? "desktop" : "phone"}
+          className={cn(
+            "relative bg-canvas lg:overflow-hidden lg:border lg:border-hairline lg:shadow-overlay",
+            wide
+              ? "lg:grid lg:h-[820px] lg:grid-cols-[168px_minmax(0,1fr)] lg:rounded-[20px]"
+              : // The frame is 390 wide but the window is not, so everything that follows the window's width is put
+                // back to its phone value here: the gutter, the section gap and the page title's size.
+                "lg:sticky lg:top-6 lg:h-[844px] lg:rounded-[44px] lg:[--gutter:1.25rem] lg:[--section-gap:2.5rem] lg:[&_header_h1]:text-headline lg:[&_header:has(>div>h1)]:pb-3 lg:[&_header:has(>div>h1)]:pt-5",
+          )}
         >
+          {wide && <SideBar screen={screen} />}
           <div
             data-prototype-scroller
-            className="pb-[calc(var(--nav-height)+1.5rem)] lg:h-full lg:overflow-y-auto lg:overscroll-contain"
+            className={cn(
+              "@container/frame flex min-h-dvh flex-col lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain",
+              !variant.immersive && !wide && "pb-[calc(var(--nav-height)+1.5rem)]",
+              wide && "max-lg:pb-[calc(var(--nav-height)+1.5rem)]",
+            )}
           >
-            {/* phone: the one line that says what this is */}
-            <div className="flex items-center justify-between gap-3 border-b border-hairline bg-raised px-gutter py-1.5 lg:hidden">
-              <p className="min-w-0 truncate text-caption text-ink-2">
-                Prototype · fictieve data · {notes.title}
-              </p>
-              <button
-                type="button"
-                onClick={() => setAbout(true)}
-                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-2 text-caption font-medium text-accent-fg"
-              >
-                <InfoIcon size={16} />
-                Toelichting
-              </button>
+            {/* phone: the two lines that say what this is and which variant */}
+            <div data-prototype-chrome className="border-b border-hairline bg-raised lg:hidden">
+              <div className="flex items-center justify-between gap-3 px-gutter py-1.5">
+                <p className="min-w-0 truncate text-caption text-ink-2">
+                  Prototype · fictieve data · {notes.title}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setAbout(true)}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-2 text-caption font-medium text-accent-fg"
+                >
+                  <InfoIcon size={16} />
+                  Toelichting
+                </button>
+              </div>
+              {VARIANTS[screen].length > 1 && (
+                <nav
+                  aria-label="Varianten van dit scherm"
+                  className="scrollbar-none flex gap-2 overflow-x-auto px-gutter pb-2"
+                >
+                  {chooser()}
+                </nav>
+              )}
             </div>
             {children}
           </div>
-          <TabBar screen={screen} />
+          {!variant.immersive && (
+            <div className={cn(wide && "lg:hidden")}>
+              <TabBar screen={screen} />
+            </div>
+          )}
         </div>
 
-        {/* desktop: the notes beside the device */}
-        <aside className="hidden lg:block">
+        {/* desktop: the notes beside (or under) the device */}
+        <aside data-prototype-chrome className={cn("hidden lg:block", wide && "lg:mt-10")}>
           <Notes notes={notes} />
         </aside>
       </div>
@@ -171,7 +255,59 @@ export function PrototypeShell({
   );
 }
 
-function ScreenLinks({ current, onNavigate }: { current: ScreenKey; onNavigate?: () => void }) {
+function ChoiceLink({
+  href,
+  current,
+  onNavigate,
+  children,
+}: {
+  href: string;
+  current: boolean;
+  onNavigate?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      {...(onNavigate ? { onClick: onNavigate } : {})}
+      aria-current={current ? "true" : undefined}
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-caption transition-colors duration-quick",
+        current
+          ? "border-accent-fg bg-accent/10 font-semibold text-accent-fg"
+          : "border-hairline text-ink-2 hover:text-ink",
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function VariantLinks({
+  screen,
+  current,
+  hrefOf,
+  onNavigate,
+}: {
+  screen: Screen;
+  current: Variant;
+  hrefOf: (key: string) => string;
+  onNavigate?: () => void;
+}) {
+  return VARIANTS[screen].map((v) => (
+    <ChoiceLink
+      key={v.key}
+      href={hrefOf(v.key)}
+      current={v.key === current.key}
+      {...(onNavigate ? { onNavigate } : {})}
+    >
+      {v.label}
+    </ChoiceLink>
+  ));
+}
+
+function ScreenLinks({ current, onNavigate }: { current: Screen; onNavigate?: () => void }) {
   return SCREENS.map((s) => (
     <Link
       key={s.key}
@@ -190,8 +326,55 @@ function ScreenLinks({ current, onNavigate }: { current: ScreenKey; onNavigate?:
   ));
 }
 
+/** The app's side bar on a wide screen, as it is today, leading to the prototypes instead of the app. */
+function SideBar({ screen }: { screen: Screen }) {
+  return (
+    <nav
+      aria-label="Hoofdmenu (prototype)"
+      className="hidden flex-col gap-1 border-r border-hairline px-3 py-6 lg:flex"
+    >
+      <Logo className="mx-2 mb-5 h-14 w-auto self-start text-logo" />
+      <Link
+        href="/design/prototypes/scan"
+        className="mb-3 inline-flex h-10 items-center justify-center gap-2 rounded-full bg-accent text-small font-medium text-accent-ink"
+      >
+        <ScanIcon size={18} />
+        Scan
+      </Link>
+      {TABS.filter((t) => !t.primary).map(({ key, label, href, Icon, screens }) => {
+        const active = screens.includes(screen);
+        const classes = cn(
+          "flex h-10 items-center gap-3 rounded-full px-3 text-small transition-colors duration-quick",
+          active ? "bg-accent/15 font-semibold text-ink" : "text-ink-2 hover:text-ink",
+        );
+        return href ? (
+          <Link
+            key={key}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={classes}
+          >
+            <Icon size={20} />
+            {label}
+          </Link>
+        ) : (
+          <span
+            key={key}
+            aria-disabled="true"
+            title="Niet in dit prototype"
+            className={cn(classes, "opacity-60")}
+          >
+            <Icon size={20} />
+            {label}
+          </span>
+        );
+      })}
+    </nav>
+  );
+}
+
 /** The app's tab bar, as it is today, leading to the prototypes instead of the app. */
-function TabBar({ screen }: { screen: ScreenKey }) {
+function TabBar({ screen }: { screen: Screen }) {
   return (
     <nav
       aria-label="Hoofdmenu (prototype)"
@@ -255,6 +438,8 @@ function TabBar({ screen }: { screen: ScreenKey }) {
 
 function Notes({ notes }: { notes: ScreenNotes }) {
   const groups: ReadonlyArray<[string, readonly string[]]> = [
+    ["Oordeel ten opzichte van de bestaande app", notes.verdict ?? []],
+    ["Bewust behouden", notes.kept ?? []],
     ["Vandaag", notes.today],
     ["Voorstel", notes.proposal],
     ["Probeer dit", notes.tryThis],

@@ -48,6 +48,15 @@ export function isCellarGalleryEnabled(): boolean {
 }
 
 /**
+ * The Redesign 2.0 screen prototypes (/design/prototypes) are unreleased designs, like the Smart Cellar template
+ * gallery, and follow the same fail-closed rule (lib/cellar-gallery-gate.ts): local development, or a Vercel preview
+ * deployment that asked for it with DESIGN_GALLERY=1; never a production deployment, whatever is set there.
+ */
+export function isPrototypeGalleryEnabled(): boolean {
+  return cellarGalleryOpenIn(process.env);
+}
+
+/**
  * Whether the Smart Cellar API reads and writes here (CELLR_SMART_CELLAR: off | read | write). Writes open on
  * production only as the authorized release (lib/smart-cellar-release.ts:
  * CELLR_SMART_CELLAR_PRODUCTION_DATABASE, the exact production database host, on a Vercel production deployment). The rule: lib/smart-cellar-gate.ts.

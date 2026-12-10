@@ -385,7 +385,10 @@ export interface RackSlot {
  * Every place of a rack and what lies in it: a wine's bottles lie side by side from its first place on, running on
  * into the next row.
  */
-export function slotsOf(rack: (typeof RACKS)[number], wines: readonly ProtoWine[]): RackSlot[] {
+export function slotsOf(
+  rack: { name: string; rows: number; cols: number },
+  wines: readonly ProtoWine[],
+): RackSlot[] {
   const slots: RackSlot[] = Array.from({ length: rack.rows * rack.cols }, (_, i) => ({
     row: Math.floor(i / rack.cols) + 1,
     col: (i % rack.cols) + 1,
