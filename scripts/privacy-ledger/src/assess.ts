@@ -22,7 +22,10 @@ import {
  * a restore point not after the horizon (42 days, or go-live when that is later).
  */
 
-/** Kinds this code replays. rack_stay and request belong to the Shared Racks follow-up. */
+/**
+ * Kinds this code replays (scripts/privacy-ledger/src/replay.ts). A kind added to PRL_KINDS without a replay stays
+ * out of this list: its actions are then refused (unsupported_kind), never skipped.
+ */
 export const REPLAYABLE_KINDS: readonly PrlKind[] = [
   "account",
   "household",
@@ -34,6 +37,8 @@ export const REPLAYABLE_KINDS: readonly PrlKind[] = [
   "push",
   "conversation",
   "submission",
+  "rack_stay",
+  "request",
   "consent_off",
   "consent_on",
 ];

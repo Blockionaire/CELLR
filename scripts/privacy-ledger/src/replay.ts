@@ -20,6 +20,16 @@ import type { Client } from "pg";
  * author's is a delete), with `cellr.privacy_replay` on so the ledger's capture triggers ignore it, and the time-based
  * retention run before and after, as the old project's hourly jobs did.
  *
+ * Shared Racks (0066), as its own replay does it from the old project (scripts/restore-privacy-replay.sh steps 2 and
+ * 3a), through the register's and the racks' own functions: a stay that ended (`rack_stay`: the active member row of
+ * that rack, person and joined_at) is removed again with private.shared_rack_remove_person; an executed decision
+ * (`request`: a grant, the only transition the capture records) is verified when it was not yet and granted again
+ * with private.shared_rack_request_decide in the name of the operator's admin account (`--admin`, the break-glass
+ * convention), which forgets, renames or holds exactly as the grant did. Never an expired, refused or open request.
+ * A request decided after the restore point that was also registered after it is not in the restored database and
+ * the ledger holds nothing to register it again: refused (requests_not_in_restored_database) unless the old database
+ * has it, which Shared Racks' replay then registers and decides.
+ *
  * Catalogue consent (consent_off / consent_on) is not a deletion: per person the LATEST recorded choice wins
  * (consentDecision), and a withdrawal is applied as the person's own setting (catalog_contribute = false), so the
  * existing triggers forget their signals exactly as they did when the person clicked. A later "yes" is left as the
@@ -38,7 +48,11 @@ const personal = [...PRL_PERSONAL_BUCKETS];
 const ACCOUNT_BUCKETS = ["user-avatars", "bottle-submissions"];
 const HOUSEHOLD_BUCKETS = ["bottle-images", "tasting-images"];
 
-export const RETENTION_FUNCTIONS = ["public.sommelier_purge_expired"];
+/** The time-based retention, run before and after the replay as the old project's jobs ran (those that exist). */
+export const RETENTION_FUNCTIONS = [
+  "public.sommelier_purge_expired",
+  "private.shared_rack_retention",
+];
 
 export interface Target {
   kind: PrlKind;
@@ -61,6 +75,11 @@ export interface OldDb {
   vintages: Set<string>;
   /** Profiles whose catalogue consent is withdrawn (catalog_contribute false). */
   consentOff: Set<string>;
+  /** Active shared-rack stays (rack, person, joined_at), and every privacy request's status (Shared Racks, 0066). */
+  rackStays: Set<string>;
+  /** The same active stays by (rack, person): their role and joined_at as stored (a stay left and joined again). */
+  rackActive: Map<string, { role: string; joinedAt: string }>;
+  requests: Map<string, string>;
 }
 
 export interface ReplayResult {
@@ -78,12 +97,20 @@ export interface ReplayResult {
   notHappened: number;
   refused: string | null;
   applied: boolean;
+  /** Request grants after the restore point whose request is in neither the restored nor the old database. */
+  missingRequests: number;
 }
 
 const key = (...parts: (string | null)[]) => parts.join("\u0000");
 
 async function rows(db: Client, sql: string): Promise<Row[]> {
   return (await db.query<Row>(sql)).rows;
+}
+
+/** Does this table exist here (Shared Racks' tables come with 0066)? */
+async function hasTable(db: Client, name: string): Promise<boolean> {
+  const r = await rows(db, `select (to_regclass('${name}') is not null)::text as a`);
+  return r[0]?.a === "true";
 }
 
 /** Reads every candidate row of the kinds asked, hashes it, and returns the matches. */
@@ -199,7 +226,47 @@ export async function findTargets(
   for (const [kind, table] of simple)
     if (want(kind))
       for (const r of await rows(db, `select id::text as a from ${table}`)) match(kind, [r.a!]);
+  // Shared Racks: a stay still active (an ended one is done), a request still open (a decided one is done)
+  if (want("rack_stay") && (await hasTable(db, "private.shared_rack_members")))
+    for (const r of await rows(
+      db,
+      "select rack_id::text as a, user_id::text as b, joined_at::text as c from private.shared_rack_members where status = 'active'",
+    ))
+      match("rack_stay", [r.a!, r.b!, canonicalTimestamp(r.c!)]);
+  if (want("request") && (await hasTable(db, "private.shared_rack_privacy_requests")))
+    for (const r of await rows(
+      db,
+      "select id::text as a from private.shared_rack_privacy_requests where status = 'open'",
+    ))
+      match("request", [r.a!]);
   return out;
+}
+
+/**
+ * Request grants of the restore point's day or later whose request neither database has (registered after the
+ * restore point, and the old database gone): nothing to grant again. Counted per action.
+ */
+async function missingRequests(
+  db: Client,
+  keyring: Keyring,
+  applicable: readonly ActionView[],
+  kidOf: ReadonlyMap<string, string>,
+  restorePointDay: string,
+  old: OldDb | null,
+): Promise<number> {
+  const wanted = applicable.filter(
+    (a) => a.kind === "request" && a.subject && a.lastDay >= restorePointDay,
+  );
+  if (!wanted.length) return 0;
+  const ids = (await hasTable(db, "private.shared_rack_privacy_requests"))
+    ? (await rows(db, "select id::text as a from private.shared_rack_privacy_requests")).map(
+        (r) => r.a!,
+      )
+    : [];
+  const known = new Set<string>();
+  for (const id of [...ids, ...(old ? old.requests.keys() : [])])
+    for (const [kid, k] of keyring.keys) known.add(`${kid}:${subjectOf(k, "request", [id])}`);
+  return wanted.filter((a) => !known.has(`${kidOf.get(a.id)}:${a.subject}`)).length;
 }
 
 /** Reads the old database in one read-only, repeatable-read transaction: ids only, kept in memory for the run. */
@@ -245,6 +312,30 @@ export async function readOldDb(db: Client): Promise<OldDb> {
       consentOff: await ids(
         "select id::text as a from public.profiles where catalog_contribute is false",
       ),
+      ...(await (async () => {
+        const active = (await hasTable(db, "private.shared_rack_members"))
+          ? await rows(
+              db,
+              "select rack_id::text as a, user_id::text as b, joined_at::text as c, role as d from private.shared_rack_members where status = 'active'",
+            )
+          : [];
+        return {
+          rackStays: new Set(active.map((r) => key(r.a!, r.b!, canonicalTimestamp(r.c!)))),
+          rackActive: new Map(
+            active.map((r) => [key(r.a!, r.b!), { role: r.d!, joinedAt: r.c! }] as const),
+          ),
+        };
+      })()),
+      requests: (await hasTable(db, "private.shared_rack_privacy_requests"))
+        ? new Map(
+            (
+              await rows(
+                db,
+                "select id::text as a, status as b from private.shared_rack_privacy_requests",
+              )
+            ).map((r) => [r.a!, r.b!]),
+          )
+        : new Map(),
     };
     return old;
   } finally {
@@ -281,6 +372,13 @@ function happenedInOld(t: Target, old: OldDb): boolean {
       return !old.submissions.has(a!);
     case "consent_off":
       return old.consentOff.has(a!);
+    case "rack_stay":
+      return !old.rackStays.has(key(a!, b!, c!));
+    case "request": {
+      // granted there (closed after, or gone with its account): it happened
+      const status = old.requests.get(a!);
+      return status === undefined || status === "granted" || status === "closed";
+    }
     default:
       return false;
   }
@@ -291,7 +389,12 @@ const list = (db: Client, vs: readonly string[]) =>
   vs.length ? vs.map((v) => lit(db, v)).join(",") : "null";
 
 /** The SQL that carries out the targets, in an order no foreign key or guard objects to. */
-function applySql(db: Client, targets: readonly Target[]): string[] {
+function applySql(
+  db: Client,
+  targets: readonly Target[],
+  admin: string | null,
+  old: OldDb | null,
+): string[] {
   const of = (k: PrlKind) => targets.filter((t) => t.kind === k);
   const accounts = of("account").map((t) => t.fields[0]!);
   const households = of("household").map((t) => t.fields[0]!);
@@ -360,6 +463,29 @@ function applySql(db: Client, targets: readonly Target[]): string[] {
       `delete from public.account_points where submission_id in (${list(db, submissions)}) and reason = 'bottle_photo'`,
     );
     sql.push(`delete from public.bottle_photo_submissions where id in (${list(db, submissions)})`);
+  }
+  // Shared Racks (scripts/restore-privacy-replay.sh steps 2 and 3a): the requests in the order of the ledger, through
+  // the register's own functions (verify when it was not yet; then grant, which forgets, renames or holds), then the
+  // departures (the rack forgets them, as a departure does)
+  for (const t of of("request")) {
+    sql.push(`select private.shared_rack_request_verify(${lit(db, t.fields[0]!)})`);
+    sql.push(
+      `select private.shared_rack_request_decide(${lit(db, t.fields[0]!)}, true, ${lit(db, admin ?? "")}::uuid)`,
+    );
+  }
+  for (const t of of("rack_stay")) {
+    const [rack, user] = [lit(db, t.fields[0]!), lit(db, t.fields[1]!)];
+    // with the old database: a person who left this stay and joined the rack again after it (active there, joined
+    // later) ends the stay they left and is a member again as the old project has them, exactly as Shared Racks'
+    // replay does it (its step 3b), so both replays reach the same end state in either order
+    const again = old?.rackActive.get(key(t.fields[0]!, t.fields[1]!));
+    if (again && canonicalTimestamp(again.joinedAt) !== t.fields[2])
+      sql.push(
+        `select 1 from private.shared_racks where id = ${rack}::uuid for no key update`,
+        `select private.shared_rack_end_membership(${rack}::uuid, ${user}::uuid, 'left', null)`,
+        `update private.shared_rack_members set status = 'active', role = ${lit(db, again.role)}, joined_at = ${lit(db, again.joinedAt)}::timestamptz, ended_at = null, ended_by = null, invited_by = null where rack_id = ${rack}::uuid and user_id = ${user}::uuid`,
+      );
+    else sql.push(`select private.shared_rack_remove_person(${user}::uuid, ${rack}::uuid)`);
   }
   for (const t of of("household_stay"))
     sql.push(
@@ -479,6 +605,29 @@ async function unexplainedInOld(db: Client, old: OldDb): Promise<Record<string, 
       await r("select id::text as a, user_id::text as u from public.bottle_photo_submissions")
     ).filter((x) => !old.submissions.has(x.a!) && old.users.has(x.u!)).length,
   );
+  if (await hasTable(db, "private.shared_rack_members"))
+    count(
+      "rack_stay",
+      (
+        await r(
+          "select rack_id::text as a, user_id::text as b, joined_at::text as c from private.shared_rack_members where status = 'active'",
+        )
+      ).filter(
+        (x) => old.users.has(x.b!) && !old.rackStays.has(key(x.a!, x.b!, canonicalTimestamp(x.c!))),
+      ).length,
+    );
+  if (await hasTable(db, "private.shared_rack_privacy_requests"))
+    count(
+      "request",
+      (
+        await r(
+          "select id::text as a, user_id::text as u from private.shared_rack_privacy_requests where status = 'open'",
+        )
+      ).filter((x) => {
+        const s = old.requests.get(x.a!);
+        return old.users.has(x.u!) && (s === "granted" || s === "closed");
+      }).length,
+    );
   count(
     "consent_off",
     (
@@ -497,6 +646,12 @@ export async function replay(opts: {
   applicable: readonly ActionView[];
   old: OldDb | null;
   apply: boolean;
+  /** The restore point's day (UTC): a request grant from it on may be one the restored database never had. */
+  restorePointDay: string;
+  /** The operator's admin account id, for request grants (the register names who decides). */
+  admin?: string | null;
+  /** Called inside the transaction, after a complete replay and just before it commits (the step's record). */
+  beforeCommit?: (planned: Readonly<Record<string, number>>) => Promise<void>;
   /** Tests only: fail after this many statements (an interrupted run). */
   failAfter?: number;
 }): Promise<ReplayResult> {
@@ -510,6 +665,7 @@ export async function replay(opts: {
     notHappened: 0,
     refused: null,
     applied: false,
+    missingRequests: 0,
   };
   await db.query("begin");
   try {
@@ -539,8 +695,29 @@ export async function replay(opts: {
       });
     }
     for (const t of targets) result.planned[t.kind] = (result.planned[t.kind] ?? 0) + 1;
+    result.missingRequests = await missingRequests(
+      db,
+      keyring,
+      opts.applicable,
+      kidOf,
+      opts.restorePointDay,
+      opts.old,
+    );
+    const admin = opts.admin?.trim() || null;
+    if (targets.some((t) => t.kind === "request")) {
+      const known =
+        admin !== null &&
+        /^[0-9a-f-]{36}$/i.test(admin) &&
+        (await rows(db, `select 1 as a from auth.users where id = ${lit(db, admin)}::uuid`))
+          .length > 0;
+      if (!known) {
+        result.refused = "request_needs_admin";
+        await db.query("rollback");
+        return result;
+      }
+    }
     let n = 0;
-    for (const statement of applySql(db, targets)) {
+    for (const statement of applySql(db, targets, admin, opts.old)) {
       if (opts.failAfter !== undefined && n++ >= opts.failAfter)
         throw new Error("interrupted (test)");
       await db.query(statement);
@@ -555,12 +732,14 @@ export async function replay(opts: {
       (t) => !(t.kind === "consent_off" && undone.has(t.fields[0]!)),
     ).length;
     if (opts.old) result.unexplained = await unexplainedInOld(db, opts.old);
-    if (result.remaining > 0) result.refused = "not_complete";
+    if (result.missingRequests > 0) result.refused = "requests_not_in_restored_database";
+    else if (result.remaining > 0) result.refused = "not_complete";
     else if (Object.keys(result.contradicted).length)
       result.refused = "ledger_contradicts_old_database";
     else if (Object.keys(result.unexplained).length)
       result.refused = "old_database_shows_unledgered_deletions";
     if (opts.apply && !result.refused) {
+      await opts.beforeCommit?.(result.planned);
       await db.query("commit");
       result.applied = true;
     } else await db.query("rollback");

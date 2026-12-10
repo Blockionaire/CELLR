@@ -6,7 +6,7 @@ do $$
 declare
   h1 uuid; h2 uuid; cp uuid; cw uuid; v uuid; t1 uuid; t2 uuid; rv uuid; rv2 uuid; fr uuid; ps uuid; sc uuid;
   sub uuid; a1 uuid := gen_random_uuid(); a2 uuid := gen_random_uuid(); a3 uuid := gen_random_uuid(); a4 uuid := gen_random_uuid(); n int; j jsonb; s text; joined timestamptz;
-  outbox_before int;
+  outbox_before int; q1 uuid; q2 uuid; q3 uuid;
 begin
   perform test.mk_users(5);
   perform test.as_user(1); h1 := public.create_household('One');
@@ -536,6 +536,64 @@ begin
       and (select bool_and(g.tgenabled = 'O') from pg_trigger g where g.tgname = 'a_privacy_ledger_capture'
              and g.tgrelid in ('private.shared_rack_members'::regclass, 'private.shared_rack_privacy_requests'::regclass)));
   end if;
+
+  -- ---- Shared Racks requests: only an EXECUTED decision is captured (round 5) --------------------------------------
+  -- a grant; never a refusal, an admin's closing, or the system's closing of an expired hold
+  perform test.su();
+  if to_regclass('private.shared_rack_privacy_requests') is not null then
+    insert into auth.users (id, email) values (test.uid(8), 'user8@example.test');
+    delete from private.privacy_ledger_outbox;
+    q1 := private.shared_rack_request_open(test.uid(8), 'erasure', null, now(), test.admin_id());
+    q2 := private.shared_rack_request_open(test.uid(8), 'objection', null, now(), test.admin_id());
+    q3 := private.shared_rack_request_open(test.uid(8), 'access', null, now() - interval '40 days', test.admin_id());
+    perform test.decide(q1, true);
+    perform test.rec('prl (round 5): a granted request is captured, once',
+      (select count(*) from private.privacy_ledger_outbox where kind = 'request' and ref = jsonb_build_array(q1::text)) = 1);
+    perform test.close(q1);
+    perform test.decide(q2, false);
+    perform test.rec('...an admin''s closing and a refusal are not',
+      (select count(*) from private.privacy_ledger_outbox where kind = 'request') = 1);
+    perform test.decide(q3, true);
+    delete from private.privacy_ledger_outbox;
+    set local session_replication_role = replica;
+    update private.shared_rack_privacy_requests set decided_at = now() - interval '31 days' where id = q3;
+    set local session_replication_role = origin;
+    perform private.shared_rack_retention();
+    perform test.rec('...nor the system''s closing of an expired hold (closed_reason expired)',
+      (select status = 'closed' and closed_reason = 'expired' from private.shared_rack_privacy_requests where id = q3)
+      and not exists (select 1 from private.privacy_ledger_outbox where kind = 'request'));
+    q2 := private.shared_rack_request_open(test.uid(8), 'restriction', null, now(), test.admin_id());
+    set local cellr.privacy_replay = 'on';
+    perform test.decide(q2, true);
+    set local cellr.privacy_replay = 'off';
+    perform test.rec('...nor a grant the restore replays (cellr.privacy_replay)',
+      (select status from private.shared_rack_privacy_requests where id = q2) = 'granted'
+      and not exists (select 1 from private.privacy_ledger_outbox where kind = 'request'));
+  end if;
+
+  -- ---- the restore's steps (BACKUP-RECOVERY §7.6, round 5): what the audit table accepts ----------------------------
+  perform test.su();
+  perform test.rec('prl (round 5): the ledger apply can never be recorded as skipped',
+    test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point)
+                    values ('step_skipped', 'old_project_unavailable', 'ledger_apply', now())$q$) like '23514:%');
+  perform test.rec('...a step names its restore point',
+    test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step) values ('step_done', 'restore', 'sr_replay')$q$) like '23514:%');
+  perform test.rec('...a skip needs a reason code, and only a skip has one',
+    test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point)
+                    values ('step_skipped', 'restore', 'sr_replay', now())$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point)
+                    values ('step_done', 'no_storage_backup', 'storage_restore', now())$q$) like '23514:%');
+  perform test.rec('...counts are numbers only (never an id or a name)',
+    test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts)
+                    values ('step_done', 'restore', 'sr_replay', now(), '{"who": "someone"}')$q$) like '23514:%');
+  insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest)
+  values ('step_done', 'restore', 'sr_replay', now(), '{"3a": 2, "total": 2}', private.privacy_ledger_objects_digest());
+  perform test.rec('...and a step with counts and the stored files'' digest is recorded',
+    (select count(*) from private.privacy_ledger_audit where step = 'sr_replay' and objects_digest ~ '^[0-9a-f]{32}$') = 1);
+  perform test.rec('prl (round 5): no API role may compute the stored files'' digest',
+    not has_function_privilege('service_role', 'private.privacy_ledger_objects_digest()', 'execute')
+    and not has_function_privilege('authenticated', 'private.privacy_ledger_objects_digest()', 'execute')
+    and not has_function_privilege('anon', 'private.privacy_ledger_objects_digest()', 'execute'));
 
   -- ---- the hold ---------------------------------------------------------------------------------------------------
   perform test.su();

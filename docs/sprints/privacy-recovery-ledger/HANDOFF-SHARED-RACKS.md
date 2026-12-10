@@ -14,15 +14,17 @@ block below, was made there (`608e481f`). ADR:
     row `rack_stay` with `[rack_id, user_id, joined_at]` (the old row's `joined_at`, canonical UTC microseconds).
     Checked read-only against 0066 on the foundation branch (`fa2e92ed`): those columns and `status in ('active',
 'left', 'removed')` exist.
-  - `private.shared_rack_privacy_requests`: after an update of `status` into `granted` or `closed`, an outbox row
-    `request` with `[id]`. **Decide:** `closed` also covers `closed_reason = 'expired'`, which is not an executed
-    decision. Narrow the trigger to executed decisions in a new migration if that is wrong.
+  - `private.shared_rack_privacy_requests`: after an update of `status` from `open` to `granted` (an executed
+    decision), an outbox row `request` with `[id]`. **Decided (round 5):** never a refusal, an admin's closing or the
+    system's closing of an expired hold (`closed_reason = 'expired'`): the capture function in 0067 checks the
+    transition (the trigger definition itself is unchanged and stays pinned).
 - The relay turns such rows into **backstop** actions (origin `backstop`, counted as unledgered) until the server code
   writes their intent first.
-- The restore tool refuses any applicable action of these kinds (`unsupported_kind`, `scripts/privacy-ledger/src/
-assess.ts`, `REPLAYABLE_KINDS`). **Consequence:** with 0066 applied and the ledger switched on, the first rack leave
-  makes every restore fail closed until this follow-up lands. Either land it before switching the ledger on, or accept
-  that a restore in between needs the old database's Shared Racks replay plus an operator decision.
+- **Replay: done in round 5** (`scripts/privacy-ledger/src/replay.ts`, both kinds in `REPLAYABLE_KINDS`): a stay
+  still active in the restored database is removed with `private.shared_rack_remove_person` (as the old-project
+  script's step 3a); an open request is verified if it was not and granted with `private.shared_rack_request_decide`
+  in the name of the operator's `--admin` account (as its step 2). `happenedInOld` and `unexplainedInOld` cover both.
+  `unsupported_kind` stays for any future kind without a replay.
 
 ## Triggers: a hard rule on order
 
@@ -51,8 +53,8 @@ begin
 end $$;
 ```
 
-Until then `privacy_ledger_status()` reports `srUncaptured = true` and Health fails (`sr_uncaptured`), so a missing
-trigger is never silent. Test it in `supabase/tests/99_privacy_ledger.test.sql` (the B-3 case there already checks
+Should a trigger still go missing (dropped, or a table recreated without the block), `privacy_ledger_status()` reports
+`srUncaptured = true` and Health fails (`sr_uncaptured`), so a missing trigger is never silent. Test it in `supabase/tests/99_privacy_ledger.test.sql` (the B-3 case there already checks
 the status both ways).
 
 ## What the follow-up must do
@@ -62,22 +64,24 @@ the status both ways).
    - leave and removal: `{ kind: "rack_stay", fields: [rackId, userId, joinedAt], auth: "user" | "admin" }`,
      `joinedAt` as read from the member row (`canonicalTimestamp` normalises it);
    - a leave followed by a rejoin: the rejoin is not a privacy action; the old stay's `joined_at` is what is hashed,
-     so the replay never touches the new stay;
+     so the replay never touches a new stay. The restored database has the stay they left: without the old project
+     the replay ends it (they stay out); with `--old` it ends it and makes them a member again as the old project has
+     them (Shared Racks' step 3b), so both replays reach the same end state in either order (round 5);
    - executed privacy decisions (`app/admin/system/privacy/actions.ts` and the request service):
      `{ kind: "request", fields: [requestId], auth: "admin", outcome: … }` before the decision is carried out. An
      unconfirmed admin decision is held at restore until an operator resolves it (`privacy-ledger resolve`).
-2. **Replay** in `scripts/privacy-ledger/src/replay.ts`:
+2. **Replay** (done, round 5; kept here as the record) in `scripts/privacy-ledger/src/replay.ts`:
    - `findTargets`: read `private.shared_rack_members` (`rack_id, user_id, joined_at`) and
      `private.shared_rack_privacy_requests` (`id`) and match them like the other kinds;
    - `applySql`: carry out what Shared Racks' own leave / removal / decision functions do (do not re-implement their
      history rules: call the same SQL functions where they are pure, with `cellr.privacy_replay = 'on'` set);
    - `happenedInOld` and `unexplainedInOld` for both kinds, so `--old` compares them too;
    - add both kinds to `REPLAYABLE_KINDS`.
-3. **Shared Racks' own script** `scripts/restore-privacy-replay.sh` (on both Shared Racks branches, not on this one):
-   keep it as the old-database diff for its own tables, or call `privacy-ledger plan --old` from it. Either way the
-   ledger tool's `certify` is the last step: the release gate opens only on `certify` (the combined order is below).
+3. **Shared Racks' own script** `scripts/restore-privacy-replay.sh` (done, round 5): kept as the old-database diff
+   for its own tables; it sets `cellr.privacy_replay` (its deletions write no new privacy records) and records the
+   restore step `sr_replay` when the restored database is held for a ledger restore. `certify` is the last step.
 4. **Storage:** racks have no files of their own today; if they get any, add the bucket to `PRL_PERSONAL_BUCKETS`.
-5. **Tests:** extend `scripts/privacy-ledger/test/replay.it.test.ts` with a leave, a removal, a leave-and-rejoin
+5. **Tests** (done, round 5): extend `scripts/privacy-ledger/test/replay.it.test.ts` with a leave, a removal, a leave-and-rejoin
    (kept), a granted request and an expired one (not applied); `supabase/tests/99_privacy_ledger.test.sql` with the
    trigger cases; then `bash scripts/db-privacy-ledger-replay.sh`.
 6. **Register:** edges from the Shared Racks service to `svc-privacy-ledger` (the guard import), the trigger evidence.
@@ -89,8 +93,9 @@ is 0068 and independent of this.
 
 ## Merge reconciliation with the Shared Racks branches
 
-Checked on 2026-12-10 against `origin/claude/sc3d-shared-racks-ui-bqvck4` (`517e89af`, which contains the foundation's
-`608e481f`) with a trial merge (`git merge-tree`); nothing was merged. Whichever lands second resolves these by hand.
+**Resolved in round 5** (the merge of `89236951` into this branch): BACKUP-RECOVERY §7 step 4 and §7.6 now carry the
+one combined order below, enforced by `certify`. What collided, as checked on 2026-12-10 against
+`origin/claude/sc3d-shared-racks-ui-bqvck4` (`517e89af`, which contains the foundation's `608e481f`) with a trial merge (`git merge-tree`), is recorded below.
 
 **`docs/BACKUP-RECOVERY.md` collides in three places** (both sides are based on the same `main`):
 
@@ -108,14 +113,15 @@ not hand-merge). `scripts/storage-backup/cli.ts` and `src/restore.ts` merge clea
 **The one combined restore order** (ledger on; database already restored into a new project by §7 step 3; the same
 `REPLAY_RESTORED_DB_URL` and `REPLAY_OLD_DB_URL` for both tools):
 
-1. **Hold:** `pnpm privacy-ledger hold`. The app answers 503 for that database until step 5.
+1. **Hold:** `pnpm privacy-ledger hold --restore-point <ISO>`. The app answers 503 for that database until step 5.
 2. **Ledger replay:** `pnpm privacy-ledger verify` (`RESULT: VERIFIED`, no missing keys), then
    `plan --restore-point <ISO> [--old]`; on `held_actions`, `held` and
    `resolve --action <id> --decision apply|skip --operator <label>`; then `apply --restore-point <ISO> [--old]`
    (`RESULT: APPLIED`, still held).
 3. **Shared Racks replay** (only while the old project can be read): `bash scripts/restore-privacy-replay.sh` (dry run,
    counts), then `--apply` (`--allow-large-plan` only after checking a large plan); a second dry run shows zeros. It
-   does not set `cellr.privacy_replay`, so its deletions land in the restored database's outbox; step 5 closes them.
+   sets `cellr.privacy_replay` (round 5), so its deletions do not land in the restored database's outbox. It records
+   the step `sr_replay`; when it cannot run: `pnpm privacy-ledger skip --step sr_replay --reason <code>`.
 4. **Storage**, never before steps 2 and 3: the exclusion list, then the restore with both options (a dry run; then
    the same with `--execute --fill-missing`, until VERIFIED):
 
@@ -124,9 +130,10 @@ not hand-merge). `scripts/storage-backup/cli.ts` and `src/restore.ts` merge clea
    pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref> --only-rows-at-target --exclude-list <private folder>/exclude.jsonl
    ```
 
-5. **Certify:** `pnpm privacy-ledger certify --restore-point <ISO> [--old]`, `RESULT: CERTIFIED`. Only then switch the
-   app (§7 step 5).
+   Then `pnpm privacy-ledger storage-done --report <report> --exclude-list <file> --restore-point <ISO>`.
 
-Before the Shared Racks follow-up exists, step 2 refuses as soon as the ledger holds a `rack_stay` or `request` action
-(`unsupported_kind`), which is why the ledger stays off until then. With the ledger off (the Shared Racks pilot), the
-order is Shared Racks' own: its replay, then Storage with `--only-rows-at-target`.
+5. **Certify:** `pnpm privacy-ledger certify --restore-point <ISO> [--old]`, `RESULT: CERTIFIED`; it refuses while a
+   step is missing, out of order or for another restore point. Only then switch the app (§7 step 5).
+
+Since round 5 step 2 replays `rack_stay` and `request` itself (with `--admin` for grants). With the ledger off (the
+Shared Racks pilot), the order is Shared Racks' own: its replay, then Storage with `--only-rows-at-target`.

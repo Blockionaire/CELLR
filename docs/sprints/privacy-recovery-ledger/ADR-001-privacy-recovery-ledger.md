@@ -23,21 +23,22 @@ it cannot be sure.
 
 One action per privacy deletion (`packages/domain/src/privacy-ledger.ts`, `PRL_FIELDS`):
 
-| Kind                   | Path                                                                                            | Subject: HMAC of                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------- |
-| `account`              | account deletion (also a registered one, origin `deferred`)                                     | user id                           |
-| `household`            | household deleted by its owner, with its last member's account, or when its last member leaves  | household id                      |
-| `household_stay`       | leaving a household, being removed                                                              | household id, user id, joined_at  |
-| `file`                 | photo, texture, avatar replaced or removed; contribution withdrawn                              | bucket, object name               |
-| `tasting`              | tasting deleted (also with its bottle)                                                          | tasting id                        |
-| `review`               | review removed by its author or a moderator (outcome)                                           | review id                         |
-| `friendship`           | friend removed, request declined                                                                | friendship id                     |
-| `push`                 | push unsubscribe                                                                                | subscription id                   |
-| `conversation`         | Sommelier conversation cleared                                                                  | conversation id                   |
-| `submission`           | bottle photo contribution withdrawn                                                             | submission id                     |
-| `rack_stay`, `request` | Shared Racks (0066): reserved, the follow-up                                                    | rack, user, joined_at; request id |
-| `consent_off`          | catalogue consent withdrawn (`catalog_contribute` became false: the person's signals forgotten) | user id                           |
-| `consent_on`           | that withdrawal undone (false became yes, or no choice)                                         | user id                           |
+| Kind             | Path                                                                                                    | Subject: HMAC of                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `account`        | account deletion (also a registered one, origin `deferred`)                                             | user id                          |
+| `household`      | household deleted by its owner, with its last member's account, or when its last member leaves          | household id                     |
+| `household_stay` | leaving a household, being removed                                                                      | household id, user id, joined_at |
+| `file`           | photo, texture, avatar replaced or removed; contribution withdrawn                                      | bucket, object name              |
+| `tasting`        | tasting deleted (also with its bottle)                                                                  | tasting id                       |
+| `review`         | review removed by its author or a moderator (outcome)                                                   | review id                        |
+| `friendship`     | friend removed, request declined                                                                        | friendship id                    |
+| `push`           | push unsubscribe                                                                                        | subscription id                  |
+| `conversation`   | Sommelier conversation cleared                                                                          | conversation id                  |
+| `submission`     | bottle photo contribution withdrawn                                                                     | submission id                    |
+| `rack_stay`      | Shared Racks (0066): a stay ended (left, or removed)                                                    | rack, user, joined_at            |
+| `request`        | Shared Racks (0066): a privacy request granted (an executed decision; never refused, closed or expired) | request id                       |
+| `consent_off`    | catalogue consent withdrawn (`catalog_contribute` became false: the person's signals forgotten)         | user id                          |
+| `consent_on`     | that withdrawal undone (false became yes, or no choice)                                                 | user id                          |
 
 The two consent kinds are not deletions: an executed privacy decision (the signals forgotten on withdrawal) must not
 be undone by a restore, and a later change of mind must not be overruled by an older withdrawal. A trigger on
@@ -141,7 +142,11 @@ entry). It refuses (exit 1, environment stays held) on: a missing or wrong key; 
 truncated or forged record or a second version or delete marker; a restore point not after the horizon
 (max(go-live, today − 42 days)) without the old database; acks in the restored database without their record; an
 unreadable ledger; an unresolved held action; a kind it cannot replay; and, with the old database, any disagreement
-between the two sources. The release gate in the app (`gate.ts`) closes on its own too, for a restored database nobody
+between the two sources. Shared Racks' `request` grants need the operator's admin account (`--admin`, the register names who
+decides) and refuse a request the restored database never had (`requests_not_in_restored_database`). `certify` also
+refuses unless the restore's mandatory steps are recorded for its restore point, in order: the ledger's apply,
+Shared Racks' replay (or its explicit skip with a reason code), and the Storage restore checked by `storage-done` (or
+its skip); a recovery never writes privacy records of its own (both replays set `cellr.privacy_replay`). The release gate in the app (`gate.ts`) closes on its own too, for a restored database nobody
 held: when the ledger holds commits the database has no ack for (every sealed day within the retention, and **every**
 unsealed day that has records, not only the newest), when a seal within the retention does not verify, and when the
 ledger cannot be read (or is not configured) unless the database holds a recent **heartbeat**: the moment a gate check
@@ -197,6 +202,86 @@ fire before every other AFTER trigger of their table (same-event triggers fire i
 | `wines_catalog_forget`, `producers_catalog_forget`, `*_master_audit_forget`, `wine_bottle_art_file_gone`, `*_catalog_search` | catalogue data, search rows, queued catalogue files                                     | no person data                                                                                                                                                                                                                         |
 | `zones_lock_location`, `shared_rack_privacy_requests_guard`, `shared_rack_events_no_change`                                  | guards (refuse, change nothing)                                                         | —                                                                                                                                                                                                                                      |
 
+### 2.10 Relay frequency (round 5)
+
+**(a) Two kinds of registration.** The **primary durable registration** is synchronous and part of the person's
+request (`guarded`, §2.5): the intent PUT and the authorization PUT go to S3 Object Lock (write-once, `If-None-Match`,
+COMPLIANCE 42 days) **before** the action runs; if either fails, nothing runs and the person gets "try again later".
+The commit is the action's third record, written **after** the action by the relay pass that `after()` starts as soon
+as the response is sent (the person's success does not wait for it). The **daily relay** (Vercel cron, 00:17 UTC) is the
+backstop for everything that is not such a request: deletions that bypassed the app (dashboard, a direct API call,
+Auth's admin API: `backstop`), files that went with an account or household (`scope`), the system's own deletions
+(`system`), failure records for intents whose deletion never came (15 minutes), commits whose `after()` pass did not
+run or whose PUT failed, the deferred "delete as soon as possible" registrations, and the day's seal.
+
+**(b) A confirmed action cannot be lost when the primary database is lost between two relay runs.** A confirmed action
+is one whose request answered success, so `guarded` returned: its intent and authorization (`user` or
+`user_confirmed`) are in the ledger, under Object Lock, independent of the database. The database is lost at some
+moment after that; the restore replays from the ledger:
+
+1. The commit was shipped before the loss (the usual case, seconds after the response): `apply` (committed), whatever
+   the restore point within the horizon.
+2. The commit was not shipped: the `after()` pass did not run, **the commit PUT failed after the action** (its ack
+   stays unshipped in the database and the next pass would retry it), or the database was lost before the pass. The
+   ledger holds intent and authorization, no commit, cancellation or failure. The classifier says `apply_unconfirmed`
+   until the authorization expires (its day + 1) and the restore applies it; later it says `hold`
+   (`expired_unconfirmed`): `certify` is impossible until an operator resolves it, and the guidance is `apply` (the
+   person was told it succeeded). With the old database (`--old`) it is applied when the old database shows it
+   happened, which for a confirmed action it does. Never skipped in silence.
+3. A failure or cancellation record would make the restore skip it. A cancellation is written only when the request
+   failed before its action ran (or was refused before deleting: `precondition`), so never for a confirmed action. A
+   failure was written by the relay's 15-minute timeout for an intent no outbox row had matched yet. **Finding (round 5,
+   fixed):** that included an intent whose own deletion WAS in the outbox but beyond the relay's 200-row batch, or
+   committed after the relay's snapshot. Until a later pass shipped that row as a backstop, the ledger said "failure"
+   for a confirmed action, and a database lost in that window was restored without it. The timeout now waits while an
+   unrelayed outbox row of the same kind, written after the intent, exists
+   (`privacy_ledger_relay_timeouts`, 0067). The deletion and its outbox row commit in one transaction before the
+   person sees success, so a confirmed action always has either a matching row (its commit) or such a waiting row.
+
+Tests: `review-run-14.test.ts` ("relay frequency (ADR §2.10)": the commit PUT fails, then the database is gone;
+classified the same day, three days later and after an operator's decision; and the normal case) and
+`99_privacy_ledger.test.sql` (an unrelayed same-kind row holds the intent open; an older one does not; the next pass
+commits it, never fails it). What remains in the window are not confirmed actions: a deletion that bypassed the app
+(its outbox row is in the lost database), and a deferred registration (lives only in the database, §2.6).
+
+**(c) The smallest suitable frequency.** The plan cannot be read from the code. Vercel Hobby runs cron jobs at most
+once a day (and only within the hour); an hourly or more frequent schedule needs Vercel Pro (Vercel's documented
+cron limits as known on 2026-12-10; [CONFIRM: owner] against the account's plan page before relying on it). Confirmed actions do
+not depend on the frequency (b), so it bounds only the backstop window above, failure records, and the seal. Kept
+**daily** (`apps/web/vercel.json`, `17 0 * * *`): it works on both plans and seals the previous day just after
+midnight. Alternatives without a plan change: the owner's uptime provider or the health heartbeat (the private repo's
+10-minute workflow, `.github/workflows/health-heartbeat.yml` as template) can call `/api/cron/privacy-ledger` with
+`CRON_SECRET` as often as every ten minutes, like `/api/cron/health`; and `after()` already runs a pass after every
+guarded action. Making the schedule configurable is not trivial (`vercel.json` is static), so it is not.
+
+| Relay schedule                     | Plan           | Backstop window | `backlog_stale` threshold (interval + 2 h) | Cron calls / month |
+| ---------------------------------- | -------------- | --------------- | ------------------------------------------ | ------------------ |
+| Daily (today)                      | Hobby or Pro   | ≤ 24 h          | 26 h (`BACKLOG_FAILED_SEC`)                | 30                 |
+| Hourly                             | Pro            | ≤ 1 h           | 3 h (change it with the schedule)          | 720                |
+| Every 10 min (heartbeat or uptime) | any (external) | ≤ 10 min        | 2 h                                        | 4,320              |
+
+Each pass is cheap when there is nothing to do: one database call, one LIST of the seals, and no PUT. S3 requests per
+month (list prices **to verify**, §4: PUT/LIST about $0.0054 per 1,000), with about one privacy action per user per
+month, 3 PUTs each (intent, authorization, commit) plus about one LIST per pass:
+
+| Users   | Action PUTs / month | Daily relay | Hourly relay | 10-minute relay | Cost / month (10-minute) |
+| ------- | ------------------- | ----------- | ------------ | --------------- | ------------------------ |
+| 100     | 300                 | + 30        | + 720        | + 4,320         | < $0.05                  |
+| 1,000   | 3,000               | + 30        | + 720        | + 4,320         | about $0.05              |
+| 10,000  | 30,000              | + 30        | + 720        | + 4,320         | about $0.20              |
+| 100,000 | 300,000             | + 30        | + 720        | + 4,320         | about $1.70              |
+
+(The release gate's seal reads, §4, dominate either way and do not depend on the relay.) **Retries and backlog:** a
+pass takes at most 200 outbox rows and every unshipped ack; what it cannot ship stays and the next pass retries it,
+so a backlog drains at 200 rows per pass (daily: 200 a day, which is why the purge never empties an unrelayed row
+while the ledger is in use, and why a large backlog wants a more frequent schedule or a few manual cron calls).
+**Monitoring:** Health fails `backlog_stale` when an unrelayed row is older than the threshold; that threshold must
+follow the schedule (interval + 2 hours), so changing one means changing both. `seal_stale` fails after two days
+without a seal. **Failure modes:** the cron not configured or `CRON_SECRET` missing (`backlog_stale`, `seal_stale`);
+the ledger unreachable (each pass fails, the backlog stays, Health `unreachable`); the gate held (the cron answers 503
+and writes nothing, on purpose); a Vercel cron missed (the next run catches up; on Hobby a run may fall anywhere in
+its hour).
+
 ## 3. Consequences
 
 - A privacy deletion now depends on a second provider being reachable. That is deliberate (fail closed).
@@ -242,16 +327,25 @@ fire before every other AFTER trigger of their table (same-event triggers fire i
 - **The override.** While it is active, a ledger that cannot be read does not close the app. It is the owner's
   decision, at most 7 days, audited and on Health; destructive actions stay refused.
 - **The daily relay window.** A deletion that bypassed the app (dashboard, direct API) waits for the daily relay; a
-  database lost within that window, restored without the old database, loses that record. The cron stays daily: the
-  hosting plan cannot be verified from code, and a sub-daily schedule can fail deploys on some plans. The owner can
-  run it more often.
+  database lost within that window, restored without the old database, loses that record. No action the person was
+  told succeeded is in that window (§2.10 (b)). The cron stays daily: hourly needs Vercel Pro and the plan cannot be
+  verified from code; §2.10 (c) has the alternatives and costs.
 - **Consent changes on one day.** Two consent changes of one person relayed in two passes on the same UTC day cannot
   be ordered: the withdrawal wins (privacy-safe; the person's "yes" has to be given again). A consent change waits
   for the next relay (after any guarded action, or the daily run): a database lost before that, restored without the
   old database, keeps the restore point's choice.
 - **The deletion request** lives only in the primary database until it runs (§2.6).
-- **Shared Racks before 0066.** If 0067 were applied before 0066, departures in Shared Racks would not be captured:
-  Health fails (`sr_uncaptured`) instead of missing them in silence; the order is a hard rule (docs/MIGRATIONS.md).
+- **Shared Racks' capture trigger missing.** Both 0066 and 0067 create it, in either order; a trigger dropped later
+  (or a table recreated without it) makes Health fail (`sr_uncaptured`) instead of missing departures in silence.
+- **Shared Racks without the old project** (round 5). The ledger replays a stay that ended and a granted request on
+  its own. It does not replay an admin's closing of a granted request (an access or portability hold then ends at its
+  own bound, at most 30 days after the decision; an objection or restriction stays in force), nor a rejoin (the person
+  stays out; with `--old` the replay makes them a member again as the old project has them, as Shared Racks' step 3b
+  does, so either replay first ends the same). A request both registered and granted after the restore point cannot be registered again from the
+  ledger: the replay refuses (`requests_not_in_restored_database`) and only the old project or the owner can decide.
+- **The restore order** is enforced by `certify` (BACKUP-RECOVERY §7.6) from steps the tools record in the restored
+  database's audit table. A person with the database owner's connection can write such a row by hand; the order guards
+  against mistakes and skipped steps, not against the operator.
 - **A lost keyring.** Without the keyring (Vercel and the escrow both lost) the ledger cannot be verified: the restore
   tool refuses, the restored database stays held, and only a restore with the old database (`--old`) remains.
 - **Unconfirmed actions** (C7, C10, C13 of review run 14): §3 above.
@@ -289,13 +383,14 @@ a few small private tables. Both negligible at these sizes.
 4. Is a self-service deletion a request under Art. 17? The design treats it as one.
 5. Access requests: the ledger cannot be searched by person without the key (Art. 11); say so.
 6. Who may hold the escrowed key and the read role (two people, or one with a sealed backup).
-7. Scope edges left out: visibility changes, a restored old PIN hash, manual app-wide requests (the Shared Racks
-   follow-up adds `request`).
+7. Scope edges left out: visibility changes, a restored old PIN hash, manual app-wide requests (Shared Racks'
+   `request` covers granted Shared Racks requests only).
 
 State 2026-12-10: all seven open (register R-PRL-4); none is confirmed by counsel.
 
 ## 6. Not done here
 
-The Shared Racks hooks and replay (`rack_stay`, `request`): [`HANDOFF-SHARED-RACKS.md`](HANDOFF-SHARED-RACKS.md). A
+The Shared Racks server hooks (an intent before a leave, a removal or a decision; until then they are relayed as
+backstops): [`HANDOFF-SHARED-RACKS.md`](HANDOFF-SHARED-RACKS.md). Their replay is done (round 5). A
 hosted restore drill against real AWS, Vercel OIDC and a hosted Supabase project: none of these could be reached from
 here and they are unverified until the owner's drill.

@@ -348,7 +348,9 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
       if ((await probe(client, row.bucket, row.key)) === "missing") {
         extraWithoutFile++;
         problems.push(
-          `${row.bucket}/${row.key}: a row at the target without a file, and the backup has no file for it`,
+          options.excludeList?.has(id)
+            ? `${row.bucket}/${row.key}: a row at the target for a file on the exclusion list (deleted after the restore point): not restored; the privacy replay should have removed this row`
+            : `${row.bucket}/${row.key}: a row at the target without a file, and the backup has no file for it`,
         );
       } else extraReadable++;
     }
@@ -400,6 +402,9 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     execute: options.execute,
     onExisting: options.onExisting,
     onlyRowsAtTarget: options.onlyRowsAtTarget === true,
+    // the privacy ledger's exclusions (--exclude-list): whether a list was given, and how many objects it left out
+    excludeList: options.excludeList !== undefined,
+    excluded: excludedCount,
     bucketsCreated: options.execute ? bucketsToCreate.map((b) => b.id) : [],
     bucketsToCreate: bucketsToCreate.map((b) => b.id),
     totals: Object.fromEntries(

@@ -15,6 +15,7 @@ import {
 } from "@cellr/domain";
 import { acksWithoutRecords, assess, type Assessment } from "./src/assess";
 import { mask } from "./src/mask";
+import { checkRestoreOrder, stepsBefore, type RestoreStep, type StepRow } from "./src/order";
 import { readOldDb, replay } from "./src/replay";
 import { credentialsFromEnv, createReadStore, loadLedger, type LedgerLocation } from "./src/store";
 
@@ -23,15 +24,25 @@ const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOV
   verify                       Checks the whole ledger: versions, MACs, seals, the chain, every action. Counts.
                                Also names the key ids anything within the retention was written under that the
                                keyring lacks: run it with a NEW keyring before deploying it (a key rotation).
-  hold                         Holds the restored database: the app answers 503 until it is certified.
-  plan    --restore-point <ISO> [--old]
+  hold    [--restore-point <ISO>]
+                               Holds the restored database: the app answers 503 until it is certified. Records the
+                               restore point; another one than recorded starts the restore over.
+  plan    --restore-point <ISO> [--old] [--admin <account id>]
                                What a replay would do to the restored database (rolled back). Counts per kind.
-  apply   --restore-point <ISO> [--old]
+  apply   --restore-point <ISO> [--old] [--admin <account id>]
                                The same, in one transaction, committed only when complete (and, with --old, when
-                               both sources agree). Holds the database first; a refusal leaves it held.
+                               both sources agree), with the step ledger_apply. Holds the database first; a refusal
+                               leaves it held. --admin: your admin account, for Shared Racks request grants.
+  skip    --step sr_replay|storage_restore --reason <code> --restore-point <ISO>
+                               Records that a step cannot run, with a reason code: sr_replay old_project_unavailable
+                               or shared_racks_not_installed (checked); storage_restore no_storage_backup.
+  storage-done --report <restore-report.json> --exclude-list <file> --restore-point <ISO>
+                               Checks the Storage restore (VERIFIED, both options, nothing without a row, no excluded
+                               file, nothing changed since the replays) and records the step storage_restore.
   certify --restore-point <ISO> [--old]
-                               Checks again that nothing is left to do, records the ledger's commits as known, and
-                               releases the hold.
+                               Refuses unless ledger_apply, sr_replay and storage_restore are recorded for this
+                               restore point in that order (BACKUP-RECOVERY §7.6); checks again that nothing is left
+                               to do, records the ledger's commits as known, and releases the hold.
   held                         The actions a restore cannot decide (unconfirmed admin decisions, expired
                                authorizations): action id, kind and day only. The one output with ids (random, never
                                personal).
@@ -123,7 +134,83 @@ async function setHeld(db: Client, held: boolean) {
          update private.privacy_ledger_state
             set held = true, held_since = coalesce(held_since, now()), override_until = null, override_reason = null,
                 verified_open_at = null`
-      : "update private.privacy_ledger_state set held = false, held_since = null, certified_at = now()",
+      : `update private.privacy_ledger_state
+            set held = false, held_since = null, certified_at = now(), restore_point = null`,
+  );
+}
+
+/**
+ * The restore point this hold is for (BACKUP-RECOVERY §7.6). The first command that names one records it (audited
+ * 'held'); `hold` with another one starts the restore over (a new 'held' row: every step before it no longer counts);
+ * any other command with another one is refused.
+ */
+async function bindRestorePoint(db: Client, rp: string, reset: boolean) {
+  const st = (
+    await db.query<{ same: boolean | null }>(
+      "select restore_point = $1::timestamptz as same from private.privacy_ledger_state",
+      [rp],
+    )
+  ).rows[0];
+  if (st?.same === true) return;
+  if (st?.same === false && !reset) throw new Refused("restore_point_mismatch");
+  await db.query(
+    "update private.privacy_ledger_state set restore_point = $1::timestamptz, held_since = now()",
+    [rp],
+  );
+  await db.query(
+    "insert into private.privacy_ledger_audit (event, reason, restore_point) values ('held', 'restore', $1::timestamptz)",
+    [rp],
+  );
+}
+
+async function stepRows(db: Client): Promise<{ rows: StepRow[]; recorded: string | null }> {
+  const rows = (
+    await db.query<{
+      id: string;
+      event: StepRow["event"];
+      step: RestoreStep | null;
+      rp: string;
+      digest: string | null;
+    }>(
+      `select id::text, event, step, to_char(restore_point at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rp,
+              objects_digest as digest
+         from private.privacy_ledger_audit where event in ('held', 'step_done', 'step_skipped') order by id`,
+    )
+  ).rows.map((r) => ({
+    id: Number(r.id),
+    event: r.event,
+    step: r.step,
+    restorePoint: r.rp,
+    objectsDigest: r.digest,
+  }));
+  const st = (
+    await db.query<{ rp: string | null }>(
+      `select to_char(restore_point at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rp
+         from private.privacy_ledger_state`,
+    )
+  ).rows[0];
+  return { rows, recorded: st?.rp ?? null };
+}
+
+const objectsDigest = async (db: Client) =>
+  String(
+    (await db.query<{ d: string }>("select private.privacy_ledger_objects_digest() as d")).rows[0]
+      ?.d,
+  );
+
+/** One step of this restore, recorded with counts only (and the stored files' digest at that moment). */
+async function recordStep(
+  db: Client,
+  event: "step_done" | "step_skipped",
+  step: RestoreStep,
+  reason: string,
+  rp: string,
+  counts: Record<string, number> | null,
+) {
+  await db.query(
+    `insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest)
+     values ($1, $2, $3, $4::timestamptz, $5::jsonb, private.privacy_ledger_objects_digest())`,
+    [event, reason, step, rp, counts === null ? null : JSON.stringify(counts)],
   );
 }
 
@@ -150,6 +237,11 @@ async function main(argv: string[]): Promise<number> {
       operator: { type: "string" },
       manifest: { type: "string" },
       out: { type: "string" },
+      admin: { type: "string" },
+      step: { type: "string" },
+      reason: { type: "string" },
+      report: { type: "string" },
+      "exclude-list": { type: "string" },
     },
     strict: true,
   });
@@ -255,20 +347,143 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  const restorePointOf = (usage: string) => {
+    const rp = values["restore-point"];
+    if (!rp || Number.isNaN(Date.parse(rp))) throw new Usage(usage);
+    return new Date(rp).toISOString();
+  };
+
+  if (command === "skip" || command === "storage-done") {
+    const usage =
+      command === "skip"
+        ? "skip --step sr_replay|storage_restore --reason <code> --restore-point <ISO>"
+        : "storage-done --report <restore-report.json> --exclude-list <file> --restore-point <ISO>";
+    const rp = restorePointOf(usage);
+    const step: RestoreStep =
+      command === "storage-done" ? "storage_restore" : (values.step as RestoreStep);
+    const reasons: Record<string, readonly string[]> = {
+      sr_replay: ["old_project_unavailable", "shared_racks_not_installed"],
+      storage_restore: ["no_storage_backup"],
+    };
+    if (command === "skip" && !(reasons[step] ?? []).includes(values.reason ?? ""))
+      throw new Usage(usage); // ledger_apply can never be skipped
+    if (command === "storage-done" && (!values.report || !values["exclude-list"]))
+      throw new Usage(usage);
+    const db = await connect(env("REPLAY_RESTORED_DB_URL"));
+    try {
+      await setHeld(db, true);
+      await bindRestorePoint(db, rp, false);
+      const { rows } = await stepRows(db);
+      const before = stepsBefore(step, rows, rp);
+      if (!before.ok) throw new Refused(before.reason);
+      if (command === "skip") {
+        if (
+          values.reason === "shared_racks_not_installed" &&
+          (await db.query("select to_regclass('private.shared_rack_members') as t")).rows[0]?.t
+        )
+          throw new Refused("shared_racks_installed");
+        await recordStep(db, "step_skipped", step, values.reason!, rp, null);
+        out(`RESULT: SKIPPED ${step} (${values.reason}; still held)`);
+        return 0;
+      }
+      // storage-done: the Storage tool has no database credentials; its work is checked from its report and here
+      const report = JSON.parse(await readFile(path.resolve(baseDir, values.report!), "utf8")) as {
+        execute?: boolean;
+        onExisting?: string;
+        onlyRowsAtTarget?: boolean;
+        excludeList?: boolean;
+        excluded?: number;
+        problems?: unknown[];
+        totals?: Record<string, number>;
+        items?: { bucket: string; key: string; outcome: string }[];
+      };
+      const totals = report.totals ?? {};
+      if (report.execute !== true || (report.problems ?? [1]).length !== 0)
+        throw new Refused("storage_report_not_verified");
+      if (report.onlyRowsAtTarget !== true)
+        throw new Refused("storage_without_only_rows_at_target");
+      if (report.excludeList !== true) throw new Refused("storage_without_exclude_list");
+      if ((totals.restored ?? 0) !== 0) throw new Refused("storage_restored_without_row");
+      const excluded = (await readFile(path.resolve(baseDir, values["exclude-list"]!), "utf8"))
+        .split("\n")
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as [string, string]);
+      const present = async (pairs: [string, string][]) =>
+        pairs.length
+          ? Number(
+              (
+                await db.query<{ n: string }>(
+                  `select count(*) as n from storage.objects o
+                     join jsonb_to_recordset($1::jsonb) as x(b text, k text) on o.bucket_id = x.b and o.name = x.k`,
+                  [JSON.stringify(pairs.map(([b, k]) => ({ b, k })))],
+                )
+              ).rows[0]?.n,
+            )
+          : 0;
+      const excludedPresent = await present(excluded);
+      if (excludedPresent) throw new Refused(`storage_excluded_file_present ${excludedPresent}`);
+      const written = (report.items ?? []).filter((i) =>
+        ["filled", "overwritten", "already-identical"].includes(i.outcome),
+      );
+      const kept = await present(written.map((i) => [i.bucket, i.key]));
+      if (kept !== written.length)
+        // a file the Storage run wrote whose row a replay removed afterwards: it ran too early
+        throw new Refused(`storage_written_row_gone ${written.length - kept}`);
+      if (before.previous?.objectsDigest !== (await objectsDigest(db)))
+        throw new Refused("storage_rows_changed");
+      await recordStep(db, "step_done", step, "restore", rp, {
+        filled: totals.filled ?? 0,
+        identical: totals["already-identical"] ?? 0,
+        overwritten: totals.overwritten ?? 0,
+        skippedNoRow: totals["skipped-no-row"] ?? 0,
+        excluded: report.excluded ?? 0,
+      });
+      out(
+        `storage: filled ${totals.filled ?? 0}, identical ${totals["already-identical"] ?? 0}, without a row ${totals["skipped-no-row"] ?? 0}, excluded ${report.excluded ?? 0}`,
+      );
+      out("RESULT: RECORDED storage_restore (still held: run certify)");
+      return 0;
+    } finally {
+      await db.end();
+    }
+  }
+
   if (command === "hold" || command === "plan" || command === "apply" || command === "certify") {
     const db = await connect(env("REPLAY_RESTORED_DB_URL"));
     try {
       if (command === "hold") {
         await setHeld(db, true);
+        const given = values["restore-point"];
+        if (given !== undefined) {
+          if (Number.isNaN(Date.parse(given))) throw new Usage("hold [--restore-point <ISO>]");
+          await bindRestorePoint(db, new Date(given).toISOString(), true);
+        }
         out("held: the app answers 503 until certified");
         return 0;
       }
+      const rp = restorePointOf(`${command} --restore-point <ISO time> [--old]`);
       // held before anything else can refuse: a refusal leaves the restored database closed
-      if (command !== "plan") await setHeld(db, true);
+      if (command !== "plan") {
+        await setHeld(db, true);
+        await bindRestorePoint(db, rp, false);
+      }
+      if (command === "certify") {
+        // the restore order (owner condition): every mandatory step, in order, for this restore point
+        const { rows, recorded } = await stepRows(db);
+        const order = checkRestoreOrder(rows, recorded, rp);
+        if (!order.ok) {
+          out(`REFUSED: ${order.reason}`);
+          out("RESULT: REFUSED (nothing released; the restored database stays held)");
+          return 1;
+        }
+        if (order.latest.storage_restore.objectsDigest !== (await objectsDigest(db))) {
+          out("REFUSED: storage_changed_since_step");
+          out("RESULT: REFUSED (nothing released; the restored database stays held)");
+          return 1;
+        }
+        out("steps: ledger_apply, sr_replay, storage_restore (in order, this restore point)");
+      }
       const ring = keyring();
-      const rp = values["restore-point"];
-      if (!rp || Number.isNaN(Date.parse(rp)))
-        throw new Usage(`${command} --restore-point <ISO time> [--old]`);
       const { objects } = await load();
       const a = assess({
         keyring: ring,
@@ -303,6 +518,23 @@ async function main(argv: string[]): Promise<number> {
         applicable: a.applicable,
         old,
         apply: command === "apply",
+        restorePointDay: dayOf(new Date(rp)),
+        admin: values.admin ?? null,
+        // the step, in the replay's own transaction: recorded when it changed something, or when none is recorded
+        // for this restore yet (a second run that finds nothing does not make the later steps stale)
+        beforeCommit: async (planned) => {
+          const total = Object.values(planned).reduce((x, y) => x + y, 0);
+          const { rows } = await stepRows(db);
+          const start = Math.max(
+            0,
+            ...rows
+              .filter((x) => x.event === "held" && Date.parse(x.restorePoint) === Date.parse(rp))
+              .map((x) => x.id),
+          );
+          const recorded = rows.some((x) => x.id > start && x.step === "ledger_apply");
+          if (total > 0 || !recorded)
+            await recordStep(db, "step_done", "ledger_apply", "restore", rp, { ...planned, total });
+        },
         ...(failAfter !== undefined ? { failAfter } : {}),
       });
       out(
@@ -312,6 +544,10 @@ async function main(argv: string[]): Promise<number> {
             .join(", ") || "nothing"
         }`,
       );
+      if (r.missingRequests)
+        out(
+          `Shared Racks requests granted after the restore point and registered after it (not in either database): ${r.missingRequests}`,
+        );
       if (old)
         out(
           `unconfirmed and not seen in the old database, or a consent withdrawal undone since (not applied): ${r.notHappened}`,
@@ -330,7 +566,7 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       if (command === "apply") {
-        out("RESULT: APPLIED (still held: run certify)");
+        out("RESULT: APPLIED (still held: next Shared Racks' replay, Storage, then certify)");
         return 0;
       }
       // certify: nothing left to do (the dry run above planned nothing), then the ledger's acks and the release

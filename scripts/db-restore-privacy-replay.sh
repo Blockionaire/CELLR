@@ -273,8 +273,19 @@ done
 [ "$(new "select count(*) from auth.users where id = test.uid(5)")" = 1 ] || fail "the dry run changed something"
 echo "• dry run: eight counts, no id, no address, no name, nothing changed:"
 sed 's/^/    /' <<<"$dry"
+# the Privacy Recovery Ledger (0067), where it is installed: what the replay does must not land in its outbox (a
+# recovery never writes new privacy records; owner condition), and an unheld project records no restore step
+ledger=$(new "select (to_regclass('private.privacy_ledger_outbox') is not null)::text")
+[ "$ledger" = true ] && outbox_before=$(new "select count(*) from private.privacy_ledger_outbox")
 applied=$(bash "$ROOT/scripts/restore-privacy-replay.sh" --apply) || fail "the replay failed: $applied"
 grep -qxF -- "-- committed" <<<"$applied" || fail "the replay did not commit: $applied"
+if [ "$ledger" = true ]; then
+  [ "$(new "select count(*) from private.privacy_ledger_outbox")" = "$outbox_before" ] \
+    || fail "the replay wrote privacy records of its own (the ledger's outbox grew)"
+  grep -qF "ledger restore step: not recorded: the restored project is not held" <<<"$applied" \
+    || fail "the replay did not say why it recorded no ledger restore step: $applied"
+  echo "• with the ledger installed: its outbox did not grow (the replay is not captured), no restore step recorded"
+fi
 ! grep -qE '[0-9a-f]{8}-[0-9a-f]{4}-|@|Ann|Bob|Cy|Dee|Eve|Fay|Gus|Replay' <<<"$applied" || fail "the replay printed an id, an address or a name"
 sed 's/^/    /' <<<"$applied"
 grep -qxF "requests the register refused to take further (do them by hand from the correspondence): 1" <<<"$applied" \

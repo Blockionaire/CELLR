@@ -41,6 +41,7 @@ const SECRET = process.env.PRL_IT_S3_SECRET ?? "";
 const REGION = "us-east-1";
 const PKG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TSX = path.join(PKG, "node_modules", ".bin", "tsx");
+const SR_REPLAY = path.join(PKG, "..", "restore-privacy-replay.sh");
 
 const urlFor = (db: string) => PG.replace(/\/postgres(\?|$)/, `/${db}$1`);
 const uid = (n: number) => `aaaaaaaa-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -251,6 +252,44 @@ const held = async (db: string) => {
   }
 };
 
+/** Shared Racks' own replay from the old project (scripts/restore-privacy-replay.sh), as an operator runs it. */
+function srReplay(restored: string, args: string[] = []) {
+  const r = spawnSync("bash", [SR_REPLAY, ...args], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      REPLAY_OLD_DB_URL: urlFor("main"),
+      REPLAY_RESTORED_DB_URL: urlFor(restored),
+    },
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+}
+/** Rows of the restored database's outbox written since `since`: a recovery must leave none (owner condition). */
+async function outboxSince(db: string, since: string) {
+  const c = await connect(db);
+  try {
+    return Number(
+      await scalar(
+        c,
+        "select count(*) from private.privacy_ledger_outbox where created_at >= $1::timestamptz",
+        [since],
+      ),
+    );
+  } finally {
+    await c.end();
+  }
+}
+const dbNow = async (db: string) => {
+  const c = await connect(db);
+  try {
+    return String(await scalar(c, "select clock_timestamp()::text"));
+  } finally {
+    await c.end();
+  }
+};
+
 // ---- the story ---------------------------------------------------------------------------------------------------------
 type Ids = Record<
   | "h1"
@@ -283,11 +322,17 @@ type Ids = Record<
   | "fOld"
   | "av8"
   | "fNew"
-  | "adminHeld",
+  | "adminHeld"
+  | "rack"
+  | "qG"
+  | "qR"
+  | "qX",
   string
 >;
 const ids = {} as Ids;
 let restorePoint = "";
+/** The operator's admin account for Shared Racks request grants (`--admin`). */
+const ADMIN = () => ["--admin", uid(2)];
 const run = PG && EP ? describe : describe.skip;
 
 run("privacy recovery ledger: write, relay, seal, restore", () => {
@@ -432,6 +477,45 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
         "insert into public.catalog_scan_signals (kind, user_id, signal) values ('ai', $1, 'accepted')",
         [uid(n)],
       );
+    // Shared Racks (0066; round 5): a rack of user 2's with users 4, 5 and 7; user 7's privacy requests: a restriction
+    // and an objection, open; and an access request granted 31 days ago, whose hold the retention ends ('expired')
+    // after the restore point
+    ids.rack = String(
+      await scalar(
+        main,
+        "insert into private.shared_racks (name, template, slot_semantics, grid_rows, grid_cols) values ('PRL IT', 'rack_classic', 'depth', 1, 1) returning id",
+      ),
+    );
+    for (const [n, role] of [
+      [2, "owner"],
+      [4, "member"],
+      [5, "member"],
+      [7, "member"],
+    ] as const)
+      await main.query(
+        "insert into private.shared_rack_members (rack_id, user_id, role, joined_at) values ($1, $2, $3, now() - interval '3 days')",
+        [ids.rack, uid(n), role],
+      );
+    const request = async (kind: string, days: number) =>
+      String(
+        await scalar(
+          main,
+          "select private.shared_rack_request_open($1, $2, null, now() - make_interval(days => $3), $4)",
+          [uid(7), kind, days, uid(2)],
+        ),
+      );
+    ids.qG = await request("restriction", 1);
+    ids.qR = await request("objection", 1);
+    ids.qX = await request("access", 40);
+    await main.query("select private.shared_rack_request_verify($1, $2)", [ids.qX, uid(2)]);
+    await main.query("select private.shared_rack_request_decide($1, true, $2)", [ids.qX, uid(2)]);
+    await main.query("begin");
+    await main.query("set local session_replication_role = replica");
+    await main.query(
+      "update private.shared_rack_privacy_requests set decided_at = now() - interval '31 days' where id = $1",
+      [ids.qX],
+    );
+    await main.query("commit");
     await main.query("delete from private.privacy_ledger_outbox");
   });
 
@@ -633,6 +717,50 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     );
     await main.query("delete from private.privacy_ledger_pending where action_id = $1", [rv4]);
     ids.adminHeld = rv4!;
+    // Shared Racks (round 5). No server hook writes their intents yet: they reach the ledger through the capture
+    // triggers and the relay (backstop). User 4 leaves, user 5 is removed by the owner, user 7 leaves and comes back
+    // (an accepted invitation writes the row as below: public.shared_rack_respond_invitation); user 7's restriction
+    // is granted, the objection refused, and the retention ends the expired access hold
+    const outcome = async (n: number, sql: string, p: unknown[]) =>
+      ((await as("user", n, sql, p)).rows[0] as { j: { outcome: string } }).j.outcome;
+    expect(await outcome(4, "select public.shared_rack_leave($1) as j", [ids.rack])).toBe("left");
+    expect(
+      await outcome(2, "select public.shared_rack_remove_member($1, $2) as j", [ids.rack, uid(5)]),
+    ).toBe("removed");
+    expect(await outcome(7, "select public.shared_rack_leave($1) as j", [ids.rack])).toBe("left");
+    await main.query(
+      "update private.shared_rack_members set role = 'member', status = 'active', joined_at = clock_timestamp(), ended_at = null, ended_by = null where rack_id = $1 and user_id = $2",
+      [ids.rack, uid(7)],
+    );
+    await main.query("select private.shared_rack_request_verify($1, $2)", [ids.qG, uid(2)]);
+    const decided = async (q: string, grant: boolean) =>
+      (
+        await one<{ j: { outcome: string } }>(
+          main,
+          "select private.shared_rack_request_decide($1, $2, $3) as j",
+          [q, grant, uid(2)],
+        )
+      ).j.outcome;
+    expect(await decided(ids.qG, true)).toBe("granted");
+    expect(await decided(ids.qR, false)).toBe("refused");
+    await main.query("select private.shared_rack_retention()");
+    expect(
+      await one(
+        main,
+        "select status, closed_reason from private.shared_rack_privacy_requests where id = $1",
+        [ids.qX],
+      ),
+    ).toEqual({ status: "closed", closed_reason: "expired" });
+    // captured: the three stays that ended and the one grant; never the refusal or the expired hold
+    expect(
+      await one(
+        main,
+        `select (select count(*)::int from private.privacy_ledger_outbox where done_at is null and kind = 'rack_stay') as stays,
+                (select count(*)::int from private.privacy_ledger_outbox where done_at is null and kind = 'request') as requests,
+                (select count(*)::int from private.privacy_ledger_outbox where done_at is null and kind = 'request' and ref = jsonb_build_array($1::text)) as grant`,
+        [ids.qG],
+      ),
+    ).toEqual({ stays: 3, requests: 1, grant: 1 });
 
     const r = await relay();
     expect(r.failedToShip).toBe(0);
@@ -731,7 +859,19 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
 
   const expectReplayed = async (
     db: string,
-    { t4Kept, consent4 = "false" }: { t4Kept: boolean; consent4?: "true" | "false" },
+    {
+      t4Kept,
+      consent4 = "false",
+      rejoined7 = false,
+      refusedR = false,
+    }: {
+      t4Kept: boolean;
+      consent4?: "true" | "false";
+      /** Shared Racks: user 7's return to the rack (only the old project knows it). */
+      rejoined7?: boolean;
+      /** Shared Racks: the objection refused (only Shared Racks' replay from the old project takes a refusal). */
+      refusedR?: boolean;
+    },
   ) => {
     const c = await connect(db);
     const n = async (sql: string, p: unknown[] = []) => Number(await scalar(c, sql, p));
@@ -825,10 +965,87 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       expect(
         await n("select count(*) from public.catalog_scan_signals where user_id = $1", [uid(5)]),
       ).toBe(1);
+      // Shared Racks (round 5): the stays that ended are ended again (user 7's too, unless the old project shows
+      // they came back: then as it has them); the owner stays; the grant is executed again; the expired hold is
+      // ended by the retention, not replayed as executed; the refusal only from the old project
+      const active = (
+        await c.query<{ u: string; j: string }>(
+          "select user_id::text as u, joined_at::text as j from private.shared_rack_members where rack_id = $1 and status = 'active' order by user_id",
+          [ids.rack],
+        )
+      ).rows;
+      expect(active.map((r) => r.u)).toEqual(rejoined7 ? [uid(2), uid(7)] : [uid(2)]);
+      if (rejoined7) {
+        const m = await connect("main");
+        const old7 = await scalar(
+          m,
+          "select joined_at::text from private.shared_rack_members where rack_id = $1 and user_id = $2",
+          [ids.rack, uid(7)],
+        );
+        await m.end();
+        expect(active[1]!.j).toBe(old7);
+      }
+      const req = async (q: string) =>
+        await one(
+          c,
+          "select status, closed_reason, decided_by::text as by from private.shared_rack_privacy_requests where id = $1",
+          [q],
+        );
+      expect(await req(ids.qG)).toEqual({ status: "granted", closed_reason: null, by: uid(2) });
+      expect(await req(ids.qX)).toMatchObject({ status: "closed", closed_reason: "expired" });
+      expect(await req(ids.qR)).toMatchObject({ status: refusedR ? "refused" : "open" });
     } finally {
       await c.end();
     }
   };
+
+  /**
+   * §7 step 4c for one restored database: the exclusion list from the ledger, then the Storage tool's report of a
+   * restore with both options as it writes it (the tool's own run with both options is proven against its Storage
+   * mock: scripts/storage-backup/test/exclude-list.test.ts). The backup holds a kept profile photo, whose row the
+   * restored database has, and one the ledger says went.
+   */
+  async function storageFiles(db: string, change: Record<string, unknown> = {}) {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const dir = path.join(PKG, "node_modules", ".prl-it", db);
+    await mkdir(dir, { recursive: true });
+    const manifest = path.join(dir, "manifest.json");
+    await writeFile(
+      manifest,
+      JSON.stringify({
+        objects: [
+          { bucket: "user-avatars", key: ids.fNew },
+          { bucket: "user-avatars", key: ids.av1 },
+        ],
+      }),
+    );
+    const exclude = path.join(dir, "exclude.jsonl");
+    expect(cli(["exclusions", "--manifest", manifest, "--out", exclude]).code).toBe(0);
+    const report = path.join(dir, "restore-report.json");
+    await writeFile(
+      report,
+      JSON.stringify({
+        execute: true,
+        onExisting: "skip",
+        onlyRowsAtTarget: true,
+        excludeList: true,
+        excluded: 1,
+        totals: {
+          restored: 0,
+          filled: 0,
+          overwritten: 0,
+          "already-identical": 1,
+          "skipped-no-row": 0,
+          failed: 0,
+        },
+        problems: [],
+        items: [{ bucket: "user-avatars", key: ids.fNew, outcome: "already-identical" }],
+        ...change,
+      }),
+    );
+    return ["--report", report, "--exclude-list", exclude, "--restore-point", restorePoint];
+  }
+  const step = (args: string[], env: Record<string, string>) => cli(args, env);
 
   it("without the old database: refused while actions are held; an operator resolves them; an interrupted apply leaves nothing; then applied, certified and released", async () => {
     await copyDb("snap", "r1");
@@ -867,7 +1084,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     });
     expect(noService).toEqual({ open: false, reason: "held", gapDays: 0 });
     await c00.end();
-    const first = cli(["plan", "--restore-point", restorePoint], env);
+    const first = cli(["plan", "--restore-point", restorePoint, ...ADMIN()], env);
     expect(first.code).toBe(1);
     expect(first.out).toMatch(/REFUSED: held_actions 2/);
     const list = cli(["held"], env).out.trim().split("\n");
@@ -887,12 +1104,19 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       2,
     );
     await c.end();
-    const plan = cli(["plan", "--restore-point", restorePoint], env);
+    const plan = cli(["plan", "--restore-point", restorePoint, ...ADMIN()], env);
     expect(plan.code).toBe(0);
     expect(plan.out).toMatch(/planned: .*account 2/);
     expect(plan.out).toMatch(/planned: .*consent_off 1/);
+    // Shared Racks (round 5): the three stays that ended and the one grant; never the refusal or the expired hold
+    expect(plan.out).toMatch(/planned: .*rack_stay 3/);
+    expect(plan.out).toMatch(/planned: .*request 1/);
+    // a grant is taken in an admin's name: refused without one
+    const noAdmin = cli(["plan", "--restore-point", restorePoint], env);
+    expect(noAdmin.code).toBe(1);
+    expect(noAdmin.out).toMatch(/request_needs_admin/);
     expect(plan.out).toMatch(/keys missing from the keyring: none/);
-    const killed = cli(["apply", "--restore-point", restorePoint], {
+    const killed = cli(["apply", "--restore-point", restorePoint, ...ADMIN()], {
       ...env,
       PRL_TEST_FAIL_AFTER: "4",
     });
@@ -903,11 +1127,63 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     ).toBe(1);
     await c2.end();
     expect(await held("r1")).toBe(true);
-    const applied = cli(["apply", "--restore-point", restorePoint], env);
+    const applied = cli(["apply", "--restore-point", restorePoint, ...ADMIN()], env);
     expect(applied.out).toMatch(/RESULT: APPLIED/);
     await expectReplayed("r1", { t4Kept: false });
     expect(await held("r1")).toBe(true);
-    const certified = cli(["certify", "--restore-point", restorePoint], env);
+    // THE RESTORE ORDER (round 5, BACKUP-RECOVERY §7.6): certify refuses, and the database stays held, until every
+    // mandatory step is recorded for this restore point, in order
+    const refusedCertify = (pattern: RegExp, rp = restorePoint) => {
+      const r = cli(["certify", "--restore-point", rp, ...ADMIN()], env);
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toMatch(pattern);
+    };
+    refusedCertify(/REFUSED: step_missing:sr_replay/);
+    expect(await held("r1")).toBe(true);
+    refusedCertify(/restore_point_mismatch/, `${addDays(D, -1)}T12:00:00Z`);
+    const skip = (s: string, reason: string) =>
+      step(["skip", "--step", s, "--reason", reason, "--restore-point", restorePoint], env);
+    // Storage before Shared Racks' replay: refused; a skip is a reason code, checked; the ledger is never skipped
+    expect(skip("storage_restore", "no_storage_backup").out).toMatch(/step_missing:sr_replay/);
+    expect(skip("sr_replay", "shared_racks_not_installed").out).toMatch(/shared_racks_installed/);
+    expect(skip("ledger_apply", "old_project_unavailable").code).toBe(2);
+    expect(step(["storage-done", ...(await storageFiles("r1"))], env).out).toMatch(
+      /step_missing:sr_replay/,
+    );
+    // without the old project Shared Racks' replay cannot run: recorded as skipped, with its reason
+    const skipped = skip("sr_replay", "old_project_unavailable");
+    expect(skipped.out).toMatch(/RESULT: SKIPPED sr_replay/);
+    expect(skipped.code).toBe(0);
+    refusedCertify(/REFUSED: step_missing:storage_restore/);
+    // the Storage step: its report must show both options and nothing restored without a row
+    expect(
+      step(["storage-done", ...(await storageFiles("r1", { excludeList: false }))], env).out,
+    ).toMatch(/storage_without_exclude_list/);
+    expect(
+      step(["storage-done", ...(await storageFiles("r1", { onlyRowsAtTarget: false }))], env).out,
+    ).toMatch(/storage_without_only_rows_at_target/);
+    const stored = step(["storage-done", ...(await storageFiles("r1"))], env);
+    expect(stored.out).toMatch(/RESULT: RECORDED storage_restore/);
+    // a stored file's row that changed after the Storage step (a replay run late): refused until it is as it was
+    const cs = await connect("r1");
+    await cs.query(
+      "insert into storage.objects (bucket_id, name) values ('user-avatars', 'late/row.jpg')",
+    );
+    refusedCertify(/REFUSED: storage_changed_since_step/);
+    await cs.query("begin");
+    await cs.query("set local storage.allow_delete_query = 'true'");
+    await cs.query("delete from storage.objects where name = 'late/row.jpg'");
+    await cs.query("commit");
+    const steps = await cs.query<{ step: string; event: string }>(
+      "select step, event from private.privacy_ledger_audit where step is not null order by id",
+    );
+    await cs.end();
+    expect(steps.rows).toEqual([
+      { step: "ledger_apply", event: "step_done" },
+      { step: "sr_replay", event: "step_skipped" },
+      { step: "storage_restore", event: "step_done" },
+    ]);
+    const certified = cli(["certify", "--restore-point", restorePoint, ...ADMIN()], env);
     expect(certified.out).toMatch(/RESULT: CERTIFIED/);
     expect(await held("r1")).toBe(false);
     // the release gate agrees: every commit in the ledger is known
@@ -934,7 +1210,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     ).toBeLessThan(60);
     await c3.end();
     // a second run changes nothing
-    const again = cli(["apply", "--restore-point", restorePoint], env);
+    const again = cli(["apply", "--restore-point", restorePoint, ...ADMIN()], env);
     expect(again.out).toMatch(/planned: nothing/);
   });
 
@@ -975,18 +1251,116 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     await svc.end();
     await main.end();
     try {
-      const r = cli(["apply", "--restore-point", restorePoint, "--old"], {
+      const r = cli(["apply", "--restore-point", restorePoint, "--old", ...ADMIN()], {
         ...restoredUrl("r2"),
         REPLAY_OLD_DB_URL: urlFor("main"),
       });
       expect(r.out).toMatch(/RESULT: APPLIED/);
       expect(r.out).toMatch(/not applied\): 2/);
-      await expectReplayed("r2", { t4Kept: true, consent4: "true" });
+      await expectReplayed("r2", { t4Kept: true, consent4: "true", rejoined7: true });
     } finally {
       main = await connect("main");
       svc = await connect("main");
       await svc.query("set role service_role");
     }
+  });
+
+  it("the full restore with the old project (round 5): the ledger, Shared Racks' replay, Storage and certify, in that order only; the end state is Shared Racks' own, and nothing the restore did is captured as a new privacy record", async () => {
+    await copyDb("snap", "r5");
+    const env = { ...restoredUrl("r5"), REPLAY_OLD_DB_URL: urlFor("main") };
+    const since = await dbNow("r5");
+    expect(cli(["hold", "--restore-point", restorePoint], env).code).toBe(0);
+    const applied = cli(["apply", "--restore-point", restorePoint, "--old", ...ADMIN()], env);
+    expect(applied.out).toMatch(/RESULT: APPLIED/);
+    // Storage before Shared Racks' replay: refused
+    expect(step(["storage-done", ...(await storageFiles("r5"))], env).out).toMatch(
+      /step_missing:sr_replay/,
+    );
+    const dry = srReplay("r5");
+    expect(dry.code, dry.out).toBe(0);
+    const sr = srReplay("r5", ["--apply"]);
+    expect(sr.code, sr.out).toBe(0);
+    expect(sr.out).toMatch(/-- committed/);
+    expect(sr.out).toMatch(/ledger restore step: recorded: sr_replay/);
+    // its only work left after the ledger's replay: the refusal, which only the old project knows
+    expect(sr.out).toMatch(/^2 privacy requests to take further: 1$/m);
+    expect(sr.out).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    const again = srReplay("r5");
+    for (const line of again.out.split("\n").filter((l) => /^\d[a-c]? .*: \d+$/.test(l)))
+      expect(line).toMatch(/: 0$/);
+    expect(step(["storage-done", ...(await storageFiles("r5"))], env).out).toMatch(
+      /RESULT: RECORDED storage_restore/,
+    );
+    const certified = cli(["certify", "--restore-point", restorePoint, "--old", ...ADMIN()], env);
+    expect(certified.out).toMatch(/RESULT: CERTIFIED/);
+    expect(await held("r5")).toBe(false);
+    await expectReplayed("r5", { t4Kept: true, consent4: "true", rejoined7: true, refusedR: true });
+    expect(await outboxSince("r5", since)).toBe(0);
+  });
+
+  it("Shared Racks' replay out of order (before the ledger's apply): Storage and certify refuse until it runs again after it", async () => {
+    await copyDb("snap", "r8");
+    const env = { ...restoredUrl("r8"), REPLAY_OLD_DB_URL: urlFor("main") };
+    expect(cli(["hold", "--restore-point", restorePoint], env).code).toBe(0);
+    const sr = srReplay("r8", ["--apply"]);
+    expect(sr.out).toMatch(/ledger restore step: recorded: sr_replay/);
+    expect(cli(["apply", "--restore-point", restorePoint, "--old", ...ADMIN()], env).out).toMatch(
+      /RESULT: APPLIED/,
+    );
+    const early = step(["storage-done", ...(await storageFiles("r8"))], env);
+    expect(early.code, early.out).toBe(1);
+    expect(early.out).toMatch(/step_out_of_order:sr_replay/);
+    const refused = cli(["certify", "--restore-point", restorePoint, "--old", ...ADMIN()], env);
+    expect(refused.code, refused.out).toBe(1);
+    expect(refused.out).toMatch(/REFUSED: step_missing:storage_restore/);
+    expect(await held("r8")).toBe(true);
+    // the remedy: Shared Racks' replay again (it finds nothing left, and records itself after the ledger's apply)
+    const again = srReplay("r8", ["--apply"]);
+    expect(again.out).toMatch(/ledger restore step: recorded: sr_replay/);
+    expect(step(["storage-done", ...(await storageFiles("r8"))], env).out).toMatch(
+      /RESULT: RECORDED storage_restore/,
+    );
+    expect(cli(["certify", "--restore-point", restorePoint, "--old", ...ADMIN()], env).out).toMatch(
+      /RESULT: CERTIFIED/,
+    );
+    await expectReplayed("r8", { t4Kept: true, consent4: "true", rejoined7: true, refusedR: true });
+  });
+
+  it("Shared Racks' replay alone (the ledger off, or the project not held): what it carries out is never captured as a new privacy record, and it records no restore step", async () => {
+    await copyDb("snap", "r7");
+    const since = await dbNow("r7");
+    const sr = srReplay("r7", ["--apply"]);
+    expect(sr.code, sr.out).toBe(0);
+    expect(sr.out).toMatch(/-- committed/);
+    expect(sr.out).toMatch(
+      /ledger restore step: not recorded: the restored project is not held for a ledger restore/,
+    );
+    // it did what the capture would record: departures, a return to the rack, a grant, accounts deleted
+    expect(sr.out).toMatch(/^3a rack departures to replay: 2$/m);
+    expect(sr.out).toMatch(/^3b left and joined again after the restore point: 1$/m);
+    const c = await connect("r7");
+    expect(
+      (
+        await c.query(
+          "select user_id::text as u from private.shared_rack_members where rack_id = $1 and status = 'active' order by user_id",
+          [ids.rack],
+        )
+      ).rows.map((r) => r.u),
+    ).toEqual([uid(2), uid(7)]);
+    expect(
+      await scalar(c, "select status from private.shared_rack_privacy_requests where id = $1", [
+        ids.qG,
+      ]),
+    ).toBe("granted");
+    expect(await scalar(c, "select count(*)::int from auth.users where id = $1", [uid(1)])).toBe(0);
+    expect(
+      await scalar(
+        c,
+        "select count(*)::int from private.privacy_ledger_audit where step is not null",
+      ),
+    ).toBe(0);
+    await c.end();
+    expect(await outboxSince("r7", since)).toBe(0);
   });
 
   it("with the old database: a deletion the ledger does not have is refused, nothing applied", async () => {
@@ -1000,7 +1374,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       uid(2),
     ]);
     await main.query("commit");
-    const r = cli(["apply", "--restore-point", restorePoint, "--old"], {
+    const r = cli(["apply", "--restore-point", restorePoint, "--old", ...ADMIN()], {
       ...restoredUrl("r3"),
       REPLAY_OLD_DB_URL: urlFor("main"),
     });
@@ -1017,7 +1391,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
 
   it("restores one after another from the same backup give the same result", async () => {
     await copyDb("snap", "r4");
-    const r = cli(["apply", "--restore-point", restorePoint], restoredUrl("r4"));
+    const r = cli(["apply", "--restore-point", restorePoint, ...ADMIN()], restoredUrl("r4"));
     expect(r.out).toMatch(/RESULT: APPLIED/);
     await expectReplayed("r4", { t4Kept: false });
   });
@@ -1071,7 +1445,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       ).toBe(1);
       await c.end();
     };
-    const apply = () => ["apply", "--restore-point", restorePoint];
+    const apply = () => ["apply", "--restore-point", restorePoint, ...ADMIN()];
 
     it("no key", () =>
       refused("f1", apply(), { CELLR_PRIVACY_LEDGER_KEYS: undefined }, /missing_or_invalid_key/));
@@ -1146,7 +1520,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     it("a restore point older than the horizon, without the old database", () =>
       refused(
         "f9",
-        ["apply", "--restore-point", `${addDays(D, -3)}T12:00:00Z`],
+        ["apply", "--restore-point", `${addDays(D, -3)}T12:00:00Z`, ...ADMIN()],
         {},
         /REFUSED: restore_point_before_horizon/,
       ));

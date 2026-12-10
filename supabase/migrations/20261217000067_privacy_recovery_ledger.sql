@@ -109,6 +109,8 @@ create table private.privacy_ledger_state (
   -- the owner's override for a long ledger outage (private.privacy_ledger_override): until when, and why (a code)
   override_until  timestamptz,
   override_reason text check (override_reason in ('ledger_outage', 'switch_on', 'maintenance')),
+  -- the restore point the hold is for (the restore tool's hold): every step of that restore is recorded against it
+  restore_point   timestamptz,
   check (not held or held_since is not null),
   check ((override_until is null) = (override_reason is null))
 );
@@ -133,13 +135,37 @@ create table private.privacy_ledger_resolutions (
 
 -- Who changed the override, and when, and the restore tool's hold clearing an inherited override or heartbeat: codes
 -- only (no free text, so no personal data can be written here).
+-- Every change of the override and the heartbeat, and the steps of a restore (BACKUP-RECOVERY §7.6): the restore
+-- tool records 'held' (a restore point), each mandatory step it or Shared Racks' replay completed ('step_done', with
+-- counts) or an operator skipped with a reason code ('step_skipped'), and certify checks them. Counts and codes only;
+-- objects_digest is an md5 over the stored files' (bucket, name) rows at that moment, never printed.
 create table private.privacy_ledger_audit (
   id     bigint generated always as identity primary key,
-  at     timestamptz not null default now(),
-  event  text not null check (event in ('override_set', 'override_cleared', 'heartbeat_cleared')),
+  at     timestamptz not null default clock_timestamp(),
+  event  text not null check (event in ('override_set', 'override_cleared', 'heartbeat_cleared', 'held', 'step_done',
+                                        'step_skipped')),
   until  timestamptz,
-  reason text not null check (reason in ('ledger_outage', 'switch_on', 'maintenance', 'restore'))
+  reason text not null check (reason in ('ledger_outage', 'switch_on', 'maintenance', 'restore',
+                                         'old_project_unavailable', 'shared_racks_not_installed', 'no_storage_backup')),
+  step   text check (step in ('ledger_apply', 'sr_replay', 'storage_restore')),
+  restore_point  timestamptz,
+  counts         jsonb check (counts is null or (jsonb_typeof(counts) = 'object'
+                                                 and not jsonb_path_exists(counts, '$.* ? (@.type() != "number")'))),
+  objects_digest text check (objects_digest is null or objects_digest ~ '^[0-9a-f]{32}$'),
+  check ((event in ('step_done', 'step_skipped')) = (step is not null)),
+  check (event not in ('held', 'step_done', 'step_skipped') or restore_point is not null),
+  check ((event = 'step_skipped') = (reason in ('old_project_unavailable', 'shared_racks_not_installed',
+                                                'no_storage_backup'))),
+  check (step is distinct from 'ledger_apply' or event = 'step_done')
 );
+
+-- The stored files' rows, as one digest (the restore's steps compare it: BACKUP-RECOVERY §7.6). Owner only.
+create function private.privacy_ledger_objects_digest() returns text
+  language sql stable set search_path = '' as $$
+  select md5(coalesce(string_agg(bucket_id || '/' || name, E'\n' order by bucket_id, name), ''))
+    from storage.objects
+$$;
+revoke all on function private.privacy_ledger_objects_digest() from public, anon, authenticated, service_role;
 
 alter table private.privacy_ledger_pending enable row level security;
 alter table private.privacy_ledger_outbox enable row level security;
@@ -241,7 +267,11 @@ begin
       ref := jsonb_build_array(o ->> 'rack_id', o ->> 'user_id',
                                private.privacy_ledger_ts((o ->> 'joined_at')::timestamptz));
     when 'request' then
-      if tg_op = 'UPDATE' and not (n ->> 'status' in ('granted', 'closed') and o ->> 'status' is distinct from n ->> 'status') then
+      -- an EXECUTED decision only: a grant (open -> granted: an erasure or objection forgets the person, a
+      -- rectification renames, an access or portability request starts its hold). Never a refusal, an admin's closing
+      -- or the system's closing of an expired hold ('expired'): none of those is replayed as executed (the restore
+      -- grants again through the register's own functions: scripts/privacy-ledger/src/replay.ts)
+      if tg_op <> 'UPDATE' or not (n ->> 'status' = 'granted' and o ->> 'status' = 'open') then
         return null;
       end if;
       ref := jsonb_build_array(o ->> 'id');

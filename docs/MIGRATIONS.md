@@ -11,7 +11,7 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Number | Version and file                             | Work                                                            |
 > | ------ | -------------------------------------------- | --------------------------------------------------------------- |
 > | 0064   | (its branch)                                 | #198 scanner                                                    |
-> | 0065   | (its branch)                                 | #130                                                            |
+> | 0065   | `20261215000065_smart_cellar_layout_cas.sql` | #130 (merged, not applied anywhere yet)                         |
 > | 0066   | `20261216000066_shared_racks.sql`            | #131 Shared Racks                                               |
 > | 0067   | `20261217000067_privacy_recovery_ledger.sql` | Privacy Recovery Ledger (inert until `CELLR_PRIVACY_LEDGER=on`) |
 > | 0068   | (renumbered from its branch)                 | #132 depth                                                      |

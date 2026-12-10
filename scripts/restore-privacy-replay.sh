@@ -88,10 +88,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 # ---- THE SOURCE: what happened after the restore point --------------------------------------------------------------
 # The plan reads ONLY these six files of the run, never the source itself: users.csv, households.csv (ids),
-# objects.csv (bucket, name), images.csv (ids), members.csv and requests.csv (the columns below). Today the one source
-# is the old project (read_old_project). Another source can be added next to it by filling the same files, e.g. the
-# app-wide Privacy Recovery Ledger for when the old project is gone (approved, in design: BACKUP-RECOVERY §7.6; not
-# built here).
+# objects.csv (bucket, name), images.csv (ids), members.csv and requests.csv (the columns below). The one source is
+# the old project (read_old_project). When it is gone, the Privacy Recovery Ledger's replay (scripts/privacy-ledger,
+# run before this one) carries out the same departures and grants on its own (BACKUP-RECOVERY §7.6.1).
 #
 # The old project: one session, one read-only transaction, one moment. (`read only` is the transaction's own mode,
 # enforced by the server: any write in it fails; the check below makes the session prove it before anything is read.)
@@ -121,6 +120,9 @@ cat >"$WORK/replay.sql" <<SQL
 \\pset footer off
 begin;
 set local client_min_messages = warning;
+-- a recovery never writes new privacy records (owner condition): the Privacy Recovery Ledger's capture triggers
+-- (migration 0067) ignore this transaction, as they ignore the ledger's own replay
+set local cellr.privacy_replay = 'on';
 create temp table old_users (id uuid primary key);
 create temp table old_households (id uuid primary key);
 create temp table old_objects (bucket_id text, name text, primary key (bucket_id, name));
@@ -233,6 +235,8 @@ else
 rollback;
 \quit
 \endif
+-- what is applied, as counts (the ledger's restore step below records them)
+create temp table replay_counts as select split_part(step, ' ', 1) as k, n from plan;
 -- 0. one run of the retention first: what is past its age goes as the hourly runs of the old project took it,
 --    before a request replayed below could hold it again
 select private.shared_rack_retention() is not null as retention_ran \gset
@@ -334,6 +338,39 @@ select (select count(*) from plan where n > 0 and step not like '2 %') > 0
 rollback;
 \quit
 \endif
+-- THE LEDGER'S RESTORE STEP (docs/BACKUP-RECOVERY.md §7.6): where the restored project is held for a ledger restore,
+-- this replay is recorded as the step sr_replay, with its counts, in this same transaction; its certify refuses
+-- without it. Only when it changed something, or when none is recorded since the ledger's apply: a second run that
+-- finds nothing to do does not make the Storage step after it stale.
+create temp table replay_step (note text);
+do $f$
+declare st record; v_start bigint; v_total bigint;
+begin
+  if to_regclass('private.privacy_ledger_state') is null then
+    insert into replay_step values ('not recorded: no Privacy Recovery Ledger in this project'); return;
+  end if;
+  select held, restore_point into st from private.privacy_ledger_state;
+  if not coalesce(st.held, false) or st.restore_point is null then
+    insert into replay_step values ('not recorded: the restored project is not held for a ledger restore (privacy-ledger hold --restore-point)');
+    return;
+  end if;
+  select coalesce(max(id), 0) into v_start from private.privacy_ledger_audit
+   where event = 'held' and restore_point = st.restore_point;
+  select coalesce(sum(n), 0) into v_total from replay_counts;
+  -- (after the newest ledger_apply of this restore: a replay recorded before it no longer counts)
+  select greatest(v_start, coalesce(max(id), 0)) into v_start from private.privacy_ledger_audit
+   where id > v_start and step = 'ledger_apply' and restore_point = st.restore_point;
+  if v_total = 0 and exists (select 1 from private.privacy_ledger_audit
+                              where id > v_start and step = 'sr_replay' and restore_point = st.restore_point) then
+    insert into replay_step values ('already recorded for this restore (nothing changed)'); return;
+  end if;
+  insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest)
+  select 'step_done', 'restore', 'sr_replay', st.restore_point,
+         jsonb_object_agg(k, n) || jsonb_build_object('total', v_total), private.privacy_ledger_objects_digest()
+    from replay_counts;
+  insert into replay_step values ('recorded: sr_replay');
+end $f$;
+select 'ledger restore step: ' || note from replay_step;
 commit;
 \echo '-- committed'
 SQL

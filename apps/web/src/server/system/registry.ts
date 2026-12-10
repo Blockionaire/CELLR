@@ -501,9 +501,9 @@ const components = [
       {
         id: "R-PRL-9",
         severity: "medium",
-        title: "Shared Racks: the migration order and the replay follow-up",
+        title: "Shared Racks: the migration order and a restore without the old project",
         detail:
-          "0067 is never applied before 0066 (docs/MIGRATIONS.md); otherwise rack departures are not captured and Health fails (sr_uncaptured). The restore tool cannot replay rack_stay and request yet (unsupported_kind), so the ledger stays off until Shared Racks is on main and its follow-up exists (docs/sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md).",
+          "0067 is never applied before 0066 (docs/MIGRATIONS.md); both create the capture triggers, so a missing one means it was dropped later, and Health fails (sr_uncaptured). The restore tool replays rack_stay and granted requests (only executed grants are captured; never a refusal or an expired hold). Without the old project it does not replay an admin's closing of a request or a rejoin, which are protective or bounded (ADR-001 §3.1). The restore order (ledger, Shared Racks' replay, Storage) is enforced by certify, but an operator can still record a step as skipped with a reason code.",
       },
     ],
   },
@@ -1729,7 +1729,12 @@ const components = [
       "Backs up Storage, rehearses a database dump and restore on local stacks; the procedure is in docs/BACKUP-RECOVERY.md.",
     inputs: ["Database and buckets"],
     outputs: ["Archives", "Rehearsal results"],
-    sources: ["scripts/storage-backup/", "scripts/db-backup/", "docs/BACKUP-RECOVERY.md"],
+    sources: [
+      "scripts/storage-backup/",
+      "scripts/db-backup/",
+      "scripts/restore-privacy-replay.sh",
+      "docs/BACKUP-RECOVERY.md",
+    ],
     risks: [
       {
         id: "R-BAK-1",
@@ -3295,8 +3300,36 @@ const edges: SystemEdge[] = [
     "backup-tooling",
     "svc-privacy-ledger",
     "ops",
-    "a Storage restore leaves out the files the ledger says were deleted (--exclude-list)",
+    "a Storage restore leaves out the files the ledger says were deleted (--exclude-list); Shared Racks' replay after a restore runs with the ledger's replay flag (never captured as new privacy records) and records its restore step (sr_replay) in the ledger's audit table",
     ev("scripts/storage-backup/src/restore.ts", "excludeList"),
+    ev("scripts/restore-privacy-replay.sh", "set local cellr.privacy_replay = 'on';"),
+    ev("scripts/restore-privacy-replay.sh", "'step_done', 'restore', 'sr_replay'"),
+  ),
+  edge(
+    "backup-tooling",
+    "data-shared-racks",
+    "data-write",
+    "Shared Racks' replay after a restore (from the old project): departures, returns and privacy decisions again, through the racks' and the register's own functions",
+    ev(
+      "scripts/restore-privacy-replay.sh",
+      "private.shared_rack_remove_person(d.user_id, d.rack_id)",
+    ),
+    ev("scripts/restore-privacy-replay.sh", "perform private.shared_rack_request_decide("),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-shared-racks",
+    "data-write",
+    "a restore's replay ends a rack stay that ended again and grants an executed privacy request again (in the operator's admin name), through Shared Racks' own functions; with the old project, a return to the rack as it has it",
+    ev("scripts/privacy-ledger/src/replay.ts", "select private.shared_rack_remove_person("),
+    ev("scripts/privacy-ledger/src/replay.ts", "select private.shared_rack_request_decide("),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "backup-tooling",
+    "ops",
+    "the restore order: storage-done checks the Storage restore's report (both options, nothing restored without a row) before certify may release",
+    ev("scripts/privacy-ledger/cli.ts", "storage_without_only_rows_at_target"),
   ),
   // Operations
   edge(
