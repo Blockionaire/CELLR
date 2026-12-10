@@ -63,6 +63,17 @@ AI calls avoided and estimated saving (`/admin/ai` shows the same for 7/30/90 da
 and, for S3, the same queries limited to the beta's households. Scans of people with Do Not Track send no timing; the
 readout says how many were timed.
 
+**S1 result, 2026-12-10 (on `main` at `84d207b`).** (a) CI by hand with every Wine Intelligence feature on: run on
+`main` the same day (result below when complete). (b) `pnpm scan:bench --synthetic`, 16 fictitious labels × 3: wrong identities 0 and wrong
+vintages 0 for both pipelines; the new pipeline proposes 27 of 48 without the model (baseline 12), local
+photo→proposal p50 253 ms and p95 285 ms (baseline 256 and 326); estimated model calls 0.71 against 1.22 USD per 1,000
+scans; Bulk 5/10/20 about 200–210 ms a bottle locally. Timing only, never accuracy. (c) Staging, read-only, in a
+rolled-back transaction: `find_records_by_label_text` returns 1 record for a member and a producer-and-name pair that
+names one record, 2 for a twin pair, nothing for the producer alone, a non-member or no user. Catalogue profile: 100,646
+active public records; 100,304 producer-and-name pairs name one record, 165 name several (twin groups); every record
+has a colour. (d) Staging `verify-api-closed.sql` 22/23 (only "no provider public" false, by design); staging's
+migrations equal `main`'s; production has no `CELLR_SCAN_BETA` (nobody in the beta).
+
 ### Criteria: before the beta, and during it
 
 | Criterion (§4, unchanged)                                       | Before the beta (S1 + S2)                                | During the beta (S3)                                                                              |

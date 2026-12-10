@@ -38,13 +38,27 @@ Preview uses production's database, so the session never runs on another Preview
 | P5  | Claude, read-only               | Isolation (D1–D3): staging's accounts went up by two, production's did not; then the branch's `CELLR_ADMIN_USER_IDS` = account 1's staging id, and a redeploy (for `/admin/ai` and `/admin/reviews`)                                                                                                         | Counts as stated; `/admin` opens for account 1 only                              |
 | P6  | You, 10 minutes                 | B1: choose the **5–10 real labels** of S2 (the list in `C5-OWNER-CHECKLIST.md` §0 and §1). Optional, laptop: the same labels as photos in `eval/scan/photos/` with `expected.json` (git-ignored) and the staging snapshot (Claude gives the household id, §3) for the no-cost `scan:bench`                   | The bottles are at hand; each dangerous case of §0 is covered where you have one |
 
-**P4 pre-checks, read-only, 2026-12-10.** The branch's `SUPABASE_SERVICE_ROLE_KEY` was last changed on 2026-12-04
-15:35 UTC and the branch's latest Preview was built after that (15:39 UTC), so the running Preview carries the
-corrected value (a variable change only reaches a new build). Staging's Auth allows new sign-ups, by e-mail only; the
-allow-list holds 2 addresses and refuses others. Staging still has one old account and nobody has signed in since the
-fix, so the key is proven only by the first sign-in: if the sign-in page says "this email isn't on the list" for an
-address that is on it, stop and tell Claude (it reads `signup_precheck_failed` in the branch's logs). Staging sends
-e-mail with the built-in sender (a few an hour): sign in with the two addresses a few minutes apart.
+**P4 pre-checks, read-only, 2026-12-10.** What went wrong on 2026-12-04 (staging's Auth and API logs): between 15:08
+and 15:28 UTC every sign-in attempt got `401` on `check_signup_allowed` (the branch's service-role key was not
+staging's) and `422 signup_disabled` from Auth (sign-ups were off). Sign-ups were switched on at 15:32, the key
+corrected at 15:35, and the branch rebuilt at 15:39; nobody has tried since. Now: Auth allows sign-ups, e-mail only;
+the allow-list holds 2 addresses and refuses others; the branch's latest Preview is built after the key change; the
+staging code is that of `main` for everything the session touches (scanner, community, sign-in; `main` differs only in
+the Smart Cellar 3D view) and its migrations are `main`'s (0001–0063).
+
+**P4, in this order (the owner):**
+
+1. Supabase staging, _Authentication → Emails_: either custom SMTP is on, or both test addresses are members of the
+   Supabase organisation (the built-in sender delivers only to those, about 2 e-mails an hour). _Templates_: both
+   _Confirm sign up_ and _Magic link or OTP_ show a large number in _Preview_ and no link (`{{ .Token }}`,
+   `docs/SETUP.md` §3 step 3). Without this no code arrives, or a link that the app cannot use.
+2. iPhone, **Safari** (not the home-screen app: it does not share Safari's Vercel sign-in), the branch's stable
+   address; sign in to Vercel if it asks (the Preview has Vercel Authentication).
+3. The key test: request a code for an address that is **not** on the allow-list. Passes when the app says it is
+   invite-only and this e-mail is not on the list. Any other error: stop and tell Claude (the key is wrong).
+4. Address 1: code, sign in, create household A. A few minutes later, address 2 (a private tab or the laptop):
+   household B.
+5. Tell Claude the time. Claude then does P5 and the 24 hours of step 3 start.
 
 **Limits and costs (no change to any budget).** The branch's AI budget stays as set ($1 a day, $5 a month), bounded
 again by the test project's hard limit. Measured on production, one label reading costs about $0.0005: the whole
