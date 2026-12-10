@@ -573,15 +573,15 @@ report (file names, kept in the restore's private folder).
 
 **You need:**
 
-| What                          | Where from                                                                                                                                                                                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The keyring                   | **The owner's offline escrow**, never copied out of Vercel: `export CELLR_PRIVACY_LEDGER_KEYS='kid:…[,kid:…]'` in this window only                                                                                         |
-| A read session on the bucket  | `aws sts assume-role --role-arn <owner read role> --role-session-name restore --serial-number <MFA device> --token-code <code>`; put the three values in `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` |
-| The bucket                    | `CELLR_PRIVACY_LEDGER_BUCKET`, `CELLR_PRIVACY_LEDGER_REGION` (the stack's outputs)                                                                                                                                         |
-| The restored database         | `REPLAY_RESTORED_DB_URL`: a direct `postgres` connection to the restored project or stack                                                                                                                                  |
-| The old database, if it lives | `REPLAY_OLD_DB_URL` and `--old`: read in one read-only transaction, never written. The same two variables serve Shared Racks' replay                                                                                       |
-| The restore point             | The backup's moment in UTC (`--restore-point 2027-01-05T03:00:00Z`), the same in every step. When unsure, take the **earlier** candidate: the horizon check is then stricter                                               |
-| Your admin account's id       | `--admin <account id>` on `plan` and `apply`, only when the ledger holds a decided Shared Racks privacy request: the register names who decides (the break-glass convention)                                               |
+| What                          | Where from                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The keyring                   | **The owner's offline escrow**, never copied out of Vercel: `export CELLR_PRIVACY_LEDGER_KEYS='kid:…[,kid:…]'` in this window only                                                                                                                                                                                                                                   |
+| A read session on the bucket  | In AWS CloudShell, signed in as the owner's IAM user: `aws sts assume-role --role-arn <owner read role> --role-session-name restore --serial-number <the TOTP device's MFA ARN> --token-code <code>`; put the three temporary values (one hour) in `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` where the tool runs. Never create an access key |
+| The bucket                    | `CELLR_PRIVACY_LEDGER_BUCKET`, `CELLR_PRIVACY_LEDGER_REGION` (the stack's outputs)                                                                                                                                                                                                                                                                                   |
+| The restored database         | `REPLAY_RESTORED_DB_URL`: a direct `postgres` connection to the restored project or stack                                                                                                                                                                                                                                                                            |
+| The old database, if it lives | `REPLAY_OLD_DB_URL` and `--old`: read in one read-only transaction, never written. The same two variables serve Shared Racks' replay                                                                                                                                                                                                                                 |
+| The restore point             | The backup's moment in UTC (`--restore-point 2027-01-05T03:00:00Z`), the same in every step. When unsure, take the **earlier** candidate: the horizon check is then stricter                                                                                                                                                                                         |
+| Your admin account's id       | `--admin <account id>` on `plan` and `apply`, only when the ledger holds a decided Shared Racks privacy request: the register names who decides (the break-glass convention)                                                                                                                                                                                         |
 
 **Steps** (`pnpm privacy-ledger <command>` from the repository; exit 0 done, 1 refused, 2 usage):
 
@@ -693,18 +693,35 @@ active. Clear it as soon as the ledger answers. The restore tool's `hold` ends a
 **Owner setup (once, before switching it on).** Nothing here may be done by an agent.
 
 1. A **separate AWS account** (an AWS Organizations member account or a new one), used for nothing else; the root
-   user with MFA and no access keys; the owner signs in through IAM Identity Center or an IAM user with MFA.
-2. Deploy `infra/privacy-ledger/ledger.cfn.yaml` in an **EU region** (the command is at the top of the file) with the
-   Vercel team slug, the project name, the owner's principal and a new bucket name.
-3. Run `infra/privacy-ledger/verify.sh` under the read role: every line PASS.
-4. Make the keyring: `node -e "console.log('k1:' + require('crypto').randomBytes(32).toString('base64'))"`. Put it in
+   user with MFA and no access keys. The owner works as an **IAM user** with console access, MFA that includes a
+   **virtual authenticator (TOTP)** and **no access keys**. Not IAM Identity Center: the read role's trust requires
+   `aws:MultiFactorAuthPresent`, which an Identity Center role session does not carry; and a FIDO/passkey MFA cannot
+   be given as `--token-code`, so the TOTP device is the one the read session uses. Every CLI step below runs in
+   **AWS CloudShell** in that account (no local keys; CloudShell sets the region): the read session is
+   `aws sts assume-role --role-arn <OwnerReadRoleArn> --role-session-name restore --serial-number <TOTP MFA ARN>
+--token-code <code>`.
+2. Deploy `infra/privacy-ledger/ledger.cfn.yaml` in **eu-north-1 (Stockholm)**, the chosen EU region (a region apart
+   from the database's, eu-central-1), with the command at the top of the file: the Vercel team slug, the project
+   name, the owner's IAM user ARN and a new bucket name. Then turn on **termination protection** on the stack:
+   `aws cloudformation update-termination-protection --enable-termination-protection --stack-name
+cellr-privacy-ledger`.
+3. Run `infra/privacy-ledger/verify.sh` under the read role: every line PASS. It fails closed: a check whose AWS call
+   is refused (a missing right) shows FAIL, never a PASS over nothing.
+4. **Account guards, by hand in the console** (not in the template; nothing of them belongs in the repository):
+   - **The AWS Paid plan.** An account on the Free plan is closed automatically after six months, which an active
+     ledger cannot survive. Check the plan (Billing and Cost Management) and upgrade before switching the ledger on:
+     the owner's decision, made before activation.
+   - **An AWS Budget**: monthly cost, about $5, with alerts on the actual and on the forecast amount to the owner's
+     address.
+   - **Cost Anomaly Detection**: a monitor for the account's services, alerting the owner.
+5. Make the keyring: `node -e "console.log('k1:' + require('crypto').randomBytes(32).toString('base64'))"`. Put it in
    the password manager **and** an `age`-encrypted file on the offline medium (§4.5), labelled with the date and kid.
    Never in Supabase, AWS, the repository, a chat or a ticket.
-5. In Vercel, **Production only**, mark sensitive: `CELLR_PRIVACY_LEDGER_KEYS`, `CELLR_PRIVACY_LEDGER_BUCKET`,
+6. In Vercel, **Production only**, mark sensitive: `CELLR_PRIVACY_LEDGER_KEYS`, `CELLR_PRIVACY_LEDGER_BUCKET`,
    `CELLR_PRIVACY_LEDGER_REGION`, `CELLR_PRIVACY_LEDGER_ROLE_ARN` (the stack's outputs). Enable Vercel's OIDC token
    (team issuer mode). Never set the `_ENDPOINT` or `_TEST_*` names there: static keys are refused on Vercel.
-6. Apply migration 0067 by `MIGRATIONS.md` §2. Then the go-live inventory (§6.4.1).
-7. **Switch it on** (so a misconfiguration at switch-on cannot 503 Production; no new code):
+7. Apply migration 0067 by `MIGRATIONS.md` §2. Then the go-live inventory (§6.4.1).
+8. **Switch it on** (so a misconfiguration at switch-on cannot 503 Production; no new code):
    1. `verify` with the keyring from escrow against the new bucket: `RESULT: VERIFIED` (an empty ledger is sound).
    2. The override for 24 hours: `select private.privacy_ledger_override(now() + interval '24 hours', 'switch_on');`
    3. Set `CELLR_PRIVACY_LEDGER=on` in Production and redeploy.
@@ -714,10 +731,10 @@ active. Clear it as soon as the ledger answers. The restore tool's `hold` ends a
    5. Clear the override: `select private.privacy_ledger_override(null, 'switch_on');` Health turns healthy.
 
    When step 4 fails: the app stayed open through the override. Switch the flag off again, fix, start over at 1.
-   **Before step 7**, the real-AWS checks of §7.6.2 (the write-once policy, Object Lock, the OIDC subject format);
-   steps 7.4 and the next day's seal are its rows 8 and 9.
+   **Before step 8**, the real-AWS checks of §7.6.2 (the write-once policy, Object Lock, the OIDC subject format);
+   steps 8.4 and the next day's seal are its rows 8 and 9.
 
-8. A restore drill into a throwaway project (§5 with this section; §7.6.2 row 10), then quarterly.
+9. A restore drill into a throwaway project (§5 with this section; §7.6.2 row 10), then quarterly.
 
 **Key rotation.** Put a new kid in front (`k2:…,k1:…`), escrow it the same way, redeploy. **Rule: keep the old kid in
 Vercel and escrow for at least 43 days after the rotation** (its last records and seals have expired), then delete it
@@ -848,8 +865,8 @@ old_project_unavailable`.
 
 ### 7.6.2 Real-AWS validation (owner-run, before switching the ledger on)
 
-The code is tested against MinIO with Object Lock; the AWS account does not exist yet, so nothing below has been run.
-Run it once after the owner setup (steps 1–6 above), again after any change to the stack, and keep the outputs
+The code is tested against MinIO with Object Lock. The separate account exists (eu-north-1, since 2026-12-10); nothing below has been run yet.
+Run it once after the owner setup (steps 1–7 above), in AWS CloudShell (it sets the region), again after any change to the stack, and keep the outputs
 (PASS/FAIL lines and HTTP error codes only, never an ARN, account id or key) in the run log. Every step must give
 exactly the expected output; anything else is NO-GO: the flag stays off. The test objects go under `drill/`, outside
 the ledger's `v1/` prefix, so the restore tool never sees them; they are locked for 42 days and cost nothing to keep.
@@ -863,8 +880,8 @@ the ledger's `v1/` prefix, so the restore tool never sees them; they are locked 
 | 5   | The same principal: try to delete that version                                                                                                                                                            | `aws s3api delete-object --bucket <bucket> --key drill/once --version-id <VersionId from step 3>`                                     | `An error occurred (AccessDenied) when calling the DeleteObject operation`. The object is still listed by `aws s3api list-object-versions --bucket <bucket> --prefix drill/once`                     |
 | 6   | Anyone, from a laptop with no AWS session: the write role refuses everything but Vercel's Production OIDC                                                                                                 | `aws sts assume-role-with-web-identity --role-arn <write role ARN> --role-session-name drill --web-identity-token not-a-token`        | `An error occurred (InvalidIdentityToken)` (or `AccessDenied`): never credentials                                                                                                                    |
 | 7   | Owner: a **Preview** deployment with the ledger variables set for Preview only and the flag on there, for this test (remove them afterwards)                                                              | In the preview, signed in as a test account, delete one of its tastings                                                               | "Try again later" and the tasting is still there: the write role refuses a preview's OIDC token, so a preview can never write the ledger. Then remove the Preview variables                          |
-| 8   | Owner: the OIDC write from **Production**, by the switch-on of §7.6 owner setup step 7 (override first, so a failure cannot 503 Production), deleting one test account's tasting                          | `pnpm privacy-ledger verify` under the read role the same day                                                                         | `RESULT: VERIFIED`; `actions: apply 1` (or more if real people acted); `keys missing from the keyring: none`. Health › `privacy.ledger` shows `override` (degraded), not `unreachable`               |
-| 9   | Owner: the seal, the day after step 8 (the cron at 00:17 UTC)                                                                                                                                             | `pnpm privacy-ledger verify`                                                                                                          | `RESULT: VERIFIED` with `1 seals` (the genesis); `select verified_open_at from private.privacy_ledger_state` is within the hour; then clear the override (owner setup step 7.5)                      |
+| 8   | Owner: the OIDC write from **Production**, by the switch-on of §7.6 owner setup step 8 (override first, so a failure cannot 503 Production), deleting one test account's tasting                          | `pnpm privacy-ledger verify` under the read role the same day                                                                         | `RESULT: VERIFIED`; `actions: apply 1` (or more if real people acted); `keys missing from the keyring: none`. Health › `privacy.ledger` shows `override` (degraded), not `unreachable`               |
+| 9   | Owner: the seal, the day after step 8 (the cron at 00:17 UTC)                                                                                                                                             | `pnpm privacy-ledger verify`                                                                                                          | `RESULT: VERIFIED` with `1 seals` (the genesis); `select verified_open_at from private.privacy_ledger_state` is within the hour; then clear the override (owner setup step 8.5)                      |
 | 10  | Owner: a restore drill into a throwaway project or local stack (§5, §6.6), from a backup taken after step 8, with the old project as a second source **and** once without it, the full order of §7 step 4 | §7.6 steps 1–9 with `--old`, then again on a fresh copy without `--old` (Shared Racks' replay skipped with `old_project_unavailable`) | Both: `RESULT: APPLIED`, then `RESULT: VERIFIED` from Storage, then `RESULT: CERTIFIED`; the drill's deleted tasting is gone, its photo is not restored. Delete the throwaway project afterwards     |
 
 When step 2 or 3 fails, the bucket is not write-once: never switch the ledger on with it; correct the stack (or deploy a

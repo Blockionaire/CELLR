@@ -1,11 +1,19 @@
 # CELLR Privacy Recovery Ledger: the AWS side (docs/BACKUP-RECOVERY.md §7.6, owner setup).
 #
-# Deploy in a SEPARATE AWS account used for nothing else, in an EU region, by the owner, by hand:
+# Deploy in a SEPARATE AWS account used for nothing else, in an EU region (chosen: eu-north-1, Stockholm, a region apart
+# from the database's), by the owner, by hand, in AWS CloudShell (no local access keys; CloudShell sets the region):
 #   aws cloudformation deploy --stack-name cellr-privacy-ledger --template-file ledger.cfn.yaml \
 #     --capabilities CAPABILITY_NAMED_IAM --parameter-overrides VercelTeamSlug=<team> VercelProject=<project> \
-#     OwnerPrincipalArn=<the owner's IAM user or SSO role ARN> BucketName=<a new, unique name>
-# Then: verify.sh (read-only), and the app's Vercel environment variables (names in
-# apps/web/src/server/privacy-ledger/config.ts). Nothing here is a secret; no value of this stack belongs in the repo.
+#     OwnerPrincipalArn=<the owner's IAM user ARN> BucketName=<a new, unique name>
+# The owner is an IAM user with console access and MFA that includes a virtual authenticator (TOTP), and no access
+# keys: the read role's trust requires aws:MultiFactorAuthPresent, which an IAM Identity Center (SSO) role session does
+# not carry, and a FIDO/passkey MFA cannot be passed as --token-code. The read session, in CloudShell:
+#   aws sts assume-role --role-arn <OwnerReadRoleArn> --role-session-name restore \
+#     --serial-number <the TOTP device's MFA ARN> --token-code <code>
+# Then: termination protection on the stack, verify.sh (read-only), the owner's manual account steps (budget, cost
+# anomaly detection, the Paid plan: docs/BACKUP-RECOVERY.md §7.6, owner setup), and the app's Vercel environment
+# variables (names in apps/web/src/server/privacy-ledger/config.ts). Nothing here is a secret; no value of this stack
+# belongs in the repo.
 #
 # What it makes:
 #  - one bucket: versioning, Object Lock in COMPLIANCE mode with a 42-day default retention (no one, the root user
@@ -31,7 +39,10 @@ Parameters:
     Description: The Vercel project name. Only its Production environment may assume the write role.
   OwnerPrincipalArn:
     Type: String
-    Description: The owner's IAM principal that may assume the read role (with MFA).
+    Description: >-
+      The owner's IAM user ARN that may assume the read role (with MFA): an IAM user with console access, MFA with a
+      virtual authenticator (TOTP, usable as --token-code), no access keys. Not an IAM Identity Center role (its
+      sessions carry no aws:MultiFactorAuthPresent).
   RetentionDays:
     Type: Number
     Default: 42
@@ -213,10 +224,15 @@ Resources:
                 Resource:
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cellr-privacy-ledger-write"
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cellr-privacy-ledger-owner-read"
-              - Sid: VerifyNoKeys
+              # verify.sh: no IAM user in the account has an access key (read-only; without these it fails closed)
+              - Sid: VerifyNoKeysListUsers
                 Effect: Allow
-                Action: [iam:ListUsers, iam:ListAccessKeys]
+                Action: iam:ListUsers
                 Resource: "*"
+              - Sid: VerifyNoKeysListAccessKeys
+                Effect: Allow
+                Action: iam:ListAccessKeys
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:user/*"
 
 Outputs:
   BucketNameOut:

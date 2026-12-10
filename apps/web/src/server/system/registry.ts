@@ -1842,9 +1842,9 @@ const components = [
     name: "AWS: privacy ledger bucket",
     layer: "planned",
     status: "planned",
-    summary: "S3 Object Lock bucket, EU region, separate account",
+    summary: "S3 Object Lock bucket, eu-north-1, separate account",
     responsibility:
-      "A versioned S3 bucket with Object Lock in compliance mode (42 days) in a separate AWS account, written through a write-only role the app assumes with its Vercel OIDC token, and read only by the owner's MFA role for a restore. Set up by the owner from infra/privacy-ledger/; not created yet.",
+      "A versioned S3 bucket with Object Lock in compliance mode (42 days) in a separate AWS account, written through a write-only role the app assumes with its Vercel OIDC token, and read only by the owner's MFA role for a restore (the owner an IAM user with TOTP MFA and no access keys, working in CloudShell). Region eu-north-1, apart from the database's. The separate account exists (per the owner, 2026-12-10); the stack is not deployed and nothing of it is verified yet (infra/privacy-ledger/verify.sh, which fails closed, and BACKUP-RECOVERY §7.6.2). Owner guards by hand: the AWS Paid plan, a budget, Cost Anomaly Detection, termination protection.",
     inputs: ["Records and seals (PutObject with If-None-Match)"],
     outputs: ["The ledger for a restore (owner read role)"],
     sources: [],
@@ -3978,7 +3978,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.1",
+  version: "1.25.2",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

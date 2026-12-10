@@ -74,7 +74,7 @@ day: an action an outage left unconfirmed for days is held, not applied.
 
 ### 2.3 Storage (owner decision 1)
 
-An S3 bucket in a separate AWS account, EU region: versioning, Object Lock in compliance mode with 42 days' default
+An S3 bucket in a separate AWS account, EU region (eu-north-1, Stockholm): versioning, Object Lock in compliance mode with 42 days' default
 retention, a lifecycle that expires each object a day after its lock ends, SSE-S3 (not KMS: the seals hash the MD5
 ETags). The app only writes: `PutObject` with `If-None-Match: *` (the bucket policy refuses a put without it) and
 `ListBucket`, plus reading seals. It authenticates with its **Vercel OIDC token** (STS `AssumeRoleWithWebIdentity`,
@@ -356,12 +356,17 @@ These risks, and the legal points of §5, are kept in the architecture register 
 ## 4. Costs
 
 **One-off.** Built in one agent session (about two working days of agent time, including tests and documentation);
-review by a person: about 1–2 days. **Owner setup:** AWS account, CloudFormation stack and `verify.sh`, about 2 hours;
+review by a person: about 1–2 days. **Owner setup:** AWS account (eu-north-1; an IAM user with TOTP MFA, CloudShell, budget, anomaly detection,
+termination protection), CloudFormation stack and `verify.sh`, about 2 hours;
 keys, escrow and Vercel variables, about 1 hour; go-live inventory of dumps and archives (§6.4), about 1 hour; one
 hosted restore drill, about 3 hours; then a quarterly drill of about 2 hours.
 
-**Monthly** (all prices **to verify**, S3 eu-central-1 list prices: PUT/LIST about $0.0054 per 1,000, storage about
-$0.0245 per GB-month, STS free; transfer within the free allowance). Assumptions: 5 privacy actions per user per month
+**Monthly** (all prices **to verify**). The chosen region is **eu-north-1 (Stockholm)**: a region apart from the
+database's (Supabase, eu-central-1), so one regional incident does not take both. The figures below use S3
+**eu-central-1** list prices as an upper bound (PUT/LIST about $0.0054 per 1,000, storage about $0.0245 per
+GB-month, STS free; transfer within the free allowance); Stockholm's are to verify and expected to be no higher. The
+account guards (a $5 monthly budget with actual and forecast alerts, Cost Anomaly Detection) cost nothing at this
+size; the account must be on the AWS Paid plan (a Free-plan account is closed after six months). Assumptions: 5 privacy actions per user per month
 (high), 3 PUTs and about 3 LISTs per action, release-gate checks about 6 LISTs per server instance every 10 minutes.
 
 | Users   | Requests / month  | Storage (42 days) | Estimate / month (to verify) |
