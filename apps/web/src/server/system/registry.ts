@@ -1372,6 +1372,14 @@ const components = [
         detail:
           "While a former member's (or a restricted member's) bottle stands in the rack, the lines of its stay keep its placement and the rack shows whose bottle it is: operationally necessary (the members must be able to hand it back), decided by the owner on 2026-12-06. Those lines are pseudonymised until the bottle has left and its lines are untied; a placement that still stands keeps its aged lines tied too. The register guard reduces mistakes but does not stop an operator who owns the database (ADR-010 §15.4). Deleting a leaver's shared-rack rate counts lets a leave and rejoin start a fresh hourly budget (bounded by the invitation limit). The hosted platform's request logs are outside the database and kept by the platform (runbook).",
       },
+      {
+        id: "R-SR-PRIV-3",
+        severity: "high",
+        title:
+          "Pilot without an operational Privacy Recovery Ledger: accepted temporarily by the owner (2026-12-10)",
+        detail:
+          "Risk: after a restore with the original project lost, privacy actions taken after the restore point (account and file deletions, departures, executed requests) cannot be replayed. Owner of the risk: the product owner, who accepted it explicitly and temporarily on 2026-12-10, as risk acceptance only and not as permission to activate. Conditions: at most three preselected pilot users; the hosted restore validation succeeded; full CI and independent review green; the legal pilot conditions met; the current privacy notice published; a fresh, checked backup. If the original project is lost entirely, the restored environment stays closed while safe privacy recovery cannot be guaranteed (SHARED-RACKS-PILOT.md §7). No public release of Shared Racks without an operational, validated ledger. Stop rules: SHARED-RACKS-PILOT.md §6. End date: the end of the pilot period (two weeks from its start), or earlier once the ledger is operational and validated; any extension needs a new owner decision.",
+      },
     ],
   },
   {
@@ -1554,6 +1562,13 @@ const components = [
         detail:
           "Environment variables, protection, regions and the cron's real runs live in Vercel. Sprint 2 added a deployment-status check (it needs a Vercel read token) and the external heartbeat (it needs its secrets).",
       },
+      {
+        id: "R-GOV-1",
+        severity: "high",
+        title: "A production change can be made without a recorded human decision",
+        detail:
+          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
+      },
     ],
   },
   {
@@ -1678,6 +1693,13 @@ const components = [
         title: "Checks measure aspects, not features",
         detail:
           "Infrastructure, jobs and AI traffic are measured; whether a person can complete a flow (sign in, scan, save a bottle) is not. Each check states what it does not prove.",
+      },
+      {
+        id: "R-MON-3",
+        severity: "medium",
+        title: "Route latency and errors are not watched without a session (App Store readiness)",
+        detail:
+          "The 72-hour watch of milestone 1 (docs/sprints/ratings/ACTIVATION.md, Phase D outcome) ran as scheduled checks in a Claude session against runtime logs kept for one hour; when the session restarted, nine hours went unchecked. App Store readiness item: structural production monitoring and alerting that does not depend on a session (route latency, cold starts, error rates, the stop rules). To investigate later: reuse of this monitor, the external uptime monitor and the admin portal, with cost control. Not built yet.",
       },
     ],
   },
@@ -3570,8 +3592,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.10",
-  reviewedOn: "2026-12-07",
+  version: "1.23.12",
+  reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,
   edges,
