@@ -40,7 +40,9 @@
     "db:test:upgrade": "bash scripts/db-smart-cellar-upgrade.sh",
     "migrations:check": "bash scripts/check-migration-immutability.sh origin/main",
     "migrations:check:test": "bash scripts/check-migration-immutability.test.sh",
-    "storage-backup": "pnpm --filter @cellr/storage-backup run --silent cli"
+    "storage-backup": "pnpm --filter @cellr/storage-backup run --silent cli",
+    "privacy-ledger": "pnpm --filter @cellr/privacy-ledger run --silent cli",
+    "db:test:privacy-ledger": "bash scripts/db-privacy-ledger-replay.sh"
   },
   "devDependencies": {
     "pg": "8.23.1",

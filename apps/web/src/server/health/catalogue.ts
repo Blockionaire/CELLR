@@ -27,6 +27,10 @@ export const EXPECTED_CRON_JOBS = [
   { name: "catalog-scan-reads-purge", purpose: "Deletes old scan reads (catalogue learning)" },
   { name: "health-samples-purge", purpose: "Keeps 14 days of health history" },
   {
+    name: "privacy-ledger-purge",
+    purpose: "Trims the privacy ledger's outbox, closed intents and old acks",
+  },
+  {
     name: "scan-sessions-purge",
     purpose: "Expires old Bulk Scan sessions and deletes used add-request keys",
   },
@@ -125,6 +129,17 @@ export const PROBES: readonly ProbeDefinition[] = [
     doesNotProve:
       "That the job did all its work: pg_cron records that the statement finished, not what it changed.",
   })),
+  {
+    id: "privacy.ledger",
+    label: "Privacy recovery ledger",
+    kind: "job",
+    components: ["svc-privacy-ledger"],
+    staleAfterSec: stale,
+    proves:
+      "With the ledger switched on: its configuration is complete, the bucket answers a listing, a day was sealed recently, the relay keeps up (no old backlog, nothing left unsent), no intent is in doubt, no deletion bypassed the app in the last day, no restored database is held, and no deletion request waits. Counts only.",
+    doesNotProve:
+      "That the bucket's Object Lock and policies are as documented (the owner's read-only verification does that), or that a restore would succeed (the restore drill does). Unknown while the ledger is off.",
+  },
   {
     id: "ai.all",
     label: "AI calls (all features)",

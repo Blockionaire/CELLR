@@ -394,6 +394,127 @@ const components = [
     routes: ["/api/v1/me"],
   },
   {
+    id: "svc-privacy-ledger",
+    name: "Privacy Recovery Ledger",
+    layer: "service",
+    status: "gated",
+    summary: "Write-once record of privacy deletions; replay after a restore",
+    responsibility:
+      'Before a destructive privacy action runs (account, household, leaving or removal, files, tastings, reviews, friends, push, conversations, withdrawn contributions, moderator removals), its intent and authorization are written to an S3 bucket with Object Lock (compliance mode, 42 days) as HMAC-pseudonymised records: kinds, days and keyed hashes only, never a name, address, path, text or actor. When the ledger cannot be written, the action is refused (TRY_LATER) and nothing is deleted. Triggers on every in-scope table note the deletion in the database (private.privacy_ledger_*, migration 0067); the relay (after each action and daily from the Vercel cron) turns those notes into commits or failures and seals each finished day into a hash chain. While the ledger is unreachable a person can register "delete my account as soon as possible" (non-destructive; the relay carries it out once it is back). A restored database is held (503 on every page and API) until the restore tool (scripts/privacy-ledger) has verified the ledger, replayed what happened after the restore point and certified it; the release gate also closes on commits the database does not know, on a seal that does not verify, and while the ledger cannot be read unless the database was verified open against it within the last day (a heartbeat in private.privacy_ledger_state) or a time-boxed override set by the owner (private.privacy_ledger_override, at most 7 days, audited, on Health) is active; when the service-role read of the gate fails it opens in degraded mode only if the hold, read with the publishable key, says not held (destructive actions refuse anyway). A withdrawn catalogue consent (profiles.catalog_contribute) is recorded too (consent_off / consent_on), so a restore re-applies the latest choice of each person. Inert while CELLR_PRIVACY_LEDGER is off. ADR: docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md.',
+    inputs: [
+      "Privacy actions from the services (guard)",
+      "Deletions noted by the database triggers",
+    ],
+    outputs: [
+      "Write-once ledger records and daily seals (S3)",
+      "TRY_LATER when the ledger is unreachable (nothing deleted)",
+      "The release gate (503 while a restore is held)",
+      "Aggregates for Health",
+    ],
+    sources: [
+      W + "server/privacy-ledger/",
+      W + "app/api/cron/privacy-ledger/",
+      D + "privacy-ledger.ts",
+      M + "20261217000067_privacy_recovery_ledger.sql",
+      "scripts/privacy-ledger/",
+      "scripts/db-privacy-ledger-replay.sh",
+      "scripts/e2e-privacy-ledger.sh",
+      "infra/privacy-ledger/",
+    ],
+    env: [
+      "CELLR_PRIVACY_LEDGER_KEYS",
+      "CELLR_PRIVACY_LEDGER_BUCKET",
+      "CELLR_PRIVACY_LEDGER_REGION",
+      "CELLR_PRIVACY_LEDGER_ROLE_ARN",
+      "CELLR_PRIVACY_LEDGER_ENDPOINT",
+      "CELLR_PRIVACY_LEDGER_TEST_ACCESS_KEY_ID",
+      "CELLR_PRIVACY_LEDGER_TEST_SECRET_ACCESS_KEY",
+      "VERCEL_OIDC_TOKEN",
+    ],
+    routes: ["/api/cron/privacy-ledger", "/api/v1/me/deletion-request"],
+    packages: ["aws4fetch"],
+    gates: [
+      {
+        name: "CELLR_PRIVACY_LEDGER",
+        kind: "env",
+        note: '"on" switches the ledger, the release gate and the deletion registration on; anything else leaves every action as before.',
+      },
+    ],
+    risks: [
+      {
+        id: "R-PRL-1",
+        severity: "medium",
+        title: "The ledger's AWS side is not verifiable here",
+        detail:
+          "The bucket, its Object Lock and policy, the write role's trust in Vercel's OIDC issuer and the owner's read role live in a separate AWS account (template and read-only check: infra/privacy-ledger/). The S3 and STS hosts are built at run time from the region, so no host literal proves them. The code is tested against MinIO with Object Lock only.",
+      },
+      {
+        id: "R-PRL-2",
+        severity: "medium",
+        title: "The HMAC keyring is held outside every system that holds the data",
+        detail:
+          "The key lives in a Vercel environment variable (Production) and in the owner's offline escrow. Losing both makes the ledger unusable for a restore: the restore tool refuses (missing_or_invalid_key, unknown_kid), the restored database stays held, and only a restore with the old database (--old) remains (docs/BACKUP-RECOVERY.md §7.6).",
+      },
+      {
+        id: "R-PRL-3",
+        severity: "low",
+        title: "Deletions that bypass the app reach the ledger only through the relay",
+        detail:
+          "A deletion the app did not write first (a direct API delete RLS allows, the Storage API) is recorded by the relay from the database's own note of it. A database lost after such a deletion and before the next relay (daily, from the Vercel cron) loses that record. Health counts these as unledgered, and fails when one has waited more than 26 hours.",
+      },
+      {
+        id: "R-PRL-4",
+        severity: "medium",
+        title: "Legal points are open: a new processor, pseudonymous personal data, the notice",
+        detail:
+          "To validate by the owner with counsel (ADR-001 §5): AWS as a new processor (DPA, EU region, the transfer question for a US-owned provider); the ledger as pseudonymous personal data (Art. 30 record, lawful basis, DPIA screening); the privacy notice update; whether a self-service deletion counts as an Art. 17 request; Art. 11 for access requests; who may hold the escrowed key and the read role; the scope left out. None is confirmed; they belong before CELLR_PRIVACY_LEDGER goes on in Production.",
+      },
+      {
+        id: "R-PRL-5",
+        severity: "medium",
+        title: "A compromised Production deployment can forge ledger records",
+        detail:
+          "Production holds the MAC key and the write role, so code running there can add records that verify (Object Lock stops changes and deletions). A forged commit makes a restore delete something that was not deleted; a forged record cannot hide a real deletion. The read role, the escrowed key and the restore tool are outside that deployment (ADR-001 §3.1).",
+      },
+      {
+        id: "R-PRL-6",
+        severity: "medium",
+        title: "A restore nobody held opens while the ledger cannot be read",
+        detail:
+          "A restored database carries its restore point's heartbeat and any override. If the operator skips the hold and the ledger cannot be read, the gate cannot check for gaps and serves the database for up to 24 hours (the heartbeat) or 7 days (an override). The hold is step 1 of the restore procedure and clears both (ADR-001 §3.1, docs/BACKUP-RECOVERY.md §7.6).",
+      },
+      {
+        id: "R-PRL-7",
+        severity: "low",
+        title:
+          "Unconfirmed actions in a disaster window are applied by a restore without the old database",
+        detail:
+          "A crash between authorization and deletion, an unexpected error from the deletion, or a failed second authorization write while the ledger is down (review run 14: C7, C10, C13) leaves an authorized action unconfirmed (apply_unconfirmed) until the relay records its outcome. A disaster in that window, restored without the old database, applies it if its subject still exists; with --old only when the old database shows it happened (ADR-001 §3).",
+      },
+      {
+        id: "R-PRL-8",
+        severity: "low",
+        title: "A deferred deletion registration lives only in the primary database",
+        detail:
+          '"Delete my account as soon as possible", registered while the ledger is unreachable, exists only in the database until the relay carries it out; a restore to an earlier point loses it (ADR-001 §2.6, §3.1).',
+      },
+      {
+        id: "R-PRL-9",
+        severity: "medium",
+        title: "Shared Racks: the migration order and a restore without the old project",
+        detail:
+          "0067 is never applied before 0066 (docs/MIGRATIONS.md); both create the capture triggers, so a missing one means it was dropped later, and Health fails (sr_uncaptured). The restore tool replays rack_stay and granted requests (only executed grants are captured; never a refusal or an expired hold). Without the old project it does not replay an admin's closing of a request or a rejoin, which are protective or bounded (ADR-001 §3.1). The restore order (ledger, Shared Racks' replay, Storage) is enforced by certify, but an operator can still record a step as skipped with a reason code.",
+      },
+      {
+        id: "R-PRL-10",
+        severity: "low",
+        title: "Some restore steps rest on the operator and the owner",
+        detail:
+          "storage-done checks the Storage report against the backup's manifest, the ledger's exclusion list, the project the hold named (hold --project-ref) and the restored database, and records its evidence, but cannot prove the report is the Storage tool's own rather than a careful forgery. The skips old_project_unavailable and no_storage_backup cannot be checked: they count only with the owner's approval recorded on them (an HMAC of the label), which rests on the operator entering it truthfully. The hold is the app's release gate: the restored project's API answers whoever has its keys, so it is not exposed or switched to before certify (docs/BACKUP-RECOVERY.md §7.6).",
+      },
+    ],
+  },
+  {
     id: "svc-auth",
     name: "Sign-in",
     layer: "service",
@@ -1476,7 +1597,7 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary:
-      "Purges: scan reads, conversations, health history, scan sessions, shared racks retention",
+      "Purges: scan reads, conversations, health history, scan sessions, shared racks retention, privacy ledger outbox",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1486,10 +1607,12 @@ const components = [
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
       M + "20261216000066_shared_racks.sql",
+      M + "20261217000067_privacy_recovery_ledger.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
       "health-samples-purge",
+      "privacy-ledger-purge",
       "scan-sessions-purge",
       "shared-racks-retention",
       "sommelier-conversations-purge",
@@ -1578,7 +1701,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), the privacy ledger's restore replay (Postgres 16 and MinIO with Object Lock), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1613,7 +1736,12 @@ const components = [
       "Backs up Storage, rehearses a database dump and restore on local stacks; the procedure is in docs/BACKUP-RECOVERY.md.",
     inputs: ["Database and buckets"],
     outputs: ["Archives", "Rehearsal results"],
-    sources: ["scripts/storage-backup/", "scripts/db-backup/", "docs/BACKUP-RECOVERY.md"],
+    sources: [
+      "scripts/storage-backup/",
+      "scripts/db-backup/",
+      "scripts/restore-privacy-replay.sh",
+      "docs/BACKUP-RECOVERY.md",
+    ],
     risks: [
       {
         id: "R-BAK-1",
@@ -1715,6 +1843,18 @@ const components = [
     outputs: ["Uptime checks and round triggers", "Alerts to the owner"],
     // its configuration lives in Better Stack; the repository has only the setup procedure
     sources: ["docs/sprints/system-health/OPERATIONS.md"],
+  },
+  {
+    id: "aws-privacy-ledger",
+    name: "AWS: privacy ledger bucket",
+    layer: "planned",
+    status: "planned",
+    summary: "S3 Object Lock bucket, eu-north-1, separate account",
+    responsibility:
+      "A versioned S3 bucket with Object Lock in compliance mode (42 days) in a separate AWS account, written through a write-only role the app assumes with its Vercel OIDC token, and read only by the owner's MFA role for a restore (the owner an IAM user with TOTP MFA and no access keys, working in CloudShell). Region eu-north-1, apart from the database's. The separate account exists (per the owner, 2026-12-10); the stack is not deployed and nothing of it is verified yet (infra/privacy-ledger/verify.sh, which fails closed, and BACKUP-RECOVERY §7.6.2). Owner guards by hand: the AWS Paid plan, a budget, Cost Anomaly Detection, termination protection.",
+    inputs: ["Records and seals (PutObject with If-None-Match)"],
+    outputs: ["The ledger for a restore (owner read role)"],
+    sources: [],
   },
   {
     id: "plan-incident-engine",
@@ -2232,9 +2372,14 @@ const edges: SystemEdge[] = [
     "svc-account",
     "svc-households",
     "delete or leave households",
-    "deleteHousehold: (id) => households.deleteHousehold(id)",
+    "deleteHousehold: (id) => householdsInAccountDeletion.deleteHousehold(id)",
   ),
-  wired("svc-account", "svc-images", "purge photos", "purgePhotos: (id) => images.purge(id)"),
+  wired(
+    "svc-account",
+    "svc-images",
+    "purge photos",
+    "purgePhotos: (id) => imagesInAccountDeletion.purge(id)",
+  ),
   wired("svc-account", "privileged-ops", "delete the auth user", "deleteUser: deleteAuthUser"),
   edge(
     "svc-auth",
@@ -2979,6 +3124,244 @@ const edges: SystemEdge[] = [
     ),
   ),
 
+  // The Privacy Recovery Ledger
+  wired(
+    "composition-root",
+    "svc-privacy-ledger",
+    "the guard every destructive privacy action runs through",
+    "const guard = privacyGuard();",
+  ),
+  ...(
+    [
+      [
+        "svc-account",
+        "server/account/service.ts",
+        "account deletion: the whole plan written first",
+      ],
+      ["svc-households", "server/households/service.ts", "household delete, leave and removal"],
+      ["svc-images", "server/images/service.ts", "a replaced or removed texture"],
+      [
+        "svc-bottle-library",
+        "server/bottle-library/service.ts",
+        "a withdrawn contribution and its files",
+      ],
+    ] as const
+  ).map(([from, path, label]) =>
+    edge(
+      from,
+      "svc-privacy-ledger",
+      "control",
+      `runs through the ledger's guard: ${label}`,
+      web(path, 'from "@/server/privacy-ledger/ledger"'),
+    ),
+  ),
+  edge(
+    "admin-service",
+    "svc-privacy-ledger",
+    "request",
+    "a moderator's removal is written to the ledger first",
+    web("server/admin/service.ts", 'import { privacyGuard } from "@/server/privacy-ledger"'),
+  ),
+  edge(
+    "proxy",
+    "svc-privacy-ledger",
+    "control",
+    "503 maintenance page while a restore is held",
+    web("proxy.ts", 'import { privacyGate } from "@/server/privacy-ledger"'),
+  ),
+  edge(
+    "api-v1",
+    "svc-privacy-ledger",
+    "control",
+    "503 on every API route while a restore is held",
+    web("server/http.ts", 'import { privacyGate } from "./privacy-ledger"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "privileged-ops",
+    "request",
+    "service-role RPCs: pending notes, relay, gate and its heartbeat, status; deferred deletions",
+    web("server/privacy-ledger/index.ts", 'from "@/server/privileged/privacy-ledger-deferred"'),
+    web("server/privacy-ledger/health.ts", 'from "@/server/privileged/privacy-ledger"'),
+  ),
+  edge(
+    "privileged-ops",
+    "svc-privacy-ledger",
+    "data-write",
+    "privacy_ledger_* functions (migration 0067): notes, acks, seals ready, gate",
+    web("server/privileged/privacy-ledger.ts", '.rpc("privacy_ledger_pend"'),
+    web("server/privileged/privacy-ledger.ts", 'from "@/server/privacy-ledger/settings"'),
+  ),
+  edge(
+    "privileged-ops",
+    "svc-account",
+    "request",
+    "a registered deletion is carried out with the account's own plan and steps",
+    web("server/privileged/privacy-ledger-deferred.ts", 'from "@/server/account/service"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-intelligence",
+    "data-read",
+    "which tastings a bottle's deletion takes (as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.from("tastings")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-ops",
+    "data-read",
+    "the push subscriptions an unsubscribe removes (as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.from("push_subscriptions")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-sommelier",
+    "data-read",
+    "the conversation a clear removes (as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.from("sommelier_conversations")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-media",
+    "data-read",
+    "a withdrawn contribution, only when it is the person's own (as the person)",
+    web("server/privacy-ledger/subjects.ts", '.from("bottle_photo_submissions")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-community",
+    "data-read",
+    "whether a review id is the person's own, and the published review a tasting's deletion takes (RPCs, as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.rpc("privacy_ledger_my_review"'),
+    web("server/privacy-ledger/subjects.ts", 'db.rpc("my_community_review"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "request-context",
+    "request",
+    "the release gate's fallback when its service-role read fails: the hold, read with the publishable key (privacy_ledger_held RPC, a boolean)",
+    web(
+      "server/privacy-ledger/held.ts",
+      'import { createPublishableClient } from "@/server/db/clients"',
+    ),
+    web("server/privacy-ledger/held.ts", '.rpc("privacy_ledger_held")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-identity",
+    "data-write",
+    "a restore's replay sets each person's latest recorded consent withdrawal again (profiles), so their catalogue signals are forgotten again",
+    ev(
+      "scripts/privacy-ledger/src/replay.ts",
+      "update public.profiles set catalog_contribute = false",
+    ),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "http-response",
+    "control",
+    "JSON responses: no-store, nosniff",
+    web("server/privacy-ledger/cron.ts", 'from "@/server/http-response"'),
+  ),
+  edge(
+    "health-monitor",
+    "svc-privacy-ledger",
+    "request",
+    "privacy.ledger probe: aggregates only",
+    web("server/health/round.ts", 'from "@/server/privacy-ledger/health"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "vercel",
+    "ops",
+    "relay and seals daily 00:17 UTC by the Vercel cron",
+    ev("apps/web/vercel.json", '"/api/cron/privacy-ledger"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "vercel",
+    "control",
+    "the deployment's OIDC token for AWS (the federation is configured in Vercel and AWS)",
+    web("server/privacy-ledger/s3.ts", '"x-vercel-oidc-token"'),
+  ),
+  planned(
+    "svc-privacy-ledger",
+    "aws-privacy-ledger",
+    "write-once records and seals (S3, role via STS; hosts built from the region at run time)",
+  ),
+  edge(
+    "pg-cron",
+    "svc-privacy-ledger",
+    "ops",
+    "trims the outbox and old notes hourly",
+    ev(M + "20261217000067_privacy_recovery_ledger.sql", "cron.schedule('privacy-ledger-purge'"),
+  ),
+  edge(
+    "github-actions",
+    "svc-privacy-ledger",
+    "verifies",
+    "write, relay, seal and restore replay against MinIO with Object Lock",
+    ev(".github/workflows/ci.yml", "bash scripts/db-privacy-ledger-replay.sh"),
+  ),
+  edge(
+    "backup-tooling",
+    "svc-privacy-ledger",
+    "ops",
+    "a Storage restore leaves out the files the ledger says were deleted (--exclude-list); Shared Racks' replay after a restore runs with the ledger's replay flag (never captured as new privacy records) and records its restore step (sr_replay) in the ledger's audit table",
+    ev("scripts/storage-backup/src/restore.ts", "excludeList"),
+    ev("scripts/restore-privacy-replay.sh", "set local cellr.privacy_replay = 'on';"),
+    ev("scripts/restore-privacy-replay.sh", "'step_done', 'restore', 'sr_replay'"),
+  ),
+  edge(
+    "backup-tooling",
+    "data-shared-racks",
+    "data-write",
+    "Shared Racks' replay after a restore (from the old project): departures, returns and privacy decisions again, through the racks' and the register's own functions",
+    ev(
+      "scripts/restore-privacy-replay.sh",
+      "private.shared_rack_remove_person(d.user_id, d.rack_id)",
+    ),
+    ev("scripts/restore-privacy-replay.sh", "perform private.shared_rack_request_decide("),
+  ),
+  edge(
+    "backup-tooling",
+    "data-media",
+    "data-write",
+    "Shared Racks' replay after a restore deletes again the stored files' rows, bottle photos and withdrawn photo contributions the old project no longer has, before the Storage restore",
+    ev(
+      "scripts/restore-privacy-replay.sh",
+      "delete from public.bottle_images where id in (select id from plan_images);",
+    ),
+    ev(
+      "scripts/restore-privacy-replay.sh",
+      "delete from public.bottle_photo_submissions where id in (select id from plan_submissions);",
+    ),
+  ),
+  edge(
+    "backup-tooling",
+    "data-social",
+    "data-write",
+    "Shared Racks' replay after a restore takes back the points a withdrawn photo contribution earned, as the withdrawal does",
+    ev("scripts/restore-privacy-replay.sh", "delete from public.account_points a"),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-shared-racks",
+    "data-write",
+    "a restore's replay ends a rack stay that ended again and grants an executed privacy request again (in the operator's admin name), through Shared Racks' own functions; with the old project, a return to the rack as it has it",
+    ev("scripts/privacy-ledger/src/replay.ts", "select private.shared_rack_remove_person("),
+    ev("scripts/privacy-ledger/src/replay.ts", "select private.shared_rack_request_decide("),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "backup-tooling",
+    "ops",
+    "the restore order: storage-done checks the Storage restore's report and the backup's manifest (both options, this backup into the project the hold named, after the step before it, complete totals, the exclusion list recomputed from the ledger, nothing restored without a row) and records its evidence before certify may release; proven against the Storage tool's own backup and restore",
+    ev("scripts/privacy-ledger/cli.ts", "storage_without_only_rows_at_target"),
+    ev("scripts/privacy-ledger/cli.ts", 'throw new Refused("storage_exclusions_mismatch")'),
+    ev("scripts/privacy-ledger/cli.ts", 'throw new Refused("storage_report_stale")'),
+    ev("scripts/privacy-ledger/test/replay.it.test.ts", 'from "../../storage-backup/src/restore"'),
+  ),
   // Operations
   edge(
     "app-pwa",
@@ -3605,7 +3988,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.13",
+  version: "1.25.4",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

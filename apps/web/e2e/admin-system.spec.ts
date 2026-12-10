@@ -95,9 +95,11 @@ test.describe("the Architecture Control Center, as an admin", () => {
     await detail(page).getByRole("radio", { name: "All" }).click();
     const deep = await page.getByTestId("trace-summary").innerText();
     expect(direct).not.toBe(deep);
-    // a dimmed component is outside the trace; one in it is not
+    // a dimmed component is outside the trace; one in it is not. The outside one is an entry point (nothing a service
+    // uses can lead back up to it): since the privacy ledger's gate reads through request-context, the whole downstream
+    // trace of a service that deletes files reaches most services, svc-wishlist included.
     await expect(node(page, "openai")).toHaveCSS("opacity", "1");
-    await expect(node(page, "svc-wishlist")).not.toHaveCSS("opacity", "1");
+    await expect(node(page, "app-pwa")).not.toHaveCSS("opacity", "1");
 
     // evidence: the file that proves an edge
     await detail(page).getByRole("button", { name: "evidence" }).first().click();

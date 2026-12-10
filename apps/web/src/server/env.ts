@@ -58,6 +58,19 @@ export function getSmartCellarAccess(): SmartCellarAccess {
 }
 
 /**
+ * The Privacy Recovery Ledger's settings: the switch CELLR_PRIVACY_LEDGER ("on"; anything else leaves every privacy
+ * action as before) and the names server/privacy-ledger/config.ts reads and checks.
+ */
+export function getPrivacyLedgerEnv(): Readonly<Record<string, string | undefined>> {
+  return process.env;
+}
+
+/** Vercel's OIDC token where no request carries one (a build, `vercel env pull`); the ledger's AWS role takes it. */
+export function getVercelOidcTokenEnv(): string | null {
+  return process.env.VERCEL_OIDC_TOKEN?.trim() || null;
+}
+
+/**
  * Whether the cellar's 3D view may use the new storage renderer for places with a template (CELLR_SMART_CELLAR_3D=1,
  * in `next dev`, on Vercel previews and in the authorized production release; never where the deployment cannot
  * be told). The

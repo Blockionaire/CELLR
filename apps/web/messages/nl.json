@@ -916,6 +916,11 @@
     "deleteAccountBody": "Dit verwijdert je inlog en alles wat alleen van jou is, zoals je favorieten en beoordelingen. Een huishouden waar alleen jij in zit wordt ook verwijderd, met alle flessen en foto's. Huishoudens die je met anderen deelt blijven bestaan, met hun kelders.",
     "deleteAccountConfirmLabel": "Typ je e-mailadres ter bevestiging",
     "deleteAccountConfirm": "Mijn account verwijderen",
+    "deleteAccountLater": "Verwijder mijn account zo snel mogelijk",
+    "deleteAccountLaterBody": "Je verzoek kan in plaats daarvan worden geregistreerd: er wordt nu niets verwijderd, je account wordt verwijderd zodra dat kan, en tot die tijd krijg je geen meldingen van CELLR.",
+    "deleteAccountLaterDone": "Geregistreerd. Je account wordt verwijderd zodra dat kan. Tot die tijd krijg je geen meldingen van CELLR.",
+    "deleteAccountLaterWithdraw": "Trek mijn verzoek in",
+    "deleteAccountLaterWithdrawn": "Ingetrokken. Je account blijft bestaan.",
     "dangerSection": "Gevarenzone",
     "reminders": {
       "title": "Herinneringen",
@@ -961,6 +966,8 @@
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
+    "TRY_LATER": "Dit kan nu even niet, en er is niets verwijderd. Probeer het later opnieuw.",
+    "MAINTENANCE": "CELLR wordt hersteld en is zo terug. Probeer het later opnieuw.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",

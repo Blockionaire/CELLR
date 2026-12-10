@@ -30,11 +30,18 @@ begin
      and (has_any_column_privilege('authenticated', c.oid, 'select,insert,update,references'));
   perform test.rec('authenticated has no access to private tables' || coalesce(' — ' || bad, ''), bad is null);
 
-  -- 4. anon (and PUBLIC) can execute nothing in public/private.
+  -- 4. anon (and PUBLIC) can execute nothing in public/private. One named exception: public.privacy_ledger_held()
+  -- (0067, privacy recovery ledger review run 16), the release gate's fallback read with the publishable key, which
+  -- returns one boolean (is this database held for a restore?) and takes no argument; 99_privacy_ledger pins that.
   select string_agg(n.nspname || '.' || p.proname, ', ') into bad
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname in ('public', 'private') and has_function_privilege('anon', p.oid, 'execute');
+   where n.nspname in ('public', 'private') and has_function_privilege('anon', p.oid, 'execute')
+     and p.oid is distinct from to_regprocedure('public.privacy_ledger_held()');
   perform test.rec('anon cannot execute any function in public/private' || coalesce(' — ' || bad, ''), bad is null);
+  perform test.rec('PUBLIC cannot execute the one anon exception either',
+    to_regprocedure('public.privacy_ledger_held()') is null
+    or not exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                    where p.oid = to_regprocedure('public.privacy_ledger_held()') and a.grantee = 0));
 
   -- 5. every SECURITY DEFINER function pins its search_path (privilege-escalation hardening).
   select string_agg(n.nspname || '.' || p.proname, ', ') into bad

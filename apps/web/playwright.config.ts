@@ -68,6 +68,19 @@ const APP_ENV: Record<string, string> = {
   // System › Health's readiness endpoint (e2e/system-health.spec.ts knows it too)
   CELLR_HEALTH_READY_TOKEN: "local-stack-ready-token-000000000000",
   NODE_EXTRA_CA_CERTS: PUSH_CERT,
+  // By hand (scripts/e2e-privacy-ledger.sh): the same specs with the Privacy Recovery Ledger on, writing to a local
+  // MinIO with Object Lock. Test keys for a throwaway container only; unset, the ledger stays off as in production today.
+  ...(process.env.E2E_PRIVACY_LEDGER_ENDPOINT
+    ? {
+        CELLR_PRIVACY_LEDGER: "on",
+        CELLR_PRIVACY_LEDGER_KEYS: process.env.E2E_PRIVACY_LEDGER_KEYS ?? "",
+        CELLR_PRIVACY_LEDGER_BUCKET: process.env.E2E_PRIVACY_LEDGER_BUCKET ?? "",
+        CELLR_PRIVACY_LEDGER_REGION: "us-east-1",
+        CELLR_PRIVACY_LEDGER_ENDPOINT: process.env.E2E_PRIVACY_LEDGER_ENDPOINT,
+        CELLR_PRIVACY_LEDGER_TEST_ACCESS_KEY_ID: process.env.E2E_PRIVACY_LEDGER_KEY_ID ?? "",
+        CELLR_PRIVACY_LEDGER_TEST_SECRET_ACCESS_KEY: process.env.E2E_PRIVACY_LEDGER_SECRET ?? "",
+      }
+    : {}),
 };
 
 /**

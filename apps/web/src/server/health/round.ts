@@ -13,6 +13,7 @@ import { logError, logWarn } from "@/server/log";
 import { healthPort, HealthNotInstalledError, type HealthPort } from "@/server/privileged/health";
 import { PROBES } from "./catalogue";
 import { reasonOf, runProbes, withTimeout } from "./probes";
+import { readLedgerProbe, type LedgerProbe } from "@/server/privacy-ledger/health";
 
 /**
  * ONE ROUND OF HEALTH CHECKS (System Intelligence sprint 2). Started by the heartbeat (GET /api/cron/health with
@@ -50,6 +51,8 @@ export interface RoundDeps {
   now: () => Date;
   timeoutMs: number;
   minGapSec: number;
+  /** The Privacy Recovery Ledger's aggregates; null: not measured (unknown). */
+  ledger: (() => Promise<LedgerProbe>) | null;
 }
 
 /** The real dependencies, for whatever the caller did not give (tests give them all). */
@@ -64,6 +67,7 @@ function resolve(o: Partial<RoundDeps>): RoundDeps {
     now: o.now ?? (() => new Date()),
     timeoutMs: o.timeoutMs ?? HEALTH_PROBE_TIMEOUT_MS,
     minGapSec: o.minGapSec ?? HEALTH_MIN_ROUND_GAP_SEC,
+    ledger: o.ledger !== undefined ? o.ledger : () => readLedgerProbe(new Date()),
   };
 }
 
@@ -115,6 +119,7 @@ export async function runHealthRound(
     now: d.now(),
     timeoutMs: d.timeoutMs,
     writeLatencyMs,
+    ledger: d.ledger ?? undefined,
   });
   const probeErrors = samples.filter((s) => s.reason === "probe_error").length;
   const outcome: RoundOutcome = probeErrors > 0 ? "partial" : "ok";

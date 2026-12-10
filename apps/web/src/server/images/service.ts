@@ -9,6 +9,7 @@ import {
   type ImageSide,
 } from "@cellr/domain";
 import type { ActiveHousehold } from "@/server/cellar/types";
+import { unguarded, type ActionSpec, type Guard } from "@/server/privacy-ledger/ledger";
 import type { CacheResult, ImageRepository, TextMeasure } from "./types";
 
 export interface PreparedPhoto {
@@ -38,9 +39,22 @@ const refused = (reason: string) =>
       : "We couldn't use that photo. Try another one.",
   );
 
+/** The bucket label photos live in (images/repository.ts BUCKET). */
+const PHOTO_BUCKET = "bottle-images";
+const fileAction = (path: string): ActionSpec => ({
+  kind: "file",
+  fields: [PHOTO_BUCKET, path],
+  auth: "user",
+});
+
+/**
+ * `guard`: the Privacy Recovery Ledger. Replacing or removing a label picture deletes the old file, so that is written
+ * to the ledger first. Purging a household's photos is guarded by its caller, with the household.
+ */
 export function createImageService(
   repo: ImageRepository,
   household: () => Promise<ActiveHousehold>,
+  guard: Guard = unguarded,
 ) {
   /**
    * Checks and cleans a label photo without keeping it yet: metadata removed, both copies validated. The
@@ -130,14 +144,17 @@ export function createImageService(
       const clean = sanitizeJpeg(bytes, IMAGE_LIMITS.photoBytes);
       if (!clean.ok) throw refused(clean.reason);
       const path = `${folderOf(image.photoPath)}/texture-${randomUUID()}.jpg`;
-      await repo.upload(path, clean.bytes);
-      try {
-        if (!(await repo.setTexturePath(imageId, path))) throw new DomainError("NOT_FOUND");
-      } catch (error) {
-        await repo.remove([path]).catch(() => {});
-        throw error;
-      }
-      if (image.texturePath) await repo.remove([image.texturePath]).catch(() => {});
+      const old = image.texturePath;
+      await guard(old ? [fileAction(old)] : [], async () => {
+        await repo.upload(path, clean.bytes);
+        try {
+          if (!(await repo.setTexturePath(imageId, path))) throw new DomainError("NOT_FOUND");
+        } catch (error) {
+          await repo.remove([path]).catch(() => {});
+          throw error;
+        }
+        if (old) await repo.remove([old]).catch(() => {});
+      });
       return {
         id: image.id,
         side: image.side,
@@ -152,9 +169,12 @@ export function createImageService(
     async removeTexture(imageId: string): Promise<void> {
       const image = await repo.getImage(imageId);
       if (!image) throw new DomainError("NOT_FOUND");
-      if (!image.texturePath) return;
-      await repo.setTexturePath(imageId, null);
-      await repo.remove([image.texturePath]).catch(() => {});
+      const old = image.texturePath;
+      if (!old) return;
+      await guard([fileAction(old)], async () => {
+        await repo.setTexturePath(imageId, null);
+        await repo.remove([old]).catch(() => {});
+      });
     },
 
     async upload(input: UploadInput): Promise<ImageRef & { side: ImageSide }> {

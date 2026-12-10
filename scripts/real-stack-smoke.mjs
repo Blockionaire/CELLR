@@ -530,8 +530,74 @@ check(
   JSON.stringify(unmatched).slice(0, 200),
 );
 
-// Account deletion: what the app's "delete my account" does with the service role.
+// ---- Privacy Recovery Ledger (0067): the backstop on Supabase's own tables, through Supabase's own services ---------
+// The SQL suite proves the trigger's rules as `postgres`; this proves that the migration could put them on
+// auth.users and storage.objects (tables Supabase's services own) and that deletions made by the Storage API and the
+// Auth admin API reach the outbox, with the API role, in their own transaction.
+const outbox = (kind) =>
+  sql(
+    `select coalesce(string_agg(actor || ' ' || (ref->>0) || ' ' || coalesce(ref->>1, ''), ';' order by id), '') from private.privacy_ledger_outbox where kind = '${kind}'`,
+  );
+console.log(
+  `INFO  migrations ran as: ${sql("select rolname || ' superuser=' || rolsuper from pg_roles where rolname = current_user")}`,
+);
+check(
+  "PRL: the capture triggers sit on auth.users and storage.objects",
+  sql(
+    "select count(*) from pg_trigger where tgname = 'a_privacy_ledger_capture' and tgrelid in ('auth.users'::regclass, 'storage.objects'::regclass)",
+  ) === "2",
+);
+const gone = `${h1}/img1/gone.jpg`;
+await upload(one, gone, jpeg, "image/jpeg");
+sql("delete from private.privacy_ledger_outbox");
+const removed = await asUser(one, `/storage/v1/object/bottle-images`, {
+  method: "DELETE",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ prefixes: [gone] }),
+});
+check(
+  "PRL: a file a person deletes through the Storage API is captured, as theirs",
+  removed.ok && outbox("file") === `user bottle-images ${gone}`,
+  `${removed.status} ${outbox("file")}`,
+);
+sql("delete from private.privacy_ledger_outbox");
+const removedByService = await admin(`/storage/v1/object/bottle-images`, {
+  method: "DELETE",
+  body: JSON.stringify({ prefixes: [mine] }),
+});
+check(
+  "PRL: a file the service role deletes through the Storage API is captured, as the service's",
+  removedByService.ok && outbox("file") === `service bottle-images ${mine}`,
+  `${removedByService.status} ${outbox("file")}`,
+);
+// pg_cron's own sessions: the trigger leaves retention jobs alone by their application_name; measure what it is
+sql("create table if not exists public.prl_smoke_app_name (v text)");
+sql(
+  "select cron.schedule('prl-smoke-app-name', '1 seconds', 'insert into public.prl_smoke_app_name select current_setting(''application_name'')')",
+);
+let appName = "";
+for (let i = 0; i < 20 && !appName; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  appName = sql("select coalesce(min(v), '') from public.prl_smoke_app_name");
+}
+sql("select cron.unschedule('prl-smoke-app-name')");
+sql("drop table public.prl_smoke_app_name");
+check("PRL: pg_cron runs its jobs with application_name 'pg_cron'", appName === "pg_cron", appName);
+sql("delete from private.privacy_ledger_outbox");
+
+// Account deletion: what the app's "delete my account" does with the service role (after the app's own steps; here
+// the account still has the household only it belonged to). The membership goes by FK cascade (not captured); the
+// household the database then removes in household_members_cleanup is captured, as the database's own (review run 14,
+// B-2: a deletion made inside another trigger is recorded; for the replay it is redundant with the account).
 const del = await admin(`/auth/v1/admin/users/${two.id}`, { method: "DELETE" });
+check(
+  "PRL: an account the Auth admin API deletes is captured once (no API role); its cascades are not, its emptied household is",
+  outbox("account") === `system ${two.id}` &&
+    sql(
+      "select coalesce(string_agg(kind || ':' || actor, ',' order by kind), '') from private.privacy_ledger_outbox where kind <> 'account'",
+    ) === "household:system",
+  `${outbox("account")} / ${sql("select string_agg(kind, ',') from private.privacy_ledger_outbox")}`,
+);
 check("the Auth admin API deletes a user", del.ok, String(del.status));
 const again = await fetch(`${URL}/auth/v1/token?grant_type=password`, {
   method: "POST",

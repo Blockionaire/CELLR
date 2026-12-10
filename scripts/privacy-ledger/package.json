@@ -1,0 +1,27 @@
+{
+  "name": "@cellr/privacy-ledger",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The restore side of the Privacy Recovery Ledger: verify the ledger, plan and apply its replay to a restored database, certify and release the gate, the Storage exclusion list and operator resolutions. See docs/BACKUP-RECOVERY.md §7.6.",
+  "scripts": {
+    "cli": "tsx cli.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cellr/domain": "workspace:*",
+    "aws4fetch": "1.0.20",
+    "pg": "8.23.1",
+    "tsx": "4.21.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "^22.0.0",
+    "eslint": "9.39.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.1",
+    "vitest": "5.0.3"
+  }
+}

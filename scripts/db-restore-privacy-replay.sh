@@ -68,6 +68,7 @@ OLD_TABLES=(
   "public.households|id uuid|id"
   "storage.objects|bucket_id text, name text|bucket_id, name"
   "public.bottle_images|id uuid|id"
+  "public.bottle_photo_submissions|id uuid|id"
   "private.shared_rack_members|rack_id uuid, user_id uuid, status text, role text, joined_at timestamptz, ended_at timestamptz, ended_by uuid, invited_by uuid|rack_id, user_id, status, role, joined_at, ended_at, ended_by, invited_by"
   "private.shared_rack_privacy_requests|id uuid, user_id uuid, rack_id uuid, kind text, status text, received_at timestamptz, opened_by uuid, identity_verified_at timestamptz, verified_by uuid, extended_to timestamptz, extension_reason text, due_at timestamptz, decided_at timestamptz, decided_by uuid, closed_at timestamptz, closed_by uuid|id, user_id, rack_id, kind, status, received_at, opened_by, identity_verified_at, verified_by, extended_to, extension_reason, due_at, decided_at, decided_by, closed_at, closed_by"
   "private.shared_rack_events|id uuid, actor_id uuid, actor_name text, owner_id uuid, owner_name text, subject_id uuid, subject_name text, bottle_id uuid, placement_id uuid, occurred_at timestamptz|id, actor_id, actor_name, owner_id, owner_name, subject_id, subject_name, bottle_id, placement_id, occurred_at"
@@ -130,6 +131,10 @@ begin
   insert into public.bottle_images (household_id, side, original_path, texture_path, created_by)
     values (h[2], 'back', h[2] || '/bob-photo.jpg', h[2] || '/bob-texture-1.jpg', test.uid(2)) returning id into img;
   update public.bottles set back_image_id = img where household_id = h[2];
+  -- Bob's photo contribution to the bottle library (pending)
+  insert into public.bottle_photo_submissions (user_id, producer_text, wine_text, wine_type, photo_path, width, height,
+                                               consent_granted_at)
+  values (test.uid(2), 'P', 'W', 'red', test.uid(2) || '/contribution.jpg', 800, 1200, now());
   -- PAST ITS AGE and not yet cleared: a second rack whose history is 37 months old (Ann still named in it) and in
   -- which Fay's membership ended 13 months ago
   perform test.as_user(1);
@@ -166,7 +171,7 @@ fi
 # ---- 3. After it, in the old project ---------------------------------------------------------------------------------
 AFTER=$(cat <<SQL
 do \$\$
-declare r uuid := '$RACK'; q uuid; inv uuid; h5 uuid; h1 uuid; h2 uuid; img uuid;
+declare r uuid := '$RACK'; q uuid; inv uuid; h5 uuid; h1 uuid; h2 uuid; img uuid; sub uuid;
 begin
   -- Eve deletes her account as the app does it: the household she is alone in (its files first), then the sign-in
   select household_id into h5 from public.household_members where user_id = test.uid(5);
@@ -190,6 +195,10 @@ begin
                                              test.uid(1) || '/avatar.jpg');
   perform set_config('storage.allow_delete_query', 'false', true);
   insert into storage.objects (bucket_id, name, owner) values ('bottle-images', h2 || '/bob-texture-2.jpg', test.uid(2));
+  -- Bob withdraws his photo contribution (his consent: the row goes, as the app does it)
+  select id into sub from public.bottle_photo_submissions where user_id = test.uid(2);
+  perform test.as_user(2); perform public.withdraw_bottle_photos(sub);
+  perform test.su();
   -- Bob leaves; Dee is removed by the operator; Gus leaves and is asked back
   perform test.as_user(2); perform public.shared_rack_leave(r);
   perform test.su(); perform private.shared_rack_remove_person(test.uid(4), r);
@@ -257,8 +266,9 @@ fi
 [ "$(new "select count(*) from auth.users where id = test.uid(5)")" = 1 ] \
   && [ "$(new "select count(*) from private.shared_rack_members where rack_id = '$RACK' and user_id in (test.uid(2), test.uid(4)) and status = 'active'")" = 2 ] \
   && [ "$(new "select count(*) from private.shared_rack_events where rack_id = '$RACK' and test.uid(3) in (actor_id, owner_id, subject_id)")" -ge 1 ] \
+  && [ "$(new "select count(*) from public.bottle_photo_submissions where user_id = test.uid(2)")" = 1 ] \
   || fail "the restore did not bring back what was deleted after the restore point (the test proves nothing)"
-echo "• the restore point brings back a deleted account, two departures, a stay left and an erasure"
+echo "• the restore point brings back a deleted account, two departures, a stay left, an erasure and a withdrawn contribution"
 
 # ---- 5. The replay ---------------------------------------------------------------------------------------------------
 export REPLAY_OLD_DB_URL="$OLD_URL" REPLAY_RESTORED_DB_URL="$NEW_URL"
@@ -266,15 +276,27 @@ dry=$(bash "$ROOT/scripts/restore-privacy-replay.sh") || fail "the dry run faile
 for want in "1a accounts to delete again: 1" "1b households that go with them: 1" "2 privacy requests to take further: 3" \
             "3a rack departures to replay: 2" "3b left and joined again after the restore point: 1" \
             "4a stored files (rows) the old project no longer has: 5" "4b bottle photos (rows) the old project no longer has: 1" \
-            "4c pictures that name a file the old project no longer has: 2"; do
+            "4c pictures that name a file the old project no longer has: 2" \
+            "4d photo contributions (rows) the old project no longer has: 1"; do
   grep -qxF "$want" <<<"$dry" || fail "the dry run does not say \"$want\": $dry"
 done
 ! grep -qE '[0-9a-f]{8}-[0-9a-f]{4}-|@|Ann|Bob|Cy|Dee|Eve|Fay|Gus|Replay' <<<"$dry" || fail "the dry run printed an id, an address or a name"
 [ "$(new "select count(*) from auth.users where id = test.uid(5)")" = 1 ] || fail "the dry run changed something"
-echo "• dry run: eight counts, no id, no address, no name, nothing changed:"
+echo "• dry run: nine counts, no id, no address, no name, nothing changed:"
 sed 's/^/    /' <<<"$dry"
+# the Privacy Recovery Ledger (0067), where it is installed: what the replay does must not land in its outbox (a
+# recovery never writes new privacy records; owner condition), and an unheld project records no restore step
+ledger=$(new "select (to_regclass('private.privacy_ledger_outbox') is not null)::text")
+[ "$ledger" = true ] && outbox_before=$(new "select count(*) from private.privacy_ledger_outbox")
 applied=$(bash "$ROOT/scripts/restore-privacy-replay.sh" --apply) || fail "the replay failed: $applied"
 grep -qxF -- "-- committed" <<<"$applied" || fail "the replay did not commit: $applied"
+if [ "$ledger" = true ]; then
+  [ "$(new "select count(*) from private.privacy_ledger_outbox")" = "$outbox_before" ] \
+    || fail "the replay wrote privacy records of its own (the ledger's outbox grew)"
+  grep -qF "ledger restore step: not recorded: the restored project is not held" <<<"$applied" \
+    || fail "the replay did not say why it recorded no ledger restore step: $applied"
+  echo "• with the ledger installed: its outbox did not grow (the replay is not captured), no restore step recorded"
+fi
 ! grep -qE '[0-9a-f]{8}-[0-9a-f]{4}-|@|Ann|Bob|Cy|Dee|Eve|Fay|Gus|Replay' <<<"$applied" || fail "the replay printed an id, an address or a name"
 sed 's/^/    /' <<<"$applied"
 grep -qxF "requests the register refused to take further (do them by hand from the correspondence): 1" <<<"$applied" \
@@ -289,6 +311,7 @@ psql "$OLD_URL" -X -q -v ON_ERROR_STOP=1 \
   -c "\\copy (select id from public.households) to '$OUT/households.csv' csv" \
   -c "\\copy (select bucket_id, name from storage.objects) to '$OUT/objects.csv' csv" \
   -c "\\copy (select id from public.bottle_images) to '$OUT/images.csv' csv" \
+  -c "\\copy (select id from public.bottle_photo_submissions) to '$OUT/submissions.csv' csv" \
   -c "\\copy (select user_id, kind, status from private.shared_rack_privacy_requests) to '$OUT/requests.csv' csv"
 v=$(psql "$NEW_URL" -X -qAt -v ON_ERROR_STOP=1 <<SQL
 create temp table o_events (id uuid, actor_id uuid, actor_name text, owner_id uuid, owner_name text, subject_id uuid,
@@ -297,6 +320,7 @@ create temp table o_members (rack_id uuid, user_id uuid, status text, joined_at 
 create temp table o_invitations (id uuid, invited_by uuid);
 create temp table o_users (id uuid); create temp table o_households (id uuid);
 create temp table o_objects (bucket_id text, name text); create temp table o_images (id uuid);
+create temp table o_submissions (id uuid);
 create temp table o_requests (user_id uuid, kind text, status text);
 \\copy o_events from '$OUT/events.csv' csv
 \\copy o_members from '$OUT/members.csv' csv
@@ -305,6 +329,7 @@ create temp table o_requests (user_id uuid, kind text, status text);
 \\copy o_households from '$OUT/households.csv' csv
 \\copy o_objects from '$OUT/objects.csv' csv
 \\copy o_images from '$OUT/images.csv' csv
+\\copy o_submissions from '$OUT/submissions.csv' csv
 \\copy o_requests from '$OUT/requests.csv' csv
 select concat_ws(' ',
   -- every line the restored database has is in the old one, and names, ties and dates no more than there; a line
@@ -332,6 +357,8 @@ select concat_ws(' ',
   -- and no picture or avatar names a file the old one no longer has
   (select count(*) from storage.objects s where not exists (select 1 from o_objects o where (o.bucket_id, o.name) = (s.bucket_id, s.name))),
   (select count(*) from public.bottle_images i where not exists (select 1 from o_images o where o.id = i.id)),
+  -- and every photo contribution: one its person withdrew stays withdrawn
+  (select count(*) from public.bottle_photo_submissions s where not exists (select 1 from o_submissions o where o.id = s.id)),
   (select count(*) from public.bottle_images i
     where exists (select 1 from unnest(array[i.original_path, i.web_path, i.texture_path]) p(path)
                    where p.path is not null and not exists (select 1 from o_objects o where (o.bucket_id, o.name) = ('bottle-images', p.path)))),
@@ -347,7 +374,7 @@ select concat_ws(' ',
   (select count(*) from private.shared_rack_members m where m.status <> 'active' and m.ended_at < now() - interval '12 months'))
 SQL
 )
-[ "$v" = "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" ] || fail "something deleted came back, or something past its age is left (counts: $v)"
+[ "$v" = "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" ] || fail "something deleted came back, or something past its age is left (counts: $v)"
 [ "$(new "select count(*) filter (where b.front_image_id is null) || '/' || count(*) from public.bottles b
           join public.household_members m on m.household_id = b.household_id where m.user_id = test.uid(1)")" = 2/2 ] \
   && [ "$(new "select count(*) from public.bottle_images i join public.household_members m on m.household_id = i.household_id
@@ -357,7 +384,7 @@ SQL
   || fail "the person who came back is not a member again"
 echo "• applied in one transaction: every line, membership, invitation, account, household, stored file's row and photo left is in the old project and says no more there; no picture names a file that is gone; nothing past its age is left"
 again=$(bash "$ROOT/scripts/restore-privacy-replay.sh") || fail "the second dry run failed: $again"
-[ "$(grep -cE ': 0$' <<<"$again")" = 7 ] && grep -qxF "2 privacy requests to take further: 1" <<<"$again" \
+[ "$(grep -cE ': 0$' <<<"$again")" = 8 ] && grep -qxF "2 privacy requests to take further: 1" <<<"$again" \
   || fail "a second dry run still finds work beyond the one request left for the operator: $again"
 [ "$(new "select count(*) from private.shared_rack_privacy_requests where user_id = test.uid(1) and kind = 'access' and status = 'open' and extended_to is null")" = 1 ] \
   || fail "the late extension was forced through"

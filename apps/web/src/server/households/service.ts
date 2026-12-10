@@ -12,6 +12,7 @@ import {
   type UpdateHousehold,
   type UpdateProfile,
 } from "@cellr/domain";
+import { unguarded, type Guard } from "@/server/privacy-ledger/ledger";
 import type { HouseholdRepository, HouseholdRow, MemberRow } from "./types";
 
 export interface HouseholdServiceDeps {
@@ -20,6 +21,11 @@ export interface HouseholdServiceDeps {
   now?: () => Date;
   /** After a household is deleted: clean up files its rows pointed to. */
   afterDelete?: () => Promise<void>;
+  /**
+   * The Privacy Recovery Ledger: a stay that ends (leaving, or removing someone) is written to it first. Deleting a
+   * household is guarded by its caller, which purges the photos before the rows (app/api/v1/households/[id]).
+   */
+  guard?: Guard;
 }
 
 /** Joins households with their members into the caller-centric read model. Pure; unit-tested. */
@@ -166,7 +172,28 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
     async removeMember(householdId: string, targetUserId: string): Promise<void> {
       if (targetUserId === userId) await mine(householdId);
       else await owned(householdId);
-      if (!(await repo.removeMember(householdId, targetUserId))) throw new DomainError("NOT_FOUND");
+      const stay = async () => {
+        const members = (await repo.listMembers([householdId])).filter(
+          (m) => m.householdId === householdId,
+        );
+        const member = members.find((m) => m.userId === targetUserId);
+        if (!member) throw new DomainError("NOT_FOUND");
+        return [
+          {
+            kind: "household_stay" as const,
+            fields: [householdId, targetUserId, member.joinedAt],
+            auth: "user" as const,
+          },
+          // the last one out: the database removes the household with them (household_members_cleanup)
+          ...(members.length === 1
+            ? [{ kind: "household" as const, fields: [householdId], auth: "user" as const }]
+            : []),
+        ];
+      };
+      await (deps.guard ?? unguarded)(stay, async () => {
+        if (!(await repo.removeMember(householdId, targetUserId)))
+          throw new DomainError("NOT_FOUND");
+      });
     },
 
     async setActiveHousehold(householdId: string): Promise<Me> {
