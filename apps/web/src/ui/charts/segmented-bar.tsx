@@ -41,7 +41,8 @@ export function SegmentedBar({
   const write = format ?? ((v: number) => String(v));
   const shown = segments.filter((s) => s.value > 0);
   return (
-    <div className={className}>
+    // a container: the legend takes two columns where the chart itself is wide enough, whatever the screen
+    <div className={cn("@container", className)}>
       <div aria-hidden="true" className="flex h-8 items-center gap-0.5">
         {shown.map((s) => (
           <span
@@ -58,7 +59,7 @@ export function SegmentedBar({
           />
         ))}
       </div>
-      <ul aria-label={label} className="mt-1 grid grid-cols-2 gap-x-4">
+      <ul aria-label={label} className="mt-1 grid gap-x-4 @md:grid-cols-2">
         {segments.map((s) => {
           const chosen = selected === s.key;
           const row = (

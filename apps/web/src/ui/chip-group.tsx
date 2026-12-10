@@ -90,7 +90,8 @@ export function ChipGroup<T extends string>({
           selected={value.includes(o.value)}
           tabIndex={o.value === stop ? 0 : -1}
           onClick={() => toggle(o.value)}
-          className="inline-flex items-center gap-2"
+          // relative: the count for screen readers is positioned, and must stay inside the row that scrolls
+          className="relative inline-flex items-center gap-2"
         >
           {o.leading}
           {o.label}
