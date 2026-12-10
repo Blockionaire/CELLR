@@ -118,7 +118,8 @@ values below are cumulative.
       `scripts/catalog-tools/approved-targets.json` through a reviewed PR and an owner-set `private.catalog_settings` row).
 - [ ] Catalogue learning mode (`catalog_learning.mode`), unchanged by this epic.
 - [ ] A provider-side hard spending limit and alert on the AI account (owner; see `SECURITY_AND_PRIVACY.md` §4).
-- [ ] `REAL_LABEL_VALIDATION_PENDING`: consented real label photos and a physical iPhone run (`UX_ACCEPTANCE.md`).
+- [ ] `REAL_LABEL_VALIDATION_PENDING`: real labels on a physical iPhone, in three stages since 2026-12-04 (S1 automated,
+      S2 the owner's 5–10 labels on staging, S3 at least 50 real scans in a named-tester beta; `ratings/C5-OWNER-CHECKLIST.md`).
 - [ ] Sending the Liv-ex and X-Wines e-mails (drafts only, in this folder).
 - [ ] **R-27:** decide whether a wine created from a source's record keeps that record's id, so its page can credit
       the source (`progress/WI-05.md` §7). Needed before any source is shown to people.

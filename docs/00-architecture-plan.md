@@ -37,7 +37,7 @@ Three things shape everything else:
 | D6  | Money                               | Integer cents + ISO currency per household (default EUR). No conversion, no market-price lookups — "value" is what the user entered. (Same honesty rule as Wijnkelder.)                                                                                                                                                                                             |
 | D7  | Git workflow                        | Feature branches + PRs into `main`; you merge. Phase 0 will add CI before anything else lands.                                                                                                                                                                                                                                                                      |
 | D8  | Existing Wijnkelder data            | **Import tool in Phase 1** (its JSON backup → CELLR) so your real cellar is the test data. Wijnkelder itself stays untouched.                                                                                                                                                                                                                                       |
-| D9  | Test photos (needed before Phase 2) | **30–50 real front/back label photos** from your own bottles, as the scan regression set. Without these, scan thresholds are guesses.                                                                                                                                                                                                                               |
+| D9  | Test photos (needed before Phase 2) | **30–50 real front/back label photos** from your own bottles, as the scan regression set. Without these, scan thresholds are guesses. _For C5, replaced on 2026-12-04 by three stages: automated validation, 5–10 owner labels, at least 50 real beta scans (`sprints/ratings/C5-OWNER-CHECKLIST.md`)._                                                             |
 | D10 | OpenAI key for deployment           | Set `OPENAI_API_KEY` as a Vercel env var. (The key available in my sandbox is injected by a proxy and is not usable by a deployment.) Model IDs are config, chosen in Phase 2 against what the API actually offers.                                                                                                                                                 |
 
 ---
@@ -143,7 +143,7 @@ brief all exist: `wineService`, `bottleService`, `cellarService`, `recommendatio
 
 1. **Dependency direction** `app → features/ui → lib → /api → services → repositories → db`; `packages/domain`
    imports nothing from the app. Enforced by `eslint-plugin-boundaries`, failing CI.
-2. **Supabase is imported only in `server/**/repository.ts` and `server/db`.** Lint rule + a CI grep.
+2. **Supabase is imported only in `server/**/repository.ts`and`server/db`.\*\* Lint rule + a CI grep.
 3. **Services run as the user.** Every request builds a Supabase client from the caller's JWT (cookie _or_
    `Authorization: Bearer`) so RLS applies identically for web and a future native app.
    The service-role client exists only in `server/privileged/` (catalog import, shared AI enrichments,
