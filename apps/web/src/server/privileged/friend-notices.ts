@@ -7,6 +7,7 @@ import { logError } from "@/server/log";
 import type { FriendNotice } from "@/server/friends/service";
 import { sendPush, type PushMessage } from "@/server/push/send";
 import { createServiceClient } from "./client";
+import { deferredDeletions } from "./privacy-ledger";
 
 /**
  * "Someone wants to be your friend" / "… accepted" / "… recommends a wine": a notification on the other person's phones. Their phones are
@@ -18,6 +19,8 @@ export async function sendFriendNotice(notice: FriendNotice): Promise<void> {
   const env = getPushEnv();
   if (!db || !env) return;
   try {
+    // their account deletion waits for the privacy ledger: nothing is pushed to them meanwhile
+    if ((await deferredDeletions.users()).has(notice.to)) return;
     let wine: { producer: string; wine: string; year: number | null; note: string | null } | null =
       null;
     let real: boolean;

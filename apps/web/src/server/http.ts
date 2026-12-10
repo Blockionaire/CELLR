@@ -5,6 +5,7 @@ import { requireContext, type RequestContext } from "./context";
 import { getTrustedDemoOrigins } from "./env";
 import { baseHeaders, jsonResponse } from "./http-response";
 import { logError } from "./log";
+import { privacyGate } from "./privacy-ledger";
 
 // The response shape lives in http-response.ts; it is exported from here too, so route handlers keep one import.
 export { jsonResponse };
@@ -164,12 +165,22 @@ export function created(body: unknown): Response {
 }
 
 /** Route that needs no session (sign-in itself). Still origin-checked. */
+/**
+ * A restored database that is not yet certified against the Privacy Recovery Ledger is not served (503, every API
+ * route but health, which has its own handlers). Inert while the ledger is off.
+ */
+async function assertServing(): Promise<void> {
+  const gate = await privacyGate();
+  if (!gate.open) throw new DomainError("MAINTENANCE");
+}
+
 export function open<P = Record<string, never>>(
   handler: (args: { request: Request; params: P }) => Promise<unknown>,
 ): (request: Request, context: RouteContext<P>) => Promise<Response> {
   return async (request, context) => {
     try {
       checkOrigin(request);
+      await assertServing();
       return toResponse(await handler({ request, params: await context.params }));
     } catch (error) {
       return errorResponse(error);
@@ -191,6 +202,7 @@ export function authed<P = Record<string, never>>(
   return async (request, context) => {
     try {
       checkOrigin(request);
+      await assertServing();
       const ctx = await requireContext(request);
       return toResponse(await handler({ request, params: await context.params, ctx }));
     } catch (error) {

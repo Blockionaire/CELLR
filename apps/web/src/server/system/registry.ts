@@ -333,6 +333,77 @@ const components = [
     routes: ["/api/v1/me"],
   },
   {
+    id: "svc-privacy-ledger",
+    name: "Privacy Recovery Ledger",
+    layer: "service",
+    status: "gated",
+    summary: "Write-once record of privacy deletions; replay after a restore",
+    responsibility:
+      'Before a destructive privacy action runs (account, household, leaving or removal, files, tastings, reviews, friends, push, conversations, withdrawn contributions, moderator removals), its intent and authorization are written to an S3 bucket with Object Lock (compliance mode, 42 days) as HMAC-pseudonymised records: kinds, days and keyed hashes only, never a name, address, path, text or actor. When the ledger cannot be written, the action is refused (TRY_LATER) and nothing is deleted. Triggers on every in-scope table note the deletion in the database (private.privacy_ledger_*, migration 0067); the relay (after each action and daily from the Vercel cron) turns those notes into commits or failures and seals each finished day into a hash chain. While the ledger is unreachable a person can register "delete my account as soon as possible" (non-destructive; the relay carries it out once it is back). A restored database is held (503 on every page and API) until the restore tool (scripts/privacy-ledger) has verified the ledger, replayed what happened after the restore point and certified it; the release gate also closes on commits the database does not know. Inert while CELLR_PRIVACY_LEDGER is off. ADR: docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md.',
+    inputs: [
+      "Privacy actions from the services (guard)",
+      "Deletions noted by the database triggers",
+    ],
+    outputs: [
+      "Write-once ledger records and daily seals (S3)",
+      "TRY_LATER when the ledger is unreachable (nothing deleted)",
+      "The release gate (503 while a restore is held)",
+      "Aggregates for Health",
+    ],
+    sources: [
+      W + "server/privacy-ledger/",
+      W + "app/api/cron/privacy-ledger/",
+      D + "privacy-ledger.ts",
+      M + "20261217000067_privacy_recovery_ledger.sql",
+      "scripts/privacy-ledger/",
+      "scripts/db-privacy-ledger-replay.sh",
+      "scripts/e2e-privacy-ledger.sh",
+      "infra/privacy-ledger/",
+    ],
+    env: [
+      "CELLR_PRIVACY_LEDGER_KEYS",
+      "CELLR_PRIVACY_LEDGER_BUCKET",
+      "CELLR_PRIVACY_LEDGER_REGION",
+      "CELLR_PRIVACY_LEDGER_ROLE_ARN",
+      "CELLR_PRIVACY_LEDGER_ENDPOINT",
+      "CELLR_PRIVACY_LEDGER_TEST_ACCESS_KEY_ID",
+      "CELLR_PRIVACY_LEDGER_TEST_SECRET_ACCESS_KEY",
+      "VERCEL_OIDC_TOKEN",
+    ],
+    routes: ["/api/cron/privacy-ledger", "/api/v1/me/deletion-request"],
+    packages: ["aws4fetch"],
+    gates: [
+      {
+        name: "CELLR_PRIVACY_LEDGER",
+        kind: "env",
+        note: '"on" switches the ledger, the release gate and the deletion registration on; anything else leaves every action as before.',
+      },
+    ],
+    risks: [
+      {
+        id: "R-PRL-1",
+        severity: "medium",
+        title: "The ledger's AWS side is not verifiable here",
+        detail:
+          "The bucket, its Object Lock and policy, the write role's trust in Vercel's OIDC issuer and the owner's read role live in a separate AWS account (template and read-only check: infra/privacy-ledger/). The S3 and STS hosts are built at run time from the region, so no host literal proves them. The code is tested against MinIO with Object Lock only.",
+      },
+      {
+        id: "R-PRL-2",
+        severity: "medium",
+        title: "The HMAC keyring is held outside every system that holds the data",
+        detail:
+          "The key lives in a Vercel environment variable (Production) and in the owner's offline escrow. Losing both makes the ledger unusable for a restore: the restore then fails closed and the environment stays held (docs/BACKUP-RECOVERY.md §7.6).",
+      },
+      {
+        id: "R-PRL-3",
+        severity: "low",
+        title: "Deletions that bypass the app reach the ledger only through the relay",
+        detail:
+          "A deletion the app did not write first (a direct API delete RLS allows, the Storage API) is recorded by the relay from the database's own note of it. A database lost after such a deletion and before the next relay loses that record. Health counts these as unledgered.",
+      },
+    ],
+  },
+  {
     id: "svc-auth",
     name: "Sign-in",
     layer: "service",
@@ -1385,10 +1456,12 @@ const components = [
       M + "20261123000046_sommelier_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
+      M + "20261217000067_privacy_recovery_ledger.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
       "health-samples-purge",
+      "privacy-ledger-purge",
       "scan-sessions-purge",
       "sommelier-conversations-purge",
     ],
@@ -1469,7 +1542,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), the privacy ledger's restore replay (Postgres 16 and MinIO with Object Lock), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1599,6 +1672,18 @@ const components = [
     outputs: ["Uptime checks and round triggers", "Alerts to the owner"],
     // its configuration lives in Better Stack; the repository has only the setup procedure
     sources: ["docs/sprints/system-health/OPERATIONS.md"],
+  },
+  {
+    id: "aws-privacy-ledger",
+    name: "AWS: privacy ledger bucket",
+    layer: "planned",
+    status: "planned",
+    summary: "S3 Object Lock bucket, EU region, separate account",
+    responsibility:
+      "A versioned S3 bucket with Object Lock in compliance mode (42 days) in a separate AWS account, written through a write-only role the app assumes with its Vercel OIDC token, and read only by the owner's MFA role for a restore. Set up by the owner from infra/privacy-ledger/; not created yet.",
+    inputs: ["Records and seals (PutObject with If-None-Match)"],
+    outputs: ["The ledger for a restore (owner read role)"],
+    sources: [],
   },
   {
     id: "plan-incident-engine",
@@ -1966,9 +2051,14 @@ const edges: SystemEdge[] = [
     "svc-account",
     "svc-households",
     "delete or leave households",
-    "deleteHousehold: (id) => households.deleteHousehold(id)",
+    "deleteHousehold: (id) => householdsInAccountDeletion.deleteHousehold(id)",
   ),
-  wired("svc-account", "svc-images", "purge photos", "purgePhotos: (id) => images.purge(id)"),
+  wired(
+    "svc-account",
+    "svc-images",
+    "purge photos",
+    "purgePhotos: (id) => imagesInAccountDeletion.purge(id)",
+  ),
   wired("svc-account", "privileged-ops", "delete the auth user", "deleteUser: deleteAuthUser"),
   edge(
     "svc-auth",
@@ -2702,6 +2792,156 @@ const edges: SystemEdge[] = [
     ),
   ),
 
+  // The Privacy Recovery Ledger
+  wired(
+    "composition-root",
+    "svc-privacy-ledger",
+    "the guard every destructive privacy action runs through",
+    "const guard = privacyGuard();",
+  ),
+  ...(
+    [
+      [
+        "svc-account",
+        "server/account/service.ts",
+        "account deletion: the whole plan written first",
+      ],
+      ["svc-households", "server/households/service.ts", "household delete, leave and removal"],
+      ["svc-images", "server/images/service.ts", "a replaced or removed texture"],
+      [
+        "svc-bottle-library",
+        "server/bottle-library/service.ts",
+        "a withdrawn contribution and its files",
+      ],
+    ] as const
+  ).map(([from, path, label]) =>
+    edge(
+      from,
+      "svc-privacy-ledger",
+      "control",
+      `runs through the ledger's guard: ${label}`,
+      web(path, 'from "@/server/privacy-ledger/ledger"'),
+    ),
+  ),
+  edge(
+    "admin-service",
+    "svc-privacy-ledger",
+    "request",
+    "a moderator's removal is written to the ledger first",
+    web("server/admin/service.ts", 'import { privacyGuard } from "@/server/privacy-ledger"'),
+  ),
+  edge(
+    "proxy",
+    "svc-privacy-ledger",
+    "control",
+    "503 maintenance page while a restore is held",
+    web("proxy.ts", 'import { privacyGate } from "@/server/privacy-ledger"'),
+  ),
+  edge(
+    "api-v1",
+    "svc-privacy-ledger",
+    "control",
+    "503 on every API route while a restore is held",
+    web("server/http.ts", 'import { privacyGate } from "./privacy-ledger"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "privileged-ops",
+    "request",
+    "service-role RPCs: pending notes, relay, gate, status; deferred deletions",
+    web("server/privacy-ledger/index.ts", 'from "@/server/privileged/privacy-ledger-deferred"'),
+    web("server/privacy-ledger/health.ts", 'from "@/server/privileged/privacy-ledger"'),
+  ),
+  edge(
+    "privileged-ops",
+    "svc-privacy-ledger",
+    "data-write",
+    "privacy_ledger_* functions (migration 0067): notes, acks, seals ready, gate",
+    web("server/privileged/privacy-ledger.ts", '.rpc("privacy_ledger_pend"'),
+    web("server/privileged/privacy-ledger.ts", 'from "@/server/privacy-ledger/settings"'),
+  ),
+  edge(
+    "privileged-ops",
+    "svc-account",
+    "request",
+    "a registered deletion is carried out with the account's own plan and steps",
+    web("server/privileged/privacy-ledger-deferred.ts", 'from "@/server/account/service"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-intelligence",
+    "data-read",
+    "which tastings a bottle's deletion takes (as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.from("tastings")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-ops",
+    "data-read",
+    "the push subscriptions an unsubscribe removes (as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.from("push_subscriptions")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-sommelier",
+    "data-read",
+    "the conversation a clear removes (as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.from("sommelier_conversations")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "http-response",
+    "control",
+    "JSON responses: no-store, nosniff",
+    web("server/privacy-ledger/cron.ts", 'from "@/server/http-response"'),
+  ),
+  edge(
+    "health-monitor",
+    "svc-privacy-ledger",
+    "request",
+    "privacy.ledger probe: aggregates only",
+    web("server/health/round.ts", 'from "@/server/privacy-ledger/health"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "vercel",
+    "ops",
+    "relay and seals daily 00:17 UTC by the Vercel cron",
+    ev("apps/web/vercel.json", '"/api/cron/privacy-ledger"'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "vercel",
+    "control",
+    "the deployment's OIDC token for AWS (the federation is configured in Vercel and AWS)",
+    web("server/privacy-ledger/s3.ts", '"x-vercel-oidc-token"'),
+  ),
+  planned(
+    "svc-privacy-ledger",
+    "aws-privacy-ledger",
+    "write-once records and seals (S3, role via STS; hosts built from the region at run time)",
+  ),
+  edge(
+    "pg-cron",
+    "svc-privacy-ledger",
+    "ops",
+    "trims the outbox and old notes hourly",
+    ev(M + "20261217000067_privacy_recovery_ledger.sql", "cron.schedule('privacy-ledger-purge'"),
+  ),
+  edge(
+    "github-actions",
+    "svc-privacy-ledger",
+    "verifies",
+    "write, relay, seal and restore replay against MinIO with Object Lock",
+    ev(".github/workflows/ci.yml", "bash scripts/db-privacy-ledger-replay.sh"),
+  ),
+  edge(
+    "backup-tooling",
+    "svc-privacy-ledger",
+    "ops",
+    "a Storage restore leaves out the files the ledger says were deleted (--exclude-list)",
+    ev("scripts/storage-backup/src/restore.ts", "excludeList"),
+  ),
   // Operations
   edge(
     "app-pwa",
@@ -3320,8 +3560,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.21.2",
-  reviewedOn: "2026-12-06",
+  version: "1.22.0",
+  reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,
   edges,

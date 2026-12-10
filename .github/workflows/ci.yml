@@ -129,6 +129,22 @@ jobs:
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
 
+  privacy-ledger:
+    # docs/BACKUP-RECOVERY.md §7.6. The Privacy Recovery Ledger end to end: the app's write path and relay against MinIO
+    # with Object Lock (compliance mode, pinned image, throwaway test credentials on loopback), then the restore tool
+    # replaying it into restored copies of a Postgres 16 database (with and without the old database, interrupted and
+    # rerun, repeated, and every fail-closed case). Synthetic rows only; never touches AWS or a hosted project.
+    name: Privacy ledger · restore replay (Postgres 16 + MinIO Object Lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: bash scripts/db-privacy-ledger-replay.sh
+
   e2e:
     name: End to end · shard ${{ matrix.shard }} of ${{ strategy.job-total }}
     # The long one: not on every pull request, but on main, nightly and on demand.

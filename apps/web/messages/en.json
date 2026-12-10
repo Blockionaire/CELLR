@@ -916,6 +916,9 @@
     "deleteAccountBody": "This deletes your sign-in and everything that is only yours, such as your favourites and your ratings. A household only you are in is deleted too, with all its bottles and photos. Households you share with others are left, and keep their cellars.",
     "deleteAccountConfirmLabel": "Type your email address to confirm",
     "deleteAccountConfirm": "Delete my account",
+    "deleteAccountLater": "Delete my account as soon as possible",
+    "deleteAccountLaterBody": "Your request can be registered instead: nothing is deleted now, your account is deleted as soon as it can be, and until then you get no notifications from CELLR.",
+    "deleteAccountLaterDone": "Registered. Your account is deleted as soon as it can be. Until then you get no notifications from CELLR.",
     "dangerSection": "Danger zone",
     "reminders": {
       "title": "Reminders",
@@ -961,6 +964,8 @@
     "OTP_INVALID": "That code didn't work. Check it, or ask for a new one.",
     "PIN_INVALID": "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
+    "TRY_LATER": "This can't be done right now, and nothing was deleted. Please try again later.",
+    "MAINTENANCE": "CELLR is being restored and is back shortly. Please try again later.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the 6-digit code from your email.",

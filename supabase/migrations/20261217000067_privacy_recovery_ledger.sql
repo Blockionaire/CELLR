@@ -1,0 +1,481 @@
+-- =====================================================================
+-- 0067 privacy recovery ledger (PRL): the database side
+-- =====================================================================
+-- docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md, docs/BACKUP-RECOVERY.md §7.6.
+--
+-- The ledger itself lives OUTSIDE this database (a write-once bucket, 42 days). This migration adds what the app needs
+-- next to the data, and nothing here holds a name, an address, a path or content in a form that leaves the database:
+--
+--  1. pending:  the app's intents, by action id and HMAC subject (the key that makes the HMAC never reaches SQL).
+--  2. outbox:   a backstop. AFTER triggers on the tables a privacy action deletes from write one row per deleted row,
+--               in the SAME transaction, whichever path deleted it (the app, a direct API call, the Storage API, the
+--               dashboard). The relay (the app's cron) turns each row into a ledger commit: matched to the app's
+--               intent, or as a backstop of its own, counted `unledgered` on Health. The raw ids in `ref` are ids this
+--               database already holds; they leave it only as an HMAC, computed by the app.
+--               Not captured: cascades (what went with an account, a household, a wine: the restore derives it from
+--               the account or household, or it is ordinary state), pg_cron's own jobs (time-based retention, which a
+--               restore repeats by itself), and the restore's own replay (cellr.privacy_replay).
+--               A cascade is recognised by its parent being gone at the end of the statement: an FK cascade's AFTER
+--               trigger fires at pg_trigger_depth() = 1, like a direct delete (measured on Postgres 16 and on the
+--               Supabase stack's Postgres 17), so depth alone cannot tell them apart. Depth > 1 is still skipped: a
+--               delete made inside another trigger (a review released by its tasting's own trigger).
+--  3. ack:      what the relay wrote (or is about to write) to the ledger, per action and phase, with its day. Written
+--               BEFORE the record is sent, so a commit in the ledger always has an ack here: the release gate compares
+--               the two after a restore.
+--  4. state:    the release gate's hold (set on a restored database until the replay is certified).
+--  5. deferred: "deletion requested" registrations, made while the ledger was unreachable; carried out by the relay
+--               once it is back.
+--  6. resolutions: the audit of held actions an operator resolved after a restore (counts and HMACs only).
+--
+-- Inert until the app's CELLR_PRIVACY_LEDGER is switched on: the triggers only fill the outbox, which the purge
+-- empties after two days when nobody relays it. Order: production applies 0064, 0065, 0066 first (docs/MIGRATIONS.md).
+-- Shared Racks (0066) parts below are created only when its tables exist.
+--
+-- Rollback (nothing else depends on these objects):
+--   drop trigger privacy_ledger_capture on auth.users; drop trigger privacy_ledger_capture on storage.objects;
+--   drop trigger privacy_ledger_capture on public.<each table below>; drop function private.privacy_ledger_capture();
+--   drop table private.privacy_ledger_pending, private.privacy_ledger_outbox, private.privacy_ledger_ack,
+--     private.privacy_ledger_state, private.privacy_ledger_deferred, private.privacy_ledger_resolutions;
+--   drop function public.privacy_ledger_* (every function below); select cron.unschedule('privacy-ledger-purge');
+
+-- ---- 1. Tables -------------------------------------------------------------------------------------------------------
+
+create table private.privacy_ledger_pending (
+  action_id  uuid primary key,
+  kind       text not null check (kind ~ '^[a-z_]{1,20}$'),
+  subject    text not null check (subject ~ '^[0-9a-f]{64}$'),
+  auth       text not null check (auth in ('user_confirmed', 'user', 'admin')),
+  created_at timestamptz not null default now(),
+  -- its own deletion reached this database (the outbox row that matched it)
+  matched_at timestamptz,
+  -- its commit or failure is in the ledger
+  closed_at  timestamptz
+);
+create index privacy_ledger_pending_subject_idx on private.privacy_ledger_pending (kind, subject) where matched_at is null;
+
+create table private.privacy_ledger_outbox (
+  id         bigint generated always as identity primary key,
+  kind       text not null check (kind ~ '^[a-z_]{1,20}$'),
+  -- the subject's fields, in the ledger's order (packages/domain PRL_FIELDS), as text
+  ref        jsonb not null check (jsonb_typeof(ref) = 'array'),
+  -- whose API role deleted it: a person (authenticated), the service role, or the database itself (dashboard, Auth)
+  actor      text not null check (actor in ('user', 'service', 'system')),
+  -- a file removed within ten minutes of its upload (an upload the app undid)
+  young      boolean not null default false,
+  created_at timestamptz not null default now(),
+  -- set by the relay: the action it went to, and how ('app': the app's intent; the others: an action of its own)
+  action_id  uuid,
+  origin     text check (origin in ('app', 'deferred', 'backstop', 'scope', 'system')),
+  done_at    timestamptz
+);
+create index privacy_ledger_outbox_open_idx on private.privacy_ledger_outbox (id) where done_at is null;
+create index privacy_ledger_outbox_action_idx on private.privacy_ledger_outbox (action_id);
+
+create table private.privacy_ledger_ack (
+  action_id  uuid not null,
+  phase      text not null check (phase in ('intent', 'commit', 'failure')),
+  day        date not null,
+  created_at timestamptz not null default now(),
+  shipped_at timestamptz,
+  primary key (action_id, phase)
+);
+create index privacy_ledger_ack_day_idx on private.privacy_ledger_ack (day) where phase = 'commit';
+create index privacy_ledger_ack_unshipped_idx on private.privacy_ledger_ack (day) where shipped_at is null;
+
+create table private.privacy_ledger_state (
+  id           boolean primary key default true check (id),
+  -- a restored database is held (the app answers 503 maintenance) until the replay is certified
+  held         boolean not null default false,
+  held_since   timestamptz,
+  certified_at timestamptz,
+  check (not held or held_since is not null)
+);
+insert into private.privacy_ledger_state (id) values (true);
+
+create table private.privacy_ledger_deferred (
+  user_id       uuid primary key references auth.users on delete cascade,
+  registered_at timestamptz not null default now(),
+  attempts      int not null default 0,
+  last_attempt  timestamptz,
+  -- blocked: carrying it out was refused by the account's own rule (the only owner of a shared household)
+  state         text not null default 'waiting' check (state in ('waiting', 'blocked'))
+);
+
+create table private.privacy_ledger_resolutions (
+  action_id   uuid primary key,
+  decision    text not null check (decision in ('apply', 'skip')),
+  resolved_at timestamptz not null,
+  -- HMAC of the operator's label under the ledger's subject key: no name in clear
+  resolver    text not null check (resolver ~ '^[0-9a-f]{64}$')
+);
+
+alter table private.privacy_ledger_pending enable row level security;
+alter table private.privacy_ledger_outbox enable row level security;
+alter table private.privacy_ledger_ack enable row level security;
+alter table private.privacy_ledger_state enable row level security;
+alter table private.privacy_ledger_deferred enable row level security;
+alter table private.privacy_ledger_resolutions enable row level security;
+revoke all on private.privacy_ledger_pending, private.privacy_ledger_outbox, private.privacy_ledger_ack,
+  private.privacy_ledger_state, private.privacy_ledger_deferred, private.privacy_ledger_resolutions
+  from public, anon, authenticated, service_role;
+
+-- ---- 2. The backstop: one outbox row per deleted row --------------------------------------------------------------
+
+create function private.privacy_ledger_ts(t timestamptz) returns text
+  language sql immutable set search_path = '' as $$
+  select to_char(t at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+$$;
+
+-- The API role of the statement: PostgREST and Storage set request.jwt.claims (and SET ROLE); Auth's admin API, the
+-- dashboard and psql set none ('system').
+create function private.privacy_ledger_actor() returns text
+  language sql stable set search_path = '' as $$
+  select case coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+                       nullif(current_setting('request.jwt.claim.role', true), ''),
+                       nullif(current_setting('role', true), 'none'), '')
+           when 'authenticated' then 'user' when 'service_role' then 'service' else 'system' end
+$$;
+
+create function private.privacy_ledger_capture() returns trigger
+  language plpgsql security definer set search_path = '' as $$
+declare
+  k text := tg_argv[0];
+  o jsonb := to_jsonb(old);
+  n jsonb := case when tg_op = 'UPDATE' then to_jsonb(new) end;
+  ref jsonb;
+  young boolean := false;
+begin
+  -- inside another trigger, pg_cron's retention, the restore's replay: not here
+  if pg_trigger_depth() > 1
+     or coalesce(current_setting('cellr.privacy_replay', true), '') = 'on'
+     or current_setting('application_name', true) = 'pg_cron' then
+    return null;
+  end if;
+  -- a cascade: the row's parent is gone at the end of the statement
+  if (k in ('household_stay', 'tasting', 'conversation')
+        and not exists (select 1 from public.households where id = (o ->> 'household_id')::uuid))
+     or (k in ('household_stay', 'tasting', 'review', 'push', 'conversation', 'submission', 'rack_stay')
+        and not exists (select 1 from auth.users where id = (o ->> 'user_id')::uuid))
+     or (k = 'friendship' and (not exists (select 1 from auth.users where id = (o ->> 'requester')::uuid)
+                               or not exists (select 1 from auth.users where id = (o ->> 'addressee')::uuid)))
+     or (k = 'tasting' and not exists (select 1 from public.wine_vintages where id = (o ->> 'vintage_id')::uuid))
+     or (k = 'review' and tg_op = 'DELETE'
+         and not exists (select 1 from public.wines w where w.id = (o ->> 'subject_wine_id')::uuid)
+         and not exists (select 1 from public.catalog_external_records x where x.id = (o ->> 'subject_record_id')::uuid)) then
+    return null;
+  end if;
+  case k
+    when 'household_stay' then
+      ref := jsonb_build_array(o ->> 'household_id', o ->> 'user_id',
+                               private.privacy_ledger_ts((o ->> 'joined_at')::timestamptz));
+    when 'file' then
+      if (o ->> 'bucket_id') not in ('bottle-images', 'bottle-submissions', 'tasting-images', 'user-avatars') then
+        return null;
+      end if;
+      ref := jsonb_build_array(o ->> 'bucket_id', o ->> 'name');
+      young := coalesce((o ->> 'created_at')::timestamptz > now() - interval '10 minutes', false);
+    when 'review' then
+      -- deleted (by its author), or on an update: removed by a moderator, or its text cleared by its author
+      if tg_op = 'UPDATE' and not (
+           (n ->> 'status' = 'removed' and o ->> 'status' is distinct from 'removed')
+           or (o ->> 'body' is not null and n ->> 'body' is null)) then
+        return null;
+      end if;
+      ref := jsonb_build_array(o ->> 'id');
+    when 'conversation' then
+      -- a conversation that was no longer alive goes by retention (time, or its person left the household): not here
+      if not private.sommelier_alive((o ->> 'household_id')::uuid, (o ->> 'user_id')::uuid,
+                                     (o ->> 'last_activity_at')::timestamptz) then
+        return null;
+      end if;
+      ref := jsonb_build_array(o ->> 'id');
+    when 'rack_stay' then
+      if tg_op = 'UPDATE' and not (o ->> 'status' = 'active' and n ->> 'status' is distinct from 'active') then
+        return null;
+      end if;
+      ref := jsonb_build_array(o ->> 'rack_id', o ->> 'user_id',
+                               private.privacy_ledger_ts((o ->> 'joined_at')::timestamptz));
+    when 'request' then
+      if tg_op = 'UPDATE' and not (n ->> 'status' in ('granted', 'closed') and o ->> 'status' is distinct from n ->> 'status') then
+        return null;
+      end if;
+      ref := jsonb_build_array(o ->> 'id');
+    else
+      -- account, household, tasting, friendship, push, submission: the row's own id
+      ref := jsonb_build_array(o ->> 'id');
+  end case;
+  insert into private.privacy_ledger_outbox (kind, ref, actor, young)
+  values (k, ref, private.privacy_ledger_actor(), young);
+  return null;
+end $$;
+revoke all on function private.privacy_ledger_capture() from public, anon, authenticated, service_role;
+
+create trigger privacy_ledger_capture after delete on auth.users
+  for each row execute function private.privacy_ledger_capture('account');
+create trigger privacy_ledger_capture after delete on public.households
+  for each row execute function private.privacy_ledger_capture('household');
+create trigger privacy_ledger_capture after delete on public.household_members
+  for each row execute function private.privacy_ledger_capture('household_stay');
+create trigger privacy_ledger_capture after delete on storage.objects
+  for each row execute function private.privacy_ledger_capture('file');
+create trigger privacy_ledger_capture after delete on public.tastings
+  for each row execute function private.privacy_ledger_capture('tasting');
+create trigger privacy_ledger_capture after delete or update of status, body on public.community_reviews
+  for each row execute function private.privacy_ledger_capture('review');
+create trigger privacy_ledger_capture after delete on public.friendships
+  for each row execute function private.privacy_ledger_capture('friendship');
+create trigger privacy_ledger_capture after delete on public.push_subscriptions
+  for each row execute function private.privacy_ledger_capture('push');
+create trigger privacy_ledger_capture after delete on public.sommelier_conversations
+  for each row execute function private.privacy_ledger_capture('conversation');
+create trigger privacy_ledger_capture after delete on public.bottle_photo_submissions
+  for each row execute function private.privacy_ledger_capture('submission');
+
+-- Shared Racks (0066): a stay that ends (left, or removed) and a privacy request decided. Only when 0066 ran; the
+-- app's hooks for these come with the Shared Racks follow-up, and until then they are relayed as backstops.
+do $$
+begin
+  if to_regclass('private.shared_rack_members') is not null then
+    execute 'create trigger privacy_ledger_capture after delete or update of status on private.shared_rack_members
+               for each row execute function private.privacy_ledger_capture(''rack_stay'')';
+  end if;
+  if to_regclass('private.shared_rack_privacy_requests') is not null then
+    execute 'create trigger privacy_ledger_capture after update of status on private.shared_rack_privacy_requests
+               for each row execute function private.privacy_ledger_capture(''request'')';
+  end if;
+end $$;
+
+-- ---- 3. The app's side (service role only) ------------------------------------------------------------------------
+
+-- An intent the app has written to the ledger, before its deletion runs.
+create function public.privacy_ledger_pend(p_action uuid, p_kind text, p_subject text, p_auth text)
+  returns void language sql volatile security definer set search_path = '' as $$
+  insert into private.privacy_ledger_pending (action_id, kind, subject, auth)
+  values (p_action, p_kind, p_subject, p_auth)
+$$;
+
+-- What the relay has to do: outbox rows not yet relayed (oldest first), the open intents they may match, and every
+-- ack whose record is not in the ledger yet (with what the record needs). One call, one snapshot.
+create function public.privacy_ledger_relay_work(p_limit int default 200) returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'outbox', coalesce((
+      select jsonb_agg(jsonb_build_object('id', x.id, 'kind', x.kind, 'ref', x.ref, 'actor', x.actor,
+                                          'young', x.young, 'actionId', x.action_id) order by x.id)
+        from (select * from private.privacy_ledger_outbox where done_at is null and action_id is null
+               order by id limit least(greatest(p_limit, 1), 1000)) x), '[]'::jsonb),
+    'pending', coalesce((
+      select jsonb_agg(jsonb_build_object('actionId', p.action_id, 'kind', p.kind, 'subject', p.subject))
+        from private.privacy_ledger_pending p where p.matched_at is null and p.closed_at is null), '[]'::jsonb),
+    -- accounts and households being deleted (last two hours, any state): the files that go with them are theirs
+    'recent', coalesce((
+      select jsonb_agg(jsonb_build_object('kind', p.kind, 'subject', p.subject))
+        from private.privacy_ledger_pending p
+       where p.kind in ('account', 'household') and p.created_at > now() - interval '2 hours'), '[]'::jsonb),
+    'unshipped', coalesce((
+      select jsonb_agg(jsonb_build_object('actionId', a.action_id, 'phase', a.phase, 'day', a.day,
+                                          'kind', x.kind, 'ref', x.ref, 'origin', x.origin) order by a.day, a.action_id)
+        from (select * from private.privacy_ledger_ack where shipped_at is null
+               order by day limit least(greatest(p_limit, 1), 1000)) a
+        left join private.privacy_ledger_outbox x on x.action_id = a.action_id), '[]'::jsonb))
+$$;
+
+-- Gives outbox rows their action, atomically: [{id, actionId (the intent it matched, or null for one of its own),
+-- origin}]. An outbox row keeps the first action it was given (two relays at once agree). Acks are written for what
+-- the ledger must now hold: a commit, and for an action of its own its intent too. Returns the acks to send.
+create function public.privacy_ledger_relay_assign(p_rows jsonb) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare r jsonb; got uuid; o text; today date := (now() at time zone 'UTC')::date;
+begin
+  for r in select * from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
+    o := r ->> 'origin';
+    if o not in ('app', 'deferred', 'backstop', 'scope', 'system') then raise exception 'bad origin' using errcode = '22023'; end if;
+    update private.privacy_ledger_outbox
+       set action_id = coalesce(action_id, coalesce((r ->> 'actionId')::uuid, gen_random_uuid())),
+           origin = coalesce(origin, o)
+     where id = (r ->> 'id')::bigint
+     returning action_id, origin into got, o;
+    if got is null then continue; end if;
+    if o in ('app', 'deferred') then
+      update private.privacy_ledger_pending set matched_at = coalesce(matched_at, now()) where action_id = got;
+    else
+      insert into private.privacy_ledger_ack (action_id, phase, day) values (got, 'intent', today)
+      on conflict do nothing;
+    end if;
+    insert into private.privacy_ledger_ack (action_id, phase, day) values (got, 'commit', today)
+    on conflict do nothing;
+    update private.privacy_ledger_outbox set done_at = now() where id = (r ->> 'id')::bigint;
+  end loop;
+  return (select coalesce(jsonb_agg(jsonb_build_object('actionId', a.action_id, 'phase', a.phase, 'day', a.day,
+                                                       'kind', x.kind, 'ref', x.ref, 'origin', x.origin)), '[]'::jsonb)
+            from private.privacy_ledger_ack a
+            left join private.privacy_ledger_outbox x on x.action_id = a.action_id
+           where a.shipped_at is null);
+end $$;
+
+-- Intents whose deletion never reached the database within p_minutes: closed as failed (ack 'failure'), returned to
+-- be sent.
+create function public.privacy_ledger_relay_timeouts(p_minutes int default 15) returns jsonb
+  language plpgsql volatile security definer set search_path = '' as $$
+declare today date := (now() at time zone 'UTC')::date;
+begin
+  with gone as (
+    update private.privacy_ledger_pending set closed_at = now()
+     where matched_at is null and closed_at is null and created_at < now() - make_interval(mins => greatest(p_minutes, 1))
+    returning action_id)
+  insert into private.privacy_ledger_ack (action_id, phase, day) select action_id, 'failure', today from gone
+  on conflict do nothing;
+  return (select coalesce(jsonb_agg(jsonb_build_object('actionId', action_id, 'phase', phase, 'day', day)), '[]'::jsonb)
+            from private.privacy_ledger_ack where shipped_at is null and phase = 'failure');
+end $$;
+
+-- The records of these acks are in the ledger now.
+create function public.privacy_ledger_shipped(p_items jsonb) returns int
+  language plpgsql volatile security definer set search_path = '' as $$
+declare n int;
+begin
+  update private.privacy_ledger_ack a set shipped_at = coalesce(a.shipped_at, now())
+    from jsonb_to_recordset(coalesce(p_items, '[]'::jsonb)) as i("actionId" uuid, phase text)
+   where a.action_id = i."actionId" and a.phase = i.phase;
+  get diagnostics n = row_count;
+  update private.privacy_ledger_pending p set closed_at = coalesce(p.closed_at, now())
+    from jsonb_to_recordset(coalesce(p_items, '[]'::jsonb)) as i("actionId" uuid, phase text)
+   where p.action_id = i."actionId" and i.phase in ('commit', 'failure');
+  return n;
+end $$;
+
+-- An intent the app closed itself (its delete failed, or it was cancelled before it ran): no relay failure for it.
+create function public.privacy_ledger_close(p_action uuid) returns void
+  language sql volatile security definer set search_path = '' as $$
+  update private.privacy_ledger_pending set closed_at = coalesce(closed_at, now())
+   where action_id = p_action and matched_at is null
+$$;
+
+-- May day p_day be sealed: is nothing of it (or before it) still to be sent?
+create function public.privacy_ledger_seal_ready(p_day date) returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select not exists (select 1 from private.privacy_ledger_ack where shipped_at is null and day <= p_day)
+$$;
+
+-- The release gate's database side: the hold, the commits acknowledged per day since p_from, and which of p_ids are
+-- acknowledged commits.
+create function public.privacy_ledger_gate(p_from date, p_ids uuid[] default '{}') returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'held', (select held from private.privacy_ledger_state),
+    'days', coalesce((select jsonb_object_agg(d.day, d.n) from (
+               select day, count(*) as n from private.privacy_ledger_ack
+                where phase = 'commit' and day >= p_from group by day) d), '{}'::jsonb),
+    'acked', coalesce((select jsonb_agg(a.action_id) from private.privacy_ledger_ack a
+                        where a.phase = 'commit' and a.action_id = any (coalesce(p_ids, '{}'))), '[]'::jsonb))
+$$;
+
+-- Numbers for Health (no id, no subject).
+create function public.privacy_ledger_status() returns jsonb
+  language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'held', (select held from private.privacy_ledger_state),
+    'pendingOpen', (select count(*) from private.privacy_ledger_pending where closed_at is null),
+    'inDoubt', (select count(*) from private.privacy_ledger_pending
+                 where closed_at is null and matched_at is null and created_at < now() - interval '15 minutes'),
+    'outboxBacklog', (select count(*) from private.privacy_ledger_outbox where done_at is null),
+    'oldestBacklogSec', (select coalesce(extract(epoch from now() - min(created_at))::int, 0)
+                           from private.privacy_ledger_outbox where done_at is null),
+    'unledgered24h', (select count(*) from private.privacy_ledger_outbox
+                       where origin = 'backstop' and created_at > now() - interval '24 hours'),
+    'system24h', (select count(*) from private.privacy_ledger_outbox
+                   where origin = 'system' and created_at > now() - interval '24 hours'),
+    'unshipped', (select count(*) from private.privacy_ledger_ack where shipped_at is null),
+    'deferredWaiting', (select count(*) from private.privacy_ledger_deferred where state = 'waiting'),
+    'deferredBlocked', (select count(*) from private.privacy_ledger_deferred where state = 'blocked'))
+$$;
+
+-- ---- 4. The alternative procedure while the ledger is down: "deletion requested" ----------------------------------
+
+-- The person's own registration (signed in; the app has checked their typed e-mail address). Idempotent.
+create function public.privacy_ledger_request_deletion() returns boolean
+  language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'not_authenticated' using errcode = '42501'; end if;
+  insert into private.privacy_ledger_deferred (user_id) values (auth.uid())
+  on conflict (user_id) do update set state = 'waiting';
+  return true;
+end $$;
+
+-- Whether I have one waiting (the account page says so).
+create function public.privacy_ledger_my_deletion_request() returns text
+  language sql stable security definer set search_path = '' as $$
+  select d.state from private.privacy_ledger_deferred d where d.user_id = auth.uid()
+$$;
+
+-- The relay's side: the next registrations to carry out, and the outcome of one attempt.
+create function public.privacy_ledger_deferred_due(p_limit int default 5) returns uuid[]
+  language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(user_id order by registered_at), '{}') from (
+    select user_id, registered_at from private.privacy_ledger_deferred
+     where state = 'waiting' and (last_attempt is null or last_attempt < now() - interval '10 minutes')
+     order by registered_at limit least(greatest(p_limit, 1), 50)) d
+$$;
+create function public.privacy_ledger_deferred_attempt(p_user uuid, p_blocked boolean) returns void
+  language sql volatile security definer set search_path = '' as $$
+  update private.privacy_ledger_deferred
+     set attempts = attempts + 1, last_attempt = now(), state = case when p_blocked then 'blocked' else state end
+   where user_id = p_user
+$$;
+
+-- Cheap blocking while it waits: no reminders or notices are pushed to the person (the push jobs ask this).
+create function public.privacy_ledger_deferred_users() returns uuid[]
+  language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(user_id), '{}') from private.privacy_ledger_deferred
+$$;
+
+-- ---- 5. Retention -------------------------------------------------------------------------------------------------
+-- Relayed outbox rows and closed intents after two days; acks after 43 days (the ledger keeps its records 42). An
+-- outbox that nobody relays (the ledger switched off) is emptied after two days too: then nothing is recorded, which
+-- is what "off" means.
+create function public.privacy_ledger_purge() returns integer
+  language plpgsql volatile security invoker set search_path = '' as $$
+declare n int := 0; m int;
+begin
+  delete from private.privacy_ledger_outbox where created_at < now() - interval '2 days';
+  get diagnostics m = row_count; n := n + m;
+  delete from private.privacy_ledger_pending where closed_at < now() - interval '2 days';
+  get diagnostics m = row_count; n := n + m;
+  delete from private.privacy_ledger_ack where shipped_at is not null and day < (now() at time zone 'UTC')::date - 43;
+  get diagnostics m = row_count; n := n + m;
+  return n;
+end $$;
+
+revoke all on function private.privacy_ledger_ts(timestamptz), private.privacy_ledger_actor()
+  from public, anon, authenticated, service_role;
+revoke all on function public.privacy_ledger_pend(uuid, text, text, text), public.privacy_ledger_relay_work(int),
+  public.privacy_ledger_relay_assign(jsonb), public.privacy_ledger_relay_timeouts(int),
+  public.privacy_ledger_shipped(jsonb), public.privacy_ledger_close(uuid), public.privacy_ledger_seal_ready(date),
+  public.privacy_ledger_gate(date, uuid[]), public.privacy_ledger_status(), public.privacy_ledger_deferred_due(int),
+  public.privacy_ledger_deferred_attempt(uuid, boolean), public.privacy_ledger_deferred_users(),
+  public.privacy_ledger_purge(), public.privacy_ledger_request_deletion(), public.privacy_ledger_my_deletion_request()
+  from public, anon, authenticated;
+grant execute on function public.privacy_ledger_pend(uuid, text, text, text), public.privacy_ledger_relay_work(int),
+  public.privacy_ledger_relay_assign(jsonb), public.privacy_ledger_relay_timeouts(int),
+  public.privacy_ledger_shipped(jsonb), public.privacy_ledger_close(uuid), public.privacy_ledger_seal_ready(date),
+  public.privacy_ledger_gate(date, uuid[]), public.privacy_ledger_status(), public.privacy_ledger_deferred_due(int),
+  public.privacy_ledger_deferred_attempt(uuid, boolean), public.privacy_ledger_deferred_users(),
+  public.privacy_ledger_purge()
+  to service_role;
+grant execute on function public.privacy_ledger_request_deletion(), public.privacy_ledger_my_deletion_request()
+  to authenticated;
+
+-- Every hour at :37. On Supabase pg_cron is available and this creates the job; elsewhere (plain Postgres in tests and
+-- CI) it is skipped with a warning.
+-- Verify after running: select jobname, schedule, active from cron.job where jobname = 'privacy-ledger-purge';
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('privacy-ledger-purge', '37 * * * *', 'select public.privacy_ledger_purge()');
+  else
+    raise warning 'pg_cron is not available: the privacy ledger outbox is not trimmed. Schedule public.privacy_ledger_purge() hourly (docs/BACKUP-RECOVERY.md §7.6).';
+  end if;
+exception when others then
+  raise warning 'could not schedule the privacy ledger purge (%): schedule public.privacy_ledger_purge() hourly by hand (docs/BACKUP-RECOVERY.md §7.6).', sqlerrm;
+end $$;

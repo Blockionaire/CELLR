@@ -112,6 +112,7 @@ import { logWarn } from "@/server/log";
 import { readHealth } from "@/server/privileged/health";
 import { assertAdmin, verifyAdmin, type AdminSession } from "./access";
 import { ModerationSchema, moderateReview, reviewQueue } from "@/server/privileged/reviews-admin";
+import { privacyGuard } from "@/server/privacy-ledger";
 
 /**
  * The admin dashboard's data, for its Server Components only (there is no admin API: nothing here is reachable
@@ -726,6 +727,14 @@ export const adminSources = {
 /** Community review moderation: the reported reviews and a moderator's decision. Each checks the admin session. */
 export const adminReviews = {
   queue: reviewQueue,
-  moderate: moderateReview,
+  // A removal takes the review's words away for good: it is written to the Privacy Recovery Ledger first (a
+  // moderator's decision, never applied by a restore without an operator's resolution while it is unconfirmed).
+  moderate: (session: AdminSession, input: Parameters<typeof moderateReview>[1]) =>
+    input.action === "remove"
+      ? privacyGuard()(
+          [{ kind: "review", fields: [input.reviewId], auth: "admin", outcome: "moderator" }],
+          () => moderateReview(session, input),
+        )
+      : moderateReview(session, input),
   schema: ModerationSchema,
 };

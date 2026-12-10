@@ -1,0 +1,233 @@
+# CELLR Privacy Recovery Ledger: the AWS side (docs/BACKUP-RECOVERY.md §7.6, owner setup).
+#
+# Deploy in a SEPARATE AWS account used for nothing else, in an EU region, by the owner, by hand:
+#   aws cloudformation deploy --stack-name cellr-privacy-ledger --template-file ledger.cfn.yaml \
+#     --capabilities CAPABILITY_NAMED_IAM --parameter-overrides VercelTeamSlug=<team> VercelProject=<project> \
+#     OwnerPrincipalArn=<the owner's IAM user or SSO role ARN> BucketName=<a new, unique name>
+# Then: verify.sh (read-only), and the app's Vercel environment variables (names in
+# apps/web/src/server/privacy-ledger/config.ts). Nothing here is a secret; no value of this stack belongs in the repo.
+#
+# What it makes:
+#  - one bucket: versioning, Object Lock in COMPLIANCE mode with a 42-day default retention (no one, the root user
+#    included, can delete or overwrite a locked version before it expires), SSE-S3 (the ETag must stay the MD5 the
+#    seals hash: do NOT switch to SSE-KMS), no public access, TLS only, and a lifecycle that expires what has run out;
+#  - the app's write role, assumable only with a Vercel OIDC token of this project's Production environment: write new
+#    records (PutObject, refused by the bucket policy unless If-None-Match is sent), list, read seals. No static keys;
+#  - the owner's read role, assumable only with MFA: everything the restore tool reads, and resolutions.
+# "To verify" items (the OIDC subject format, the If-None-Match policy condition) are checked by verify.sh and by one
+# write from the Production deployment before the switch is turned on (docs/BACKUP-RECOVERY.md §7.6, owner setup).
+AWSTemplateFormatVersion: "2010-09-09"
+Description: CELLR privacy recovery ledger (write-once S3, Vercel OIDC write role, MFA read role)
+
+Parameters:
+  BucketName:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{2,62}$"
+  VercelTeamSlug:
+    Type: String
+    Description: The Vercel team slug (the OIDC issuer is https://oidc.vercel.com/<slug>, team issuer mode).
+  VercelProject:
+    Type: String
+    Description: The Vercel project name. Only its Production environment may assume the write role.
+  OwnerPrincipalArn:
+    Type: String
+    Description: The owner's IAM principal that may assume the read role (with MFA).
+  RetentionDays:
+    Type: Number
+    Default: 42
+    AllowedValues: [42]
+
+Resources:
+  VercelOidc:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: !Sub "https://oidc.vercel.com/${VercelTeamSlug}"
+      ClientIdList: [!Sub "https://vercel.com/${VercelTeamSlug}"]
+
+  Ledger:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: COMPLIANCE
+            Days: !Ref RetentionDays
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: false
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          # a day after the lock has run out: a delete marker, then the version goes (the restore tool ignores days
+          # past the retention, packages/domain auditLedger)
+          - Id: expire-after-retention
+            Status: Enabled
+            Prefix: v1/
+            ExpirationInDays: 43
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: clear-expired-markers
+            Status: Enabled
+            Prefix: v1/
+            ExpiredObjectDeleteMarker: true
+
+  LedgerPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Ledger
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt Ledger.Arn, !Sub "${Ledger.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+          - Sid: WriteOnceOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:PutObject
+            Resource: !Sub "${Ledger.Arn}/*"
+            Condition: { "Null": { "s3:if-none-match": "true" } }
+          - Sid: NoDeletesNoRetentionChanges
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:DeleteObject
+              - s3:DeleteObjectVersion
+              - s3:PutObjectRetention
+              - s3:PutObjectLegalHold
+              - s3:BypassGovernanceRetention
+            Resource: [!GetAtt Ledger.Arn, !Sub "${Ledger.Arn}/*"]
+
+  AppWriteRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cellr-privacy-ledger-write
+      MaxSessionDuration: 3600
+      # a JSON string, because the condition keys name the issuer (a key cannot be an intrinsic function)
+      AssumeRolePolicyDocument: !Sub |
+        {
+          "Version": "2012-10-17",
+          "Statement": [{
+            "Effect": "Allow",
+            "Principal": { "Federated": "${VercelOidc}" },
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": { "StringEquals": {
+              "oidc.vercel.com/${VercelTeamSlug}:aud": "https://vercel.com/${VercelTeamSlug}",
+              "oidc.vercel.com/${VercelTeamSlug}:sub": "owner:${VercelTeamSlug}:project:${VercelProject}:environment:production"
+            } }
+          }]
+        }
+      Policies:
+        - PolicyName: ledger-write
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteRecordsAndSeals
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${Ledger.Arn}/v1/*"
+              - Sid: NeverResolutions
+                Effect: Deny
+                Action: s3:PutObject
+                Resource: !Sub "${Ledger.Arn}/v1/resolution/*"
+              - Sid: List
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Ledger.Arn
+              - Sid: ReadSealsOnly
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Ledger.Arn}/v1/seal/*"
+
+  OwnerReadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: cellr-privacy-ledger-owner-read
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Ref OwnerPrincipalArn }
+            Action: sts:AssumeRole
+            Condition: { Bool: { "aws:MultiFactorAuthPresent": "true" } }
+      Policies:
+        - PolicyName: ledger-restore
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadEverything
+                Effect: Allow
+                Action: [s3:ListBucket, s3:ListBucketVersions]
+                Resource: !GetAtt Ledger.Arn
+              - Sid: ReadObjects
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub "${Ledger.Arn}/v1/*"
+              - Sid: WriteResolutionsOnly
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${Ledger.Arn}/v1/resolution/*"
+              - Sid: VerifyConfiguration
+                Effect: Allow
+                Action:
+                  - s3:GetBucketObjectLockConfiguration
+                  - s3:GetBucketVersioning
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:GetLifecycleConfiguration
+                  - s3:GetBucketPolicy
+                  - s3:GetBucketLocation
+                  - s3:GetBucketOwnershipControls
+                Resource: !GetAtt Ledger.Arn
+              - Sid: VerifyRoles
+                Effect: Allow
+                Action:
+                  [
+                    iam:GetRole,
+                    iam:GetRolePolicy,
+                    iam:ListRolePolicies,
+                    iam:ListAttachedRolePolicies,
+                  ]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cellr-privacy-ledger-write"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cellr-privacy-ledger-owner-read"
+              - Sid: VerifyNoKeys
+                Effect: Allow
+                Action: [iam:ListUsers, iam:ListAccessKeys]
+                Resource: "*"
+
+Outputs:
+  BucketNameOut:
+    Description: CELLR_PRIVACY_LEDGER_BUCKET
+    Value: !Ref Ledger
+  Region:
+    Description: CELLR_PRIVACY_LEDGER_REGION
+    Value: !Ref AWS::Region
+  WriteRoleArn:
+    Description: CELLR_PRIVACY_LEDGER_ROLE_ARN
+    Value: !GetAtt AppWriteRole.Arn
+  OwnerReadRoleArn:
+    Description: The role the restore tool runs under (aws sts assume-role with --serial-number and --token-code)
+    Value: !GetAtt OwnerReadRole.Arn

@@ -13,6 +13,7 @@ import {
   type Measurement,
 } from "@cellr/domain";
 import type { HealthEnv } from "@/server/env";
+import type { LedgerProbe } from "@/server/privacy-ledger/health";
 import {
   HealthNotInstalledError,
   type AiTaskRow,
@@ -39,6 +40,8 @@ export interface ProbeDeps {
   timeoutMs: number;
   /** How long the round's own first write took (health_begin_round): the db.write measurement. */
   writeLatencyMs: number;
+  /** The Privacy Recovery Ledger's aggregates (privacy-ledger/health.ts); absent: unknown. */
+  ledger?: (() => Promise<LedgerProbe>) | undefined;
 }
 
 /** Thresholds above which an answering service counts as slow. */
@@ -294,7 +297,66 @@ async function deployStatus(d: ProbeDeps): Promise<Measurement[]> {
   return [m("delivery.deploy", c.status, c.reason, r.latencyMs)];
 }
 
+/**
+ * The Privacy Recovery Ledger (ADR: docs/sprints/privacy-recovery-ledger). Failed: switched on but misconfigured or
+ * unreachable, a restored database held, or nothing sealed for more than two days. Degraded: anything that needs a
+ * look (an intent in doubt, a deletion that bypassed the app, a backlog older than an hour, a waiting request).
+ */
+/**
+ * Deletions the ledger saw only through its backstop, per 24 hours, before Health calls it degraded. A few are
+ * expected (a review replaced by a newer one, a conversation that moved household); many mean a path that bypasses
+ * the ledger.
+ */
+export const UNLEDGERED_TOLERANCE_24H = 10;
+
+export function classifyLedger(p: LedgerProbe): { status: HealthStatus; reason: string } {
+  if (!p.enabled) return { status: "unknown", reason: "not_enabled" };
+  if (!p.configOk) return { status: "failed", reason: "not_configured" };
+  if (p.reachable === false) return { status: "failed", reason: "unreachable" };
+  const s = p.status;
+  if (!s) return { status: "unknown", reason: "unreadable" };
+  if (s.held) return { status: "failed", reason: "held" };
+  if (p.lastSealAgeDays !== null && p.lastSealAgeDays > 2)
+    return { status: "failed", reason: "seal_stale" };
+  if (s.unledgered24h > UNLEDGERED_TOLERANCE_24H)
+    return { status: "degraded", reason: "unledgered" };
+  if (s.inDoubt > 0) return { status: "degraded", reason: "in_doubt" };
+  if (s.oldestBacklogSec > 3600 || (s.unshipped > 0 && s.oldestBacklogSec > 900))
+    return { status: "degraded", reason: "backlog" };
+  if (s.deferredWaiting > 0 || s.deferredBlocked > 0)
+    return { status: "degraded", reason: "deletion_requests" };
+  return { status: "healthy", reason: "ok" };
+}
+
+async function privacyLedger(d: ProbeDeps): Promise<Measurement[]> {
+  if (!d.ledger) return [m("privacy.ledger", "unknown", "not_measured", null)];
+  const r = await timed(d.ledger, d.timeoutMs);
+  if (!r.ok) return [m("privacy.ledger", "failed", r.reason, r.latencyMs)];
+  const p = r.value;
+  const c = classifyLedger(p);
+  const s = p.status;
+  return [
+    m("privacy.ledger", c.status, c.reason, r.latencyMs, {
+      enabled: p.enabled,
+      configOk: p.configOk,
+      reachable: p.reachable,
+      lastSealAgeDays: p.lastSealAgeDays,
+      held: s?.held ?? null,
+      pendingOpen: s?.pendingOpen ?? null,
+      inDoubt: s?.inDoubt ?? null,
+      outboxBacklog: s?.outboxBacklog ?? null,
+      oldestBacklogSec: s?.oldestBacklogSec ?? null,
+      unledgered24h: s?.unledgered24h ?? null,
+      system24h: s?.system24h ?? null,
+      unshipped: s?.unshipped ?? null,
+      deferredWaiting: s?.deferredWaiting ?? null,
+      deferredBlocked: s?.deferredBlocked ?? null,
+    }),
+  ];
+}
+
 const GROUPS: ReadonlyArray<(d: ProbeDeps) => Promise<Measurement[]> | Measurement[]> = [
+  privacyLedger,
   dbRead,
   dbWrite,
   authApi,

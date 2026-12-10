@@ -22,10 +22,7 @@ export const PATCH = authed<Params>(async ({ request, ctx, params }) => {
 
 /** DELETE → deletes the household and everything in it, photos included. Owner only. */
 export const DELETE = authed<Params>(async ({ ctx, params }) => {
-  const services = servicesFor(ctx);
-  const id = idOf(params);
-  await services.households.assertOwner(id);
-  // The photos are found through the household, so they go first; the rows follow with the household itself.
-  await services.images.purge(id);
-  await services.households.deleteHousehold(id);
+  // The photos are found through the household, so they go first; the rows follow with the household itself. Both
+  // after the deletion is in the privacy ledger (services.deleteHousehold).
+  await servicesFor(ctx).deleteHousehold(idOf(params));
 });

@@ -5,6 +5,21 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 
 > ## Current state (2026-11-18): all 46 migrations applied and recorded (0001–0046)
 >
+> **Reserved numbers (2026-12-10).** Work in flight has these versions; a branch that needs a new migration takes the
+> next free number after them and never reuses one:
+>
+> | Number | Version and file                             | Work                                                            |
+> | ------ | -------------------------------------------- | --------------------------------------------------------------- |
+> | 0064   | (its branch)                                 | #198 scanner                                                    |
+> | 0065   | (its branch)                                 | #130                                                            |
+> | 0066   | `20261216000066_shared_racks.sql`            | #131 Shared Racks                                               |
+> | 0067   | `20261217000067_privacy_recovery_ledger.sql` | Privacy Recovery Ledger (inert until `CELLR_PRIVACY_LEDGER=on`) |
+> | 0068   | (renumbered from its branch)                 | #132 depth                                                      |
+>
+> They are applied in this order by §2. 0067 creates the Shared Racks capture triggers only when 0066's tables exist,
+> so it also applies cleanly where 0066 is not yet present; the ledger's go-live steps are in `BACKUP-RECOVERY.md`
+> §7.6 (owner setup).
+>
 > **Update 2026-12-04:** production **and staging** hold **0001–0063**: 0062 (community hardening) and 0063 (scan record
 > text) applied by §2 on 2026-12-04, staging first, after the owner checked a recent production backup. Dry run: exactly
 > those two. `compare.sh`: production `RESULT: equivalent` (with `production-accepted.txt`); staging 591 object groups

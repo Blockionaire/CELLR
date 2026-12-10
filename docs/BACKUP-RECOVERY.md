@@ -25,6 +25,12 @@ point here for backups.
 > - Since 0046 production has a second pg_cron job, `sommelier-conversations-purge`. `export-platform-objects.sql`
 >   exports every named job, so a logical dump taken now includes both (§6.4).
 
+> **Update 2026-12-10 (Privacy Recovery Ledger, migration 0067, behind `CELLR_PRIVACY_LEDGER`, not live):** a restore
+> must not bring back what people deleted after the backup. Every privacy deletion is now recorded first in a
+> write-once ledger outside Supabase (S3 Object Lock, separate AWS account); a restore replays it and is held (503)
+> until certified (§7, §7.6). Backups older than 35 days are unsafe once the ledger is live (§6.4). ADR:
+> [`sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md`](sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md).
+
 ## 1. What has to survive, and what covers it
 
 | Data                                                                                                                 | Lives in                                | Covered by                                                                                                                                     |
@@ -35,6 +41,7 @@ point here for backups.
 | Storage **files** (photos, avatars, bottle art)                                                                      | Supabase Storage (S3), **not** Postgres | **Only this tool** (§3–§5). Supabase's database backups do not contain them                                                                    |
 | Schema, functions, policies                                                                                          | Postgres + `supabase/migrations`        | The repository (migrations) + the database backups                                                                                             |
 | App code, configuration                                                                                              | GitHub, Vercel                          | Git; Vercel keeps previous deployments. Vercel environment variables are **not** backed up by anything here: keep them in the password manager |
+| **Privacy deletions** made after a backup's moment (who left, deleted, removed: as keyed hashes, never content)      | S3, separate AWS account (Object Lock)  | The Privacy Recovery Ledger, 42 days (§7.6). Its HMAC key: Vercel (Production) and the owner's offline escrow, nowhere else                    |
 
 Supabase's own words: _"Database backups do not include objects you store via the Storage API, as the database only
 includes metadata about these objects. Restoring an old backup does not restore objects you deleted after that
@@ -402,6 +409,23 @@ with `tar` + `age` as in §4.5. **All six files together** are the backup:
 - Without the two history files the restored project's `migration list` is empty while its schema is at 0046: a
   `db push` would then try 0001 again. With them, `migration list` shows exactly what production had.
 
+### 6.4.1 Retention: 35 days, and the go-live inventory
+
+The Privacy Recovery Ledger keeps its records for **42 days** (Object Lock, then the lifecycle removes them). A backup
+older than that cannot be made privacy-safe without the old database: the ledger no longer knows what was deleted
+after it. With 7 days' margin for noticing a disaster and restoring, the rule is:
+
+- **Every dump, `.tar.age` archive and Storage backup is kept at most 35 days**, then destroyed (both copies, §4.5).
+  This extends the 35-day rule to the Storage archives, which had no expiry before. Supabase's daily backups (7 days)
+  and PITR up to 28 days fit inside it.
+- **Before `CELLR_PRIVACY_LEDGER` goes on in Production**, the owner inventories every copy that exists (logical
+  dumps, `.tar.age` archives, Storage backup folders, release-time dumps, copies on second media) and, for each one
+  older than 35 days on the go-live day, either destroys it or renames and labels it **UNSAFE: older than the privacy
+  ledger** (folder name and a `UNSAFE.txt` next to it). An UNSAFE copy is never restored into anything people use. The
+  inventory (dates and what was done, no contents) goes into the run log.
+- Until the ledger is 42 days old, its horizon is the go-live day: a restore without the old database is safe only
+  for a backup taken after go-live (§7.6).
+
 ### 6.5 Parts that need special attention when restoring a database
 
 | Part                                    | Why                                                                                                                              | What to do                                                                                                                           |
@@ -415,6 +439,7 @@ with `tar` + `age` as in §4.5. **All six files together** are the backup:
 | Storage policies, `auth.users` triggers | **Not** in the CLI dump (Supabase-managed schemas)                                                                               | `platform-objects.sql` (§6.4), run last                                                                                              |
 | Privileges                              | A new project's default privileges would widen them                                                                              | `pre-restore.sql` first, then the fingerprint comparison (§6.6)                                                                      |
 | Triggers during load                    | `data.sql` must load without firing triggers                                                                                     | The official restore sets `session_replication_role = replica` (below)                                                               |
+| Privacy Recovery Ledger                 | A restored database knows nothing of what was deleted after its restore point                                                    | Held from the start, replayed and certified before the app serves it (§7.6). The pg_cron job `privacy-ledger-purge` comes back too   |
 
 ### 6.6 Restoring a logical dump, and testing that it restores
 
@@ -474,19 +499,28 @@ Storage backup brings the bytes.
 3. **Database.** Restore into a **new** project (Supabase: _Restore to a new project_ / duplicate project) or a local
    stack, not in place, unless the owner decides that downtime and losing everything after the backup point is
    acceptable. From a logical dump: exactly §6.6, including the fingerprint comparison. Then `MIGRATIONS.md` §5 for the
-   migration history, and the checks in §6.5.
-4. **Storage**, into that same new project:
+   migration history, and the checks in §6.5. **Hold it at once** (`pnpm privacy-ledger hold`, §7.6 step 1): from then
+   on the app answers 503 on every page and API of that database until step 4c.
+4. **Privacy replay and Storage** (§7.6), in this order:
+   - **4a.** `verify`, `plan`, any `resolve`, then `apply` the ledger's replay to the restored database;
+   - **4b. Storage**, into that same new project, leaving out what the ledger says was deleted:
 
-   ```bash
-   pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref>
-   ```
+     ```bash
+     pnpm privacy-ledger exclusions --manifest <backup>/manifest.json --out <private folder>/exclude.jsonl
+     pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref> --exclude-list <private folder>/exclude.jsonl
+     ```
 
-   Read the plan: after a database restore most objects show as _rows without a file_. Then the same with
-   `--execute --fill-missing`. The report must say VERIFIED: every object read back with the right SHA-256, every
-   metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup never
-   had (uploaded after it, or deleted before it): list them for the owner.
+     Read the plan: after a database restore most objects show as _rows without a file_. Then the same with
+     `--execute --fill-missing`. The report must say VERIFIED: every object read back with the right SHA-256, every
+     metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup
+     never had (uploaded after it, or deleted before it): list them for the owner. The exclusion file names files:
+     delete it with the restore's other private files;
 
-5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED.
+   - **4c.** `certify`: RESULT: CERTIFIED releases the hold.
+
+5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4b is VERIFIED
+   **and** step 4c is CERTIFIED. A database that was not certified stays closed by itself: the app's release gate
+   answers 503 while it is held, and also when the ledger has commits it does not know.
 6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost.
 
 **A partial restore** (stopped, network, quota) is resumed by running the same command again. A restore that fails on
@@ -499,13 +533,100 @@ production (for example a few photos deleted by mistake, with the rest of produc
 its own reviewed change: a separate pull request that adds a production-recovery path with an explicit key list,
 dry run, no overwrite, and review. Until then the safe route is §7 into a new project.
 
+### 7.6 Privacy Recovery Ledger: replay after a restore
+
+**Why.** A restored database brings back every account, household membership, photo, tasting, review, friendship,
+push subscription and conversation that was deleted after the backup's moment. The ledger (ADR-001) knows, as keyed
+hashes, which deletions happened; this procedure does them again and keeps the app closed until that is certified.
+It runs on the operator's machine. The output is counts only, except `held` (random action ids) and the exclusion
+file (file names, kept in the restore's private folder).
+
+**You need:**
+
+| What                          | Where from                                                                                                                                                                                                                 |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The keyring                   | **The owner's offline escrow**, never copied out of Vercel: `export CELLR_PRIVACY_LEDGER_KEYS='kid:…[,kid:…]'` in this window only                                                                                         |
+| A read session on the bucket  | `aws sts assume-role --role-arn <owner read role> --role-session-name restore --serial-number <MFA device> --token-code <code>`; put the three values in `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` |
+| The bucket                    | `CELLR_PRIVACY_LEDGER_BUCKET`, `CELLR_PRIVACY_LEDGER_REGION` (the stack's outputs)                                                                                                                                         |
+| The restored database         | `REPLAY_RESTORED_DB_URL`: a direct `postgres` connection to the restored project or stack                                                                                                                                  |
+| The old database, if it lives | `REPLAY_OLD_DB_URL` and `--old`: read in one read-only transaction, never written                                                                                                                                          |
+| The restore point             | The backup's moment in UTC (`--restore-point 2027-01-05T03:00:00Z`). When unsure, take the **earlier** candidate: the horizon check is then stricter                                                                       |
+
+**Steps** (`pnpm privacy-ledger <command>` from the repository; exit 0 done, 1 refused, 2 usage):
+
+1. `hold` — before anything else. The restored database answers 503 on every page and API (health excepted) until
+   step 7. `apply` and `certify` hold too, and a refusal never releases.
+2. `verify` — the whole ledger: one version per object, no delete marker, every MAC, every seal and the chain from the
+   genesis (or the retention boundary), and every action's phases. Must print `RESULT: VERIFIED`.
+3. `plan --restore-point <ISO> [--old]` — the replay, rolled back: counts per kind, and every reason to refuse.
+4. When it says `REFUSED: held_actions N`: `held` lists them (action id, kind, day, why: an unconfirmed admin decision
+   or an expired authorization). Decide each with the owner, then
+   `resolve --action <id> --decision apply|skip --operator <your label>`. The decision is written to the ledger (the
+   label as an HMAC) and to the restored database's audit table. Run `plan` again.
+5. `apply --restore-point <ISO> [--old]` — the replay in one transaction (with the retention purges before and after);
+   it commits only when nothing is left to do and, with `--old`, when both sources agree. Interrupted: nothing was
+   applied, run it again. Run twice: the second run plans nothing.
+6. Storage (§7 step 4b) with `exclusions` and `--exclude-list`.
+7. `certify --restore-point <ISO> [--old]` — plans again (must be nothing), records the ledger's commits as known,
+   closes the pending notes and releases the hold: `RESULT: CERTIFIED`. Only now may the app serve this database.
+
+**Refusals** (the database stays held; nothing was applied):
+
+| Output                                                                                                                                                            | Means                                                                 | What to do                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `missing_or_invalid_key`, `unknown_kid`                                                                                                                           | No keyring, or not the one that wrote the ledger                      | Take the right keyring from escrow. Without it the ledger is unusable: only a restore with `--old` remains                  |
+| `bad_mac`, `malformed_record`, `key_mismatch`, `bad_seal`, `seal_mismatch`, `seal_missing`, `seal_chain_broken`, `second_version`, `delete_marker`, `unknown_key` | The ledger was altered, truncated or written by something else        | Stop. Treat as a security incident; do not release. Only the old database (with `--old`) and the owner's decision can go on |
+| `no_seal` (without `--old`)                                                                                                                                       | The ledger has no seal yet (the go-live day): nothing proves it whole | Use `--old`, or wait for the first seal (00:17 UTC next day)                                                                |
+| `restore_point_before_horizon` (without `--old`)                                                                                                                  | The backup is older than max(go-live, today − 42 days)                | Use a newer backup, or the old database with `--old`. Never release this one without either                                 |
+| `acks_without_records N`                                                                                                                                          | The restored database shipped commits the ledger does not have        | The ledger is incomplete or not this environment's: stop, as above                                                          |
+| `held_actions N`                                                                                                                                                  | Undecided actions                                                     | Step 4                                                                                                                      |
+| `unsupported_kind N`                                                                                                                                              | An action this code cannot replay (Shared Racks before its follow-up) | The Shared Racks replay (`sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md`), or `--old` with its script             |
+| `ledger_unreadable`                                                                                                                                               | The bucket could not be listed or read                                | Check the read session (MFA, expiry) and the region; run again                                                              |
+| `deleted in the old database, not in the ledger`, `contradicted by the old database` (with `--old`)                                                               | The two sources disagree                                              | A ledger defect or a deletion that bypassed it: investigate before anything is released                                     |
+
+**While running (Health › `privacy.ledger`, aggregates only):** `unreachable` or `not_configured` — every privacy
+deletion is refused with "try again later" and nothing is deleted; people can register "delete my account as soon as
+possible" (shown as `deletion_requests`), carried out by the relay once the ledger answers. `held` — this database is
+held (a restore not yet certified). `seal_stale` — no seal for more than two days (the daily cron did not run, or a day
+could not be sealed). `backlog` / `in_doubt` — the relay is behind. `unledgered` — more than 10 deletions in 24 hours
+reached the ledger only through its backstop (a path that bypassed the app).
+
+**Owner setup (once, before switching it on).** Nothing here may be done by an agent.
+
+1. A **separate AWS account** (an AWS Organizations member account or a new one), used for nothing else; the root
+   user with MFA and no access keys; the owner signs in through IAM Identity Center or an IAM user with MFA.
+2. Deploy `infra/privacy-ledger/ledger.cfn.yaml` in an **EU region** (the command is at the top of the file) with the
+   Vercel team slug, the project name, the owner's principal and a new bucket name.
+3. Run `infra/privacy-ledger/verify.sh` under the read role: every line PASS.
+4. Make the keyring: `node -e "console.log('k1:' + require('crypto').randomBytes(32).toString('base64'))"`. Put it in
+   the password manager **and** an `age`-encrypted file on the offline medium (§4.5), labelled with the date and kid.
+   Never in Supabase, AWS, the repository, a chat or a ticket.
+5. In Vercel, **Production only**, mark sensitive: `CELLR_PRIVACY_LEDGER_KEYS`, `CELLR_PRIVACY_LEDGER_BUCKET`,
+   `CELLR_PRIVACY_LEDGER_REGION`, `CELLR_PRIVACY_LEDGER_ROLE_ARN` (the stack's outputs). Enable Vercel's OIDC token
+   (team issuer mode). Never set the `_ENDPOINT` or `_TEST_*` names there: static keys are refused on Vercel.
+6. Apply migration 0067 by `MIGRATIONS.md` §2. Then the go-live inventory (§6.4.1).
+7. Set `CELLR_PRIVACY_LEDGER=on` in Production and redeploy. Check Health › `privacy.ledger` (reachable), delete a test
+   account's tasting, and the next day `verify` must show one sealed day (the genesis). **To verify** on that first
+   run: the OIDC subject format and that the bucket refuses a put without `If-None-Match`.
+8. A restore drill into a throwaway project (§5 with this section), then quarterly.
+
+**Key rotation.** Put a new kid in front (`k2:…,k1:…`), escrow it the same way, redeploy. Keep the old kid in Vercel
+and escrow until 43 days after the rotation (its last records have expired), then delete it everywhere: that makes
+its expired records unreadable for good. On suspicion of a leak, rotate at once and note the date.
+
+**Switching it off** (`CELLR_PRIVACY_LEDGER` unset) makes every privacy action run as before and opens the gate; the
+records already written stay until they expire. A restore during that time is unsafe for the deletions made while it
+was off.
+
 ## 8. Tests
 
-| What                                                                                                                                                                                                                                                                                                                   | Command                                          | Where it runs                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- |
-| 75 unit and integration tests against an in-process mock of the Storage API                                                                                                                                                                                                                                            | `pnpm --filter @cellr/storage-backup test`       | `pnpm test`, CI on every pull request             |
-| Storage round trip against two real local Supabase stacks: backup → verify (+ database count, live drift) → restore → independent read-back → conflict (exit 1, content kept) → conflict with the report name taken → `--overwrite` (content replaced) → row without a file → refusals → encrypted archive (19 checks) | `pnpm --filter @cellr/storage-backup real-stack` | CI job _Backup & recovery_, on every pull request |
-| Database logical dump → restore into an empty stack → fingerprint, row-count and migration-history equivalence → Storage files on top (7 checks)                                                                                                                                                                       | `bash scripts/db-backup/rehearse-restore.sh`     | Same CI job                                       |
+| What                                                                                                                                                                                                                                                                                                                   | Command                                                            | Where it runs                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------- |
+| 75 unit and integration tests against an in-process mock of the Storage API                                                                                                                                                                                                                                            | `pnpm --filter @cellr/storage-backup test`                         | `pnpm test`, CI on every pull request             |
+| Storage round trip against two real local Supabase stacks: backup → verify (+ database count, live drift) → restore → independent read-back → conflict (exit 1, content kept) → conflict with the report name taken → `--overwrite` (content replaced) → row without a file → refusals → encrypted archive (19 checks) | `pnpm --filter @cellr/storage-backup real-stack`                   | CI job _Backup & recovery_, on every pull request |
+| Database logical dump → restore into an empty stack → fingerprint, row-count and migration-history equivalence → Storage files on top (7 checks)                                                                                                                                                                       | `bash scripts/db-backup/rehearse-restore.sh`                       | Same CI job                                       |
+| Privacy Recovery Ledger end to end: the app's write path and relay against MinIO with Object Lock, then restore replays with and without the old database, kept data, repeated and interrupted runs, the release gate, the exclusion list and every refusal (22 scenarios)                                             | `pnpm db:test:privacy-ledger`                                      | CI job _Privacy ledger_, on every pull request    |
+| The same Playwright specs with the ledger **on**, writing to MinIO with Object Lock; afterwards `verify` on what the app wrote                                                                                                                                                                                         | `bash scripts/e2e-privacy-ledger.sh [spec …]` (after `pnpm build`) | By hand                                           |
 
 All with synthetic data only. The mock's behaviour (errors as HTTP 400 with the status in the body, `id: null`
 folders, MD5 ETags, `x-upsert`, the 500 for a row without a file) was taken from the real Storage server, not from
