@@ -164,7 +164,6 @@ export function created(body: unknown): Response {
   return jsonResponse(body, 201);
 }
 
-/** Route that needs no session (sign-in itself). Still origin-checked. */
 /**
  * A restored database that is not yet certified against the Privacy Recovery Ledger is not served (503, every API
  * route but health, which has its own handlers). Inert while the ledger is off.
@@ -174,6 +173,7 @@ async function assertServing(): Promise<void> {
   if (!gate.open) throw new DomainError("MAINTENANCE");
 }
 
+/** Route that needs no session (sign-in itself). Still origin-checked. */
 export function open<P = Record<string, never>>(
   handler: (args: { request: Request; params: P }) => Promise<unknown>,
 ): (request: Request, context: RouteContext<P>) => Promise<Response> {
