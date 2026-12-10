@@ -232,6 +232,7 @@
     "report_community_review",
     "respond_friend_request",
     "save_storage_layout",
+    "save_storage_layout_v2",
     "scan_plan_of",
     "scan_plan_set",
     "scan_session_complete",
@@ -255,7 +256,7 @@
     "wine_source_notices",
     "withdraw_bottle_photos"
   ],
-  "migrations": { "count": 57, "latest": "20261213000063_scan_record_text.sql" },
+  "migrations": { "count": 58, "latest": "20261215000065_smart_cellar_layout_cas.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -641,6 +642,7 @@
     { "from": "app/api/", "to": "server/push/" },
     { "from": "app/api/", "to": "server/ratelimit/" },
     { "from": "app/api/", "to": "server/services.ts" },
+    { "from": "app/api/", "to": "server/smart-cellar/" },
     { "from": "app/design/", "to": "features/design/" },
     { "from": "app/design/", "to": "server/env.ts" },
     { "from": "app/design/", "to": "ui/theme-cookie.ts" },
@@ -1006,6 +1008,7 @@
     { "from": "server/smart-cellar/", "to": "lib/smart-cellar-placement-gate.ts" },
     { "from": "server/smart-cellar/", "to": "server/cellar/" },
     { "from": "server/smart-cellar/", "to": "server/db/" },
+    { "from": "server/smart-cellar/", "to": "server/log.ts" },
     { "from": "server/sommelier/", "to": "server/ai/" },
     { "from": "server/sommelier/", "to": "server/db/" },
     { "from": "server/sommelier/", "to": "server/log.ts" },
