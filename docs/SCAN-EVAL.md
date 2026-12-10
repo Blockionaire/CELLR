@@ -26,7 +26,7 @@ photos costs about a euro at most. Nothing else is called, and nothing is saved 
 ## How to use it
 
 1. Put your label photos in `eval/scan/photos/` (jpg, png or webp; 30-50 bottles is a good set, a mix of easy
-   and awkward labels).
+   and awkward labels; for the C5 acceptance the owner's 5–10 S2 labels are enough, `sprints/ratings/C5-OWNER-CHECKLIST.md`).
 2. Copy `eval/scan/expected.example.json` to `eval/scan/expected.json` and write what each photo really says.
    The format and every field are explained in `eval/scan/README.md`.
 3. Run it, with the key set for that one command:

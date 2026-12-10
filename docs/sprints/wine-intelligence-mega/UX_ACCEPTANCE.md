@@ -134,7 +134,7 @@ values are git-ignored and stay on the owner's machine.
 | Not allowed        | people, faces, hands with jewellery, receipts, price stickers with a shop's name, addresses, screens, other products, another app's or website's label images |
 | Source             | photographs the contributor took themselves; never an image downloaded from a shop, a producer's site, a wine database or a search engine                     |
 | Metadata           | location and device serial are stripped before the file is kept (the app's own upload path already does this; for files copied by hand, strip EXIF first)     |
-| Minimum useful set | 30–50 bottles (decision D9 of the architecture plan), spread as in 3.4                                                                                        |
+| Minimum useful set | for C5: S2's 5–10 labels plus S3's at least 50 real beta scans (`ratings/C5-OWNER-CHECKLIST.md`); D9's 30–50 is the size of a full regression set             |
 
 ### 3.2 Consent text (for anyone but the owner; to be reviewed before use)
 
