@@ -63,6 +63,8 @@ repository, by the repository's rules.
 5. The database function outside the migrations assessed (#184).
 6. WebKit scanner suite green and System Health connected to CI/CD (#184).
 7. Owner decisions on Premium, allowances and photo retention (#185); until then scanning stays free.
+8. Sign-in e-mail on a professional sender: production on Resend with a verified subdomain (SPF, DKIM, DMARC), its
+   rate limit set, delivery watched, a decision on a paid plan (`docs/AUTH-EMAIL.md`; register risk R-AUTH-1).
 
 **Next release that needs a staging test:** staging credentials and sign-in repaired (#184).
 

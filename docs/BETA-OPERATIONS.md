@@ -19,13 +19,14 @@ expand. The tester-facing material is `docs/BETA-TESTER-GUIDE.md` (Dutch). The p
 
 All of this is already in the read-only admin dashboard; nothing new is collected for the beta.
 
-| Where               | What                                                                                 | Read it as                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `/admin` (Overview) | Registered, onboarded, activated (onboarded + one bottle added), DAU/WAU             | With 5–8 people these are counts, not trends. Who signed up but never added a bottle? Ask them why.         |
-| `/admin/users`      | Per person: last activity, households, bottles added                                 | Spot testers who stalled. Never treat an absence of events as "not used": Do Not Track hides client events. |
-| `/admin/product`    | Sign-ups, active people, bottles added and opened per day; feature adoption          | Tonight and 3D come from first-party events and are a lower bound (DNT/GPC skip them).                      |
-| `/admin/ai`         | Estimated AI spend today / this week / this month, per task and model; budget status | Estimates, not invoices. Compare with the OpenAI dashboard once in the week.                                |
-| `/admin/feedback`   | Beta feedback, newest first, counts per category                                     | The main qualitative signal. Turn real problems into GitHub issues by hand, with a P-label.                 |
+| Where                      | What                                                                                 | Read it as                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `/admin` (Overview)        | Registered, onboarded, activated (onboarded + one bottle added), DAU/WAU             | With 5–8 people these are counts, not trends. Who signed up but never added a bottle? Ask them why.         |
+| `/admin/users`             | Per person: last activity, households, bottles added                                 | Spot testers who stalled. Never treat an absence of events as "not used": Do Not Track hides client events. |
+| `/admin/product`           | Sign-ups, active people, bottles added and opened per day; feature adoption          | Tonight and 3D come from first-party events and are a lower bound (DNT/GPC skip them).                      |
+| `/admin/ai`                | Estimated AI spend today / this week / this month, per task and model; budget status | Estimates, not invoices. Compare with the OpenAI dashboard once in the week.                                |
+| `/admin/feedback`          | Beta feedback, newest first, counts per category                                     | The main qualitative signal. Turn real problems into GitHub issues by hand, with a P-label.                 |
+| Resend, Supabase Auth logs | Sign-in e-mail: delivered, bounced, rate limited; volume against the free 100 a day  | `docs/AUTH-EMAIL.md` §C. A tester who "gets no code" is first a delivery question, then a sign-in one.      |
 
 **AI extraction success is not recognition accuracy.** The `/admin` "AI extraction" rate only says the model
 returned a well-formed answer; whether it named the right wine is not stored. Judge recognition from tester

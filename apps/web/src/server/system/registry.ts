@@ -1339,7 +1339,16 @@ const components = [
     responsibility: "Issues and verifies sessions; deletes users on request (service role).",
     inputs: ["Sign-in requests"],
     outputs: ["Signed JWTs"],
-    sources: ["supabase/config.toml", "supabase/templates/"],
+    sources: ["supabase/config.toml", "supabase/templates/", "docs/AUTH-EMAIL.md"],
+    risks: [
+      {
+        id: "R-AUTH-1",
+        severity: "high",
+        title: "Sign-in e-mail depends on an SMTP sender set outside the repository",
+        detail:
+          "Each Supabase project sends the 6-digit code through its own SMTP setting. Supabase's built-in sender delivers only to organisation members and about 2 e-mails an hour; on 2026-12-10 it refused staging's second test account (429). The plan (docs/AUTH-EMAIL.md): Resend, a verified sending subdomain and a domain-limited key per environment, staging first, production only after the owner's GO. Resend Free allows 100 e-mails a day shared by both projects. Production's sender is not verifiable here.",
+      },
+    ],
   },
   {
     id: "supabase-storage",
@@ -3334,7 +3343,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.21.3",
+  version: "1.21.4",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

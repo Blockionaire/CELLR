@@ -96,7 +96,8 @@ so 160 are stored.)
 CELLR signs people in with a **6-digit code typed into the app**, not a magic link. (On iPhone a link tapped in
 Mail opens Safari instead of the installed app, so the session lands in the wrong place.)
 
-**Order matters: Supabase only lets you edit the email templates after custom SMTP is switched on.**
+**Order matters: Supabase only lets you edit the email templates after custom SMTP is switched on.** The current
+sender plan per environment (Resend, separate subdomains and keys, limits, monitoring) is `docs/AUTH-EMAIL.md`.
 
 1. _Authentication → Sign In / Providers → Email_: provider **on**, **Confirm email** on,
    **Email OTP length = 6**, **expiry = 900** seconds. Leave **Allow new users to sign up** on:
