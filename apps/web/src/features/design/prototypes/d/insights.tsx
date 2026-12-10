@@ -14,7 +14,6 @@ import { ProgressRing } from "@/ui/progress";
 import {
   euro,
   NOW,
-  PHASE_LABEL,
   totalBottles,
   totalValue,
   TYPE_LABEL,
@@ -24,7 +23,7 @@ import {
 } from "../data";
 import { wineHref } from "../parts";
 import { useProtoStore } from "../store";
-import { PHASE_DOT, PhaseLine } from "./bits";
+import { PHASE_WORDS, PHASE_DOT, PhaseLine } from "./bits";
 import { rackViews } from "./rack-data";
 
 /**
@@ -127,16 +126,15 @@ export function InsightsPrototype1d() {
       }))
     : [];
 
-  const axes = (["body", "tannin", "acidity", "fruit", "oak", "sweetness"] as const).map(
-    (k, i) => ({
-      key: k,
-      label: ["Body", "Tannine", "Zuren", "Fruit", "Hout", "Zoet"][i]!,
-      value:
-        Math.round(
-          (cellar.reduce((n, w) => n + w.taste[k] * w.bottles, 0) / Math.max(1, bottles)) * 10,
-        ) / 10,
-    }),
-  );
+  // the four scales a wine profile really has, under the names the app gives them today
+  const axes = (["body", "tannin", "acidity", "sweetness"] as const).map((k, i) => ({
+    key: k,
+    label: ["Body", "Tannine", "Zuurgraad", "Zoetheid"][i]!,
+    value:
+      Math.round(
+        (cellar.reduce((n, w) => n + w.taste[k] * w.bottles, 0) / Math.max(1, bottles)) * 10,
+      ) / 10,
+  }));
 
   const racks = rackViews(wines);
   const byUrgency = [...cellar].sort((a, b) => a.window.fade - b.window.fade);
@@ -199,7 +197,7 @@ export function InsightsPrototype1d() {
                     className="inline-flex items-center gap-1.5 hover:text-ink"
                   >
                     <span aria-hidden="true" className={cn("size-2 rounded-full", PHASE_DOT[p])} />
-                    {PHASE_LABEL[p]}{" "}
+                    {PHASE_WORDS[p]}{" "}
                     <span className="font-medium text-ink tnum">{phaseCount(p)}</span>
                   </Link>
                 </li>
@@ -292,6 +290,23 @@ export function InsightsPrototype1d() {
                         {share(p.value, bottles)}
                       </span>
                     </button>
+                    {/* the small types share one colour in the ring, and are each named and counted here */}
+                    {p.key === "other" && (
+                      <ul className="mb-1 ml-7 border-l border-hairline pl-2.5">
+                        {[...new Set(p.wines.map((w) => w.type))].map((t) => (
+                          <li
+                            key={t}
+                            className="flex h-7 items-center gap-2.5 pr-2 text-caption text-ink-2"
+                          >
+                            <span className="min-w-0 flex-1 truncate">{TYPE_LABEL[t]}</span>
+                            <span className="text-ink tnum">
+                              {totalBottles(p.wines.filter((w) => w.type === t))}
+                            </span>
+                            <span className="w-9" />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>

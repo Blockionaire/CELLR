@@ -30,7 +30,7 @@ export const NOTES_1D = {
     tryThis: [
       "Tik op 'Iets anders': de hero wisselt tussen de drie flessen die nu het best passen.",
       "Tik op een kerncijfer: je komt in Inzichten.",
-      "Tik op 'wijnen zijn over hun hoogtepunt': de kelder opent met dat filter in de URL.",
+      "Tik op 'wijnen moet je binnenkort drinken': de kelder opent met dat filter in de URL.",
       "Kies Desktop bij Formaat: meldingen en recente flessen staan naast de hero.",
     ],
     reused: [
@@ -43,7 +43,7 @@ export const NOTES_1D = {
       "De kelder voelt aanwezig op het eerste scherm: de plank begint boven de vouw op een telefoon van 390 bij 844.",
     ],
     tradeoffs: [
-      "De keuze voor vanavond is in het prototype een vaste regel (over hoogtepunt eerst, dan op zijn best). In productie blijft de bestaande Vanavond-logica leidend.",
+      "De keuze voor vanavond is in het prototype een vaste regel (binnenkort drinken eerst, dan op zijn best). In productie blijft de bestaande Vanavond-logica leidend.",
       "De voornaam 'Sam' is fictief; productie zou de voornaam uit het profiel gebruiken en de begroeting zonder naam tonen als die ontbreekt.",
     ],
     needsApproval: ["Drie kerncijfers op Home (akkoord voor ontwerp, nog niet voor productie)"],
@@ -87,7 +87,8 @@ export const NOTES_1D = {
     route: "/cellar",
     verdict: [
       "De kaart zelf is de bestaande kaart en blijft zo: die was al beter dan de 1c-kaart met statuslabel over de foto.",
-      "Wel beter dan nu: zoeken staat vast in beeld, één regel met aantallen en waarde, het drinkvenster als dunne lijn onder de naam en filters die in de URL staan.",
+      "Wel beter dan nu: de kop is een rij korter (de inzichtenkaart is een link naast de telling geworden) en filters staan in de URL. Zoeken blijft even direct als nu.",
+      "Na de onafhankelijke review is de extra vensterlijn op de kaart geschrapt: zes regels onder de foto was drukker dan de bestaande kaart, niet beter.",
     ],
     kept: [
       "De bestaande fleskaart: verhouding 4:5, gekleurde achtergrond per wijnsoort, aantal en waardering linksonder, hartje rechtsboven",
@@ -95,14 +96,14 @@ export const NOTES_1D = {
       "Inzichten blijven bereikbaar vanuit de kelder, nu als compacte link naast de telling",
     ],
     today: [
-      "Zoeken, filters en weergaven staan in verschillende rijen; de inzichtenkaart neemt een hele rij in.",
-      "Drinkrijpheid staat als pil op de foto.",
+      "Vijf rijen bediening boven de eerste fles: titel, inzichtenkaart, weergaven, zoeken en soorten.",
+      "Filters staan niet in de URL: een gefilterde kelder is niet te delen en overleeft de terugknop niet.",
     ],
     proposal: [
       "Zoekveld altijd zichtbaar, met de filterknop erin en een teller van actieve filters.",
       "Soorten als chips met een kleurstip en het aantal wijnen.",
-      "Onder de naam een dunne lijn van het drinkvenster met een stip op vandaag, en de fase in woorden.",
-      "De plek in de kelder staat op de kaart, met een speldje.",
+      "De kaart zelf verandert niet: huis, naam, jaar en streek, de fase als stip met woorden en de plek.",
+      "De waardering op de kaart is in sterren van de vijf, zoals nu en zoals op de wijnpagina.",
     ],
     tryThis: [
       "Typ in het zoekveld: het raster filtert terwijl je typt; de zoektekst komt niet in de URL.",
@@ -116,11 +117,12 @@ export const NOTES_1D = {
     ],
     benefits: [
       "Zoeken kost nul tikken.",
-      "Drinkrijpheid is leesbaar zonder de fles te bedekken.",
+      "Drinkrijpheid blijft leesbaar zonder de fles te bedekken, in dezelfde woorden als de app nu gebruikt.",
       "Een gefilterde kelder is deelbaar en overleeft de terugknop.",
     ],
     tradeoffs: [
-      "De kaart wordt twee regels hoger door de vensterlijn en de plek, dus er passen minder kaarten tegelijk in beeld.",
+      "De winst zit alleen in de kop en in de URL; wie een nieuwe kaart verwacht, ziet hier bewust de bestaande.",
+      "Het betaalde bedrag staat op een telefoon niet meer in de telregel (te weinig ruimte); het staat op Home en in Inzichten.",
     ],
     needsApproval: ["Filter, sortering en weergave in de URL (akkoord voor ontwerp)"],
   },
@@ -139,7 +141,7 @@ export const NOTES_1D = {
       "Elke wijn is een kaart met een gekleurd vlak; flessen staan nooit naast elkaar als collectie.",
     ],
     proposal: [
-      "Flessen staan vrij op getekende planken, drie per rij, met alleen huis, naam, jaar en aantal.",
+      "Flessen staan vrij op getekende planken, drie per rij, met huis, naam, jaar, aantal en de fase in woorden.",
       "Tikken opent een snelle blik in een blad, met de feiten en de acties.",
     ],
     tryThis: [
@@ -153,7 +155,7 @@ export const NOTES_1D = {
     ],
     tradeoffs: [
       "Eén tik extra voor details die variant A direct toont.",
-      "Lange namen worden afgekapt op twee regels.",
+      "Lange namen worden afgekapt op twee regels; het huis staat er verkort ('Goudhoek' voor 'Domaine de la Goudhoek').",
     ],
     needsApproval: [
       "Een extra weergave 'Schap' in de kelder",
@@ -173,13 +175,14 @@ export const NOTES_1D = {
       "Smart Cellar, Rack Builder, Shared Racks en de 3D-engine zijn niet aangeraakt; dit is alleen een prototype",
     ],
     today: [
-      "De rekkenweergave toont vakken met kleine flesjes of stippen; materiaal en type rek zijn niet te zien.",
+      "De rekkenweergave is een lijst van rekken met hun bezetting; de plekken zelf zie je pas na een tik op een rek, en materiaal en type rek zijn niet te zien.",
     ],
     proposal: [
       "Elk rek is getekend als meubel met materiaal, diepte en schaduw.",
       "Hals naar voren: je ziet de capsule met de kleur van het folie en de beginletter van het huis.",
       "Etiket naar voren: je ziet de liggende fles met etiket.",
-      "Drinkrijpheid is een kleine stip per fles; een schakelaar maakt hem groter met een rand in de fasekleur.",
+      "Drinkrijpheid is een laag die je aanzet: uit zie je alleen flessen, aan krijgt elke fles een stip en een rand in de fasekleur.",
+      "De gekozen fles krijgt een witte rand met donkere contour, zodat hij nooit op de gouden fase-rand lijkt.",
     ],
     tryThis: [
       "Tik op een fles: alle flessen van dezelfde wijn lichten op en de rest dimt.",
@@ -199,6 +202,7 @@ export const NOTES_1D = {
     tradeoffs: [
       "Drie getekende meubels dekken niet elke configuratie van de Rack Builder; voor productie moet de tekening uit dezelfde configuratie volgen (families grid, bins, wall).",
       "Capsules tonen geen etiket: de wijnnaam lees je pas na een tik of via de toegankelijke naam.",
+      "De schaal verschilt per meubel (vakken zijn vierkant, liggende flessen breed); dat is trouw aan het rek maar oogt minder uniform.",
     ],
     needsApproval: [
       "Vervangen van de bestaande 2D-rekkenweergave",
@@ -209,14 +213,14 @@ export const NOTES_1D = {
     title: "Wijnrekken · B Capsules",
     route: "/cellar?view=racks",
     verdict: [
-      "Geen gekleurde stippen maar herkenbare flesbovenkanten: glas, folie en een initiaal. Het dichtst en het rustigst van de drie.",
+      "Het dichtst van de drie, maar ook het zwakst als beeld: de onafhankelijke review las de capsules nog steeds als fiches. Na die review is er meer glas en minder folie getekend en staat erbij wat je ziet.",
       "Niet juist voor wandrekken waar het etiket naar voren ligt; daarom is dit onderdeel van C en geen eindrichting op zich.",
     ],
     kept: [
       "Exacte posities en lege plekken",
       "Kleur van het folie per wijnsoort uit de bestaande tokens",
     ],
-    today: ["Vakken met kleine flesjes of stippen."],
+    today: ["Een lijst van rekken met hun bezetting; de plekken zie je pas na een tik op een rek."],
     proposal: [
       "Elk vak toont de fles van voren: de ronding van het glas, de capsule en de beginletter van het huis.",
       "Mousserende wijn heeft een muselet-kruis.",
@@ -238,10 +242,11 @@ export const NOTES_1D = {
       "Advies: alleen voor rekken waar de fles echt zo ligt (wandrek); zo is het in C opgenomen.",
     ],
     kept: ["Exacte posities en lege plekken", "De eigen 2D-fles (BottleGlyph), nu liggend"],
-    today: ["Vakken met kleine flesjes of stippen."],
+    today: ["Een lijst van rekken met hun bezetting; de plekken zie je pas na een tik op een rek."],
     proposal: [
       "Elke fles ligt op zijn zij op een plank, etiket naar je toe.",
-      "Een lege plek is een gestippelde ligplaats.",
+      "Een lege plek is een zachte uitsparing op de plank.",
+      "Een rek dat breder is dan het scherm loopt zichtbaar door, met een regel die zegt dat je kunt vegen.",
     ],
     tryThis: ["Veeg een breed rek opzij.", "Tik op een fles."],
     reused: ["BottleGlyph, PhaseLine"],
@@ -254,8 +259,9 @@ export const NOTES_1D = {
     route: "/cellar/[vintageId]",
     verdict: [
       "De hero is de bestaande hero en blijft: fles, vloeiende achtergrond, jaargang als watermerk en het etiket.",
-      "Beter dan nu onder de hero: zes benoemde delen met een meelopende navigatie, een drinkvenster waarin je vooruit kunt kijken en een vaste actiebalk.",
-      "Advies: A boven B. Alles blijft op één pagina en doorzoekbaar; de navigatie is een hulpmiddel en verbergt niets.",
+      "Beter dan nu onder de hero in één ding: benoemde delen met een meelopende navigatie, zodat je in één tik bij voorraad of drinkvenster bent.",
+      "Niet beter dan nu, en dus te behouden uit de bestaande pagina: de drinkvenstercurve met 'Vandaag', de lijst per fles met plek, bewerken, etiketbeheer en de bronnen. Het prototype tekent die niet opnieuw.",
+      "Advies: de ankers van A op de bestaande inhoud. A boven B: alles blijft op één pagina en doorzoekbaar; de navigatie verbergt niets.",
     ],
     kept: [
       "De bestaande hero in zijn geheel",
@@ -268,8 +274,9 @@ export const NOTES_1D = {
     proposal: [
       "Meelopende ankers: Drinken, Smaak, Bij het eten, In je kelder, Oordeel, Over de wijn, Geschiedenis.",
       "Drinkvenster met een schuif: je ziet in welke fase de wijn in een gekozen jaar is.",
-      "Smaakprofiel als radar met de aroma's ernaast.",
-      "Vaste balk onderaan: Fles openen en Verplaatsen.",
+      "Smaakprofiel met de vier schalen die een wijnprofiel echt heeft (body, tannine, zuurgraad, zoetheid) en de aroma's ernaast.",
+      "De acties staan waar ze nu staan, direct onder de feiten. Pas als ze uit beeld zijn, blijft 'Fles openen' als losse knop boven de tabbalk in bereik.",
+      "In je kelder: de plek per fles, fles voor fles.",
     ],
     tryThis: [
       "Scrol: het actieve anker loopt mee.",
@@ -282,10 +289,12 @@ export const NOTES_1D = {
     ],
     benefits: [
       "Je komt in één tik bij voorraad of drinkvenster.",
-      "De hoofdactie is altijd bereikbaar.",
+      "De hoofdactie blijft bereikbaar zonder dat een balk de navigatie bedekt.",
     ],
     tradeoffs: [
       "De ankerrij scrolt horizontaal op een telefoon; zeven delen passen niet naast elkaar.",
+      "'Body' is het woord dat de app nu zelf gebruikt; of dat Nederlands genoeg is, is een tekstkeuze buiten dit ontwerp.",
+      "De plekkaart met stippen is de bestaande SlotMap van de flespagina, ongewijzigd.",
     ],
     needsApproval: [
       "Vooruitkijken in het drinkvenster is alleen presentatie van bestaande gegevens (van, piek, tot); geen nieuwe berekening",
@@ -357,15 +366,16 @@ export const NOTES_1D = {
     title: "Wijninzichten",
     route: "/insights",
     verdict: [
-      "Beter dan de bestaande pagina en dan 1c: acht vragen met elk een eigen vorm in plaats van rijen horizontale balken.",
-      "Twee grafieken (waarde per maand, geopende flessen per maand) zijn alleen een ontwerp: productie mag ze pas tonen als er betrouwbare historie is.",
+      "Anders dan de bestaande pagina, niet beter als geheel. Met dezelfde kelder ernaast is de bestaande pagina sterker van opbouw: vier tegels, 'Wanneer drinken' met fasetegels, vensters per wijn met flesje en 'Vandaag', en 'Klaar om te drinken, jaar voor jaar'. Dat was ook het oordeel van de onafhankelijke review.",
+      "Advies: de bestaande pagina behouden en er vier dingen uit dit prototype in opnemen: de ring per rek, de kolommen per jaargang, doorklikken naar de gefilterde kelder, en (alleen met betrouwbare historie) geopende flessen per maand waarin onbekend geen nul is.",
+      "Wel beter dan 1c: niet meer alles als horizontale balk.",
     ],
     kept: [
       "Alle bestaande cijfers: flessen, wijnen, betaalde waarde, verdeling per soort, land en jaargang",
       "Elke grafiek heeft een tabel als alternatief",
     ],
     today: [
-      "Bijna alles is een horizontale balk; grafieken zijn niet aan te raken en leiden nergens heen.",
+      "De pagina heeft al een ring per soort, een fasebalk met tegels, vensters per wijn en kolommen per jaar; landen, streken en huizen zijn balken. Grafieken leiden nergens heen.",
     ],
     proposal: [
       "Wanneer drink je wat: een tijdlijn per wijn met de lijn van vandaag.",
@@ -390,7 +400,9 @@ export const NOTES_1D = {
     ],
     tradeoffs: [
       "De pagina is lang op een telefoon; op desktop staan de blokken twee aan twee.",
-      "De ring gebruikt vier vaste delen; rosé, dessert en versterkt vallen onder 'Overig' omdat meer kleuren niet meer te onderscheiden zijn.",
+      "De ring gebruikt vier vaste delen; rosé, dessert en versterkt delen één kleur en staan in de legenda elk met naam en aantal. De zes soortkleuren van de bestaande ring zijn doorgemeten: mousserend en dessert liggen te dicht bij elkaar om als grafiekkleur te onderscheiden. Dat is een punt voor Fase 2, hier niet gewijzigd.",
+      "De waardelijn begint niet bij nul terwijl het vlak eronder gevuld is; dat overdrijft de stijging. Correctie hoort in de grafiekset van Fase 1b en is hier alleen genoteerd.",
+      "Acht blokken met dezelfde kop en dezelfde 'Tabel'-knop ogen eentonig; in de bestaande pagina heeft elk blok een eigen karakter.",
     ],
     needsApproval: [
       "Doorklikken van een grafiek naar de gefilterde kelder (akkoord voor ontwerp)",
@@ -414,7 +426,7 @@ export const NOTES_1D = {
       "Zoeker over het hele scherm, met hoekmarkeringen voor het etiket.",
       "Boven: sluiten, de keuze één fles of meerdere, en flits.",
       "Onder: foto kiezen, ontspanknop, handmatig invoeren.",
-      "Het resultaat schuift als blad over de bevroren foto, met de herkende wijn als eigen 2D-fles.",
+      "Het resultaat schuift als blad over de bevroren foto. Naast wat gelezen is staat je eigen foto, zodat je 'klopt het?' met een blik beantwoordt.",
     ],
     tryThis: [
       "Tik op de ontspanknop: 'Etiket lezen…' zonder percentage, daarna het resultaat.",
@@ -466,7 +478,8 @@ export const NOTES_1D = {
     route: "/scan (bulk)",
     verdict: [
       "Dezelfde functies als de bestaande Bulk Scan (een foto per wijn, limiet van 20, per foto goedkeuren, bestemming kiezen), in een rustiger vorm.",
-      "Beter in drie dingen: de camera blijft open tijdens het fotograferen, de lade toont per foto de echte status, en controleren is één lijst met de eigen 2D-fles per wijn.",
+      "Beter in drie dingen: de camera blijft open tijdens het fotograferen, de lade toont per foto de echte status, en controleren is één lijst waarin elke rij de foto zelf toont naast wat ervan gelezen is.",
+      "Het controleren was volgens de onafhankelijke review het zwakste deel ('Foto 2 klopt' zonder de foto te zien); dat is hersteld, de rijen blijven wel hoog door de aantalkiezer.",
     ],
     kept: [
       "Limiet van 20 foto's, een foto per wijn, samenvoegen van dezelfde wijn",

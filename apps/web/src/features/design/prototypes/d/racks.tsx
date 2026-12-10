@@ -14,11 +14,11 @@ import { BottleGlyph } from "@/ui/bottle-glyph";
 import { buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { ChevronRightIcon, CloseIcon } from "@/ui/icons";
-import { PHASE_LABEL, totalBottles, type Phase, type ProtoWine, type RackSlot } from "../data";
+import { totalBottles, type Phase, type ProtoWine, type RackSlot } from "../data";
 import { ProtoPicture, wineHref } from "../parts";
 import { useProtoStore } from "../store";
-import { PHASE_DOT, PHASE_RING, PhaseLine, ViewSwitch } from "./bits";
-import { placeWords, rackViews, type ProtoRack, type RackView } from "./rack-data";
+import { PHASE_WORDS, PHASE_DOT, PHASE_RING, PhaseLine, ViewSwitch } from "./bits";
+import { lieWords, placeWords, rackViews, type ProtoRack, type RackView } from "./rack-data";
 
 /**
  * Wine racks, three directions (Phase 1d). The Phase 1c racks drew every bottle as a coloured dot; that read as a
@@ -98,6 +98,14 @@ export function RacksPrototype({ style }: { style: RackStyle }) {
           )}
         </p>
 
+        {style !== "c" && (
+          <p className="mt-1 text-caption text-ink-2">
+            {style === "a"
+              ? "Elke fles liggend getekend, etiket naar je toe."
+              : "Elke fles van voren gezien: het glas met de capsule erin. De letter is de eerste van het wijnhuis."}
+          </p>
+        )}
+
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <button
             type="button"
@@ -127,7 +135,7 @@ export function RacksPrototype({ style }: { style: RackStyle }) {
               {(Object.keys(phases) as Phase[]).map((p) => (
                 <li key={p} className="inline-flex items-center gap-1.5 text-caption text-ink-2">
                   <span aria-hidden="true" className={cn("size-2 rounded-full", PHASE_DOT[p])} />
-                  {PHASE_LABEL[p]} <span className="tnum text-ink">{phases[p]}</span>
+                  {PHASE_WORDS[p]} <span className="tnum text-ink">{phases[p]}</span>
                 </li>
               ))}
             </ul>
@@ -240,7 +248,7 @@ function Detail({
               {wine.producer}
             </p>
             <p className="line-clamp-2 font-display text-[1.125rem] leading-[1.15]">{wine.name}</p>
-            <p className="mt-0.5 truncate text-caption text-ink-2">
+            <p className="mt-0.5 text-caption text-ink-2">
               <span className="tnum">{wine.year}</span> · {rack.name}, {placeWords(wine, rack)}
             </p>
             <p className="mt-1 flex items-center gap-3">
@@ -324,6 +332,16 @@ function Rack({
       ?.focus();
   };
 
+  // the phone frame scrolls inside itself, so "nearest" moves only as far as the rack needs to clear the sheet
+  const reveal = (el: HTMLElement) => {
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.closest("[data-rack]")?.scrollIntoView({
+      behavior: calm ? "auto" : "smooth",
+      block: "nearest",
+      inline: "nearest",
+    });
+  };
+
   const cells = slots.map((s) => {
     const isSelected =
       selected?.rack === rack.name && selected.row === s.row && selected.col === s.col;
@@ -345,10 +363,13 @@ function Rack({
         aria-pressed={isSelected}
         aria-label={
           s.wine
-            ? `Rij ${s.row}, plek ${s.col}: ${s.wine.name} ${s.wine.year}, ${PHASE_LABEL[s.wine.phase].toLowerCase()}`
+            ? `Rij ${s.row}, plek ${s.col}: ${s.wine.name} ${s.wine.year}, ${PHASE_WORDS[s.wine.phase].toLowerCase()}`
             : `Rij ${s.row}, plek ${s.col}: leeg`
         }
-        onClick={() => onSelect(isSelected ? null : { rack: rack.name, row: s.row, col: s.col })}
+        onClick={(e) => {
+          onSelect(isSelected ? null : { rack: rack.name, row: s.row, col: s.col });
+          if (!isSelected) reveal(e.currentTarget);
+        }}
         onKeyDown={(e) => move(e, s)}
         className={cn(
           "group/slot relative grid place-items-center outline-none",
@@ -366,23 +387,29 @@ function Rack({
             {pose === "capsule" ? <Capsule wine={s.wine} /> : <LyingBottle wine={s.wine} />}
           </span>
         )}
-        {s.wine && (
+        {/* readiness is an overlay: nothing of it shows until the person asks for it */}
+        {overlay && s.wine && (
           <span
             aria-hidden="true"
+            data-stage={s.wine.phase}
             className={cn(
-              "absolute rounded-full ring-1 ring-black/25",
+              "absolute size-2.5 rounded-full ring-1 ring-black/25",
               PHASE_DOT[s.wine.phase],
               pose === "capsule" ? "bottom-[7%] right-[7%]" : "right-[4%] top-[14%]",
-              overlay ? "size-2.5" : "size-[5px] opacity-90",
             )}
           />
         )}
-        {/* selection and focus: a ring around the place, in the accent, clear on wood, steel and lacquer alike */}
+        {/*
+          selection and focus: a white ring with a dark edge around the place. White, so it can never be taken for
+          the gold, green or red ring of the readiness overlay, and the dark edge keeps it clear on wood, steel,
+          lacquer and the pale wall alike.
+        */}
         <span
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute inset-[2px] rounded-[10px] border-2 border-transparent transition-colors duration-quick group-focus-visible/slot:border-focus",
-            (isSelected || sameWine) && "border-[color:var(--pick)]",
+            (isSelected || sameWine) &&
+              "border-white shadow-[0_0_0_1.5px_rgb(0_0_0/0.65),inset_0_0_0_1px_rgb(0_0_0/0.35)]",
             pose === "capsule" && "rounded-full",
           )}
           style={
@@ -394,6 +421,9 @@ function Rack({
       </button>
     );
   });
+
+  // lying bottles need room to be bottles; a rack of more than four across is then wider than a phone and scrolls
+  const wide = pose === "lying" && style === "a" && rack.cols > 4;
 
   const grid = (
     <div
@@ -410,15 +440,18 @@ function Rack({
     <section
       data-rack={rack.name}
       aria-labelledby={headingId}
-      className={cn(pose === "lying" && "@4xl/frame:col-span-2")}
-      style={{ "--pick": "light-dark(#f3d9a0, #f3d9a0)" } as CSSProperties}
+      // a chosen place is never left under the floating sheet: its rack scrolls clear of it
+      className={cn("scroll-mb-44 scroll-mt-4", pose === "lying" && "@4xl/frame:col-span-2")}
     >
       <div className="flex items-end justify-between gap-3 px-gutter @4xl/frame:px-0">
         <div className="min-w-0">
           <h2 id={headingId} className="font-display text-title leading-tight">
             {rack.name}
           </h2>
-          <p className="text-caption text-ink-2">{rack.caption}</p>
+          <p className="text-caption text-ink-2">
+            {/* only C draws each bottle the way it really lies, so only C says how it lies */}
+            {style === "c" ? `${rack.what} · ${lieWords(rack)}` : rack.what}
+          </p>
         </div>
         <p className="shrink-0 text-right text-caption text-ink-2">
           <span className="font-sans text-small font-medium text-ink tnum">{filled}</span> van{" "}
@@ -435,11 +468,24 @@ function Rack({
         </p>
       </div>
 
-      <div className="scrollbar-none relative mt-3 overflow-x-auto px-gutter @4xl/frame:px-0">
-        <Furniture kind={furniture} rack={rack}>
-          {grid}
-        </Furniture>
+      <div className="relative mt-3">
+        <div className="scrollbar-none relative overflow-x-auto px-gutter @4xl/frame:px-0">
+          <Furniture kind={furniture} rack={rack}>
+            {grid}
+          </Furniture>
+        </div>
+        {wide && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-canvas to-transparent @2xl/frame:hidden"
+          />
+        )}
       </div>
+      {wide && (
+        <p className="mt-1.5 px-gutter text-caption text-ink-2 @2xl/frame:hidden">
+          {rack.cols} plekken breed: veeg opzij voor de rest.
+        </p>
+      )}
     </section>
   );
 }
@@ -607,7 +653,7 @@ function Place({ furniture, filled }: { furniture: FurnitureKind; filled: boolea
   const berth = !filled && (
     <span
       aria-hidden="true"
-      className="absolute inset-x-[9%] bottom-[20%] top-[22%] rounded-full border border-dashed border-ink/20"
+      className="absolute inset-x-[9%] bottom-[20%] top-[22%] rounded-full bg-ink/[0.045] shadow-[inset_0_1px_2px_rgb(0_0_0/0.08)]"
     />
   );
   if (furniture === "wall") {
@@ -641,7 +687,7 @@ function Place({ furniture, filled }: { furniture: FurnitureKind; filled: boolea
 function Capsule({ wine }: { wine: ProtoWine }) {
   const id = useId();
   const sparkling = wine.type === "sparkling";
-  const r = sparkling ? 11 : 9;
+  const r = sparkling ? 9 : 7.2;
   const initial = labelMark(wine.producer, wine.name).slice(0, 1);
   // A house's own foil: a little darker or lighter than the type's, so neighbours of one colour still differ.
   const house = [...wine.producer].reduce((n, c) => n + c.charCodeAt(0), 0) % 3;
@@ -675,6 +721,25 @@ function Capsule({ wine }: { wine: ProtoWine }) {
         strokeOpacity="0.2"
         strokeWidth="0.8"
       />
+      {/* the shoulder falling away into the dark of the opening, then the lip of the neck */}
+      <circle cx="20" cy="20" r="13.5" fill="#000" opacity="0.16" />
+      <circle
+        cx="20"
+        cy="20"
+        r={r + 2.2}
+        fill="none"
+        stroke="#fff"
+        strokeOpacity="0.16"
+        strokeWidth="0.7"
+      />
+      <path
+        d="M8.5 13.5a13.2 13.2 0 0 1 9-7.2"
+        fill="none"
+        stroke="#fff"
+        strokeOpacity="0.38"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
       <circle cx="20" cy="20.8" r={r + 1.2} fill="#000" opacity="0.32" />
       <circle cx="20" cy="20" r={r} fill={`var(--foil-${wine.type})`} />
       {house > 0 && (
@@ -698,7 +763,7 @@ function Capsule({ wine }: { wine: ProtoWine }) {
       />
       {sparkling ? (
         <path
-          d="M20 11.5v17M11.5 20h17"
+          d="M20 13v14M13 20h14"
           stroke="#000"
           strokeOpacity="0.28"
           strokeWidth="0.9"
@@ -707,10 +772,10 @@ function Capsule({ wine }: { wine: ProtoWine }) {
       ) : (
         <text
           x="20"
-          y="22.5"
+          y="22.2"
           textAnchor="middle"
           fontFamily="Georgia, serif"
-          fontSize="7.5"
+          fontSize="6.5"
           fontWeight="700"
           fill={lightFoil ? "#000" : "#fff"}
           fillOpacity={lightFoil ? 0.5 : 0.7}

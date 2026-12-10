@@ -23,6 +23,7 @@ import {
   SHOTS,
   Shutter,
   StackIcon,
+  Snapshot,
   Viewfinder,
   type CameraState,
 } from "./camera";
@@ -53,6 +54,8 @@ function useScan() {
   const [year, setYear] = useState(String(SHOT.wine.year));
   const [count, setCount] = useState(1);
   const [rack, setRack] = useState<string | null>(null);
+  // typed in by hand: then there is no picture to check the reading against
+  const [taken, setTaken] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
@@ -85,11 +88,16 @@ function useScan() {
     spot,
     scanned,
     total: totalBottles(wines),
+    taken,
     shoot: () => {
+      setTaken(true);
       setStep("reading");
       timer.current = setTimeout(() => setStep("review"), READ_MS);
     },
-    manual: () => setStep("review"),
+    manual: () => {
+      setTaken(false);
+      setStep("review");
+    },
     again: () => {
       if (timer.current) clearTimeout(timer.current);
       setStep("shoot");
@@ -178,10 +186,22 @@ function ReadingStatus({ className }: { className?: string }) {
 function Review({ scan }: { scan: Scan }) {
   return (
     <div>
-      <p className="eyebrow">Gelezen van het etiket</p>
+      <p className="eyebrow">{scan.taken ? "Gelezen van het etiket" : "Zelf ingevuld"}</p>
       <div className="mt-2 flex items-end gap-4">
-        <ProtoPortrait wine={scan.scanned} className="h-36 w-20 shrink-0" />
-        <div className="min-w-0 flex-1 pb-2">
+        {/* the photo itself beside what was read from it, so "klopt het?" can be answered by looking */}
+        {scan.taken ? (
+          <figure className="shrink-0">
+            <Snapshot
+              shot={SHOT}
+              label="Je foto van het etiket"
+              className="h-36 w-28 rounded-[14px] ring-1 ring-hairline"
+            />
+            <figcaption className="mt-1 text-center text-micro text-ink-2">Je foto</figcaption>
+          </figure>
+        ) : (
+          <ProtoPortrait wine={scan.scanned} className="h-36 w-20 shrink-0" />
+        )}
+        <div className={cn("min-w-0 flex-1", scan.taken ? "pb-6" : "pb-2")}>
           <p className="truncate text-micro font-medium uppercase tracking-[0.14em] text-bronze">
             {scan.scanned.producer}
           </p>

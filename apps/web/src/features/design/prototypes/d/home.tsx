@@ -5,18 +5,10 @@ import { useMemo, useRef, useState } from "react";
 import { buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { ChevronRightIcon, SommelierIcon } from "@/ui/icons";
-import {
-  euro,
-  PHASE_LABEL,
-  totalBottles,
-  totalValue,
-  windowLine,
-  type Phase,
-  type ProtoWine,
-} from "../data";
+import { euro, totalBottles, totalValue, type Phase, type ProtoWine } from "../data";
 import { ProtoPicture, wineHref } from "../parts";
 import { useProtoStore } from "../store";
-import { PHASE_DOT, PhaseLine, ProtoPortrait } from "./bits";
+import { PHASE_WORDS, windowWords, PHASE_DOT, PhaseLine, ProtoPortrait } from "./bits";
 
 /**
  * Home, two variants (Phase 1d). Phase 1c put the bottle of tonight in the hero, which stays; around it the page
@@ -42,7 +34,7 @@ function tonightPicks(wines: readonly ProtoWine[]): ProtoWine[] {
 }
 
 const why = (wine: ProtoWine) =>
-  `${windowLine(wine)}. ${wine.bottles === 1 ? "Je laatste fles." : `Je hebt er ${wine.bottles}.`}`;
+  `${windowWords(wine)}. ${wine.bottles === 1 ? "Je laatste fles." : `Je hebt er ${wine.bottles}.`}`;
 
 function useHome() {
   const { wines } = useProtoStore();
@@ -76,15 +68,21 @@ function Figures({
   const items = [
     { label: "flessen", value: String(bottles) },
     { label: "wijnen", value: String(wines) },
-    { label: "waarde", value: euro(value) },
+    { label: "betaald", value: euro(value) },
   ];
   return (
     <Link
       href="/design/prototypes/insights"
-      aria-label={`Je kelder in cijfers: ${bottles} flessen, ${wines} wijnen, ${euro(value)} waarde. Naar de inzichten.`}
-      className={cn("group flex items-center", onDark ? "text-hero-ink" : "text-ink")}
+      aria-label={`Je kelder in cijfers: ${bottles} flessen, ${wines} wijnen, ${euro(value)} betaald. Naar de inzichten.`}
+      className={cn(
+        "group flex items-center gap-3 @4xl/frame:inline-flex",
+        onDark ? "text-hero-ink" : "text-ink",
+      )}
     >
-      <dl aria-hidden="true" className="flex flex-1 flex-wrap items-baseline gap-x-5 gap-y-1">
+      <dl
+        aria-hidden="true"
+        className="flex flex-1 flex-wrap items-baseline gap-x-5 gap-y-1 @4xl/frame:flex-none"
+      >
         {items.map((item) => (
           <div key={item.label} className="flex items-baseline gap-1.5">
             <dd className="text-title font-medium leading-none tnum">{item.value}</dd>
@@ -112,8 +110,8 @@ function Attention({ peak, fading }: { peak: number; fading: number }) {
       key: "fading" as const,
       text:
         fading === 1
-          ? "1 wijn is over zijn hoogtepunt"
-          : `${fading} wijnen zijn over hun hoogtepunt`,
+          ? "1 wijn moet je binnenkort drinken"
+          : `${fading} wijnen moet je binnenkort drinken`,
       hint: "Drink ze eerst",
     },
     peak > 0 && {
@@ -219,7 +217,7 @@ export function HomePrototypeA() {
         <h1 className="mt-1 font-display text-display leading-none @4xl/frame:text-hero">
           Goedenavond, {NAME}
         </h1>
-        <div className="mt-4 @4xl/frame:max-w-md">
+        <div className="mt-4">
           <Figures bottles={home.bottles} wines={home.inCellar.length} value={home.value} />
         </div>
       </header>
@@ -252,7 +250,9 @@ export function HomePrototypeA() {
                     {pick.name}
                   </h2>
                   <p className="mt-1 font-display text-title text-hero-gold tnum">{pick.year}</p>
-                  <p className="mt-3 text-small leading-snug text-hero-ink/85">{why(pick)}</p>
+                  <p className="mt-3 text-small leading-snug text-balance text-hero-ink/85">
+                    {why(pick)}
+                  </p>
                   <div className="-mr-10 mt-4 flex items-center gap-x-4">
                     <Link
                       href={wineHref(pick.id)}
@@ -298,7 +298,8 @@ export function HomePrototypeA() {
                 </p>
               </div>
             )}
-            <div className="relative mt-4">
+            {/* wide frame: the pill stops short of the bottle, which stands in front of the hero's lower edge */}
+            <div className={cn("relative mt-4", pick && "@4xl/frame:mr-44")}>
               <DinnerEntry onDark />
             </div>
           </div>
@@ -336,7 +337,7 @@ export function HomePrototypeA() {
               >
                 <ProtoPortrait
                   wine={wine}
-                  className="h-40 w-full transition-transform duration-base ease-spring group-hover:-translate-y-1 group-active:-translate-y-1.5"
+                  className="h-28 w-full transition-transform duration-base ease-spring group-hover:-translate-y-1 group-active:-translate-y-1.5 @4xl/frame:h-40"
                 />
                 <span className="mt-3 line-clamp-2 w-full font-display text-[1.0625rem] leading-[1.12] text-ink">
                   {wine.name}
@@ -346,7 +347,7 @@ export function HomePrototypeA() {
                     aria-hidden="true"
                     className={cn("size-1.5 rounded-full", PHASE_DOT[wine.phase])}
                   />
-                  <span className="sr-only">{PHASE_LABEL[wine.phase]}, </span>
+                  <span className="sr-only">{PHASE_WORDS[wine.phase]}, </span>
                   <span className="tnum">{wine.year}</span>
                 </span>
               </Link>
@@ -465,7 +466,7 @@ export function HomePrototypeB() {
         {shown && (
           <div aria-live="polite" className="relative px-gutter pt-5">
             <p className="text-micro font-semibold uppercase tracking-[0.18em] text-hero-gold">
-              {shown.id === pick?.id ? "Vanavond" : PHASE_LABEL[shown.phase]}
+              {shown.id === pick?.id ? "Vanavond" : PHASE_WORDS[shown.phase]}
             </p>
             <div className="mt-1.5 flex items-end justify-between gap-3">
               <div className="min-w-0">

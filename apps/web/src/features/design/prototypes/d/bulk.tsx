@@ -7,11 +7,19 @@ import { cn } from "@/ui/cn";
 import { Field } from "@/ui/field";
 import { AlertIcon, CheckIcon, ChevronLeftIcon, CloseIcon } from "@/ui/icons";
 import { Stepper } from "@/ui/stepper";
-import { ProtoPicture } from "../parts";
 import { PrototypeControl, PrototypeStateButton } from "../shell";
 import { useProtoStore } from "../store";
 import { ProtoPortrait } from "./bits";
-import { GalleryIcon, GlassButton, PRIVACY, SHOTS, Shutter, Viewfinder, type Shot } from "./camera";
+import {
+  GalleryIcon,
+  GlassButton,
+  PRIVACY,
+  SHOTS,
+  Shutter,
+  Snapshot,
+  Viewfinder,
+  type Shot,
+} from "./camera";
 
 /**
  * Scanning several bottles, as its own flow (Phase 1d). It follows what the app's Bulk Scan does today and changes
@@ -177,11 +185,7 @@ export function BulkPrototype() {
                         aria-label={`Foto ${i + 1}: ${STATE_WORDS[item.state]}`}
                         className="ds-panel-in relative h-[4.5rem] w-[3.25rem] shrink-0 overflow-hidden rounded-[12px] ring-1 ring-white/25"
                       >
-                        <ProtoPicture
-                          wine={item.shot.wine}
-                          className="h-full w-full"
-                          bottleClassName="h-[86%]"
-                        />
+                        <Snapshot shot={item.shot} className="h-full w-full" />
                         <TrayMark state={item.state} />
                       </li>
                     ))}
@@ -317,10 +321,11 @@ export function BulkPrototype() {
               )}
             >
               <div className="flex gap-3">
-                <ProtoPicture
-                  wine={item.shot.wine}
-                  className="h-24 w-[4.25rem] shrink-0 rounded-[12px]"
-                  bottleClassName="h-[86%]"
+                {/* the photo itself: "foto 2 klopt" is answered by looking at foto 2 */}
+                <Snapshot
+                  shot={item.shot}
+                  label={`Foto ${i + 1}`}
+                  className="h-24 w-[4.75rem] shrink-0 rounded-[12px] ring-1 ring-hairline"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-micro font-medium uppercase tracking-[0.14em] text-bronze">

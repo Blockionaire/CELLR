@@ -19,8 +19,12 @@ export interface ProtoRack {
   door: "none" | "glass";
   lighting: "none" | "warm";
   /** What it is, in a few words under its name. */
-  caption: string;
+  what: string;
 }
+
+/** How a bottle lies in a place, in the words a person would use. */
+export const lieWords = (rack: Pick<ProtoRack, "lie">) =>
+  rack.lie === "z" ? "hals naar voren" : "etiket naar voren";
 
 const DETAILS: Record<ProtoRack["name"], Omit<ProtoRack, "name" | "rows" | "cols">> = {
   "Rek A": {
@@ -29,7 +33,7 @@ const DETAILS: Record<ProtoRack["name"], Omit<ProtoRack, "name" | "rows" | "cols
     lie: "z",
     door: "none",
     lighting: "none",
-    caption: "Eiken vakkenrek · hals naar voren",
+    what: "Eiken vakkenrek",
   },
   "Rek B": {
     kind: "wall",
@@ -37,7 +41,7 @@ const DETAILS: Record<ProtoRack["name"], Omit<ProtoRack, "name" | "rows" | "cols
     lie: "x",
     door: "none",
     lighting: "none",
-    caption: "Stalen wandrek · etiket naar voren",
+    what: "Stalen wandrek",
   },
   Wijnklimaatkast: {
     kind: "fridge",
@@ -45,7 +49,7 @@ const DETAILS: Record<ProtoRack["name"], Omit<ProtoRack, "name" | "rows" | "cols
     lie: "z",
     door: "glass",
     lighting: "warm",
-    caption: "Klimaatkast met glazen deur · hals naar voren",
+    what: "Klimaatkast met glazen deur",
   },
 };
 
@@ -74,4 +78,18 @@ export function placeWords(wine: ProtoWine, rack: ProtoRack): string {
   return rowOf(first) === rowOf(last)
     ? `rij ${rowOf(first)}, plek ${colOf(first)} tot ${colOf(last)}`
     : `rij ${rowOf(first)}, plek ${colOf(first)} tot rij ${rowOf(last)}, plek ${colOf(last)}`;
+}
+
+/** The place of each of a wine's bottles, one by one, in the order they lie. */
+export function bottlePlaces(
+  wine: ProtoWine,
+  rack: ProtoRack,
+): Array<{ row: number; col: number }> {
+  if (!wine.place) return [];
+  const first = (wine.place.row - 1) * rack.cols + (wine.place.col - 1);
+  const last = Math.min(first + wine.bottles, rack.rows * rack.cols) - 1;
+  const places = [];
+  for (let i = first; i <= last; i += 1)
+    places.push({ row: Math.floor(i / rack.cols) + 1, col: (i % rack.cols) + 1 });
+  return places;
 }

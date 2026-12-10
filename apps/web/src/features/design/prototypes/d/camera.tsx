@@ -166,6 +166,58 @@ export const StackIcon = (p: Icon) =>
     </>,
   );
 
+const TABLE = "radial-gradient(90% 60% at 50% 38%, #6b5341 0%, #3a2b22 45%, #17100d 100%), #17100d";
+
+/** What the drawn camera sees: the bottle close up on a dim table. Fills the box it is in. */
+function Scene({ shot }: { shot: Shot }) {
+  return (
+    <>
+      {/* the table's edge, far behind the bottle */}
+      <span className="absolute inset-x-0 top-[62%] h-px bg-white/10" />
+      <span className="absolute inset-x-0 bottom-0 top-[62%] bg-black/25" />
+      <BottleGlyph
+        shape={shot.shape}
+        tint={shot.tint}
+        mark={shot.mark}
+        {...(shot.outcome === "check" ? {} : { year: String(shot.wine.year) })}
+        className="absolute left-1/2 top-[-92%] h-[190%] w-auto -translate-x-1/2 drop-shadow-[0_30px_40px_rgb(0_0_0/0.6)]"
+      />
+      {/* a camera's own softness at the edges */}
+      <span
+        className="absolute inset-0"
+        style={{
+          background: "radial-gradient(75% 60% at 50% 42%, transparent 55%, rgb(0 0 0 / 0.55))",
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * The picture that was "taken", small: what the person checks the reading against. In the app this is their own
+ * photo; here it is the same drawing the viewfinder showed.
+ */
+export function Snapshot({
+  shot,
+  label,
+  className,
+}: {
+  shot: Shot;
+  /** Left out where the box around it already says what it is. */
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <span
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
+      className={cn("relative isolate block overflow-hidden", className)}
+      style={{ background: TABLE }}
+    >
+      <Scene shot={shot} />
+    </span>
+  );
+}
+
 /**
  * The drawn viewfinder: fills whatever box it is given. `frozen` is the moment after the shutter: the picture stands
  * still and dims a little. The guide marks where the label goes; it is a hint, not a crop.
@@ -199,28 +251,9 @@ export function Viewfinder({
             "absolute inset-0 transition-[filter,opacity] duration-slow",
             state === "frozen" && "brightness-[0.72]",
           )}
-          style={{
-            background:
-              "radial-gradient(90% 60% at 50% 38%, #6b5341 0%, #3a2b22 45%, #17100d 100%), #17100d",
-          }}
+          style={{ background: TABLE }}
         >
-          {/* the table's edge, far behind the bottle */}
-          <span className="absolute inset-x-0 top-[62%] h-px bg-white/10" />
-          <span className="absolute inset-x-0 bottom-0 top-[62%] bg-black/25" />
-          <BottleGlyph
-            shape={shot.shape}
-            tint={shot.tint}
-            mark={shot.mark}
-            {...(shot.outcome === "check" ? {} : { year: String(shot.wine.year) })}
-            className="absolute left-1/2 top-[-92%] h-[190%] w-auto -translate-x-1/2 drop-shadow-[0_30px_40px_rgb(0_0_0/0.6)]"
-          />
-          {/* a camera's own softness at the edges */}
-          <span
-            className="absolute inset-0"
-            style={{
-              background: "radial-gradient(75% 60% at 50% 42%, transparent 55%, rgb(0 0 0 / 0.55))",
-            }}
-          />
+          <Scene shot={shot} />
         </div>
       )}
       {on && guide && (

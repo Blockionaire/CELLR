@@ -192,6 +192,17 @@ export function PrototypeShell({
               !variant.immersive && !wide && "pb-[calc(var(--nav-height)+1.5rem)]",
               wide && "max-lg:pb-[calc(var(--nav-height)+1.5rem)]",
             )}
+            // Noir's wine-coloured light from the top of every page (globals.css, on `body`): the frame covers the
+            // body, so the phase 1d variants get the same light here and it scrolls away with the page as it does
+            // in the app. The phase 1c prototypes stay as they were delivered.
+            style={
+              variant.key === "1c"
+                ? undefined
+                : {
+                    background:
+                      "radial-gradient(120% 520px at 50% 0, var(--page-glow), transparent 100%) no-repeat local",
+                  }
+            }
           >
             {/* phone: the two lines that say what this is and which variant */}
             <div data-prototype-chrome className="border-b border-hairline bg-raised lg:hidden">

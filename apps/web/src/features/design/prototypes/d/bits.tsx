@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { BottlePortrait } from "@/features/cellar/bottle-portrait";
 import { cn } from "@/ui/cn";
 import { GridIcon, ListIcon, type IconProps } from "@/ui/icons";
-import { PHASE_LABEL, type Phase, type ProtoWine } from "../data";
+import { StatusPill } from "@/ui/status-pill";
+import type { Phase, ProtoWine } from "../data";
 
 /** Pieces the Phase 1d variants share. */
 
@@ -28,6 +29,26 @@ export const PHASE_RING: Record<Phase, string> = {
   fading: "var(--fading)",
 };
 
+/**
+ * The four stages in the words production uses for them (messages: "Nog niet", "Opent zich", "Op zijn best",
+ * "Binnenkort drinken"), so a prototype reads like the app. The phase 1c prototypes keep their own words (data.ts).
+ */
+export const PHASE_WORDS: Record<Phase, string> = {
+  young: "Nog niet",
+  ready: "Opent zich",
+  peak: "Op zijn best",
+  fading: "Binnenkort drinken",
+};
+
+/** A wine's place in its life, in one line, in the same words. */
+export function windowWords(wine: ProtoWine): string {
+  if (wine.phase === "young") return `Nog niet: op dronk vanaf ${wine.window.ready}`;
+  if (wine.phase === "fading") return `Binnenkort drinken: voor ${wine.window.end}`;
+  return wine.phase === "peak"
+    ? `Op zijn best tot en met ${wine.window.fade}`
+    : `Opent zich, op zijn best vanaf ${wine.window.peak}`;
+}
+
 /** Drinking readiness the way the cellar cards say it today: a dot and the words, never a label over the picture. */
 export function PhaseLine({ phase, className }: { phase: Phase; className?: string }) {
   return (
@@ -39,9 +60,14 @@ export function PhaseLine({ phase, className }: { phase: Phase; className?: stri
       )}
     >
       <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", PHASE_DOT[phase])} />
-      {PHASE_LABEL[phase]}
+      {PHASE_WORDS[phase]}
     </span>
   );
+}
+
+/** The same, as the pill the wine page carries under the name. */
+export function PhaseWordsPill({ phase }: { phase: Phase }) {
+  return <StatusPill tone={phase}>{PHASE_WORDS[phase]}</StatusPill>;
 }
 
 /** The bottle as the existing wine page shows it: in a pool of its own colour, no box (production's BottlePortrait). */

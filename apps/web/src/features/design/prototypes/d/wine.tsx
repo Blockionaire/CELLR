@@ -9,26 +9,24 @@ import { ChartFrame } from "@/ui/charts/chart-frame";
 import { DrinkWindow, phaseOf } from "@/ui/charts/drink-window";
 import { TasteRadar } from "@/ui/charts/taste-radar";
 import { cn } from "@/ui/cn";
-import { ChevronLeftIcon, ChevronRightIcon, PinIcon, SommelierIcon, StarIcon } from "@/ui/icons";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DotsIcon,
+  PinIcon,
+  SommelierIcon,
+  StarIcon,
+} from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
 import { Stars, StarsInput } from "@/ui/stars";
 import { Stepper } from "@/ui/stepper";
 import { Timeline, TimelineGroup, TimelineItem } from "@/ui/timeline";
 import { useToast } from "@/ui/toast";
-import {
-  euro,
-  NOW,
-  PHASE_FILL,
-  PHASE_LABEL,
-  TYPE_LABEL,
-  wineById,
-  windowLine,
-  type ProtoWine,
-} from "../data";
-import { HeartButton, PhasePill } from "../parts";
+import { euro, NOW, PHASE_FILL, TYPE_LABEL, wineById, type ProtoWine } from "../data";
+import { HeartButton } from "../parts";
 import { useProtoStore } from "../store";
-import { ProtoPortrait } from "./bits";
-import { placeWords, PROTO_RACKS } from "./rack-data";
+import { PHASE_WORDS, PhaseWordsPill, ProtoPortrait, windowWords } from "./bits";
+import { bottlePlaces, placeWords, PROTO_RACKS } from "./rack-data";
 
 /**
  * The wine page, two variants (Phase 1d). The hero is the one the app has today, kept as it is: the bottle in a
@@ -68,28 +66,28 @@ const windowPhases = (w: ProtoWine) =>
   [
     {
       key: "young",
-      label: PHASE_LABEL.young,
+      label: PHASE_WORDS.young,
       from: w.window.start,
       to: w.window.ready - 1,
       fill: PHASE_FILL.young,
     },
     {
       key: "ready",
-      label: PHASE_LABEL.ready,
+      label: PHASE_WORDS.ready,
       from: w.window.ready,
       to: w.window.peak - 1,
       fill: PHASE_FILL.ready,
     },
     {
       key: "peak",
-      label: PHASE_LABEL.peak,
+      label: PHASE_WORDS.peak,
       from: w.window.peak,
       to: w.window.fade,
       fill: PHASE_FILL.peak,
     },
     {
       key: "fading",
-      label: PHASE_LABEL.fading,
+      label: PHASE_WORDS.fading,
       from: w.window.fade + 1,
       to: w.window.end,
       fill: PHASE_FILL.fading,
@@ -133,6 +131,24 @@ export function WinePrototype1d({ id, nav }: { id: string | undefined; nav: "anc
   const [tab, setTab] = useState("drink");
   const [at, setAt] = useState<SectionKey>("drink");
   const body = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  // the actions sit under the facts, as on today's page; a floating copy appears only once they have scrolled away
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!actions.current) return;
+    const seen = new IntersectionObserver(
+      ([entry]) => setAway(entry ? !entry.isIntersecting : false),
+      {
+        root: scrollerOf(actions.current),
+      },
+    );
+    seen.observe(actions.current);
+    return () => seen.disconnect();
+  }, []);
+  const open = () => {
+    setCount(1);
+    setOpening(true);
+  };
 
   // A: which section is under the sticky row, so the row can say where you are
   useEffect(() => {
@@ -172,18 +188,17 @@ export function WinePrototype1d({ id, nav }: { id: string | undefined; nav: "anc
   const mine = events.filter((e) => e.wineId === wine.id);
   const serving = SERVING[wine.type];
   const taste = [
+    // the four scales a wine profile really has, under the names the app gives them today
     { key: "body", label: "Body", value: wine.taste.body },
     { key: "tannin", label: "Tannine", value: wine.taste.tannin },
-    { key: "acidity", label: "Zuren", value: wine.taste.acidity },
-    { key: "fruit", label: "Fruit", value: wine.taste.fruit },
-    { key: "oak", label: "Hout", value: wine.taste.oak },
-    { key: "sweetness", label: "Zoet", value: wine.taste.sweetness },
+    { key: "acidity", label: "Zuurgraad", value: wine.taste.acidity },
+    { key: "sweetness", label: "Zoetheid", value: wine.taste.sweetness },
   ];
   const print = wine.id === WITH_PRINT;
 
   const parts: Record<SectionKey, ReactNode> = {
     drink: (
-      <Part id="drink" title="Wanneer drinken" lead={windowLine(wine)}>
+      <Part id="drink" title="Wanneer drinken" lead={windowWords(wine)}>
         <ChartFrame
           title="Drinkvenster"
           description="Schuif om vooruit te kijken"
@@ -317,6 +332,23 @@ export function WinePrototype1d({ id, nav }: { id: string | undefined; nav: "anc
             />
           )}
         </div>
+        {wine.place && rack && wine.bottles > 1 && (
+          <div className="mt-4">
+            <h3 className="eyebrow">Fles voor fles</h3>
+            <ol className="mt-2 flex flex-wrap gap-2">
+              {bottlePlaces(wine, rack).map((p, i) => (
+                <li
+                  key={`${p.row}-${p.col}`}
+                  className="rounded-full bg-surface px-3 py-1.5 text-small shadow-raised ring-1 ring-hairline"
+                >
+                  <span className="sr-only">Fles {i + 1}: </span>
+                  rij <span className="tnum">{p.row}</span>, plek{" "}
+                  <span className="tnum">{p.col}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-small">
           <dt className="text-ink-2">Betaald</dt>
           <dd className="tnum">{euro(wine.price)} per fles</dd>
@@ -476,7 +508,7 @@ export function WinePrototype1d({ id, nav }: { id: string | undefined; nav: "anc
               />
               {TYPE_LABEL[wine.type]}
             </span>
-            <PhasePill phase={wine.phase} />
+            <PhaseWordsPill phase={wine.phase} />
             {wine.rating !== null && (
               <span className="inline-flex items-center gap-1.5 tnum">
                 <StarIcon size={15} fill="currentColor" className="text-accent-fg" />
@@ -495,6 +527,43 @@ export function WinePrototype1d({ id, nav }: { id: string | undefined; nav: "anc
           <Glance label="Drinkvenster" value={`${wine.window.ready}–${wine.window.end}`} />
           <Glance label="Gem. per fles" value={euro(wine.price)} />
         </dl>
+
+        {/* the actions of today's page, where they are today: directly under the facts */}
+        <div
+          ref={actions}
+          role="group"
+          aria-label="Acties"
+          className="mx-gutter mt-4 flex flex-wrap items-center gap-2"
+        >
+          {/* on the narrowest phones the first action takes its own row and the other two share the next */}
+          <Button
+            disabled={wine.bottles === 0}
+            onClick={open}
+            className="flex-1 basis-full @min-[21.5rem]/frame:basis-0"
+          >
+            {wine.bottles === 0 ? "Geen flessen meer" : "Fles openen"}
+          </Button>
+          <Link
+            href="/design/prototypes/racks"
+            className={buttonStyles({
+              variant: "secondary",
+              className: "flex-1 px-5 @min-[21.5rem]/frame:flex-none",
+            })}
+          >
+            Verplaatsen
+          </Link>
+          <button
+            type="button"
+            aria-label="Bewerken"
+            title="Bewerken"
+            onClick={() =>
+              toast.show("Bewerken blijft het bestaande scherm; niet nagebouwd in dit prototype.")
+            }
+            className={buttonStyles({ variant: "secondary", size: "icon", className: "shrink-0" })}
+          >
+            <DotsIcon size={20} />
+          </button>
+        </div>
       </header>
 
       <div ref={body} className="@4xl/frame:pt-8">
@@ -579,31 +648,19 @@ export function WinePrototype1d({ id, nav }: { id: string | undefined; nav: "anc
           </>
         )}
 
-        {/* the actions of today's page, where they are today: always in reach above the tab bar */}
-        <div
-          role="group"
-          aria-label="Acties"
-          className="sticky bottom-[calc(var(--nav-height)+0.5rem)] z-20 mt-6 px-gutter @4xl/frame:bottom-4 @4xl/frame:px-0"
-        >
-          <div className="flex items-center gap-2 rounded-full bg-surface/90 p-1.5 shadow-floating ring-1 ring-hairline backdrop-blur-xl">
+        {/* once the actions above have scrolled away, the first of them stays in reach above the tab bar */}
+        {away && (
+          <div className="ds-panel-in pointer-events-none sticky bottom-[calc(var(--nav-height)+0.5rem)] z-20 mt-6 flex justify-end px-gutter @4xl/frame:hidden">
             <Button
-              block
               disabled={wine.bottles === 0}
-              onClick={() => {
-                setCount(1);
-                setOpening(true);
-              }}
+              onClick={open}
+              className="pointer-events-auto shadow-floating"
+              data-floating-action
             >
               {wine.bottles === 0 ? "Geen flessen meer" : "Fles openen"}
             </Button>
-            <Link
-              href="/design/prototypes/racks"
-              className={buttonStyles({ variant: "secondary", className: "shrink-0 px-5" })}
-            >
-              Verplaatsen
-            </Link>
           </div>
-        </div>
+        )}
       </div>
 
       <Sheet

@@ -18,20 +18,19 @@ import {
   StarIcon,
 } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
-import {
-  euro,
-  NOW,
-  PHASE_LABEL,
-  totalBottles,
-  totalValue,
-  TYPE_LABEL,
-  windowLine,
-  type Phase,
-  type ProtoWine,
-} from "../data";
+import { euro, totalBottles, totalValue, TYPE_LABEL, type Phase, type ProtoWine } from "../data";
 import { HeartButton, ProtoPicture, wineHref } from "../parts";
 import { useProtoStore } from "../store";
-import { PHASE_DOT, PhaseLine, ProtoPortrait, ViewSwitch, type CellarView } from "./bits";
+import {
+  PHASE_WORDS,
+  windowWords,
+  PHASE_DOT,
+  PhaseLine,
+  ProtoPortrait,
+  ViewSwitch,
+  type CellarView,
+} from "./bits";
+import { shortHouse } from "./text";
 
 /**
  * The cellar, two variants (Phase 1d).
@@ -216,8 +215,12 @@ export function CellarPrototype1d({ variant }: { variant: "a" | "b" }) {
             ) : (
               <>
                 <span className="font-medium text-ink tnum">{totalBottles(inCellar)}</span> flessen
-                · <span className="tnum">{inCellar.length}</span> wijnen ·{" "}
-                <span className="tnum">{euro(totalValue(inCellar))}</span>
+                · <span className="tnum">{inCellar.length}</span> wijnen
+                {/* what was paid is on Home and in the insights; here only where there is room for it */}
+                <span className="hidden @md/frame:inline">
+                  {" "}
+                  · <span className="tnum">{euro(totalValue(inCellar))}</span> betaald
+                </span>
               </>
             )}
           </p>
@@ -233,7 +236,7 @@ export function CellarPrototype1d({ variant }: { variant: "a" | "b" }) {
         {(phase || sort !== "drink") && (
           <p className="mt-2 flex flex-wrap gap-2">
             {phase && (
-              <ActiveFilter onClear={() => set({ phase: null })}>{PHASE_LABEL[phase]}</ActiveFilter>
+              <ActiveFilter onClear={() => set({ phase: null })}>{PHASE_WORDS[phase]}</ActiveFilter>
             )}
             {sort !== "drink" && (
               <ActiveFilter onClear={() => set({ sort: null })}>{SORTS[sort].label}</ActiveFilter>
@@ -294,7 +297,7 @@ export function CellarPrototype1d({ variant }: { variant: "a" | "b" }) {
                   )}
                 >
                   <span aria-hidden="true" className={cn("size-2 rounded-full", PHASE_DOT[p])} />
-                  {PHASE_LABEL[p]}
+                  {PHASE_WORDS[p]}
                   <span className="tnum text-ink-2">
                     {inCellar.filter((w) => w.phase === p).length}
                   </span>
@@ -356,7 +359,7 @@ export function CellarPrototype1d({ variant }: { variant: "a" | "b" }) {
             <p className="mt-3 flex items-center gap-2 text-small text-ink-2">
               <PhaseLine phase={peeked.phase} className="text-small" />
               <span className="sr-only">: </span>
-              <span className="truncate">{windowLine(peeked)}</span>
+              <span className="truncate">{windowWords(peeked)}</span>
             </p>
             <div className="mt-5 flex gap-2">
               <Link href={wineHref(peeked.id)} className={buttonStyles({ block: true })}>
@@ -446,32 +449,14 @@ function ActiveFilter({ onClear, children }: { onClear: () => void; children: Re
   );
 }
 
-/** Where in its drinking life a wine is, as a hair-thin line: the best years marked, today a dot. */
-function WindowHair({ wine, className }: { wine: ProtoWine; className?: string }) {
-  const { start, peak, fade, end } = wine.window;
-  const span = Math.max(1, end - start);
-  const at = (year: number) => `${Math.min(100, Math.max(0, ((year - start) / span) * 100))}%`;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("relative block h-[3px] rounded-full bg-ink/10", className)}
-    >
-      <span
-        className={cn("absolute inset-y-0 rounded-full opacity-70", PHASE_DOT.peak)}
-        style={{ left: at(peak), right: `calc(100% - ${at(fade)})` }}
-      />
-      <span
-        className={cn(
-          "absolute top-1/2 size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-canvas",
-          PHASE_DOT[wine.phase],
-        )}
-        style={{ left: at(NOW) }}
-      />
-    </span>
-  );
-}
+/**
+ * A: today's card, kept as it is: count and the person's own stars on the picture, then house, name, year and
+ * region, readiness as a dot and words, and the place. Nothing is added to it and no label covers the bottle.
+ */
+/** The person's own rating in stars out of five, as the wine page and today's cards show it. */
+const stars = (rating: number) =>
+  (rating / 2).toLocaleString("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** A: today's card, kept. Readiness is words and a hair line under the picture; the picture carries count only. */
 function CardA({ wine }: { wine: ProtoWine }) {
   return (
     <Link href={wineHref(wine.id)} className="group block">
@@ -491,16 +476,16 @@ function CardA({ wine }: { wine: ProtoWine }) {
           </span>
           {wine.rating !== null && (
             <span
-              aria-label={`Jouw score ${wine.rating.toLocaleString("nl-NL")}`}
+              aria-label={`Jouw waardering: ${stars(wine.rating)} van de 5 sterren`}
               className="inline-flex h-6 items-center gap-1 rounded-full bg-surface/90 px-2 text-caption font-medium text-ink tnum shadow-raised backdrop-blur"
             >
               <StarIcon size={11} fill="currentColor" className="text-bronze" />
-              {wine.rating.toLocaleString("nl-NL", { minimumFractionDigits: 1 })}
+              {stars(wine.rating)}
             </span>
           )}
         </span>
       </span>
-      <span className="mt-3 block truncate text-micro font-medium uppercase tracking-[0.14em] text-bronze">
+      <span className="mt-3 line-clamp-2 text-micro font-medium uppercase tracking-[0.14em] text-bronze">
         {wine.producer}
       </span>
       <span className="mt-1 line-clamp-3 font-display text-title leading-[1.14] text-ink">
@@ -509,8 +494,7 @@ function CardA({ wine }: { wine: ProtoWine }) {
       <span className="mt-1 block truncate text-small text-ink-2">
         <span className="tnum">{wine.year}</span> · {wine.region}
       </span>
-      <WindowHair wine={wine} className="mt-2.5" />
-      <PhaseLine phase={wine.phase} className="mt-2 flex" />
+      <PhaseLine phase={wine.phase} className="mt-1.5 flex" />
       <span className="mt-0.5 flex min-w-0 items-center gap-1 text-caption text-ink-2">
         <PinIcon size={12} className="shrink-0 text-bronze" />
         <span className="truncate">
@@ -554,15 +538,6 @@ function ListRow({ wine }: { wine: ProtoWine }) {
   );
 }
 
-/** A house's name without the word every house has in front of it: "Domaine de la Goudhoek" becomes "Goudhoek". */
-const shortHouse = (producer: string) =>
-  producer
-    .replace(
-      /^(ch[âa]teau|domaine|weingut|bodegas?|castello|champagne|wijngoed|tenuta|quinta|mas|viña|cantina)\s+/i,
-      "",
-    )
-    .replace(/^(de la|de l[’']|des|du|del|di|do|de)\s*/i, "");
-
 /** B: bottles standing free on shelves, three to a row. The shelf is one line of light and one of shadow. */
 function Shelves({ wines, onPeek }: { wines: readonly ProtoWine[]; onPeek: (id: string) => void }) {
   const rows: ProtoWine[][] = [];
@@ -594,23 +569,24 @@ function Shelves({ wines, onPeek }: { wines: readonly ProtoWine[]; onPeek: (id: 
                   wine={wine}
                   className="h-[9.5rem] w-full transition-transform duration-base ease-spring group-hover:-translate-y-1 group-active:-translate-y-1.5"
                 />
-                <span className="mt-5 block w-full truncate text-micro font-medium uppercase tracking-[0.12em] text-bronze">
+                <span className="mt-5 line-clamp-2 w-full text-micro font-medium uppercase tracking-[0.12em] text-bronze">
                   {shortHouse(wine.producer)}
                 </span>
                 <span className="mt-0.5 line-clamp-2 w-full font-display text-[1.0625rem] leading-[1.12] text-ink">
                   {wine.name}
                 </span>
-                <span className="mt-1 inline-flex items-center gap-1.5 text-caption text-ink-2">
-                  <span
-                    aria-hidden="true"
-                    className={cn("size-1.5 rounded-full", PHASE_DOT[wine.phase])}
-                  />
-                  <span className="sr-only">{PHASE_LABEL[wine.phase]}, </span>
+                <span className="mt-1 text-caption text-ink-2">
                   <span className="tnum">{wine.year}</span>
                   <span className="tnum" aria-label={`${wine.bottles} flessen`}>
+                    {" "}
                     · ×{wine.bottles}
                   </span>
                 </span>
+                {/* readiness in words, as on every other card: never colour alone */}
+                <PhaseLine
+                  phase={wine.phase}
+                  className="mt-0.5 whitespace-nowrap text-[0.6875rem]"
+                />
               </button>
             </li>
           ))}

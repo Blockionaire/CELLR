@@ -14,10 +14,10 @@ import {
   SommelierIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
-import { PHASE_LABEL, type Phase, type ProtoWine } from "../data";
+import { type Phase, type ProtoWine } from "../data";
 import { ProtoPicture, wineHref } from "../parts";
 import { useProtoStore } from "../store";
-import { PHASE_DOT, PhaseLine, ProtoPortrait } from "./bits";
+import { PHASE_WORDS, PHASE_DOT, PhaseLine, ProtoPortrait } from "./bits";
 
 /**
  * The Sommelier, raised (Phase 1d). The direction of Phase 1c stays (a recommendation is a card with the bottle and
@@ -64,12 +64,12 @@ const SCRIPTS: readonly Script[] = [
     question: "Welke fles moet eerst op?",
     context: (c) =>
       c.fading === 1
-        ? "1 wijn is over zijn hoogtepunt"
-        : `${c.fading} wijnen zijn over hun hoogtepunt`,
+        ? "1 wijn moet je binnenkort drinken"
+        : `${c.fading} wijnen moet je binnenkort drinken`,
     dot: "fading",
     verdict: null,
     answer:
-      "Twee wijnen zijn over hun hoogtepunt. Begin met de rosé: die heeft het kortste venster.",
+      "Twee wijnen moet je binnenkort drinken. Begin met de rosé: die heeft het kortste venster.",
     picks: ["mas-olivette-2024", "goudhoek-2017"],
     because: {
       "mas-olivette-2024": "Het kortste venster van je kelder",
@@ -546,7 +546,7 @@ function Answer({
           {picks.map((w) => (
             <li key={w.id}>
               <span className="font-medium text-ink">{w.name}:</span>{" "}
-              {script.because[w.id]?.toLowerCase()}; {PHASE_LABEL[w.phase].toLowerCase()}.
+              {script.because[w.id]?.toLowerCase()}; {PHASE_WORDS[w.phase].toLowerCase()}.
             </li>
           ))}
           {script.setAside.map((s) => {
