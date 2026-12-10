@@ -339,7 +339,7 @@ const components = [
     status: "gated",
     summary: "Write-once record of privacy deletions; replay after a restore",
     responsibility:
-      'Before a destructive privacy action runs (account, household, leaving or removal, files, tastings, reviews, friends, push, conversations, withdrawn contributions, moderator removals), its intent and authorization are written to an S3 bucket with Object Lock (compliance mode, 42 days) as HMAC-pseudonymised records: kinds, days and keyed hashes only, never a name, address, path, text or actor. When the ledger cannot be written, the action is refused (TRY_LATER) and nothing is deleted. Triggers on every in-scope table note the deletion in the database (private.privacy_ledger_*, migration 0067); the relay (after each action and daily from the Vercel cron) turns those notes into commits or failures and seals each finished day into a hash chain. While the ledger is unreachable a person can register "delete my account as soon as possible" (non-destructive; the relay carries it out once it is back). A restored database is held (503 on every page and API) until the restore tool (scripts/privacy-ledger) has verified the ledger, replayed what happened after the restore point and certified it; the release gate also closes on commits the database does not know. Inert while CELLR_PRIVACY_LEDGER is off. ADR: docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md.',
+      'Before a destructive privacy action runs (account, household, leaving or removal, files, tastings, reviews, friends, push, conversations, withdrawn contributions, moderator removals), its intent and authorization are written to an S3 bucket with Object Lock (compliance mode, 42 days) as HMAC-pseudonymised records: kinds, days and keyed hashes only, never a name, address, path, text or actor. When the ledger cannot be written, the action is refused (TRY_LATER) and nothing is deleted. Triggers on every in-scope table note the deletion in the database (private.privacy_ledger_*, migration 0067); the relay (after each action and daily from the Vercel cron) turns those notes into commits or failures and seals each finished day into a hash chain. While the ledger is unreachable a person can register "delete my account as soon as possible" (non-destructive; the relay carries it out once it is back). A restored database is held (503 on every page and API) until the restore tool (scripts/privacy-ledger) has verified the ledger, replayed what happened after the restore point and certified it; the release gate also closes on commits the database does not know, on a seal that does not verify, and while the ledger cannot be read unless the database was verified open against it within the last day (a heartbeat in private.privacy_ledger_state). Inert while CELLR_PRIVACY_LEDGER is off. ADR: docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md.',
     inputs: [
       "Privacy actions from the services (guard)",
       "Deletions noted by the database triggers",
@@ -399,7 +399,7 @@ const components = [
         severity: "low",
         title: "Deletions that bypass the app reach the ledger only through the relay",
         detail:
-          "A deletion the app did not write first (a direct API delete RLS allows, the Storage API) is recorded by the relay from the database's own note of it. A database lost after such a deletion and before the next relay loses that record. Health counts these as unledgered.",
+          "A deletion the app did not write first (a direct API delete RLS allows, the Storage API) is recorded by the relay from the database's own note of it. A database lost after such a deletion and before the next relay (daily, from the Vercel cron) loses that record. Health counts these as unledgered, and fails when one has waited more than 26 hours.",
       },
     ],
   },
@@ -2848,7 +2848,7 @@ const edges: SystemEdge[] = [
     "svc-privacy-ledger",
     "privileged-ops",
     "request",
-    "service-role RPCs: pending notes, relay, gate, status; deferred deletions",
+    "service-role RPCs: pending notes, relay, gate and its heartbeat, status; deferred deletions",
     web("server/privacy-ledger/index.ts", 'from "@/server/privileged/privacy-ledger-deferred"'),
     web("server/privacy-ledger/health.ts", 'from "@/server/privileged/privacy-ledger"'),
   ),
@@ -2887,6 +2887,21 @@ const edges: SystemEdge[] = [
     "data-read",
     "the conversation a clear removes (as the person)",
     web("server/privacy-ledger/subjects.ts", 'db.from("sommelier_conversations")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-media",
+    "data-read",
+    "a withdrawn contribution, only when it is the person's own (as the person)",
+    web("server/privacy-ledger/subjects.ts", '.from("bottle_photo_submissions")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
+    "data-community",
+    "data-read",
+    "whether a review id is the person's own, and the published review a tasting's deletion takes (RPCs, as the person)",
+    web("server/privacy-ledger/subjects.ts", 'db.rpc("privacy_ledger_my_review"'),
+    web("server/privacy-ledger/subjects.ts", 'db.rpc("my_community_review"'),
   ),
   edge(
     "svc-privacy-ledger",
@@ -3560,7 +3575,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.22.0",
+  version: "1.23.0",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

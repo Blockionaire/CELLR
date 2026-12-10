@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DomainError } from "@cellr/domain";
 import { assembleSummaries, createHouseholdService } from "./service";
+import type { Guard } from "@/server/privacy-ledger/ledger";
 import type { HouseholdRepository, HouseholdRow, MemberRow, ProfileRow } from "./types";
 
 /** In-memory repository that behaves like RLS for one signed-in user. */
@@ -252,6 +253,29 @@ describe("household service", () => {
     });
     await createHouseholdService(repo, deps()).removeMember("h1", "me");
     expect(state.members.map((m) => m.userId)).toEqual(["boss"]);
+  });
+
+  it("leaving is written to the privacy ledger first; the last one out writes the household too", async () => {
+    const written: unknown[] = [];
+    const guard: Guard = async (specs, run) => {
+      written.push(typeof specs === "function" ? await specs() : specs);
+      return run();
+    };
+    const shared = fakeRepo("me", {
+      households: [H1],
+      members: [member("h1", "me", "member"), member("h1", "boss", "owner")],
+    });
+    await createHouseholdService(shared.repo, { ...deps(), guard }).removeMember("h1", "me");
+    expect(written.at(-1)).toEqual([
+      { kind: "household_stay", fields: ["h1", "me", "2026-01-01T00:00:00Z"], auth: "user" },
+    ]);
+    // review run 14 (B-2, case A): the database removes the household with its last member
+    const alone = fakeRepo("me", { households: [H1], members: [member("h1", "me", "owner")] });
+    await createHouseholdService(alone.repo, { ...deps(), guard }).removeMember("h1", "me");
+    expect(written.at(-1)).toEqual([
+      { kind: "household_stay", fields: ["h1", "me", "2026-01-01T00:00:00Z"], auth: "user" },
+      { kind: "household", fields: ["h1"], auth: "user" },
+    ]);
   });
 
   it("leaving a household you are not in is 'not found'", async () => {

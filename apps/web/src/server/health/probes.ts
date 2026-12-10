@@ -308,6 +308,8 @@ async function deployStatus(d: ProbeDeps): Promise<Measurement[]> {
  * the ledger.
  */
 export const UNLEDGERED_TOLERANCE_24H = 10;
+/** An unrelayed outbox row older than this fails Health: the daily relay run (vercel.json) plus two hours. */
+export const BACKLOG_FAILED_SEC = 26 * 3600;
 
 export function classifyLedger(p: LedgerProbe): { status: HealthStatus; reason: string } {
   if (!p.enabled) return { status: "unknown", reason: "not_enabled" };
@@ -316,6 +318,10 @@ export function classifyLedger(p: LedgerProbe): { status: HealthStatus; reason: 
   const s = p.status;
   if (!s) return { status: "unknown", reason: "unreadable" };
   if (s.held) return { status: "failed", reason: "held" };
+  // Shared Racks' tables exist without the capture trigger: their departures go unrecorded (0067 before 0066)
+  if (s.srUncaptured) return { status: "failed", reason: "sr_uncaptured" };
+  // a deletion the relay has not taken for more than a day: the daily cron missed it too (the purge keeps it)
+  if (s.oldestBacklogSec > BACKLOG_FAILED_SEC) return { status: "failed", reason: "backlog_stale" };
   if (p.lastSealAgeDays !== null && p.lastSealAgeDays > 2)
     return { status: "failed", reason: "seal_stale" };
   if (s.unledgered24h > UNLEDGERED_TOLERANCE_24H)
@@ -351,6 +357,7 @@ async function privacyLedger(d: ProbeDeps): Promise<Measurement[]> {
       unshipped: s?.unshipped ?? null,
       deferredWaiting: s?.deferredWaiting ?? null,
       deferredBlocked: s?.deferredBlocked ?? null,
+      srUncaptured: s?.srUncaptured ?? null,
     }),
   ];
 }

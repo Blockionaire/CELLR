@@ -47,7 +47,17 @@ begin
     and test.denied('select public.privacy_ledger_status()')
     and test.denied('select public.privacy_ledger_gate(current_date, ''{}'')'));
   perform test.as_anon();
-  perform test.rec('prl: anon cannot register a deletion request', test.denied('select public.privacy_ledger_request_deletion()'));
+  perform test.rec('prl: anon cannot register or withdraw a deletion request',
+    test.denied('select public.privacy_ledger_request_deletion(''user1@example.test'')')
+    and test.denied('select public.privacy_ledger_withdraw_deletion()'));
+  perform test.su();
+  -- review run 14, E: what the API roles can execute, and nothing else
+  select string_agg(p.proname, ',' order by p.proname) into s from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
+   where p.proname like 'privacy_ledger%' and has_function_privilege('authenticated', p.oid, 'execute');
+  perform test.rec('prl: a person can execute only the deletion request, its withdrawal, their own state and the review check',
+    s = 'privacy_ledger_my_deletion_request,privacy_ledger_my_review,privacy_ledger_request_deletion,privacy_ledger_withdraw_deletion');
+  perform test.rec('prl: anon can execute none of it',
+    not exists (select 1 from pg_proc p where p.proname like 'privacy_ledger%' and has_function_privilege('anon', p.oid, 'execute')));
 
   -- ---- capture: the person's own deletions, in the same transaction ------------------------------------------------
   perform test.as_user(1);
@@ -71,6 +81,72 @@ begin
   perform test.rec('prl: leaving a household is captured with its joined_at, canonical',
     (select ref from private.privacy_ledger_outbox where kind = 'household_stay')
       = jsonb_build_array(h1::text, test.uid(3)::text, '2026-11-30T10:00:00.123456Z'));
+
+  -- ---- deletions made by other triggers (review run 14, B-2) -------------------------------------------------------
+  perform test.su();
+  select string_agg(c.relname || ':' || t.tgname, ',') into s
+    from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where not t.tgisinternal and t.tgname <> 'a_privacy_ledger_capture'
+     and t.tgname < 'a_privacy_ledger_capture'
+     and (t.tgtype & 2) = 0 and (t.tgtype & 64) = 0  -- AFTER triggers (not BEFORE, not INSTEAD OF)
+     and t.tgrelid in (select tgrelid from pg_trigger where tgname = 'a_privacy_ledger_capture');
+  perform test.rec('prl: the capture trigger fires before every other AFTER trigger of its table (name order)', s is null);
+
+  -- A: the only member leaves; household_members_cleanup removes the household with it
+  declare hs uuid; ts uuid;
+  begin
+    delete from private.privacy_ledger_outbox;
+    perform test.as_user(5); hs := public.create_household('Solo');
+    perform test.su();
+    insert into public.tastings (household_id, vintage_id, user_id, score) values (hs, v, test.uid(5), 8) returning id into ts;
+    delete from private.privacy_ledger_outbox;
+    perform test.as_user(5);
+    delete from public.household_members where household_id = hs and user_id = test.uid(5);
+    perform test.su();
+    perform test.rec('prl (A): the sole member leaving is captured, and so is the household the cleanup removed',
+      not exists (select 1 from public.households where id = hs)
+      and (select string_agg(kind || ':' || actor, ',' order by kind) from private.privacy_ledger_outbox)
+          = 'household:user,household_stay:user'
+      and (select ref from private.privacy_ledger_outbox where kind = 'household') = jsonb_build_array(hs::text));
+  end;
+
+  -- R1, R2: a published review released by its tasting's own trigger (score cleared, vintage moved)
+  declare tr uuid; rr uuid; v2 uuid;
+  begin
+    perform test.su();
+    insert into public.wine_vintages (wine_id, year) values (cw, 2016) returning id into v2;
+    insert into public.tastings (household_id, vintage_id, user_id, score, note) values (h1, v, test.uid(1), 6, 'n') returning id into tr;
+    insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+    values (tr, test.uid(1), cw, 2017, 6, 'words', date_trunc('month', now())::date) returning id into rr;
+    delete from private.privacy_ledger_outbox;
+    perform test.as_user(1);
+    update public.tastings set score = null where id = tr;
+    perform test.su();
+    perform test.rec('prl (R1): clearing a tasting''s score removes its published review, and that is captured',
+      not exists (select 1 from public.community_reviews where id = rr)
+      and (select string_agg(kind || ':' || actor || ':' || (ref ->> 0), ',') from private.privacy_ledger_outbox)
+          = 'review:user:' || rr);
+    update public.tastings set score = 6 where id = tr;
+    insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+    values (tr, test.uid(1), cw, 2015, 6, 'words', date_trunc('month', now())::date) returning id into rr;
+    delete from private.privacy_ledger_outbox;
+    -- (a person cannot move a tasting; merging wines does, as the database)
+    update public.tastings set vintage_id = v2 where id = tr;
+    perform test.rec('prl (R2): moving a tasting to another vintage removes its published review, and that is captured',
+      not exists (select 1 from public.community_reviews where id = rr)
+      and (select string_agg(kind || ':' || (ref ->> 0), ',') from private.privacy_ledger_outbox) = 'review:' || rr);
+
+    -- a tasting deleted by the person takes its published review: both captured (the app writes both intents)
+    insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+    values (tr, test.uid(1), cw, 2014, 6, 'words', date_trunc('month', now())::date) returning id into rr;
+    delete from private.privacy_ledger_outbox;
+    perform test.as_user(1);
+    delete from public.tastings where id = tr;
+    perform test.su();
+    perform test.rec('prl: a deleted tasting and the published review it released are both captured',
+      (select string_agg(kind, ',' order by kind) from private.privacy_ledger_outbox) = 'review,tasting');
+  end;
+  delete from private.privacy_ledger_outbox;
 
   -- a moderator's removal and an author clearing a moderated review are updates; hiding is not a removal
   delete from private.privacy_ledger_outbox;
@@ -97,15 +173,19 @@ begin
 
   -- ---- not captured: cascades, retention, the replay ----------------------------------------------------------------
   delete from private.privacy_ledger_outbox;
-  -- household two has a tasting, a member and a conversation: deleting it captures the household only
-  insert into public.tastings (household_id, vintage_id, user_id, score) values (h2, v, test.uid(2), 6);
+  -- household two has a tasting with a published review, a member and a conversation: deleting it captures the
+  -- household only (the review its tasting releases on the way is a cascade of the household too)
+  insert into public.tastings (household_id, vintage_id, user_id, score) values (h2, v, test.uid(2), 6) returning id into t2;
+  insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+  values (t2, test.uid(2), cw, 2013, 6, 'words', date_trunc('month', now())::date) returning id into rv2;
   insert into public.sommelier_conversations (user_id, household_id) values (test.uid(2), h2);
   perform test.as_user(2);
   delete from public.households where id = h2;
   perform test.su();
   perform test.rec('prl: deleting a household captures the household, not what went with it (cascades)',
     (select count(*) from private.privacy_ledger_outbox) = 1
-    and (select kind from private.privacy_ledger_outbox) = 'household');
+    and (select kind from private.privacy_ledger_outbox) = 'household'
+    and not exists (select 1 from public.community_reviews where id = rv2));
 
   delete from private.privacy_ledger_outbox;
   insert into public.friendships (requester, addressee, status) values (test.uid(4), test.uid(5), 'accepted');
@@ -189,8 +269,13 @@ begin
 
   -- ---- the deferred deletion request ----------------------------------------------------------------------------
   perform test.as_user(1);
-  perform public.privacy_ledger_request_deletion();
-  perform public.privacy_ledger_request_deletion();
+  perform test.rec('prl (M-3): a deletion request needs the person''s own address, checked in the database',
+    test.error_of('select public.privacy_ledger_request_deletion(''user2@example.test'')') like '22023:%'
+    and test.error_of('select public.privacy_ledger_request_deletion(null)') like '22023:%'
+    and test.error_of('select public.privacy_ledger_request_deletion()') like '42883:%'
+    and public.privacy_ledger_my_deletion_request() is null);
+  perform public.privacy_ledger_request_deletion(' USER1@example.test ');
+  perform public.privacy_ledger_request_deletion('user1@example.test');
   perform test.rec('prl: a person registers a deletion request, once',
     test.val('select public.privacy_ledger_my_deletion_request()') = 'waiting');
   perform test.as_user(2);
@@ -200,6 +285,102 @@ begin
     public.privacy_ledger_deferred_due(5) = array[test.uid(1)] and test.uid(1) = any (public.privacy_ledger_deferred_users()));
   perform public.privacy_ledger_deferred_attempt(test.uid(1), false);
   perform test.rec('...not again within ten minutes', public.privacy_ledger_deferred_due(5) = '{}');
+  perform public.privacy_ledger_deferred_attempt(test.uid(1), true);
+  perform test.as_user(1);
+  perform test.rec('prl (M-3): registering again does not turn a blocked request back into a waiting one',
+    test.val('select public.privacy_ledger_request_deletion(''user1@example.test'')') = 'blocked'
+    and test.val('select public.privacy_ledger_my_deletion_request()') = 'blocked');
+  perform test.as_user(2);
+  perform test.rec('prl: withdrawing is the person''s own: someone else''s stays',
+    public.privacy_ledger_withdraw_deletion() = false);
+  perform test.as_user(1);
+  perform test.rec('prl: the person withdraws their request',
+    public.privacy_ledger_withdraw_deletion() and test.val('select public.privacy_ledger_my_deletion_request()') is null);
+  perform test.as_service();
+  perform test.rec('...and nothing is due any more', public.privacy_ledger_deferred_due(5) = '{}'
+    and not (test.uid(1) = any (public.privacy_ledger_deferred_users())));
+
+  -- ---- my review (M-4): resolved as the person before anything is written to the ledger --------------------------
+  declare mine uuid; tm uuid;
+  begin
+    perform test.su();
+    insert into public.tastings (household_id, vintage_id, user_id, score) values (h1, v, test.uid(1), 5) returning id into tm;
+    insert into public.community_reviews (tasting_id, user_id, subject_wine_id, vintage_year, score, body, tasted_on)
+    values (tm, test.uid(1), cw, 2012, 5, 'mine', date_trunc('month', now())::date) returning id into mine;
+    perform test.as_user(1);
+    perform test.rec('prl (M-4): my published review is mine', public.privacy_ledger_my_review(mine));
+    perform test.as_user(2);
+    perform test.rec('...and not someone else''s (nor an id that does not exist)',
+      not public.privacy_ledger_my_review(mine) and not public.privacy_ledger_my_review(gen_random_uuid()));
+  end;
+
+  -- ---- the gate's heartbeat (M-2) --------------------------------------------------------------------------------
+  perform test.as_service();
+  perform test.rec('prl (M-2): a database never verified open has no heartbeat',
+    public.privacy_ledger_gate(current_date, '{}') -> 'verifiedAgeSec' = 'null'::jsonb);
+  perform public.privacy_ledger_gate_verified();
+  perform test.rec('prl (M-2): a verified gate leaves a heartbeat, measured by the database',
+    (public.privacy_ledger_gate(current_date, '{}') ->> 'verifiedAgeSec')::int between 0 and 5);
+  perform test.su();
+  update private.privacy_ledger_state set verified_open_at = now() - interval '30 minutes';
+  perform test.as_service();
+  perform public.privacy_ledger_gate_verified();
+  perform test.rec('...at most once an hour',
+    (public.privacy_ledger_gate(current_date, '{}') ->> 'verifiedAgeSec')::int >= 1799);
+  perform test.su();
+  update private.privacy_ledger_state set verified_open_at = now() - interval '3 days', held = true, held_since = now();
+  perform test.as_service();
+  perform public.privacy_ledger_gate_verified();
+  perform test.rec('...never on a held database (a restore keeps the heartbeat of its restore point)',
+    (public.privacy_ledger_gate(current_date, '{}') ->> 'verifiedAgeSec')::int > 2 * 86400);
+  perform test.su();
+  update private.privacy_ledger_state set held = false, held_since = null, verified_open_at = null;
+
+  -- ---- the purge (M-1) ---------------------------------------------------------------------------------------------
+  perform test.su();
+  delete from private.privacy_ledger_outbox;
+  delete from private.privacy_ledger_ack;
+  insert into private.privacy_ledger_outbox (kind, ref, actor, created_at, done_at)
+  values ('tasting', jsonb_build_array(gen_random_uuid()::text), 'system', now() - interval '3 days', null),
+         ('tasting', jsonb_build_array(gen_random_uuid()::text), 'system', now() - interval '3 days', now() - interval '3 days'),
+         ('tasting', jsonb_build_array(gen_random_uuid()::text), 'system', now() - interval '1 day', null);
+  update private.privacy_ledger_state set verified_open_at = now() - interval '2 hours';
+  perform public.privacy_ledger_purge();
+  perform test.rec('prl (M-1): while the ledger is in use the purge keeps every row the relay has not taken',
+    (select count(*) from private.privacy_ledger_outbox) = 2
+    and not exists (select 1 from private.privacy_ledger_outbox where done_at is not null));
+  update private.privacy_ledger_state set verified_open_at = null;
+  insert into private.privacy_ledger_ack (action_id, phase, day) values (gen_random_uuid(), 'commit', current_date);
+  perform public.privacy_ledger_purge();
+  perform test.rec('...also when only a recent ack says it is in use',
+    (select count(*) from private.privacy_ledger_outbox) = 2);
+  delete from private.privacy_ledger_ack;
+  perform public.privacy_ledger_purge();
+  perform test.rec('prl: while the ledger is not in use (off) unrelayed rows go after two days (no ids kept)',
+    (select count(*) from private.privacy_ledger_outbox) = 1);
+  perform test.as_service();
+  perform test.rec('prl (M-1): the service role cannot run the purge (it is pg_cron''s, as its owner)',
+    test.error_of('select public.privacy_ledger_purge()') like '42501:%');
+  perform test.as_user(1);
+  perform test.rec('...nor can a person', test.error_of('select public.privacy_ledger_purge()') like '42501:%');
+
+  -- ---- Shared Racks applied after 0067 (B-3): Health fails instead of missing departures in silence ---------------
+  perform test.su();
+  if to_regclass('private.shared_rack_members') is null then
+    create table private.shared_rack_members (rack_id uuid, user_id uuid, status text, joined_at timestamptz);
+    perform test.as_service();
+    perform test.rec('prl (B-3): Shared Racks'' tables without the capture trigger: the status says so',
+      (public.privacy_ledger_status() ->> 'srUncaptured')::boolean);
+    perform test.su();
+    create trigger a_privacy_ledger_capture after delete or update of status on private.shared_rack_members
+      for each row execute function private.privacy_ledger_capture('rack_stay');
+    perform test.as_service();
+    perform test.rec('...and with it, it does not', not (public.privacy_ledger_status() ->> 'srUncaptured')::boolean);
+  else
+    perform test.as_service();
+    perform test.rec('prl (B-3): with Shared Racks applied first, its tables carry the capture trigger',
+      not (public.privacy_ledger_status() ->> 'srUncaptured')::boolean);
+  end if;
 
   -- ---- the hold ---------------------------------------------------------------------------------------------------
   perform test.su();

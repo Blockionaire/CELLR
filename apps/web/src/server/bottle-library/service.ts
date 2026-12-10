@@ -15,7 +15,7 @@ import {
 } from "@cellr/domain";
 import { logError } from "@/server/log";
 import { unguarded } from "@/server/privacy-ledger/ledger";
-import type { Guard } from "@/server/privacy-ledger/ledger";
+import type { ActionSpec, Guard } from "@/server/privacy-ledger/ledger";
 import type { BottleLibraryRepository } from "./repository";
 
 /** The private bucket the photos are kept in (privileged/bottle-library.ts). */
@@ -32,6 +32,11 @@ export interface BottleLibraryDeps {
   remove: (paths: string[]) => Promise<void>;
   /** The Privacy Recovery Ledger: a withdrawal (the contribution, then its files) is written to it first. */
   guard?: Guard;
+  /**
+   * The ledger's subject of a withdrawal: the contribution, only when it is the person's own (read as them). An id
+   * that is not theirs gets no ledger record. Without it nothing is written for the contribution itself.
+   */
+  mine?: (submissionId: string) => Promise<ActionSpec[]>;
 }
 
 const refused = (reason: string) =>
@@ -54,6 +59,7 @@ export function createBottleLibraryService({
   store,
   remove,
   guard: given,
+  mine,
 }: BottleLibraryDeps) {
   return {
     /**
@@ -151,8 +157,9 @@ export function createBottleLibraryService({
      */
     async withdraw(submissionId: string): Promise<BottlePhotoWithdrawal> {
       const guard = given ?? unguarded;
-      const gone = await guard([{ kind: "submission", fields: [submissionId], auth: "user" }], () =>
-        repo.withdraw(submissionId),
+      const gone = await guard(
+        () => (mine ? mine(submissionId) : Promise.resolve([])),
+        () => repo.withdraw(submissionId),
       );
       if (gone === "missing")
         throw new DomainError("CONFLICT", BOTTLE_PHOTO_REFUSALS.withdrawUnavailable);

@@ -1,6 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { parseKeyring } from "@cellr/domain";
+import {
+  buildSeal,
+  parseKeyring,
+  recordKey,
+  sealKey,
+  serializeRecord,
+  signRecord,
+  subjectOf,
+  type StoredObject,
+  type UnsignedRecord,
+} from "@cellr/domain";
 import { acksWithoutRecords, assess } from "../src/assess";
 
 const keyring = parseKeyring(`k1:${randomBytes(32).toString("base64")}`);
@@ -39,5 +49,54 @@ describe("assess", () => {
         "2026-11-01",
       ),
     ).toBe(0);
+  });
+
+  it("judges authorizations as of the restore's day: one an outage left unconfirmed for days is held", () => {
+    // review run 14 (minor): an authorization from 12-03 with nothing newer in the ledger, assessed on 12-10
+    const key = keyring.keys.get(keyring.active)!;
+    const id = "00000000-0000-4000-8000-0000000000a1";
+    const day = "2026-12-03";
+    const base = { v: 1, kid: key.kid, id, day } as const;
+    const recs = [
+      signRecord(key, {
+        ...base,
+        phase: "intent",
+        kind: "account",
+        subject: subjectOf(key, "account", ["00000000-0000-4000-8000-0000000000b1"]),
+        origin: "app",
+      } as UnsignedRecord),
+      signRecord(key, {
+        ...base,
+        phase: "authorization",
+        auth: "user_confirmed",
+        exp: "2026-12-04",
+      }),
+    ];
+    const objects: StoredObject[] = recs.map((r) => ({
+      key: recordKey(r),
+      etag: "e",
+      versions: 1,
+      deleteMarkers: 0,
+      body: serializeRecord(r),
+    }));
+    const seal = buildSeal(
+      key,
+      day,
+      objects.map((o) => ({ key: o.key, etag: o.etag })),
+      null,
+    );
+    objects.push({
+      key: sealKey(day),
+      etag: "s",
+      versions: 1,
+      deleteMarkers: 0,
+      body: JSON.stringify(seal),
+    });
+    const a = assess({ keyring, objects, now, restorePoint: now, withOldDb: true });
+    expect(a.actions.find((x) => x.id === id)).toMatchObject({
+      state: "hold",
+      reason: "expired_unconfirmed",
+    });
+    expect(a.refusals.held_actions).toBe(1);
   });
 });

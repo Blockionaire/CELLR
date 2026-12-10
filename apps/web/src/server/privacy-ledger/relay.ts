@@ -144,7 +144,15 @@ export async function relayOnce(deps: {
   const unique = new Map(acks.map((a) => [`${a.actionId}:${a.phase}`, a]));
   const shipped: { actionId: string; phase: string }[] = [];
   let failedToShip = 0;
-  for (const a of unique.values()) {
+  // an action's own intent is sent before its commit, and a commit whose intent could not be sent waits for the next
+  // pass: the ledger never holds a commit without its intent (which a restore refuses as invalid)
+  const order = { intent: 0, commit: 1, failure: 1 } as const;
+  const intentMissing = new Set<string>();
+  for (const a of [...unique.values()].sort((x, y) => order[x.phase] - order[y.phase])) {
+    if (a.phase === "commit" && intentMissing.has(a.actionId)) {
+      failedToShip++;
+      continue;
+    }
     const base = { v: 1, kid: key.kid, id: a.actionId, day: a.day } as const;
     let unsigned: UnsignedRecord | null = null;
     if (a.phase === "commit") unsigned = { ...base, phase: "commit" };
@@ -164,6 +172,7 @@ export async function relayOnce(deps: {
       }
     }
     if (!unsigned) {
+      if (a.phase === "intent") intentMissing.add(a.actionId);
       failedToShip++;
       continue;
     }
@@ -172,6 +181,7 @@ export async function relayOnce(deps: {
       await store.putIfAbsent(recordKey(record), serializeRecord(record));
       shipped.push({ actionId: a.actionId, phase: a.phase });
     } catch (e) {
+      if (a.phase === "intent") intentMissing.add(a.actionId);
       failedToShip++;
       deps.log?.("privacy_ledger_ship_failed", e);
     }

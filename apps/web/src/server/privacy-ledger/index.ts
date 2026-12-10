@@ -4,6 +4,7 @@ import { logError } from "@/server/log";
 import {
   deferredDeletions,
   ledgerDb,
+  markGateVerified,
   readLedgerGate,
   relayDb,
 } from "@/server/privileged/privacy-ledger";
@@ -114,25 +115,26 @@ export async function runRelay(): Promise<RelayRun> {
 let gate: (() => Promise<GateState>) | null = null;
 
 /**
- * Is this deployment allowed to serve? Closed while a restored database is held or the ledger shows deletions it
- * does not know (gate.ts). Open when the ledger is off; open when the database cannot be asked (every request fails
- * on its own then). Cached ten minutes per process; checked on the first request of a fresh instance.
+ * Is this deployment allowed to serve? Closed while a restored database is held, while the ledger shows deletions it
+ * does not know or a seal that does not verify, and while the ledger cannot be read unless the database was verified
+ * open within the last day (gate.ts). Closed, briefly, when the database cannot be asked. Open when the ledger is off.
+ * Cached ten minutes per process; checked on the first request of a fresh instance.
  */
 export async function privacyGate(): Promise<GateState> {
   const { config, store } = build();
   if (!config.enabled) return { open: true, reason: "off" };
-  gate ??= cachedGate(() =>
-    checkGate({
-      keyring: config.keyring,
-      store,
-      db: { read: readLedgerGate },
-      now: () => new Date(),
-    }),
+  const log = (event: string, error: unknown) => logError(event, error);
+  gate ??= cachedGate(
+    () =>
+      checkGate({
+        keyring: config.keyring,
+        store,
+        db: { read: readLedgerGate, verified: markGateVerified },
+        now: () => new Date(),
+        log,
+      }),
+    Date.now,
+    log,
   );
-  try {
-    return await gate();
-  } catch (error) {
-    logError("privacy_ledger_gate_unreadable", error);
-    return { open: true, reason: "ledger_unreadable" };
-  }
+  return gate();
 }

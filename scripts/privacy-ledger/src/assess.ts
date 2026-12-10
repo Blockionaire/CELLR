@@ -72,8 +72,9 @@ export function assess(opts: {
   for (const p of AUDIT_PROBLEMS) if (audit.problems[p] > 0) refusals[p] = audit.problems[p];
   // no seal yet (the go-live day itself): nothing proves the ledger whole, so only the old database can vouch for it
   if (audit.seals.length === 0 && !opts.withOldDb) refusals.no_seal = 1;
-  const asOf = audit.newestDay ?? today;
-  const actions = [...classifyActions(audit.records, audit.resolutions, asOf).values()];
+  // as of today (the restore's day), never the ledger's newest day: an authorization that expired during an outage
+  // is held for an operator, not applied
+  const actions = [...classifyActions(audit.records, audit.resolutions, today).values()];
   const held = actions.filter((a) => a.state === "hold").length;
   if (held) refusals.held_actions = held;
   const applicable = actions.filter((a) => a.state === "apply" || a.state === "apply_unconfirmed");

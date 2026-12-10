@@ -621,11 +621,15 @@ export function verifyResolution(keyring: Keyring, body: string): Resolution | n
  *    through).
  *  - apply_unconfirmed: intent + a definitive user authorization (user_confirmed or user), no commit, not cancelled,
  *    not failed, not expired: the person asked for it and the disaster may have come before the relay. Applied.
- *  - skip: cancelled, failed, or an intent nobody authorized. Never applied.
+ *  - skip: cancelled, failed, or an intent nobody authorized. Never applied. Also every action without an intent
+ *    and without a commit ("orphan"): the write path puts every intent before anything else, so such an action never
+ *    started (its intent put failed; what landed is the cancellation the app wrote for it). It names no subject: there
+ *    is nothing a restore could apply.
  *  - hold: an admin decision without a commit, or an authorization that expired without a commit (the relay should
  *    have closed it; it did not, so the ledger cannot say). Never applied automatically: the restore stays closed
  *    until an operator resolves it (apply or skip), unless a resolution is already in the ledger.
- *  - invalid: records that contradict each other or have no intent. The ledger is not sound: fail closed.
+ *  - invalid: records that contradict each other, or a commit without its intent (a deletion the ledger cannot
+ *    name). The ledger is not sound: fail closed.
  */
 export type ActionState = "apply" | "apply_unconfirmed" | "skip" | "hold" | "invalid";
 export type ActionReason =
@@ -638,6 +642,7 @@ export type ActionReason =
   | "expired_unconfirmed"
   | "resolved_apply"
   | "resolved_skip"
+  | "orphan"
   | "no_intent"
   | "conflicting_intents"
   | "conflicting_authorizations";
@@ -656,8 +661,9 @@ export interface ActionView {
 }
 
 /**
- * `asOfDay`: the newest day the ledger has records for (when the app stopped writing, or today). An authorization is
- * expired when its `exp` is before that day.
+ * `asOfDay`: today (the day of the restore or the audit), never the newest day in the ledger: an authorization is
+ * expired when its `exp` is before today, so an action left unconfirmed by an outage that lasted days is held for an
+ * operator instead of applied.
  */
 export function classifyActions(
   records: readonly LedgerRecord[],
@@ -692,7 +698,7 @@ export function classifyActions(
       lastDay,
     });
     if (!intent) {
-      out.set(id, view("invalid", "no_intent"));
+      out.set(id, has("commit") ? view("invalid", "no_intent") : view("skip", "orphan"));
       continue;
     }
     if (
@@ -893,8 +899,7 @@ export function auditLedger(
     }
   }
 
-  const asOf = newestDay ?? today;
-  for (const v of classifyActions(records, resolutions, asOf).values())
+  for (const v of classifyActions(records, resolutions, today).values())
     if (v.state === "invalid") problems.invalid_action++;
 
   const ok = AUDIT_PROBLEMS.every((p) => problems[p] === 0);

@@ -169,7 +169,6 @@ export function useExportData() {
   });
 }
 
-/** Deletes the signed-in person's account (they type their email to confirm). */
 /** While the privacy ledger is unreachable: register the deletion, carried out as soon as it can be. */
 export const useRequestAccountDeletion = () =>
   useMutation({
@@ -188,6 +187,13 @@ export const useRequestAccountDeletion = () =>
       }),
   });
 
+/** Withdraws a registered account deletion. */
+export const useWithdrawAccountDeletion = () =>
+  useMutation({
+    mutationFn: () => api.delete<{ withdrawn: boolean }>("/api/v1/me/deletion-request"),
+  });
+
+/** Deletes the signed-in person's account (they type their email to confirm). */
 export const useDeleteAccount = () =>
   useMutation({
     mutationFn: (email: string) =>

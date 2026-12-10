@@ -13,3 +13,6 @@ export const POST = authed(async ({ request, ctx }) => {
   const { email } = await readJson(request, DeleteAccountSchema);
   return servicesFor(ctx).deletionRequest.register(email);
 });
+
+/** DELETE → withdraws my registered account deletion (waiting or blocked). */
+export const DELETE = authed(async ({ ctx }) => servicesFor(ctx).deletionRequest.withdraw());

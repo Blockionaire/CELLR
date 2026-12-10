@@ -1,7 +1,7 @@
 # ADR-001: Privacy Recovery Ledger
 
 Status: **accepted by the owner (decisions 1–10 below), implemented behind `CELLR_PRIVACY_LEDGER`, not live.** Written
-2026-12-10. Migration `20261217000067_privacy_recovery_ledger.sql`. Operations: `docs/BACKUP-RECOVERY.md` §6.4,
+2026-12-10; revised the same day after the independent review (run 14: §2.5, §2.6, §2.7, §2.9, §3). Migration `20261217000067_privacy_recovery_ledger.sql`. Operations: `docs/BACKUP-RECOVERY.md` §6.4,
 §7 and §7.6. Shared Racks follow-up: [`HANDOFF-SHARED-RACKS.md`](HANDOFF-SHARED-RACKS.md).
 
 ## 1. Context
@@ -22,19 +22,19 @@ it cannot be sure.
 
 One action per privacy deletion (`packages/domain/src/privacy-ledger.ts`, `PRL_FIELDS`):
 
-| Kind                   | Path                                                                   | Subject: HMAC of                  |
-| ---------------------- | ---------------------------------------------------------------------- | --------------------------------- |
-| `account`              | account deletion (also a registered one, origin `deferred`)            | user id                           |
-| `household`            | household deleted by its owner, or with the account of its last member | household id                      |
-| `household_stay`       | leaving a household, being removed                                     | household id, user id, joined_at  |
-| `file`                 | photo, texture, avatar replaced or removed; contribution withdrawn     | bucket, object name               |
-| `tasting`              | tasting deleted (also with its bottle)                                 | tasting id                        |
-| `review`               | review removed by its author or a moderator (outcome)                  | review id                         |
-| `friendship`           | friend removed, request declined                                       | friendship id                     |
-| `push`                 | push unsubscribe                                                       | subscription id                   |
-| `conversation`         | Sommelier conversation cleared                                         | conversation id                   |
-| `submission`           | bottle photo contribution withdrawn                                    | submission id                     |
-| `rack_stay`, `request` | Shared Racks (0066): reserved, the follow-up                           | rack, user, joined_at; request id |
+| Kind                   | Path                                                                                           | Subject: HMAC of                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------- |
+| `account`              | account deletion (also a registered one, origin `deferred`)                                    | user id                           |
+| `household`            | household deleted by its owner, with its last member's account, or when its last member leaves | household id                      |
+| `household_stay`       | leaving a household, being removed                                                             | household id, user id, joined_at  |
+| `file`                 | photo, texture, avatar replaced or removed; contribution withdrawn                             | bucket, object name               |
+| `tasting`              | tasting deleted (also with its bottle)                                                         | tasting id                        |
+| `review`               | review removed by its author or a moderator (outcome)                                          | review id                         |
+| `friendship`           | friend removed, request declined                                                               | friendship id                     |
+| `push`                 | push unsubscribe                                                                               | subscription id                   |
+| `conversation`         | Sommelier conversation cleared                                                                 | conversation id                   |
+| `submission`           | bottle photo contribution withdrawn                                                            | submission id                     |
+| `rack_stay`, `request` | Shared Racks (0066): reserved, the follow-up                                                   | rack, user, joined_at; request id |
 
 Time-based retention (pg_cron purges) is not recorded: the replay runs every purge once on the restored database, and
 because restored rows keep their timestamps one run deletes everything the lost runs deleted.
@@ -51,9 +51,12 @@ database shows the deletion happened; `failure` when it never came (15 minutes);
 nothing ran (the action was refused before deleting: not theirs, not found, invalid; should something have been
 deleted all the same, the relay records it as its own backstop action). Opening a dialog writes nothing: the authorization is the confirmed request itself (`user`,
 `user_confirmed`, `admin`). The classifier (`classifyActions`): a commit wins; a cancellation or failure without a
-commit is skipped; an intent without authorization is skipped; an unconfirmed action authorized by the person and not
-expired is applied (`apply_unconfirmed`); an unconfirmed admin decision or an expired authorization is held for an
-operator; contradictions (two outcomes, a commit and a cancellation…) make the ledger invalid.
+commit is skipped; an intent without authorization is skipped; an action without an intent and without a commit (an
+"orphan": its intent put failed, and what landed is the cancellation written for it) is skipped; an unconfirmed action
+authorized by the person and not expired is applied (`apply_unconfirmed`); an unconfirmed admin decision or an expired
+authorization is held for an operator; contradictions (two different intents or authorizations) and a commit without
+its intent make the ledger invalid. Expiry is judged **as of the day of the restore**, never as of the ledger's newest
+day: an action an outage left unconfirmed for days is held, not applied.
 
 ### 2.3 Storage (owner decision 1)
 
@@ -75,15 +78,28 @@ records. HMACs are pseudonymous personal data (GDPR Art. 4(5)): with the key, a 
 
 ### 2.5 Write path and relay
 
-`guarded(specs, run)` (server/privacy-ledger/ledger.ts): intent and authorization PUT, then a pending note in the
-database, then the action. When the ledger cannot be written: `TRY_LATER` ("nothing was deleted"), and nothing runs
-(owner decision 4). Database triggers on every in-scope table write an outbox row in the same transaction as the
+`guarded(specs, run)` (server/privacy-ledger/ledger.ts), in this order: every intent PUT, every pending note in the
+database, and only then every authorization PUT; then the action. So an authorization is never in the ledger for an
+action the database does not know. When any step fails: `TRY_LATER` ("nothing was deleted"), nothing runs (owner
+decision 4), and a cancellation (reason `error`) is written, best effort, for every action of the request; its pending
+note is closed only once the cancellation is in the ledger (otherwise the relay's 15-minute failure closes it). An app
+deployed with the flag on before migration 0067 behaves the same: the pending note fails, no authorization is written.
+Before an action that names a client-supplied id (a review, a declined friend request, a contribution, a tasting), the
+app resolves that id **as the person** (row-level security, or `privacy_ledger_my_review`): an id that is not theirs
+gets no ledger record at all, and the deletion then refuses on its own. Database triggers on every in-scope table write an outbox row in the same transaction as the
 deletion (cascades included, pg_cron and the replay excluded). The relay (`relay.ts`, after each action and daily on
 the Vercel cron) matches outbox rows to pending intents (origin `app`), to an account or household in deletion
 (`scope`), to young system files (`system`), or writes its own intent and commit (`backstop`: a path that bypassed the
 app; counted on Health). It records an ack in the database **before** writing the commit, so a commit always implies
 an ack. Each finished day is sealed (`v1/seal/<day>`: counts, a hash over keys and ETags, the previous seal's digest,
-a MAC); the first seal is the genesis (the go-live day).
+a MAC); the first seal is the genesis (the go-live day). An own action's intent is sent before its commit, and a commit
+whose intent could not be sent waits for the next pass. The relay runs after every guarded action and once a day on
+the Vercel cron (`vercel.json`, 00:17 UTC): a deletion that bypassed the app waits for that daily run (§3).
+
+The outbox purge (pg_cron, hourly, as the owner; no API role may execute it) empties relayed rows after two days and
+**never** a row the relay has not taken while the ledger is in use (a gate heartbeat or an ack within 43 days); Health
+fails (`backlog_stale`) once such a row is 26 hours old. While the ledger is not in use (off, never switched on), the
+unrelayed rows go after two days too, so the ids of what people deleted are not kept for nothing.
 
 ### 2.6 Ledger unreachable (owner decision 4)
 
@@ -92,6 +108,14 @@ working. For a long outage the account-deletion sheet offers one non-destructive
 soon as possible"** (`privacy_ledger_request_deletion`, the person's own). It blocks cheap processing (no drink
 reminders, no friend notices) and is executed by the relay once the ledger answers, with the same plan and steps as a
 normal deletion. Health shows only the aggregates (waiting, blocked). No other product feature.
+
+The registration is confirmed by the person's own e-mail address, typed and **checked by the database** against their
+account (`privacy_ledger_request_deletion(p_email)`), so a direct API call cannot skip it. Registering again changes
+nothing (a `blocked` registration stays blocked). The person can withdraw it until it runs
+(`privacy_ledger_withdraw_deletion`, `DELETE /api/v1/me/deletion-request`, a button in the same sheet). **The
+registration lives only in the primary database until it is carried out**: it is not in the ledger, so a restore from
+a backup made before it loses it, and the person has to ask again. A withdrawal racing the relay's run of it cannot
+stop a deletion already started.
 
 ### 2.7 Restore (owner decisions 5 and 6)
 
@@ -104,14 +128,39 @@ entry). It refuses (exit 1, environment stays held) on: a missing or wrong key; 
 truncated or forged record or a second version or delete marker; a restore point not after the horizon
 (max(go-live, today − 42 days)) without the old database; acks in the restored database without their record; an
 unreadable ledger; an unresolved held action; a kind it cannot replay; and, with the old database, any disagreement
-between the two sources. The release gate in the app closes on its own too: when the ledger holds commits the database
-has no ack for (a restored database nobody held).
+between the two sources. The release gate in the app (`gate.ts`) closes on its own too, for a restored database nobody
+held: when the ledger holds commits the database has no ack for (every sealed day within the retention, and **every**
+unsealed day that has records, not only the newest), when a seal within the retention does not verify, and when the
+ledger cannot be read (or is not configured) unless the database holds a recent **heartbeat**: the moment a gate check
+last verified it open against the ledger (`verified_open_at`, written at most hourly, never on a held database). The
+window is 24 hours: long enough to ride out an object-storage incident of ordinary length without taking the app down,
+and short enough that a database restored from a daily backup (a day old or older) never opens without the ledger. A
+gate check that cannot ask the database is closed and asked again after 30 seconds; seals read for it are reused only
+within the gate's 10-minute cache.
 
 ### 2.8 Status and switch (owner decision 9)
 
 Health probe `privacy.ledger` (aggregates only) and the pg_cron job `privacy-ledger-purge` in `EXPECTED_CRON_JOBS`.
 No admin page; the CLI is the operator's tool. With `CELLR_PRIVACY_LEDGER` off, nothing is written, nothing is
 refused and the gate does not query the database.
+
+### 2.9 Deletions made inside other triggers
+
+There is no depth rule: the capture also records what another trigger deletes, unless the row is a cascade of a parent
+in its explicit list (the capture function in 0067). The capture triggers are named `a_privacy_ledger_capture`, so they
+fire before every other AFTER trigger of their table (same-event triggers fire in name order). Every trigger in
+`supabase/migrations` (and 0066 on its branch) that deletes or updates rows, as reviewed for run 14:
+
+| Trigger (table, timing)                                                                                                      | What it deletes or changes                                                              | In the ledger                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `household_members_cleanup` (household_members, AFTER DELETE)                                                                | the household its last member left                                                      | yes: `household` (depth 2); the app writes its intent when the last member leaves (and deletes a sole household itself before an account); an account deleted outside the app records it too, as a backstop (redundant for the replay) |
+| `tastings_community_review` (tastings, AFTER UPDATE of score, vintage)                                                       | the published review of a tasting whose score was cleared or that moved vintage (merge) | yes: `review` (depth 2); a backstop (`unledgered`), the app has no intent for it                                                                                                                                                       |
+| `tastings_community_review_delete` (tastings, BEFORE DELETE)                                                                 | the published review of a deleted tasting                                               | yes: `review`; the app writes it with the tasting; with the household, account or vintage: a cascade                                                                                                                                   |
+| `shared_rack_members_gone` (0066, BEFORE DELETE)                                                                             | ends invitations, archives a rack whose last owner left                                 | no ledger kind (rack state); the stay itself is `rack_stay`                                                                                                                                                                            |
+| `bottles_shared_rack_update`, `bottles_shared_rack_delete` (0066)                                                            | a bottle's rack placement                                                               | no ledger kind (cellar state)                                                                                                                                                                                                          |
+| `profiles_catalog_forget`, `profiles_catalog_forget_signals` (profiles)                                                      | a person's catalogue signals when they withdraw consent                                 | **not recorded** (residual, §3): a restore brings the signals back together with the consent of its moment                                                                                                                             |
+| `wines_catalog_forget`, `producers_catalog_forget`, `*_master_audit_forget`, `wine_bottle_art_file_gone`, `*_catalog_search` | catalogue data, search rows, queued catalogue files                                     | no person data                                                                                                                                                                                                                         |
+| `zones_lock_location`, `shared_rack_privacy_requests_guard`, `shared_rack_events_no_change`                                  | guards (refuse, change nothing)                                                         | —                                                                                                                                                                                                                                      |
 
 ## 3. Consequences
 
@@ -126,6 +175,31 @@ refused and the gate does not query the database.
   failure. A disaster inside that window, restored without the old database, applies it if its subject still exists.
   With the old database (`--old`) such an action is applied only when the old database shows it happened.
 - An extra AWS account to keep: its setup, verification and the escrowed key are owner tasks.
+- Refused deletions cost ledger writes and are not rate-limited: a deletion refused after its authorization (not
+  found, invalid, a conflict) still writes an intent, an authorization and a cancellation (three PUTs), and one refused
+  with `TRY_LATER` up to an intent and a cancellation per action. Since run 14 an id that is not the person's own never
+  reaches the ledger (§2.5), so only a signed-in person's own repeated requests can add writes; at list prices that is
+  far below a cent per thousand. Mentioned, not changed: no rate limit was added.
+
+### 3.1 Residual risks (after review run 14)
+
+- **A compromised Production deployment can forge records.** The Production environment holds the MAC key and the
+  role that writes: whoever runs code there can write intents, authorizations and commits that verify (not change or
+  delete existing ones: Object Lock). A forged commit makes a restore delete something that was not deleted; forged
+  records cannot hide a real deletion. The read role, the escrowed key and the restore tool are outside that
+  deployment.
+- **The heartbeat window.** A database restored from a backup younger than 24 hours, started without the hold while
+  the ledger cannot be read at the same time, is served. The restore procedure holds the database before the app
+  starts (§7.6), so this needs two failures at once.
+- **The daily relay window.** A deletion that bypassed the app (dashboard, direct API) waits for the daily relay; a
+  database lost within that window, restored without the old database, loses that record. The cron stays daily: the
+  hosting plan cannot be verified from code, and a sub-daily schedule can fail deploys on some plans. The owner can
+  run it more often.
+- **Unrecorded consent withdrawal.** A person's catalogue signals forgotten on withdrawn consent are not a ledger kind
+  (§2.9).
+- **The deletion request** lives only in the primary database until it runs (§2.6).
+- **Shared Racks before 0066.** If 0067 were applied before 0066, departures in Shared Racks would not be captured:
+  Health fails (`sr_uncaptured`) instead of missing them in silence; the order is a hard rule (docs/MIGRATIONS.md).
 
 ## 4. Costs
 

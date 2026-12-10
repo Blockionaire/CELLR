@@ -14,11 +14,12 @@ import { purgeBottlePhotos } from "./bottle-library";
 /**
  * Carrying out a "deletion requested" registration (made while the ledger was unreachable), once the ledger answers
  * again: the same plan and the same steps as the person's own deletion (account/service.ts), with the service role,
- * always for that one person, and written to the ledger first (origin `deferred`). Their registration was their
- * confirmation: they typed their own address to make it.
+ * always for that one person, and written to the ledger first (origin `deferred`). Their registration is their
+ * confirmation: the database accepts one only with their own address typed, checked against their account
+ * (privacy_ledger_request_deletion), and they can withdraw it until it runs.
  *
- * "blocked": they became the only owner of a household others share in the meantime; their registration stays, the
- * account page says so, and nothing is deleted.
+ * "blocked": they became the only owner of a household others share in the meantime; their registration stays (the
+ * person sees its state through GET /api/v1/me/deletion-request), and nothing is deleted.
  */
 export async function runDeferredDeletion(
   userId: string,

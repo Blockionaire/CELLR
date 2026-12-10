@@ -19,12 +19,14 @@ import type { LedgerConfig } from "./config";
 import type { LedgerStore } from "./s3";
 
 /**
- * THE WRITE PATH. Before a destructive privacy action runs, its intent and its authorization are written to the
- * ledger (write-once), then the intent is noted in the database. Only then does the action run. When the ledger cannot
- * be written, the action is refused with "try again later" and NOTHING is deleted (fail closed). After the action, the
- * relay turns the database's own record of the deletion into the commit (relay.ts); if the deletion never reaches the
- * database, the relay writes the failure after 15 minutes. The app itself writes a cancellation only when it knows
- * nothing ran.
+ * THE WRITE PATH. Before a destructive privacy action runs, in this order: every intent is written to the ledger
+ * (write-once), every intent is noted in the database, and only then every authorization is written. Only then does
+ * the action run. An authorization is therefore never in the ledger for an action the database does not know, and an
+ * intent without its authorization is never applied by a restore. When any step fails, the action is refused with
+ * "try again later", NOTHING is deleted (fail closed), and a cancellation (reason `error`) is written, best effort, for
+ * every action of the request. After the action, the relay turns the database's own record of the deletion into the
+ * commit (relay.ts); if the deletion never reaches the database, the relay writes the failure after 15 minutes. The
+ * app itself writes a cancellation only when it knows nothing ran.
  *
  * What a person sees when this refuses: TRY_LATER, "nothing was changed". Reading, exporting and everything else that
  * deletes nothing keeps working.
@@ -110,21 +112,45 @@ export function createPrivacyLedger(deps: LedgerDeps): PrivacyLedger {
           auth: spec.auth,
           exp: addDays(day, PRL_AUTH_TTL_DAYS),
         } as UnsignedRecord);
-        return { id, spec, subject, records: [intent, authorization] };
+        return { id, spec, subject, intent, authorization };
       });
+      const ids = actions.map((a) => a.id);
+      const put = (r: ReturnType<typeof signRecord>) =>
+        store.putIfAbsent(recordKey(r), serializeRecord(r));
+      /**
+       * A cancellation for every action, one by one. Its database intent is closed only once the cancellation is in
+       * the ledger: when the ledger refuses it, the intent stays open and the relay writes its failure after the
+       * timeout. Never applied either way.
+       */
+      const cancelAll = async (reason: "withdrawn" | "precondition" | "error") => {
+        for (const id of ids) {
+          const r = signRecord(key, {
+            v: 1,
+            kid: key.kid,
+            id,
+            day: dayOf(now()),
+            phase: "cancellation",
+            reason,
+          });
+          try {
+            await put(r);
+            await db.close(id);
+          } catch (e) {
+            deps.log?.("privacy_ledger_cancel_failed", e);
+          }
+        }
+      };
       try {
-        // every intent and authorization is in the ledger before anything is deleted
-        await Promise.all(
-          actions.flatMap((a) =>
-            a.records.map((r) => store.putIfAbsent(recordKey(r), serializeRecord(r))),
-          ),
-        );
+        // 1. every intent is in the ledger, 2. the database knows every one, 3. only then the authorizations
+        await Promise.all(actions.map((a) => put(a.intent)));
         for (const a of actions) await db.pend(a.id, a.spec.kind, a.subject, a.spec.auth);
+        await Promise.all(actions.map((a) => put(a.authorization)));
       } catch (e) {
         deps.log?.("privacy_ledger_refused", e);
+        // nothing ran: whatever of this request did land is cancelled (an intent, or one with its authorization)
+        await cancelAll("error");
         throw tryLater(e);
       }
-      const ids = actions.map((a) => a.id);
       return {
         actionIds: ids,
         done() {
@@ -133,25 +159,7 @@ export function createPrivacyLedger(deps: LedgerDeps): PrivacyLedger {
               deps.relay!().catch((e) => deps.log?.("privacy_ledger_relay_failed", e)),
             );
         },
-        async cancel(reason) {
-          for (const id of ids) {
-            const r = signRecord(key, {
-              v: 1,
-              kid: key.kid,
-              id,
-              day: dayOf(now()),
-              phase: "cancellation",
-              reason,
-            });
-            try {
-              await store.putIfAbsent(recordKey(r), serializeRecord(r));
-              await db.close(id);
-            } catch (e) {
-              // the relay closes it as failed after its timeout: never applied either way
-              deps.log?.("privacy_ledger_cancel_failed", e);
-            }
-          }
-        },
+        cancel: cancelAll,
       };
     },
   };

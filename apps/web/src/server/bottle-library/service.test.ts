@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ActionSpec, Guard } from "@/server/privacy-ledger/ledger";
 
 vi.mock("server-only", () => ({}));
 const logError = vi.fn();
@@ -50,6 +51,9 @@ function fake(
     /** What withdrawing answers. */
     withdraw?: { points: number; paths: string[] } | "missing" | "refused";
     failRemove?: boolean;
+    /** The privacy ledger's guard and the person's own contributions (review run 14, M-4). */
+    guard?: Guard;
+    mine?: (id: string) => Promise<ActionSpec[]>;
   } = {},
 ) {
   const state = {
@@ -122,6 +126,8 @@ function fake(
       if (options.failRemove) throw new Error("storage down");
       state.removed.push(...paths);
     },
+    ...(options.guard ? { guard: options.guard } : {}),
+    ...(options.mine ? { mine: options.mine } : {}),
   });
   return { service, state };
 }
@@ -415,6 +421,25 @@ describe("withdrawing a contribution", () => {
     expect(await service.withdraw("sub-1")).toEqual({ id: "sub-1", points: 10, total: 0 });
     expect(state.withdrawn).toEqual(["sub-1"]);
     expect(state.removed).toEqual(["me/0.jpg", "me/1.jpg"]);
+  });
+
+  it("only my own contribution is written to the privacy ledger: an id that is not mine gets no record", async () => {
+    const written: ActionSpec[][] = [];
+    const guard: Guard = async (specs, run) => {
+      written.push([...(typeof specs === "function" ? await specs() : specs)]);
+      return run();
+    };
+    const mine = async (id: string): Promise<ActionSpec[]> =>
+      id === "sub-1" ? [{ kind: "submission", fields: [id], auth: "user" }] : [];
+    const own = fake({ withdraw: { points: 0, paths: [] }, guard, mine });
+    await own.service.withdraw("sub-1");
+    expect(written).toEqual([[{ kind: "submission", fields: ["sub-1"], auth: "user" }]]);
+    written.length = 0;
+    const other = fake({ withdraw: "refused", guard, mine });
+    await expect(other.service.withdraw("someone-elses")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(written).toEqual([[]]);
   });
 
   it("a refusal by the database removes no file", async () => {

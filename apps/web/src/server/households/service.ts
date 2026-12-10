@@ -173,9 +173,10 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
       if (targetUserId === userId) await mine(householdId);
       else await owned(householdId);
       const stay = async () => {
-        const member = (await repo.listMembers([householdId])).find(
-          (m) => m.householdId === householdId && m.userId === targetUserId,
+        const members = (await repo.listMembers([householdId])).filter(
+          (m) => m.householdId === householdId,
         );
+        const member = members.find((m) => m.userId === targetUserId);
         if (!member) throw new DomainError("NOT_FOUND");
         return [
           {
@@ -183,6 +184,10 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
             fields: [householdId, targetUserId, member.joinedAt],
             auth: "user" as const,
           },
+          // the last one out: the database removes the household with them (household_members_cleanup)
+          ...(members.length === 1
+            ? [{ kind: "household" as const, fields: [householdId], auth: "user" as const }]
+            : []),
         ];
       };
       await (deps.guard ?? unguarded)(stay, async () => {

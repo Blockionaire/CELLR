@@ -14,96 +14,157 @@ import type { LedgerStore } from "./s3";
  * THE RELEASE GATE. A database restored from a backup knows nothing of what was deleted after its restore point; the
  * ledger does. Until the restore's replay is certified, the app must not serve it (it would bring deleted people,
  * photos and words back). The gate is closed when:
- *  - the database is held (the restore procedure holds it before the app starts, and only `certify` releases it), or
+ *  - the database is held (the restore procedure holds it before the app starts, and only `certify` releases it);
+ *  - a seal within the retention does not verify (changed, unreadable, or under a key this deployment lacks);
  *  - the ledger shows commits the database has no ack for: a sealed day with more commits in its seal than the
- *    database acknowledged for that day, or an unsealed day with a commit the database does not know. Every commit is
- *    acknowledged in the database BEFORE it is written to the ledger, so on the live database this never happens.
- * A ledger that cannot be read does not close the gate (availability); a hold always does. Only aggregates leave.
+ *    database acknowledged for that day, or a commit on ANY unsealed day within the retention the database does not
+ *    know. Every commit is acknowledged in the database BEFORE it is written to the ledger, so on the live database
+ *    this never happens;
+ *  - the ledger cannot be read (or is not configured) AND the database holds no recent proof that it was verified
+ *    open: the heartbeat a successful check leaves in the database (privacy_ledger_gate_verified, at most hourly).
+ *    A database restored from a backup carries the heartbeat of its restore point, so one older than
+ *    HEARTBEAT_WINDOW_HOURS stays closed while the ledger is down. Within the window the live database keeps
+ *    serving through a ledger outage (availability). Residual: a restore younger than the window, made while the
+ *    ledger is down, without the hold (ADR §Threats).
+ * Only aggregates leave.
  */
 
 export interface GateDb {
   read(
     from: string,
     ids: readonly string[],
-  ): Promise<{ held: boolean; days: Record<string, number>; acked: readonly string[] }>;
+  ): Promise<{
+    held: boolean;
+    days: Record<string, number>;
+    acked: readonly string[];
+    /** Seconds since the database last saw the gate verified open (null: never). Measured by the database. */
+    verifiedAgeSec: number | null;
+  }>;
+  /** Leaves the heartbeat (the database keeps at most one an hour). */
+  verified(): Promise<void>;
 }
 
 export type GateState =
   | { open: true; reason: "ok" | "off" | "ledger_unreadable" }
-  | { open: false; reason: "held" | "gap"; gapDays: number };
+  | { open: false; reason: "held" | "gap" | "bad_seal" | "unverified"; gapDays: number };
 
-const sealCache = new Map<string, Seal | null>();
+/**
+ * How long a heartbeat lets the live database serve while the ledger cannot be read. A day: long enough to ride out
+ * an object-storage incident of ordinary length without taking the app down, and short enough that a database
+ * restored from any daily backup (a day old or older) never opens without the ledger.
+ */
+export const HEARTBEAT_WINDOW_HOURS = 24;
+/** The gate's cache, per process, and how long a seal read for it may be reused. */
+export const GATE_TTL_MS = 10 * 60_000;
+/** A check that failed (the database could not be asked): closed, and asked again after this. */
+export const GATE_ERROR_TTL_MS = 30_000;
+
+const sealCache = new Map<string, { seal: Seal | null; at: number }>();
 
 export async function checkGate(deps: {
   keyring: Keyring | null;
   store: LedgerStore | null;
   db: GateDb;
   now: () => Date;
+  log?: (event: string, error: unknown) => void;
 }): Promise<GateState> {
+  const nowMs = deps.now().getTime();
   const today = dayOf(deps.now());
   const from = addDays(today, -(PRL_RETENTION_DAYS - 2));
-  if (!deps.store || !deps.keyring) {
-    const { held } = await deps.db.read(from, []);
-    return held ? { open: false, reason: "held", gapDays: 0 } : { open: true, reason: "off" };
-  }
+  // a seal read for an earlier check is reused only within the gate's TTL, and nothing older than the window is kept
+  for (const [d, c] of sealCache) if (d < from || nowMs - c.at >= GATE_TTL_MS) sealCache.delete(d);
+
+  let badSeal = false;
   let sealed: Seal[] = [];
   let unsealedCommits: { id: string; day: string }[] = [];
-  let readable = true;
-  try {
-    const { objects } = await deps.store.list("v1/seal/");
-    const days = objects
-      .map((o) => parseKey(o.key))
-      .flatMap((k) => (k?.type === "seal" && k.day >= from ? [k.day] : []))
-      .sort();
-    sealed = (
-      await Promise.all(
-        days.map(async (d) => {
-          if (!sealCache.has(d)) {
-            const body = await deps.store!.get(`v1/seal/${d}`);
-            sealCache.set(d, body ? verifySeal(deps.keyring!, body) : null);
-          }
-          return sealCache.get(d) ?? null;
+  let readable = Boolean(deps.store && deps.keyring);
+  if (readable) {
+    const store = deps.store!;
+    const keyring = deps.keyring!;
+    try {
+      const { objects } = await store.list("v1/seal/");
+      const sealDays = [
+        ...new Set(
+          objects
+            .map((o) => parseKey(o.key))
+            .flatMap((k) => (k?.type === "seal" && k.day >= from && k.day <= today ? [k.day] : [])),
+        ),
+      ].sort();
+      const seals = await Promise.all(
+        sealDays.map(async (d) => {
+          const cached = sealCache.get(d);
+          if (cached) return cached.seal;
+          const body = await store.get(`v1/seal/${d}`);
+          const verified = body ? verifySeal(keyring, body) : null;
+          const seal = verified && verified.day === d ? verified : null;
+          sealCache.set(d, { seal, at: nowMs });
+          return seal;
         }),
-      )
-    ).filter((s): s is Seal => s !== null);
-    const lastSealed = days.at(-1) ?? addDays(from, -1);
-    const open: string[] = [];
-    for (let d = addDays(lastSealed, 1); d <= today; d = addDays(d, 1)) open.push(d);
-    const lists = await Promise.all(open.slice(-5).map((d) => deps.store!.list(`v1/${d}/`)));
-    unsealedCommits = lists.flatMap(({ objects }) =>
-      objects.flatMap((o) => {
-        const k = parseKey(o.key);
-        return k?.type === "record" && k.phase === "commit" ? [{ id: k.id, day: k.day }] : [];
-      }),
-    );
-  } catch {
-    readable = false;
+      );
+      badSeal = seals.some((s) => s === null);
+      sealed = seals.filter((s): s is Seal => s !== null);
+      // every day within the retention that has records and no seal (not just the newest ones)
+      const isSealed = new Set(sealDays);
+      const { prefixes } = await store.list("v1/", { delimiter: "/" });
+      const open = prefixes
+        .flatMap((p) => /^v1\/(\d{4}-\d{2}-\d{2})\/$/.exec(p)?.[1] ?? [])
+        .filter((d) => d >= from && d <= today && !isSealed.has(d));
+      const lists = await Promise.all(open.map((d) => store.list(`v1/${d}/`)));
+      unsealedCommits = lists.flatMap(({ objects: day }) =>
+        day.flatMap((o) => {
+          const k = parseKey(o.key);
+          return k?.type === "record" && k.phase === "commit" ? [{ id: k.id, day: k.day }] : [];
+        }),
+      );
+    } catch (e) {
+      deps.log?.("privacy_ledger_gate_ledger_unreadable", e);
+      readable = false;
+    }
   }
   const row = await deps.db.read(
     from,
     unsealedCommits.map((c) => c.id),
   );
   if (row.held) return { open: false, reason: "held", gapDays: 0 };
-  if (!readable) return { open: true, reason: "ledger_unreadable" };
+  if (!readable) {
+    const recent =
+      row.verifiedAgeSec !== null && row.verifiedAgeSec < HEARTBEAT_WINDOW_HOURS * 3600;
+    return recent
+      ? { open: true, reason: "ledger_unreadable" }
+      : { open: false, reason: "unverified", gapDays: 0 };
+  }
+  if (badSeal) return { open: false, reason: "bad_seal", gapDays: 0 };
   const gap = new Set<string>();
   for (const s of sealed) if (s.commits > (row.days[s.day] ?? 0)) gap.add(s.day);
   const acked = new Set(row.acked);
   for (const c of unsealedCommits) if (!acked.has(c.id)) gap.add(c.day);
-  return gap.size > 0
-    ? { open: false, reason: "gap", gapDays: gap.size }
-    : { open: true, reason: "ok" };
+  if (gap.size > 0) return { open: false, reason: "gap", gapDays: gap.size };
+  await deps.db.verified().catch((e) => deps.log?.("privacy_ledger_gate_heartbeat_failed", e));
+  return { open: true, reason: "ok" };
 }
 
-/** The gate, cached per server process for ten minutes (a restore is held from before the app starts). */
-export function cachedGate(check: () => Promise<GateState>, now: () => number = Date.now) {
-  let state: { value: GateState; at: number } | null = null;
+/**
+ * The gate, cached per server process for GATE_TTL_MS (a restore is held from before the app starts). A check that
+ * throws (the database could not be asked) is closed, and that answer is kept only GATE_ERROR_TTL_MS.
+ */
+export function cachedGate(
+  check: () => Promise<GateState>,
+  now: () => number = Date.now,
+  log?: (event: string, error: unknown) => void,
+) {
+  let state: { value: GateState; until: number } | null = null;
   let inflight: Promise<GateState> | null = null;
-  const TTL = 10 * 60_000;
   return async (): Promise<GateState> => {
-    if (state && now() - state.at < TTL) return state.value;
+    if (state && now() < state.until) return state.value;
     inflight ??= check()
       .then((value) => {
-        state = { value, at: now() };
+        state = { value, until: now() + GATE_TTL_MS };
+        return value;
+      })
+      .catch((error: unknown): GateState => {
+        log?.("privacy_ledger_gate_unchecked", error);
+        const value: GateState = { open: false, reason: "unverified", gapDays: 0 };
+        state = { value, until: now() + GATE_ERROR_TTL_MS };
         return value;
       })
       .finally(() => {
@@ -112,3 +173,6 @@ export function cachedGate(check: () => Promise<GateState>, now: () => number = 
     return inflight;
   };
 }
+
+/** Tests only: forget the seals read so far. */
+export const resetSealCache = () => sealCache.clear();

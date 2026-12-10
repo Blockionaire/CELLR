@@ -587,9 +587,22 @@ file (file names, kept in the restore's private folder).
 **While running (Health › `privacy.ledger`, aggregates only):** `unreachable` or `not_configured` — every privacy
 deletion is refused with "try again later" and nothing is deleted; people can register "delete my account as soon as
 possible" (shown as `deletion_requests`), carried out by the relay once the ledger answers. `held` — this database is
-held (a restore not yet certified). `seal_stale` — no seal for more than two days (the daily cron did not run, or a day
-could not be sealed). `backlog` / `in_doubt` — the relay is behind. `unledgered` — more than 10 deletions in 24 hours
-reached the ledger only through its backstop (a path that bypassed the app).
+held (a restore not yet certified). `sr_uncaptured` — Shared Racks' tables exist without the ledger's capture
+trigger (0067 was applied before 0066): its departures are not recorded; apply the follow-up's trigger block
+(`sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md`). `backlog_stale` — a deletion has waited more than 26 hours
+for the relay (the daily cron did not run, or the ledger is down): the purge keeps it until the relay takes it.
+`seal_stale` — no seal for more than two days (the daily cron did not run, or a day could not be sealed). `backlog` /
+`in_doubt` — the relay is behind. `unledgered` — more than 10 deletions in 24 hours reached the ledger only through its
+backstop (a path that bypassed the app, or a published review its tasting's own edit removed).
+
+**The release gate while running.** Besides a hold, the app answers 503 (maintenance) when a seal does not verify,
+when the ledger shows a commit this database has no ack for, and when the ledger cannot be read (or is not
+configured) for more than **24 hours** since the gate last verified it open (the heartbeat in
+`private.privacy_ledger_state.verified_open_at`): a ledger outage longer than a day closes the app until the ledger
+answers again. Switching the ledger on with a ledger that never answered closes it at once; switch it off again
+(`CELLR_PRIVACY_LEDGER` unset) to reopen. A restored database carries its restore point's heartbeat, so one from a
+backup a day old or older never opens without the ledger. Residual: a restore younger than 24 hours, started without
+the hold, while the ledger is down (ADR-001 §3.1).
 
 **Owner setup (once, before switching it on).** Nothing here may be done by an agent.
 
@@ -616,7 +629,13 @@ its expired records unreadable for good. On suspicion of a leak, rotate at once 
 
 **Switching it off** (`CELLR_PRIVACY_LEDGER` unset) makes every privacy action run as before and opens the gate; the
 records already written stay until they expire. A restore during that time is unsafe for the deletions made while it
-was off.
+was off. Rows the relay never took stay in the outbox while the ledger was in use in the last 43 days (they are
+relayed, as backstops, if it is switched on again); after that the purge empties them after two days.
+
+**The relay's daily window.** The relay runs after every guarded action and once a day (`vercel.json`, 00:17 UTC). A
+deletion that bypassed the app waits for that run; a database lost in between, restored without the old database,
+loses that one record. It stays daily on purpose: the hosting plan cannot be verified from code and a sub-daily cron
+can fail deploys on some plans. The owner may schedule it more often once the plan allows it.
 
 ## 8. Tests
 

@@ -544,7 +544,7 @@ console.log(
 check(
   "PRL: the capture triggers sit on auth.users and storage.objects",
   sql(
-    "select count(*) from pg_trigger where tgname = 'privacy_ledger_capture' and tgrelid in ('auth.users'::regclass, 'storage.objects'::regclass)",
+    "select count(*) from pg_trigger where tgname = 'a_privacy_ledger_capture' and tgrelid in ('auth.users'::regclass, 'storage.objects'::regclass)",
   ) === "2",
 );
 const gone = `${h1}/img1/gone.jpg`;
@@ -585,12 +585,17 @@ sql("drop table public.prl_smoke_app_name");
 check("PRL: pg_cron runs its jobs with application_name 'pg_cron'", appName === "pg_cron", appName);
 sql("delete from private.privacy_ledger_outbox");
 
-// Account deletion: what the app's "delete my account" does with the service role.
+// Account deletion: what the app's "delete my account" does with the service role (after the app's own steps; here
+// the account still has the household only it belonged to). The membership goes by FK cascade (not captured); the
+// household the database then removes in household_members_cleanup is captured, as the database's own (review run 14,
+// B-2: a deletion made inside another trigger is recorded; for the replay it is redundant with the account).
 const del = await admin(`/auth/v1/admin/users/${two.id}`, { method: "DELETE" });
 check(
-  "PRL: an account the Auth admin API deletes is captured once (no API role), its cascades are not",
+  "PRL: an account the Auth admin API deletes is captured once (no API role); its cascades are not, its emptied household is",
   outbox("account") === `system ${two.id}` &&
-    sql("select count(*) from private.privacy_ledger_outbox where kind <> 'account'") === "0",
+    sql(
+      "select coalesce(string_agg(kind || ':' || actor, ',' order by kind), '') from private.privacy_ledger_outbox where kind <> 'account'",
+    ) === "household:system",
   `${outbox("account")} / ${sql("select string_agg(kind, ',') from private.privacy_ledger_outbox")}`,
 );
 check("the Auth admin API deletes a user", del.ok, String(del.status));

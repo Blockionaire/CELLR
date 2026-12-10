@@ -919,6 +919,8 @@
     "deleteAccountLater": "Delete my account as soon as possible",
     "deleteAccountLaterBody": "Your request can be registered instead: nothing is deleted now, your account is deleted as soon as it can be, and until then you get no notifications from CELLR.",
     "deleteAccountLaterDone": "Registered. Your account is deleted as soon as it can be. Until then you get no notifications from CELLR.",
+    "deleteAccountLaterWithdraw": "Withdraw my request",
+    "deleteAccountLaterWithdrawn": "Withdrawn. Your account stays.",
     "dangerSection": "Danger zone",
     "reminders": {
       "title": "Reminders",

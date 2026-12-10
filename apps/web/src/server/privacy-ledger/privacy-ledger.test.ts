@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DomainError,
   addDays,
@@ -8,9 +8,9 @@ import {
   parseKeyring,
   type ListedObject,
 } from "@cellr/domain";
-import { classifyLedger, UNLEDGERED_TOLERANCE_24H } from "../health/probes";
+import { BACKLOG_FAILED_SEC, classifyLedger, UNLEDGERED_TOLERANCE_24H } from "../health/probes";
 import { ledgerConfigIn } from "./config";
-import { cachedGate, checkGate, type GateDb } from "./gate";
+import { cachedGate, checkGate, resetSealCache, type GateDb } from "./gate";
 import { createPrivacyLedger, guarded, type LedgerDb } from "./ledger";
 import { sealDays } from "./relay";
 import type { LedgerStore } from "./s3";
@@ -167,20 +167,20 @@ describe("the write path fails closed", () => {
     expect(ran).not.toHaveBeenCalled();
   });
 
-  it("the database note fails after the ledger write: TRY_LATER and nothing runs", async () => {
+  it("the database note fails after the intent: TRY_LATER, nothing runs, no authorization, cancelled", async () => {
     const failing: LedgerDb = {
       pend: async () => Promise.reject(new Error("db")),
       close: async () => {},
     };
-    const ledger = createPrivacyLedger({
-      config: config(),
-      store: memoryStore(),
-      db: failing,
-      now: () => NOW,
-    });
+    const store = memoryStore();
+    const ledger = createPrivacyLedger({ config: config(), store, db: failing, now: () => NOW });
     const ran = vi.fn(async () => "deleted");
     await expect(guarded(ledger, spec, ran)).rejects.toMatchObject({ code: "TRY_LATER" });
     expect(ran).not.toHaveBeenCalled();
+    const phases = [...store.objects.keys()]
+      .map((k) => (parseKey(k) as { phase: string }).phase)
+      .sort();
+    expect(phases).toEqual(["cancellation", "intent"]);
   });
 
   it("switched off: runs as before, writes nothing", async () => {
@@ -234,8 +234,10 @@ describe("seals", () => {
 });
 
 describe("the release gate", () => {
+  beforeEach(() => resetSealCache());
   const gateDb = (row: Partial<Awaited<ReturnType<GateDb["read"]>>> = {}): GateDb => ({
-    read: async () => ({ held: false, days: {}, acked: [], ...row }),
+    read: async () => ({ held: false, days: {}, acked: [], verifiedAgeSec: null, ...row }),
+    verified: async () => {},
   });
   const commitIn = async (store: LedgerStore, day: string) => {
     const { signRecord, serializeRecord, recordKey } = await import("@cellr/domain");
@@ -271,13 +273,21 @@ describe("the release gate", () => {
     });
   });
 
-  it("an unreadable ledger leaves a database that is not held open", async () => {
+  it("an unreadable ledger leaves the live database open only with a recent heartbeat", async () => {
     expect(
-      await checkGate({ keyring, store: memoryStore(true), db: gateDb(), now: () => NOW }),
+      await checkGate({
+        keyring,
+        store: memoryStore(true),
+        db: gateDb({ verifiedAgeSec: 3600 }),
+        now: () => NOW,
+      }),
     ).toEqual({
       open: true,
       reason: "ledger_unreadable",
     });
+    expect(
+      await checkGate({ keyring, store: memoryStore(true), db: gateDb(), now: () => NOW }),
+    ).toEqual({ open: false, reason: "unverified", gapDays: 0 });
   });
 
   it("a commit the database does not know closes it; once acknowledged it opens", async () => {
@@ -340,6 +350,7 @@ describe("health: the ledger probe", () => {
     unshipped: 0,
     deferredWaiting: 0,
     deferredBlocked: 0,
+    srUncaptured: false,
   };
   const probe = { enabled: true, configOk: true, reachable: true, lastSealAgeDays: 1, status };
 
@@ -364,6 +375,21 @@ describe("health: the ledger probe", () => {
       status: "degraded",
       reason: "deletion_requests",
     });
+  });
+
+  it("B-3: Shared Racks without the capture trigger fails (no silent gap)", () => {
+    expect(classifyLedger({ ...probe, status: { ...status, srUncaptured: true } })).toEqual({
+      status: "failed",
+      reason: "sr_uncaptured",
+    });
+  });
+
+  it("M-1: a deletion the relay has not taken for more than 26 hours fails; a younger one degrades", () => {
+    const at = (sec: number) =>
+      classifyLedger({ ...probe, status: { ...status, outboxBacklog: 1, oldestBacklogSec: sec } });
+    expect(at(BACKLOG_FAILED_SEC + 1)).toEqual({ status: "failed", reason: "backlog_stale" });
+    expect(at(25 * 3600)).toEqual({ status: "degraded", reason: "backlog" });
+    expect(BACKLOG_FAILED_SEC).toBe(26 * 3600);
   });
 
   it("tolerates the few deletions the backstop is expected to see", () => {

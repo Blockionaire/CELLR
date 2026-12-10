@@ -3916,7 +3916,9 @@ export type Database = {
       privacy_ledger_deferred_due: { Args: { p_limit?: number }; Returns: string[] };
       privacy_ledger_deferred_users: { Args: Record<PropertyKey, never>; Returns: string[] };
       privacy_ledger_gate: { Args: { p_from: string; p_ids?: string[] }; Returns: Json };
+      privacy_ledger_gate_verified: { Args: Record<PropertyKey, never>; Returns: undefined };
       privacy_ledger_my_deletion_request: { Args: Record<PropertyKey, never>; Returns: string };
+      privacy_ledger_my_review: { Args: { p_review: string }; Returns: boolean };
       privacy_ledger_pend: {
         Args: { p_action: string; p_auth: string; p_kind: string; p_subject: string };
         Returns: undefined;
@@ -3925,10 +3927,11 @@ export type Database = {
       privacy_ledger_relay_assign: { Args: { p_rows: Json }; Returns: Json };
       privacy_ledger_relay_timeouts: { Args: { p_minutes?: number }; Returns: Json };
       privacy_ledger_relay_work: { Args: { p_limit?: number }; Returns: Json };
-      privacy_ledger_request_deletion: { Args: Record<PropertyKey, never>; Returns: boolean };
+      privacy_ledger_request_deletion: { Args: { p_email: string }; Returns: string };
       privacy_ledger_seal_ready: { Args: { p_day: string }; Returns: boolean };
       privacy_ledger_shipped: { Args: { p_items: Json }; Returns: number };
       privacy_ledger_status: { Args: Record<PropertyKey, never>; Returns: Json };
+      privacy_ledger_withdraw_deletion: { Args: Record<PropertyKey, never>; Returns: boolean };
       publish_community_review: {
         Args: { p_body: string; p_consent: boolean; p_tasting_id: string };
         Returns: Json;

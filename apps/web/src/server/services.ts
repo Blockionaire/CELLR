@@ -97,7 +97,7 @@ import { createWishlistRepository } from "@/server/wishlist/repository";
 import { createWishlistService } from "@/server/wishlist/service";
 import { privacyGuard, privacyLedgerConfig } from "@/server/privacy-ledger";
 import { createDeletionRequests } from "@/server/privacy-ledger/deletion-request";
-import { createPrivacySubjects } from "@/server/privacy-ledger/subjects";
+import { createPrivacySubjects, declinedRequest } from "@/server/privacy-ledger/subjects";
 
 /**
  * Composition root. Routes and Server Components get services from here, never repositories.
@@ -129,6 +129,8 @@ export function servicesFor(ctx: RequestContext) {
     store: (bytes) => storeBottlePhoto(ctx.userId, bytes),
     remove: (paths) => removeBottlePhotos(ctx.userId, paths),
     guard,
+    // a withdrawal is written to the ledger only for the person's own contribution (resolved as them first)
+    mine: subjects.submission,
   });
   const cellar = createCellarService(cellars, {
     userId: ctx.userId,
@@ -302,10 +304,11 @@ export function servicesFor(ctx: RequestContext) {
       });
       return {
         ...ratings,
-        // my own review, taken down by me
+        // my own review, taken down by me: resolved as me first, so an id that is not mine gets no ledger record
         remove: (reviewId: string) =>
-          guard([{ kind: "review", fields: [reviewId], auth: "user", outcome: "author" }], () =>
-            ratings.remove(reviewId),
+          guard(
+            () => subjects.review(reviewId),
+            () => ratings.remove(reviewId),
           ),
       };
     })(),
@@ -483,9 +486,12 @@ export function servicesFor(ctx: RequestContext) {
             () => between(otherId),
             () => friends.remove(otherId),
           ),
+        // declining deletes the request: only a request to me that is still pending (resolved as me first), so an id
+        // that is not mine gets no ledger record
         respond: (friendshipId: string, accept: boolean) =>
-          guard(accept ? [] : [{ kind: "friendship", fields: [friendshipId], auth: "user" }], () =>
-            friends.respond(friendshipId, accept),
+          guard(
+            async () => (accept ? [] : declinedRequest(await friendsRepo.list(), friendshipId)),
+            () => friends.respond(friendshipId, accept),
           ),
       };
     })(),

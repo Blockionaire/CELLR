@@ -95,10 +95,14 @@ const GateSchema = z.object({
   held: z.boolean(),
   days: z.record(z.string(), z.number().int()),
   acked: z.array(z.string().uuid()),
+  verifiedAgeSec: z.number().int().nullable(),
 });
 export type GateRow = z.infer<typeof GateSchema>;
 
-/** The release gate's database side: the hold, commits acknowledged per day since `from`, which of `ids` are acked. */
+/**
+ * The release gate's database side: the hold, commits acknowledged per day since `from`, which of `ids` are acked,
+ * and how long ago the gate was last verified open here (the heartbeat).
+ */
 export async function readLedgerGate(from: string, ids: readonly string[]): Promise<GateRow> {
   const { data, error } = await client().rpc("privacy_ledger_gate", {
     p_from: from,
@@ -106,6 +110,12 @@ export async function readLedgerGate(from: string, ids: readonly string[]): Prom
   });
   if (error) throw failed("gate", error);
   return GateSchema.parse(data);
+}
+
+/** The gate was verified open: the heartbeat (the database keeps at most one an hour, never on a held database). */
+export async function markGateVerified(): Promise<void> {
+  const { error } = await client().rpc("privacy_ledger_gate_verified");
+  if (error) throw failed("gate_verified", error);
 }
 
 /** Deletion requests waiting for the ledger (the relay carries them out). */
@@ -144,6 +154,8 @@ export const LedgerStatusSchema = z.object({
   unshipped: z.number().int(),
   deferredWaiting: z.number().int(),
   deferredBlocked: z.number().int(),
+  /** Shared Racks' tables exist without the ledger's capture trigger (0067 applied before 0066). */
+  srUncaptured: z.boolean(),
 });
 export type LedgerStatus = z.infer<typeof LedgerStatusSchema>;
 

@@ -297,7 +297,29 @@ describe("the phase state machine", () => {
     expect(classify(failed, day, new Map([[A1, "apply"]])).state).toBe("skip");
   });
 
-  it("records without an intent, or contradicting ones, are invalid", () => {
+  it("an action that never started (no intent, no commit) is skipped, never invalid (review run 14, C3/C5)", () => {
+    // the intent put failed; what landed is the authorization of an earlier write order, or the app's cancellation
+    expect(classify([auth(A1, "user")])).toMatchObject({ state: "skip", reason: "orphan" });
+    expect(classify([rec(A1, day, "cancellation", { reason: "error" })])).toMatchObject({
+      state: "skip",
+      reason: "orphan",
+    });
+    expect(
+      classify([auth(A1, "user_confirmed"), rec(A1, day, "failure", { reason: "not_executed" })]),
+    ).toMatchObject({ state: "skip", reason: "orphan" });
+  });
+
+  it("C12: a commit wins over a cancellation or a failure, in any order", () => {
+    const base = [intent(A1, day), auth(A1, "user")];
+    const cancel = rec(A1, day, "cancellation", { reason: "withdrawn" });
+    const failure = rec(A1, day, "failure", { reason: "not_executed" });
+    const commit = rec(A1, "2026-12-06", "commit");
+    expect(classify([...base, cancel, commit]).state).toBe("apply");
+    expect(classify([commit, ...base, cancel]).state).toBe("apply");
+    expect(classify([...base, failure, commit]).state).toBe("apply");
+  });
+
+  it("records without an intent but with a commit, or contradicting ones, are invalid", () => {
     expect(classify([rec(A1, day, "commit")]).state).toBe("invalid");
     expect(
       classify([
@@ -394,6 +416,38 @@ describe("auditLedger", () => {
     expect(a.records).toHaveLength(5);
   });
 
+  it("C3: an action that never started (a cancellation without its intent) does not block a restore", () => {
+    const { objects, today } = good();
+    const orphan = rec(U1, "2026-12-03", "cancellation", { reason: "error" });
+    const a = auditLedger(
+      ring,
+      [
+        ...objects,
+        {
+          key: `v1/2026-12-03/${U1}.cancellation`,
+          etag: "c",
+          versions: 1,
+          deleteMarkers: 0,
+          body: serializeRecord(orphan),
+        },
+      ],
+      today,
+    );
+    expect(a.ok).toBe(true);
+  });
+
+  it("judges authorizations as of today, not as of the ledger's newest day", () => {
+    // A2 was authorized on 12-03 (exp 12-04) and never confirmed; the ledger has nothing newer. Two days on, a
+    // restore holds it for an operator instead of applying it.
+    const { objects } = good();
+    const later = classifyActions(
+      auditLedger(ring, objects, "2026-12-06").records,
+      new Map(),
+      "2026-12-06",
+    );
+    expect(later.get(A2)).toMatchObject({ state: "hold", reason: "expired_unconfirmed" });
+  });
+
   it("a missing record (deleted or never written on a sealed day) breaks the seal", () => {
     const { objects, today } = good();
     const a = auditLedger(
@@ -413,7 +467,6 @@ describe("auditLedger", () => {
     );
     expect(problemsOf(auditLedger(ring, changed, today))).toEqual({
       bad_mac: 1,
-      invalid_action: 1,
     });
     const versioned = objects.map((o, i) => (i === 0 ? { ...o, versions: 2 } : o));
     expect(problemsOf(auditLedger(ring, versioned, today))).toEqual({ second_version: 1 });
@@ -426,11 +479,8 @@ describe("auditLedger", () => {
     const cut = objects.map((o) =>
       o.key.endsWith(`${A2}.intent`) ? { ...o, body: o.body!.slice(0, 50) } : o,
     );
-    // (its authorization is left without an intent too)
-    expect(problemsOf(auditLedger(ring, cut, today))).toEqual({
-      malformed_record: 1,
-      invalid_action: 1,
-    });
+    // (its authorization is left without an intent: an orphan, skipped; the malformed record refuses the ledger)
+    expect(problemsOf(auditLedger(ring, cut, today))).toEqual({ malformed_record: 1 });
     const noKey = auditLedger(parseKeyring(`other:${KEY_B}`), objects, today);
     expect(noKey.ok).toBe(false);
     expect(noKey.problems.unknown_kid).toBeGreaterThan(0);

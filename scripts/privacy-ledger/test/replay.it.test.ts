@@ -17,7 +17,7 @@ import {
   subjectOf,
 } from "@cellr/domain";
 import { ledgerConfigIn } from "../../../apps/web/src/server/privacy-ledger/config";
-import { checkGate } from "../../../apps/web/src/server/privacy-ledger/gate";
+import { checkGate, type GateDb } from "../../../apps/web/src/server/privacy-ledger/gate";
 import {
   createPrivacyLedger,
   type ActionSpec,
@@ -50,6 +50,7 @@ const K2 = `k2:${b64()}`;
 const RING2 = `${K2},${K1}`;
 const D = dayOf(new Date());
 const CLI_NOW = `${addDays(D, 1)}T12:00:00Z`;
+
 const BUCKET = `prl-it-${randomBytes(4).toString("hex")}`;
 
 const aws = new AwsClient({
@@ -195,6 +196,17 @@ async function act(specs: ActionSpec[], run: () => Promise<unknown>, keys = RING
   await run();
   return a.actionIds;
 }
+/** The release gate's database side, as the app reads it (privileged/privacy-ledger.ts), on one connection. */
+const gateDbOf = (c: Client): GateDb => ({
+  read: async (from, idList) =>
+    (
+      await one<{ j: never }>(c, "select public.privacy_ledger_gate($1::date, $2::uuid[]) as j", [
+        from,
+        idList,
+      ])
+    ).j,
+  verified: async () => void (await c.query("select public.privacy_ledger_gate_verified()")),
+});
 
 // ---- the restore tool ------------------------------------------------------------------------------------------------
 const outputs: string[] = [];
@@ -627,7 +639,11 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       Number((await as("user", 2, "select count(*) as n from public.tastings")).rows[0]?.n),
     ).toBeGreaterThan(0);
     // the alternative: "delete my account as soon as possible"
-    await as("user", 8, "select public.privacy_ledger_request_deletion()");
+    // confirmed by the person's own address, checked by the database (review run 14, M-3)
+    await expect(
+      as("user", 8, "select public.privacy_ledger_request_deletion('user1@example.test')"),
+    ).rejects.toThrow(/email_mismatch/);
+    await as("user", 8, "select public.privacy_ledger_request_deletion('user8@example.test')");
     expect(
       await scalar(svc, "select $1 = any (public.privacy_ledger_deferred_users())", [uid(8)]),
     ).toBe(true);
@@ -812,20 +828,22 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     const gate = await checkGate({
       keyring: parseKeyring(RING2),
       store: appStore(BUCKET),
-      db: {
-        read: async (from, idList) =>
-          (
-            await one<{ j: never }>(
-              c3,
-              "select public.privacy_ledger_gate($1::date, $2::uuid[]) as j",
-              [from, idList],
-            )
-          ).j,
-      },
+      db: gateDbOf(c3),
       now: () => new Date(CLI_NOW),
     });
-    await c3.end();
     expect(gate).toEqual({ open: true, reason: "ok" });
+    // ...and leaves its heartbeat: the database now stays open through a short ledger outage
+    expect(
+      Number(
+        (
+          await one<{ j: { verifiedAgeSec: number | null } }>(
+            c3,
+            "select public.privacy_ledger_gate(current_date, '{}') as j",
+          )
+        ).j.verifiedAgeSec,
+      ),
+    ).toBeLessThan(60);
+    await c3.end();
     // a second run changes nothing
     const again = cli(["apply", "--restore-point", restorePoint], env);
     expect(again.out).toMatch(/planned: nothing/);
@@ -838,21 +856,21 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     const gate = await checkGate({
       keyring: parseKeyring(RING2),
       store: appStore(BUCKET),
-      db: {
-        read: async (from, idList) =>
-          (
-            await one<{ j: never }>(
-              c,
-              "select public.privacy_ledger_gate($1::date, $2::uuid[]) as j",
-              [from, idList],
-            )
-          ).j,
-      },
+      db: gateDbOf(c),
+      now: () => new Date(CLI_NOW),
+    });
+    expect(gate.open).toBe(false);
+    expect(gate).toMatchObject({ reason: "gap" });
+    // review run 14 (G2): the same database while the ledger cannot be read: it carries no recent heartbeat (a
+    // restore's is its restore point's), so it stays closed instead of opening "for availability"
+    const down = await checkGate({
+      keyring: parseKeyring(RING2),
+      store: { ...appStore(BUCKET), list: async () => Promise.reject(new Error("unreachable")) },
+      db: gateDbOf(c),
       now: () => new Date(CLI_NOW),
     });
     await c.end();
-    expect(gate.open).toBe(false);
-    expect(gate).toMatchObject({ reason: "gap" });
+    expect(down).toEqual({ open: false, reason: "unverified", gapDays: 0 });
   });
 
   it("with the old database: both sources agree; an unconfirmed action the old database shows did not happen is not applied", async () => {

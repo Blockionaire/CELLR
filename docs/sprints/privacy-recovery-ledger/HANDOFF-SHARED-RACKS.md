@@ -23,6 +23,35 @@ assess.ts`, `REPLAYABLE_KINDS`). **Consequence:** with 0066 applied and the ledg
   makes every restore fail closed until this follow-up lands. Either land it before switching the ledger on, or accept
   that a restore in between needs the old database's Shared Racks replay plus an operator decision.
 
+## Triggers: a hard rule on order
+
+**0067 is never applied before 0066** (docs/MIGRATIONS.md). Should it happen anyway (or should 0066's tables be
+recreated), the follow-up's migration creates both capture triggers itself, idempotently, whenever the ledger is
+installed. Put this block in it verbatim (the trigger name `a_privacy_ledger_capture` makes it fire before every other
+AFTER trigger of the table):
+
+```sql
+do $$
+begin
+  if to_regprocedure('private.privacy_ledger_capture()') is not null then
+    if not exists (select 1 from pg_trigger where tgrelid = 'private.shared_rack_members'::regclass
+                    and tgname = 'a_privacy_ledger_capture') then
+      create trigger a_privacy_ledger_capture after delete or update of status on private.shared_rack_members
+        for each row execute function private.privacy_ledger_capture('rack_stay');
+    end if;
+    if not exists (select 1 from pg_trigger where tgrelid = 'private.shared_rack_privacy_requests'::regclass
+                    and tgname = 'a_privacy_ledger_capture') then
+      create trigger a_privacy_ledger_capture after update of status on private.shared_rack_privacy_requests
+        for each row execute function private.privacy_ledger_capture('request');
+    end if;
+  end if;
+end $$;
+```
+
+Until then `privacy_ledger_status()` reports `srUncaptured = true` and Health fails (`sr_uncaptured`), so a missing
+trigger is never silent. Test it in `supabase/tests/99_privacy_ledger.test.sql` (the B-3 case there already checks
+the status both ways).
+
 ## What the follow-up must do
 
 1. **Server hooks** (same pattern as `server/households/service.ts` `removeMember`): pass `guard` into the Shared Racks

@@ -919,6 +919,8 @@
     "deleteAccountLater": "Verwijder mijn account zo snel mogelijk",
     "deleteAccountLaterBody": "Je verzoek kan in plaats daarvan worden geregistreerd: er wordt nu niets verwijderd, je account wordt verwijderd zodra dat kan, en tot die tijd krijg je geen meldingen van CELLR.",
     "deleteAccountLaterDone": "Geregistreerd. Je account wordt verwijderd zodra dat kan. Tot die tijd krijg je geen meldingen van CELLR.",
+    "deleteAccountLaterWithdraw": "Trek mijn verzoek in",
+    "deleteAccountLaterWithdrawn": "Ingetrokken. Je account blijft bestaan.",
     "dangerSection": "Gevarenzone",
     "reminders": {
       "title": "Herinneringen",
