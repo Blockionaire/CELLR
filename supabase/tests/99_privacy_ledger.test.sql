@@ -586,6 +586,21 @@ begin
   perform test.rec('...counts are numbers only (never an id or a name)',
     test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts)
                     values ('step_done', 'restore', 'sr_replay', now(), '{"who": "someone"}')$q$) like '23514:%');
+  -- review run 18 (M-1): the Storage step's evidence is four named keys with short plain values, on that step only
+  perform test.rec('...the Storage step''s evidence: named keys and plain values only, and on that step only',
+    test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'storage_restore', now(), '{"who": "someone"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'storage_restore', now(), '{"projectRef": "a b@c"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'storage_restore', now(), '{"backupId": 7}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'sr_replay', now(), '{"backupId": "2026-12-01T03-00-00Z"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'storage_restore', now(),
+                            '{"projectRef": "abcdefghijklmnopqrst", "backupId": "2026-12-01T03-00-00Z",
+                              "reportAt": "2026-12-01T04:00:00.000Z", "exclusionsSha256": "00ff"}')$q$) = '');
+  delete from private.privacy_ledger_audit where step = 'storage_restore';
   insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest)
   values ('step_done', 'restore', 'sr_replay', now(), '{"3a": 2, "total": 2}', private.privacy_ledger_objects_digest());
   perform test.rec('...and a step with counts and the stored files'' digest is recorded',

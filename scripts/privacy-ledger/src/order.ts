@@ -20,6 +20,8 @@ export interface StepRow {
   /** ISO time; compared as instants. */
   restorePoint: string;
   objectsDigest: string | null;
+  /** When the row was written (the database's clock), ISO; storage-done's report must be newer than its previous step. */
+  at?: string;
 }
 
 export type OrderCheck =

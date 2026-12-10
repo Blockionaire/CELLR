@@ -537,8 +537,9 @@ Storage backup brings the bytes.
      `--execute --fill-missing`. The report must say VERIFIED: every object read back with the right SHA-256, every
      metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup
      never had (uploaded after it, or deleted before it): list them for the owner. Then record the step:
-     `pnpm privacy-ledger storage-done --report <report folder>/restore-report.json --exclude-list <private folder>/exclude.jsonl --restore-point <ISO>`
-     (§7.6 step 8). The exclusion file and the report name files: delete them with the restore's other private files;
+     `pnpm privacy-ledger storage-done --report <report folder>/restore-report.json --exclude-list <private folder>/exclude.jsonl --manifest <backup>/manifest.json --restore-point <ISO>`
+     (§7.6 step 8; the report of the `--execute` run made after 4b, never an earlier or edited one). The exclusion
+     file and the report name files: delete them with the restore's other private files;
 
    - **4d.** `certify`: RESULT: CERTIFIED releases the hold. It refuses (exit 1, still held) while a step of 4a–4c is
      missing, ran out of this order, or ran for another restore point (§7.6, "The order is enforced").
@@ -608,8 +609,8 @@ report (file names, kept in the restore's private folder).
    second reason is checked against the database).
 7. **Storage** (§7 step 4c): `exclusions`, then the restore with `--only-rows-at-target` and `--exclude-list`, dry run
    then `--execute --fill-missing`, until VERIFIED.
-8. `storage-done --report <restore-report.json> --exclude-list <file> --restore-point <ISO>` — checks the Storage
-   step and records it (`storage_restore`, below). Without any Storage backup to restore:
+8. `storage-done --report <restore-report.json> --exclude-list <file> --manifest <backup>/manifest.json --restore-point <ISO>`
+   — checks the Storage step and records it (`storage_restore`, below). Without any Storage backup to restore:
    `skip --step storage_restore --reason no_storage_backup --restore-point <ISO>`.
 9. `certify --restore-point <ISO> [--old]` — checks the order (below), plans again (must be nothing), records the
    ledger's commits as known, closes the pending notes and releases the hold: `RESULT: CERTIFIED`. Only now may the
@@ -627,11 +628,38 @@ held, unless, for the restore point it is given and since the hold that recorded
   was recorded makes the later step stale, and it is run again;
 - the stored files' rows are still exactly those the Storage step saw (nothing restored or removed since).
 
-The Storage tool has no database credentials and is not given any: `storage-done` checks its work from the database
-and its report instead. It refuses unless the report is an executed, VERIFIED run with `--only-rows-at-target` and an
-exclusion list, that restored no object without a row; none of the listed files has a row in the restored database;
-every file the report filled or found identical still has its row (a Storage restore run before a replay fails this);
-and the stored files' rows are exactly those of the step before it (the restore created no row and removed none).
+The Storage tool has no database credentials and is not given any: `storage-done` checks its work from the database,
+its report, the backup's manifest and the ledger instead. It refuses unless:
+
+- the report is an executed, VERIFIED run (no problem, nothing failed or left planned) with `--only-rows-at-target` and
+  an exclusion list, that restored no object without a row;
+- it is a run of **this** backup into a named project: the report names the backup id of the manifest given and a
+  target project ref (not the backup's own project), and its time is after the step before it (a report from before
+  Shared Racks' replay, or of another restore, is refused as stale; one more than ten minutes ahead of the database's
+  clock too);
+- it is complete: every total the Storage tool writes is there, they count exactly its items, every item is an object
+  of the manifest, and a backup with files to restore has items;
+- the exclusion list given is exactly the one the ledger gives for this manifest **now** (`storage-done` computes it
+  again: an empty, edited or older list is refused, and so is a report that left out another number of objects), and
+  no item is on it;
+- none of the listed files has a row in the restored database; every file the report filled or found identical still
+  has its row (a Storage restore run before a replay fails this); and the stored files' rows are exactly those of the
+  step before it (the restore created no row and removed none).
+
+It records, besides the counts, the step's evidence: the backup id, the target project ref, the report's time and the
+exclusion list's SHA-256 (never a person's id or a file name: the audit table accepts these four keys only). What it
+cannot prove is that the report is the Storage tool's own and not a careful forgery: the report, the manifest and the
+exclusion list stay in the restore's private folder until `certify`, and the operator keeps the Storage tool's console
+output with the run log.
+
+**A skip is an owner decision.** `old_project_unavailable` (Shared Racks' replay) and `no_storage_backup` (Storage)
+cannot be checked by the tool. The run log names the reason and carries the owner's sign-off line before `certify`:
+`skip <step> <reason>: approved by the owner on <date>, because <why>`. Without that line the restore is not certified.
+
+**The hold is the app's, not the database's.** The restored project's database is closed by the app's release gate
+(503), not by Postgres: its API (PostgREST, Auth, Storage) answers whoever has its keys. Until `certify` the restored
+project is not exposed: its keys stay with the operator, no app deployment, client or integration points at it, and
+the switch (§7 step 5) waits for CERTIFIED.
 
 **Refusals** (the database stays held; nothing was applied):
 

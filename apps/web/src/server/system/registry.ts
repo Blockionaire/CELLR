@@ -505,6 +505,13 @@ const components = [
         detail:
           "0067 is never applied before 0066 (docs/MIGRATIONS.md); both create the capture triggers, so a missing one means it was dropped later, and Health fails (sr_uncaptured). The restore tool replays rack_stay and granted requests (only executed grants are captured; never a refusal or an expired hold). Without the old project it does not replay an admin's closing of a request or a rejoin, which are protective or bounded (ADR-001 §3.1). The restore order (ledger, Shared Racks' replay, Storage) is enforced by certify, but an operator can still record a step as skipped with a reason code.",
       },
+      {
+        id: "R-PRL-10",
+        severity: "low",
+        title: "Some restore steps rest on the operator and the owner",
+        detail:
+          "storage-done checks the Storage report against the backup's manifest, the ledger's exclusion list and the restored database, and records its evidence, but cannot prove the report is the Storage tool's own rather than a careful forgery. The skips old_project_unavailable and no_storage_backup cannot be checked and need the owner's sign-off in the run log. The hold is the app's release gate: the restored project's API answers whoever has its keys, so it is not exposed or switched to before certify (docs/BACKUP-RECOVERY.md §7.6).",
+      },
     ],
   },
   {
@@ -3349,8 +3356,11 @@ const edges: SystemEdge[] = [
     "svc-privacy-ledger",
     "backup-tooling",
     "ops",
-    "the restore order: storage-done checks the Storage restore's report (both options, nothing restored without a row) before certify may release",
+    "the restore order: storage-done checks the Storage restore's report and the backup's manifest (both options, this backup into a named project after the step before it, complete totals, the exclusion list recomputed from the ledger, nothing restored without a row) and records its evidence before certify may release; proven against the Storage tool's own backup and restore",
     ev("scripts/privacy-ledger/cli.ts", "storage_without_only_rows_at_target"),
+    ev("scripts/privacy-ledger/cli.ts", 'throw new Refused("storage_exclusions_mismatch")'),
+    ev("scripts/privacy-ledger/cli.ts", 'throw new Refused("storage_report_stale")'),
+    ev("scripts/privacy-ledger/test/replay.it.test.ts", 'from "../../storage-backup/src/restore"'),
   ),
   // Operations
   edge(
@@ -3978,7 +3988,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.2",
+  version: "1.25.3",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

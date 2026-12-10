@@ -32,6 +32,20 @@ import {
   staticCredentials,
   type LedgerStore,
 } from "../../../apps/web/src/server/privacy-ledger/s3";
+import { runBackup } from "../../storage-backup/src/backup";
+import { parseExcludeList } from "../../storage-backup/src/exclude-list";
+import { runRestore } from "../../storage-backup/src/restore";
+import {
+  bytes,
+  clock,
+  fakeKey,
+  logger as storageLogger,
+  makeClient,
+  REF,
+  TARGET_REF,
+  tempDir,
+} from "../../storage-backup/test/helpers";
+import { MockStorage } from "../../storage-backup/test/mock-storage";
 import { createReadStore } from "../src/store";
 
 const PG = process.env.PRL_IT_PGURL ?? "";
@@ -1000,50 +1014,87 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
   };
 
   /**
-   * §7 step 4c for one restored database: the exclusion list from the ledger, then the Storage tool's report of a
-   * restore with both options as it writes it (the tool's own run with both options is proven against its Storage
-   * mock: scripts/storage-backup/test/exclude-list.test.ts). The backup holds a kept profile photo, whose row the
-   * restored database has, and one the ledger says went.
+   * §7 step 4c for one restored database, with the Storage tool itself (review run 18, M-1): a real backup of two
+   * profile photos (one kept, whose row and file the restored project has; one the ledger says went), the exclusion
+   * list from the ledger, then a real restore with both options into a Storage mock of the restored project. Its
+   * report is the one storage-done reads; `change` alters it (a field, or the whole report), `excludeText` replaces
+   * the exclusion list storage-done is given.
    */
-  async function storageFiles(db: string, change: Record<string, unknown> = {}) {
-    const { mkdir, writeFile } = await import("node:fs/promises");
-    const dir = path.join(PKG, "node_modules", ".prl-it", db);
-    await mkdir(dir, { recursive: true });
-    const manifest = path.join(dir, "manifest.json");
-    await writeFile(
-      manifest,
-      JSON.stringify({
-        objects: [
-          { bucket: "user-avatars", key: ids.fNew },
-          { bucket: "user-avatars", key: ids.av1 },
-        ],
-      }),
-    );
-    const exclude = path.join(dir, "exclude.jsonl");
-    expect(cli(["exclusions", "--manifest", manifest, "--out", exclude]).code).toBe(0);
-    const report = path.join(dir, "restore-report.json");
-    await writeFile(
-      report,
-      JSON.stringify({
+  async function storageFiles(
+    db: string,
+    opts: {
+      change?: Record<string, unknown> | ((r: Record<string, unknown>) => unknown);
+      excludeText?: string;
+    } = {},
+  ) {
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const source = await new MockStorage().start();
+    const target = await new MockStorage().start();
+    try {
+      source.addBucket("user-avatars");
+      source.put("user-avatars", ids.fNew, bytes(1));
+      source.put("user-avatars", ids.av1, bytes(2));
+      const backup = await runBackup({
+        client: makeClient(source),
+        outRoot: await tempDir("cellr-prl-it-backup-"),
+        projectRef: REF,
+        concurrency: 2,
+        md5Policy: "strict",
+        logger: storageLogger,
+        now: clock(),
+      });
+      expect(backup.exitCode).toBe(0);
+      const manifest = path.join(backup.dir, "manifest.json");
+      const dir = await tempDir(`cellr-prl-it-${db}-`);
+      const exclude = path.join(dir, "exclude.jsonl");
+      const ex = cli(["exclusions", "--manifest", manifest, "--out", exclude]);
+      expect(ex.code, ex.out).toBe(0);
+      // the restored project after the replays: the kept photo's row and file
+      target.key = fakeKey("secret", "targetkey00000000000");
+      target.addBucket("user-avatars");
+      target.put("user-avatars", ids.fNew, bytes(1));
+      const run = await runRestore({
+        dir: backup.dir,
+        client: makeClient(target, { ref: TARGET_REF, mode: "restore", allowUpsert: false }),
+        target: { origin: target.origin, projectRef: TARGET_REF, isLoopback: true },
         execute: true,
         onExisting: "skip",
         onlyRowsAtTarget: true,
+        concurrency: 2,
+        reportRoot: dir,
+        logger: storageLogger,
+        excludeList: parseExcludeList(await readFile(exclude, "utf8")),
+      });
+      expect(run.exitCode, run.problems.join("\n")).toBe(0);
+      const report = path.join(run.reportDir, "restore-report.json");
+      const real = JSON.parse(await readFile(report, "utf8")) as Record<string, unknown>;
+      expect(real).toMatchObject({
+        execute: true,
+        onlyRowsAtTarget: true,
         excludeList: true,
         excluded: 1,
-        totals: {
-          restored: 0,
-          filled: 0,
-          overwritten: 0,
-          "already-identical": 1,
-          "skipped-no-row": 0,
-          failed: 0,
-        },
-        problems: [],
-        items: [{ bucket: "user-avatars", key: ids.fNew, outcome: "already-identical" }],
-        ...change,
-      }),
-    );
-    return ["--report", report, "--exclude-list", exclude, "--restore-point", restorePoint];
+        totals: { "already-identical": 1, restored: 0 },
+      });
+      const { change } = opts;
+      if (change) {
+        const changed = typeof change === "function" ? change(real) : { ...real, ...change };
+        await writeFile(report, JSON.stringify(changed));
+      }
+      if (opts.excludeText !== undefined) await writeFile(exclude, opts.excludeText);
+      return [
+        "--report",
+        report,
+        "--exclude-list",
+        exclude,
+        "--manifest",
+        manifest,
+        "--restore-point",
+        restorePoint,
+      ];
+    } finally {
+      await source.stop();
+      await target.stop();
+    }
   }
   const step = (args: string[], env: Record<string, string>) => cli(args, env);
 
@@ -1147,21 +1198,117 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     expect(skip("storage_restore", "no_storage_backup").out).toMatch(/step_missing:sr_replay/);
     expect(skip("sr_replay", "shared_racks_not_installed").out).toMatch(/shared_racks_installed/);
     expect(skip("ledger_apply", "old_project_unavailable").code).toBe(2);
-    expect(step(["storage-done", ...(await storageFiles("r1"))], env).out).toMatch(
-      /step_missing:sr_replay/,
-    );
+    // a real Storage run made now, before the step before it is recorded: too early, now and later
+    const tooEarly = await storageFiles("r1");
+    expect(step(["storage-done", ...tooEarly], env).out).toMatch(/step_missing:sr_replay/);
     // without the old project Shared Racks' replay cannot run: recorded as skipped, with its reason
     const skipped = skip("sr_replay", "old_project_unavailable");
     expect(skipped.out).toMatch(/RESULT: SKIPPED sr_replay/);
     expect(skipped.code).toBe(0);
     refusedCertify(/REFUSED: step_missing:storage_restore/);
     // the Storage step: its report must show both options and nothing restored without a row
-    expect(
-      step(["storage-done", ...(await storageFiles("r1", { excludeList: false }))], env).out,
-    ).toMatch(/storage_without_exclude_list/);
-    expect(
-      step(["storage-done", ...(await storageFiles("r1", { onlyRowsAtTarget: false }))], env).out,
-    ).toMatch(/storage_without_only_rows_at_target/);
+    const storageRefused = async (pattern: RegExp, args: string[]) => {
+      const r = step(["storage-done", ...args], env);
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toMatch(pattern);
+      refusedCertify(/REFUSED: step_missing:storage_restore/);
+    };
+    await storageRefused(
+      /storage_without_exclude_list/,
+      await storageFiles("r1", { change: { excludeList: false } }),
+    );
+    await storageRefused(
+      /storage_without_only_rows_at_target/,
+      await storageFiles("r1", { change: { onlyRowsAtTarget: false } }),
+    );
+    // review run 18 (M-1): a report proves a Storage run only when it is complete and its own. The fabricated report
+    // of that review, with an empty exclusion list, is refused...
+    await storageRefused(
+      /storage_report_without_target/,
+      await storageFiles("r1", {
+        change: () => ({
+          execute: true,
+          onlyRowsAtTarget: true,
+          excludeList: true,
+          problems: [],
+          totals: {},
+        }),
+        excludeText: "",
+      }),
+    );
+    await storageRefused(
+      /storage_report_not_verified/,
+      await storageFiles("r1", { change: () => ({}) }),
+    );
+    // ...so is a run from before the step before it (made before sr_replay was recorded), or of another time
+    await storageRefused(/storage_report_stale/, tooEarly);
+    await storageRefused(
+      /storage_report_stale/,
+      await storageFiles("r1", { change: { at: new Date(Date.now() - 3_600_000).toISOString() } }),
+    );
+    await storageRefused(
+      /storage_report_stale/,
+      await storageFiles("r1", { change: { at: "soon" } }),
+    );
+    // ...without its backup or target, or of another backup
+    await storageRefused(
+      /storage_report_without_target/,
+      await storageFiles("r1", { change: { target: { origin: "x" } } }),
+    );
+    await storageRefused(
+      /storage_report_without_target/,
+      await storageFiles("r1", { change: { backupId: "" } }),
+    );
+    await storageRefused(
+      /storage_report_other_backup/,
+      await storageFiles("r1", { change: { backupId: "2020-01-01T00-00-00Z" } }),
+    );
+    // ...an exclusion list that is empty, or not the ledger's
+    await storageRefused(
+      /storage_exclusions_mismatch/,
+      await storageFiles("r1", { excludeText: "" }),
+    );
+    await storageRefused(
+      /storage_exclusions_mismatch/,
+      await storageFiles("r1", {
+        excludeText: `${JSON.stringify(["user-avatars", ids.fNew])}\n`,
+      }),
+    );
+    await storageRefused(
+      /storage_exclusions_mismatch/,
+      await storageFiles("r1", {
+        excludeText: `${JSON.stringify(["user-avatars", ids.av1])}\n${JSON.stringify(["user-avatars", "x/y.jpg"])}\n`,
+      }),
+    );
+    await storageRefused(
+      /storage_exclusions_mismatch/,
+      await storageFiles("r1", { change: { excluded: 0 } }),
+    );
+    // ...totals that are missing one, or do not count its items; a report without items
+    await storageRefused(
+      /storage_report_incomplete/,
+      await storageFiles("r1", {
+        change: (r) => {
+          const totals = { ...(r.totals as Record<string, number>) };
+          delete totals.planned;
+          return { ...r, totals };
+        },
+      }),
+    );
+    await storageRefused(
+      /storage_report_inconsistent/,
+      await storageFiles("r1", { change: { items: [] } }),
+    );
+    await storageRefused(
+      /storage_report_empty/,
+      await storageFiles("r1", {
+        change: (r) => ({
+          ...r,
+          items: [],
+          totals: Object.fromEntries(Object.keys(r.totals as object).map((k) => [k, 0])),
+        }),
+      }),
+    );
     const stored = step(["storage-done", ...(await storageFiles("r1"))], env);
     expect(stored.out).toMatch(/RESULT: RECORDED storage_restore/);
     // a stored file's row that changed after the Storage step (a replay run late): refused until it is as it was
@@ -1177,12 +1324,35 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     const steps = await cs.query<{ step: string; event: string }>(
       "select step, event from private.privacy_ledger_audit where step is not null order by id",
     );
+    // the Storage step's evidence: the backup, the target project, the report's time, the exclusion list's digest
+    const evidence = (
+      await cs.query<{ e: Record<string, string>; c: Record<string, number> }>(
+        "select evidence as e, counts as c from private.privacy_ledger_audit where step = 'storage_restore'",
+      )
+    ).rows;
     await cs.end();
     expect(steps.rows).toEqual([
       { step: "ledger_apply", event: "step_done" },
       { step: "sr_replay", event: "step_skipped" },
       { step: "storage_restore", event: "step_done" },
     ]);
+    expect(evidence).toHaveLength(1);
+    expect(evidence[0]!.e).toMatchObject({
+      projectRef: TARGET_REF,
+      backupId: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      reportAt: expect.stringMatching(/Z$/),
+      exclusionsSha256: createHash("sha256")
+        .update(JSON.stringify(["user-avatars", ids.av1]))
+        .digest("hex"),
+    });
+    expect(evidence[0]!.c).toEqual({
+      filled: 0,
+      identical: 1,
+      overwritten: 0,
+      skippedNoRow: 0,
+      excluded: 1,
+      backupObjects: 2,
+    });
     const certified = cli(["certify", "--restore-point", restorePoint, ...ADMIN()], env);
     expect(certified.out).toMatch(/RESULT: CERTIFIED/);
     expect(await held("r1")).toBe(false);

@@ -130,7 +130,7 @@ not hand-merge). `scripts/storage-backup/cli.ts` and `src/restore.ts` merge clea
    pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref> --only-rows-at-target --exclude-list <private folder>/exclude.jsonl
    ```
 
-   Then `pnpm privacy-ledger storage-done --report <report> --exclude-list <file> --restore-point <ISO>`.
+   Then `pnpm privacy-ledger storage-done --report <report> --exclude-list <file> --manifest <backup>/manifest.json --restore-point <ISO>`.
 
 5. **Certify:** `pnpm privacy-ledger certify --restore-point <ISO> [--old]`, `RESULT: CERTIFIED`; it refuses while a
    step is missing, out of order or for another restore point. Only then switch the app (§7 step 5).

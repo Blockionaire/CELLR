@@ -237,6 +237,14 @@ moment after that; the restore replays from the ledger:
    unrelayed outbox row of the same kind, written after the intent, exists
    (`privacy_ledger_relay_timeouts`, 0067). The deletion and its outbox row commit in one transaction before the
    person sees success, so a confirmed action always has either a matching row (its commit) or such a waiting row.
+   **Consequence (review run 18, m-4), accepted:** the wait is per kind, not per intent. One outbox row that stays
+   unrelayed (a relay that keeps failing on it) keeps every later intent of that kind out of `failed`: they stay open
+   (no commit, no failure) for as long as it is stuck. That is the privacy-safe side: an open intent with its
+   authorization is applied by a restore, or held for an operator once it expired (2. above), never skipped; the worst
+   case is that a deletion which really never ran is replayed, which only deletes what the person asked to delete. It
+   is not silent: the stuck row is the oldest unrelayed backlog, and Health › `privacy.ledger` turns `failed` with
+   `backlog_stale` once it is older than the threshold below; the operator fixes the relay, and the next pass ships the
+   row and settles the waiting intents.
 
 Tests: `review-run-14.test.ts` ("relay frequency (ADR §2.10)": the commit PUT fails, then the database is gone;
 classified the same day, three days later and after an operator's decision; and the normal case) and

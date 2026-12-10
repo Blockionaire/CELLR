@@ -39,6 +39,9 @@ Parameters:
     Description: The Vercel project name. Only its Production environment may assume the write role.
   OwnerPrincipalArn:
     Type: String
+    # an IAM user only: never the account root (anyone the account delegates to), a role or "*"
+    AllowedPattern: "^arn:aws:iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]+$"
+    ConstraintDescription: an IAM user ARN (arn:aws:iam::<account>:user/<name>)
     Description: >-
       The owner's IAM user ARN that may assume the read role (with MFA): an IAM user with console access, MFA with a
       virtual authenticator (TOTP, usable as --token-code), no access keys. Not an IAM Identity Center role (its
@@ -47,6 +50,24 @@ Parameters:
     Type: Number
     Default: 42
     AllowedValues: [42]
+
+# The ledger stays in the EU: a deploy in any other region fails before anything is made. Rules allow only a few
+# functions and no string prefix, hence a list: the "eu-" regions AWS has today (verify.sh checks the prefix itself).
+Rules:
+  EuRegionOnly:
+    Assertions:
+      - Assert:
+          Fn::Contains:
+            - - eu-central-1
+              - eu-central-2
+              - eu-north-1
+              - eu-south-1
+              - eu-south-2
+              - eu-west-1
+              - eu-west-2
+              - eu-west-3
+            - !Ref AWS::Region
+        AssertDescription: Deploy in an EU region (chosen eu-north-1; docs/BACKUP-RECOVERY.md §7.6).
 
 Resources:
   VercelOidc:

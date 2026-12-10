@@ -1,4 +1,5 @@
 // The Privacy Recovery Ledger's restore tool. Procedure: docs/BACKUP-RECOVERY.md §7.6. Counts only, always.
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -35,10 +36,14 @@ const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOV
                                leaves it held. --admin: your admin account, for Shared Racks request grants.
   skip    --step sr_replay|storage_restore --reason <code> --restore-point <ISO>
                                Records that a step cannot run, with a reason code: sr_replay old_project_unavailable
-                               or shared_racks_not_installed (checked); storage_restore no_storage_backup.
-  storage-done --report <restore-report.json> --exclude-list <file> --restore-point <ISO>
-                               Checks the Storage restore (VERIFIED, both options, nothing without a row, no excluded
-                               file, nothing changed since the replays) and records the step storage_restore.
+                               or shared_racks_not_installed (checked); storage_restore no_storage_backup. A skip
+                               the tool cannot check is the owner's decision: signed off in the run log.
+  storage-done --report <restore-report.json> --exclude-list <file> --manifest <backup>/manifest.json
+               --restore-point <ISO>
+                               Checks the Storage restore and records the step storage_restore: a VERIFIED run with
+                               both options of this backup into a named project, written after the step before it,
+                               complete totals that match its items; the exclusion list exactly as the ledger gives
+                               it now; nothing without a row, no excluded file, nothing changed since the replays.
   certify --restore-point <ISO> [--old]
                                Refuses unless ledger_apply, sr_replay and storage_restore are recorded for this
                                restore point in that order (BACKUP-RECOVERY §7.6); checks again that nothing is left
@@ -171,9 +176,10 @@ async function stepRows(db: Client): Promise<{ rows: StepRow[]; recorded: string
       step: RestoreStep | null;
       rp: string;
       digest: string | null;
+      at: string;
     }>(
       `select id::text, event, step, to_char(restore_point at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rp,
-              objects_digest as digest
+              objects_digest as digest, to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
          from private.privacy_ledger_audit where event in ('held', 'step_done', 'step_skipped') order by id`,
     )
   ).rows.map((r) => ({
@@ -182,6 +188,7 @@ async function stepRows(db: Client): Promise<{ rows: StepRow[]; recorded: string
     step: r.step,
     restorePoint: r.rp,
     objectsDigest: r.digest,
+    at: r.at,
   }));
   const st = (
     await db.query<{ rp: string | null }>(
@@ -198,7 +205,11 @@ const objectsDigest = async (db: Client) =>
       ?.d,
   );
 
-/** One step of this restore, recorded with counts only (and the stored files' digest at that moment). */
+/**
+ * One step of this restore, recorded with counts only (and the stored files' digest at that moment). The Storage step
+ * adds its evidence: the backup, the target project, the report's time and the exclusion list's SHA-256 (never a
+ * person's id or a file name; the audit table's check allows these four keys only).
+ */
 async function recordStep(
   db: Client,
   event: "step_done" | "step_skipped",
@@ -206,13 +217,101 @@ async function recordStep(
   reason: string,
   rp: string,
   counts: Record<string, number> | null,
+  evidence: Record<string, string> | null = null,
 ) {
   await db.query(
-    `insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest)
-     values ($1, $2, $3, $4::timestamptz, $5::jsonb, private.privacy_ledger_objects_digest())`,
-    [event, reason, step, rp, counts === null ? null : JSON.stringify(counts)],
+    `insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest, evidence)
+     values ($1, $2, $3, $4::timestamptz, $5::jsonb, private.privacy_ledger_objects_digest(), $6::jsonb)`,
+    [
+      event,
+      reason,
+      step,
+      rp,
+      counts === null ? null : JSON.stringify(counts),
+      evidence === null ? null : JSON.stringify(evidence),
+    ],
   );
 }
+
+interface BackupManifest {
+  backupId?: unknown;
+  source?: { projectRef?: unknown };
+  objects: {
+    bucket: string;
+    key: string;
+    status?: string;
+    localPath?: string | null;
+    sha256?: string | null;
+    size?: number | null;
+  }[];
+}
+
+async function readManifest(file: string): Promise<BackupManifest> {
+  const m = JSON.parse(await readFile(path.resolve(baseDir, file), "utf8")) as BackupManifest;
+  if (!Array.isArray(m?.objects)) throw new Refused("storage_manifest_unreadable");
+  return m;
+}
+
+/**
+ * The exclusion list (BACKUP-RECOVERY §7 step 4c): the stored files of this backup the ledger says were deleted, as
+ * JSON lines [bucket, key] in the manifest's order. `exclusions` writes it; storage-done computes it again and refuses
+ * a list that is not exactly this one.
+ */
+function exclusionLines(
+  ring: Keyring,
+  objects: Awaited<ReturnType<typeof load>>["objects"],
+  manifest: BackupManifest,
+) {
+  const a = assess({ keyring: ring, objects, now: now(), restorePoint: now(), withOldDb: true });
+  if (!a.audit.ok) {
+    printAssessment(a);
+    throw new Refused("ledger_not_sound");
+  }
+  const kidOf = new Map(
+    a.audit.records.filter((r) => r.phase === "intent").map((r) => [r.id, r.kid]),
+  );
+  const wanted = new Map<string, Set<string>>();
+  for (const x of a.applicable)
+    if (x.kind && x.subject && ["file", "account", "household"].includes(x.kind))
+      wanted.set(
+        `${x.kind}:${kidOf.get(x.id)}`,
+        (wanted.get(`${x.kind}:${kidOf.get(x.id)}`) ?? new Set()).add(x.subject),
+      );
+  const hit = (kind: "file" | "account" | "household", fields: string[]) =>
+    [...ring.keys.values()].some((k) => {
+      const s = wanted.get(`${kind}:${k.kid}`);
+      if (!s) return false;
+      try {
+        return s.has(subjectOf(k, kind, fields));
+      } catch {
+        return false;
+      }
+    });
+  const lines: string[] = [];
+  for (const o of manifest.objects) {
+    if (!(PRL_PERSONAL_BUCKETS as readonly string[]).includes(o.bucket)) continue;
+    const top = o.key.split("/")[0] ?? "";
+    const folderKind =
+      o.bucket === "bottle-images" || o.bucket === "tasting-images" ? "household" : "account";
+    if (hit("file", [o.bucket, o.key]) || hit(folderKind, [top]))
+      lines.push(JSON.stringify([o.bucket, o.key]));
+  }
+  return lines;
+}
+
+/** The Storage tool's totals (scripts/storage-backup/src/restore.ts): a report must carry every one. */
+const STORAGE_TOTALS = [
+  "restored",
+  "filled",
+  "overwritten",
+  "already-identical",
+  "skipped-conflict",
+  "skipped-metadata-only",
+  "skipped-no-row",
+  "failed",
+  "planned",
+] as const;
+const PLAIN = /^[A-Za-z0-9:._-]{1,64}$/;
 
 async function shippedAcks(db: Client) {
   return (
@@ -301,43 +400,8 @@ async function main(argv: string[]): Promise<number> {
     if (!values.manifest || !values.out)
       throw new Usage("exclusions --manifest <file> --out <file>");
     const { objects } = await load();
-    const a = assess({ keyring: ring, objects, now: now(), restorePoint: now(), withOldDb: true });
-    if (!a.audit.ok) {
-      printAssessment(a);
-      throw new Refused("ledger_not_sound");
-    }
-    const kidOf = new Map(
-      a.audit.records.filter((r) => r.phase === "intent").map((r) => [r.id, r.kid]),
-    );
-    const wanted = new Map<string, Set<string>>();
-    for (const x of a.applicable)
-      if (x.kind && x.subject && ["file", "account", "household"].includes(x.kind))
-        wanted.set(
-          `${x.kind}:${kidOf.get(x.id)}`,
-          (wanted.get(`${x.kind}:${kidOf.get(x.id)}`) ?? new Set()).add(x.subject),
-        );
-    const hit = (kind: "file" | "account" | "household", fields: string[]) =>
-      [...ring.keys.values()].some((k) => {
-        const s = wanted.get(`${kind}:${k.kid}`);
-        if (!s) return false;
-        try {
-          return s.has(subjectOf(k, kind, fields));
-        } catch {
-          return false;
-        }
-      });
-    const manifest = JSON.parse(await readFile(path.resolve(baseDir, values.manifest), "utf8")) as {
-      objects: { bucket: string; key: string }[];
-    };
-    const lines: string[] = [];
-    for (const o of manifest.objects) {
-      if (!(PRL_PERSONAL_BUCKETS as readonly string[]).includes(o.bucket)) continue;
-      const top = o.key.split("/")[0] ?? "";
-      const folderKind =
-        o.bucket === "bottle-images" || o.bucket === "tasting-images" ? "household" : "account";
-      if (hit("file", [o.bucket, o.key]) || hit(folderKind, [top]))
-        lines.push(JSON.stringify([o.bucket, o.key]));
-    }
+    const manifest = await readManifest(values.manifest);
+    const lines = exclusionLines(ring, objects, manifest);
     await writeFile(
       path.resolve(baseDir, values.out),
       lines.join("\n") + (lines.length ? "\n" : ""),
@@ -357,7 +421,7 @@ async function main(argv: string[]): Promise<number> {
     const usage =
       command === "skip"
         ? "skip --step sr_replay|storage_restore --reason <code> --restore-point <ISO>"
-        : "storage-done --report <restore-report.json> --exclude-list <file> --restore-point <ISO>";
+        : "storage-done --report <restore-report.json> --exclude-list <file> --manifest <backup>/manifest.json --restore-point <ISO>";
     const rp = restorePointOf(usage);
     const step: RestoreStep =
       command === "storage-done" ? "storage_restore" : (values.step as RestoreStep);
@@ -367,7 +431,10 @@ async function main(argv: string[]): Promise<number> {
     };
     if (command === "skip" && !(reasons[step] ?? []).includes(values.reason ?? ""))
       throw new Usage(usage); // ledger_apply can never be skipped
-    if (command === "storage-done" && (!values.report || !values["exclude-list"]))
+    if (
+      command === "storage-done" &&
+      (!values.report || !values["exclude-list"] || !values.manifest)
+    )
       throw new Usage(usage);
     const db = await connect(env("REPLAY_RESTORED_DB_URL"));
     try {
@@ -383,31 +450,114 @@ async function main(argv: string[]): Promise<number> {
         )
           throw new Refused("shared_racks_installed");
         await recordStep(db, "step_skipped", step, values.reason!, rp, null);
+        if (values.reason !== "shared_racks_not_installed")
+          out("the owner signs this skip off in the run log before certify (BACKUP-RECOVERY §7.6)");
         out(`RESULT: SKIPPED ${step} (${values.reason}; still held)`);
         return 0;
       }
-      // storage-done: the Storage tool has no database credentials; its work is checked from its report and here
+      // storage-done: the Storage tool has no database credentials; its work is checked from its report, the backup's
+      // manifest, the ledger and here. Review run 18 (M-1): a report proves a run only when it is complete and its
+      // own: the backup, the target project, a time after the step before it, every total, the exclusion list as the
+      // ledger gives it now. Anything less is refused: certify never passes on a Storage step that did not happen.
       const report = JSON.parse(await readFile(path.resolve(baseDir, values.report!), "utf8")) as {
+        backupId?: unknown;
+        target?: { projectRef?: unknown };
+        at?: unknown;
         execute?: boolean;
         onExisting?: string;
         onlyRowsAtTarget?: boolean;
         excludeList?: boolean;
-        excluded?: number;
-        problems?: unknown[];
-        totals?: Record<string, number>;
-        items?: { bucket: string; key: string; outcome: string }[];
-      };
-      const totals = report.totals ?? {};
-      if (report.execute !== true || (report.problems ?? [1]).length !== 0)
+        excluded?: unknown;
+        problems?: unknown;
+        totals?: Record<string, unknown>;
+        items?: unknown;
+      } | null;
+      if (!report || typeof report !== "object") throw new Refused("storage_report_not_verified");
+      const totals = (report.totals ?? {}) as Record<string, number>;
+      if (report.execute !== true || !Array.isArray(report.problems) || report.problems.length)
         throw new Refused("storage_report_not_verified");
       if (report.onlyRowsAtTarget !== true)
         throw new Refused("storage_without_only_rows_at_target");
       if (report.excludeList !== true) throw new Refused("storage_without_exclude_list");
-      if ((totals.restored ?? 0) !== 0) throw new Refused("storage_restored_without_row");
-      const excluded = (await readFile(path.resolve(baseDir, values["exclude-list"]!), "utf8"))
-        .split("\n")
-        .filter((l) => l.trim())
-        .map((l) => JSON.parse(l) as [string, string]);
+      // whose run: this backup, into a named project (not the backup's own), after the step before it
+      const manifest = await readManifest(values.manifest!);
+      const backupId = typeof report.backupId === "string" ? report.backupId : "";
+      const projectRef =
+        typeof report.target?.projectRef === "string" ? report.target.projectRef : "";
+      if (!PLAIN.test(backupId) || !PLAIN.test(projectRef))
+        throw new Refused("storage_report_without_target");
+      if (manifest.backupId !== backupId) throw new Refused("storage_report_other_backup");
+      if (projectRef === manifest.source?.projectRef) throw new Refused("storage_target_is_source");
+      const reportAt = typeof report.at === "string" ? Date.parse(report.at) : Number.NaN;
+      const since = Date.parse(before.previous?.at ?? "");
+      const dbNow = Date.parse(
+        String(
+          (
+            await db.query<{ t: string }>(
+              `select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as t`,
+            )
+          ).rows[0]?.t,
+        ),
+      );
+      if (Number.isNaN(reportAt) || Number.isNaN(since) || !(reportAt > since))
+        // a report from before this restore's previous step: another run, or one that ran too early
+        throw new Refused("storage_report_stale");
+      if (reportAt > dbNow + 10 * 60_000) throw new Refused("storage_report_in_the_future");
+      // complete: every total, and the items they count
+      const items = Array.isArray(report.items)
+        ? (report.items as { bucket?: unknown; key?: unknown; outcome?: unknown }[])
+        : null;
+      if (
+        !items ||
+        STORAGE_TOTALS.some((k) => !Number.isInteger(totals[k]) || totals[k]! < 0) ||
+        !Number.isInteger(report.excluded)
+      )
+        throw new Refused("storage_report_incomplete");
+      if (
+        items.length !== STORAGE_TOTALS.reduce((n, k) => n + totals[k]!, 0) ||
+        STORAGE_TOTALS.some((k) => items.filter((i) => i.outcome === k).length !== totals[k])
+      )
+        throw new Refused("storage_report_inconsistent");
+      if (totals.planned !== 0 || totals.failed !== 0)
+        throw new Refused("storage_report_not_verified");
+      if (totals.restored !== 0) throw new Refused("storage_restored_without_row");
+      const pair = (b: unknown, k: unknown) => JSON.stringify([b, k]);
+      const inBackup = new Set(manifest.objects.map((o) => pair(o.bucket, o.key)));
+      if (items.some((i) => !inBackup.has(pair(i.bucket, i.key))))
+        throw new Refused("storage_report_other_backup");
+      // the exclusion list: exactly the one the ledger gives for this backup now (an empty or older list is refused)
+      const { objects: ledgerObjects } = await load();
+      const canonical = [...new Set(exclusionLines(keyring(), ledgerObjects, manifest))].sort();
+      let givenLines: string[];
+      try {
+        givenLines = (await readFile(path.resolve(baseDir, values["exclude-list"]!), "utf8"))
+          .split("\n")
+          .filter((l) => l.trim())
+          .map((l) => {
+            const v = JSON.parse(l) as unknown;
+            if (!Array.isArray(v) || v.length !== 2) throw new Error("not a pair");
+            return pair(v[0], v[1]);
+          });
+      } catch {
+        throw new Refused("storage_exclusions_mismatch");
+      }
+      const given = [...new Set(givenLines)].sort();
+      if (given.join("\n") !== canonical.join("\n") || report.excluded !== canonical.length)
+        throw new Refused("storage_exclusions_mismatch");
+      const excludedSet = new Set(canonical);
+      if (items.some((i) => excludedSet.has(pair(i.bucket, i.key))))
+        throw new Refused("storage_excluded_file_restored");
+      // a backup with files to restore and a report without items is no run of it
+      const restorable = manifest.objects.filter(
+        (o) =>
+          (o.status === "ok" || o.status === "changed") &&
+          !!o.localPath &&
+          !!o.sha256 &&
+          typeof o.size === "number" &&
+          !excludedSet.has(pair(o.bucket, o.key)),
+      ).length;
+      if (restorable > 0 && items.length === 0) throw new Refused("storage_report_empty");
+      const excluded = canonical.map((l) => JSON.parse(l) as [string, string]);
       const present = async (pairs: [string, string][]) =>
         pairs.length
           ? Number(
@@ -422,24 +572,38 @@ async function main(argv: string[]): Promise<number> {
           : 0;
       const excludedPresent = await present(excluded);
       if (excludedPresent) throw new Refused(`storage_excluded_file_present ${excludedPresent}`);
-      const written = (report.items ?? []).filter((i) =>
-        ["filled", "overwritten", "already-identical"].includes(i.outcome),
+      const written = items.filter((i) =>
+        ["filled", "overwritten", "already-identical"].includes(String(i.outcome)),
       );
-      const kept = await present(written.map((i) => [i.bucket, i.key]));
+      const kept = await present(written.map((i) => [String(i.bucket), String(i.key)]));
       if (kept !== written.length)
         // a file the Storage run wrote whose row a replay removed afterwards: it ran too early
         throw new Refused(`storage_written_row_gone ${written.length - kept}`);
       if (before.previous?.objectsDigest !== (await objectsDigest(db)))
         throw new Refused("storage_rows_changed");
-      await recordStep(db, "step_done", step, "restore", rp, {
-        filled: totals.filled ?? 0,
-        identical: totals["already-identical"] ?? 0,
-        overwritten: totals.overwritten ?? 0,
-        skippedNoRow: totals["skipped-no-row"] ?? 0,
-        excluded: report.excluded ?? 0,
-      });
+      await recordStep(
+        db,
+        "step_done",
+        step,
+        "restore",
+        rp,
+        {
+          filled: totals.filled!,
+          identical: totals["already-identical"]!,
+          overwritten: totals.overwritten!,
+          skippedNoRow: totals["skipped-no-row"]!,
+          excluded: canonical.length,
+          backupObjects: manifest.objects.length,
+        },
+        {
+          projectRef,
+          backupId,
+          reportAt: new Date(reportAt).toISOString(),
+          exclusionsSha256: createHash("sha256").update(canonical.join("\n")).digest("hex"),
+        },
+      );
       out(
-        `storage: filled ${totals.filled ?? 0}, identical ${totals["already-identical"] ?? 0}, without a row ${totals["skipped-no-row"] ?? 0}, excluded ${report.excluded ?? 0}`,
+        `storage: filled ${totals.filled}, identical ${totals["already-identical"]}, without a row ${totals["skipped-no-row"]}, excluded ${canonical.length}`,
       );
       out("RESULT: RECORDED storage_restore (still held: run certify)");
       return 0;

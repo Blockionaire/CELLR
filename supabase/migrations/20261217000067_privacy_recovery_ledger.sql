@@ -152,11 +152,17 @@ create table private.privacy_ledger_audit (
   counts         jsonb check (counts is null or (jsonb_typeof(counts) = 'object'
                                                  and not jsonb_path_exists(counts, '$.* ? (@.type() != "number")'))),
   objects_digest text check (objects_digest is null or objects_digest ~ '^[0-9a-f]{32}$'),
+  -- the Storage step's evidence (storage-done): which backup went into which project when, and the exclusion list's
+  -- SHA-256. Four named keys, short plain values: never a person's id, a file name or a secret
+  evidence jsonb check (evidence is null or (jsonb_typeof(evidence) = 'object' and not jsonb_path_exists(evidence,
+    '$.keyvalue() ? (!(@.key == "projectRef" || @.key == "backupId" || @.key == "reportAt" || @.key == "exclusionsSha256")
+                     || @.value.type() != "string" || !(@.value like_regex "^[A-Za-z0-9:._-]{1,64}$"))'))),
   check ((event in ('step_done', 'step_skipped')) = (step is not null)),
   check (event not in ('held', 'step_done', 'step_skipped') or restore_point is not null),
   check ((event = 'step_skipped') = (reason in ('old_project_unavailable', 'shared_racks_not_installed',
                                                 'no_storage_backup'))),
-  check (step is distinct from 'ledger_apply' or event = 'step_done')
+  check (step is distinct from 'ledger_apply' or event = 'step_done'),
+  check (evidence is null or (event = 'step_done' and step = 'storage_restore'))
 );
 
 -- The stored files' rows, as one digest (the restore's steps compare it: BACKUP-RECOVERY §7.6). Owner only.

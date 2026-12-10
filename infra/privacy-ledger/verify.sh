@@ -70,12 +70,37 @@ c_policy() {
   local j p
   j="$(awsj s3api get-bucket-policy --bucket "$BUCKET")"
   p="$(jq -e '.Policy | fromjson' <<<"$j")"
-  holds '([.Statement[] | select(.Effect == "Deny" and (.Condition.Bool["aws:SecureTransport"] // "") == "false")] | length > 0) and ([.Statement[] | select(.Effect == "Deny" and .Action == "s3:PutObject" and (.Condition.Null["s3:if-none-match"] // "") == "true")] | length > 0) and ([.Statement[] | select(.Effect == "Deny") | .Action | if type == "array" then .[] else . end] | index("s3:DeleteObjectVersion") != null)' <<<"$p"
+  # each Deny applies to everyone (Principal "*") and covers what it must: the bucket and its objects for TLS and the
+  # deletes, the objects for write-once (a Deny for one principal, or on another resource, protects nothing here)
+  jq -er --arg b "arn:aws:s3:::$BUCKET" '
+    def list: if type == "array" then . else [.] end;
+    def everyone: .Principal == "*" or (.Principal | type == "object" and (.AWS // null | list) == ["*"]);
+    def covers($r): (.Resource // [] | list) as $l | ($l | index($r) != null) or ($l | index("*") != null);
+    def deny: .Effect == "Deny" and everyone;
+    if ([.Statement[] | select(deny and (.Condition.Bool["aws:SecureTransport"] // "") == "false"
+                                and covers($b) and covers($b + "/*"))] | length > 0)
+       and ([.Statement[] | select(deny and .Action == "s3:PutObject"
+                                   and (.Condition.Null["s3:if-none-match"] // "") == "true" and covers($b + "/*"))]
+            | length > 0)
+       and ([.Statement[] | select(deny and covers($b + "/*") and (.Condition == null)
+                                   and (.Action | list | index("s3:DeleteObject") != null
+                                        and index("s3:DeleteObjectVersion") != null))] | length > 0)
+    then "ok" else "no" end' <<<"$p"
 }
 c_write_trust() {
   local t
   t="$(trust_of "$WRITE_ROLE")"
-  holds '.Statement | length == 1 and (.[0].Principal.Federated // "" | contains("oidc.vercel.com/")) and .[0].Action == "sts:AssumeRoleWithWebIdentity" and ([.[0].Condition.StringEquals | to_entries[] | select(.key | endswith(":sub")) | .value | select(endswith(":environment:production") and (contains("*") | not))] | length == 1)' <<<"$t"
+  # one statement: Vercel's OIDC provider of one team, StringEquals only, its audience exactly https://vercel.com/<team>
+  # and its subject that team's project in Production (no wildcard)
+  # shellcheck disable=SC2016  # $s and $t are jq's
+  holds '.Statement | length == 1 and (.[0] as $s
+    | ($s.Principal.Federated // "" | capture(":oidc-provider/oidc\\.vercel\\.com/(?<t>[A-Za-z0-9_-]+)$").t) as $t
+    | $s.Effect == "Allow" and $s.Action == "sts:AssumeRoleWithWebIdentity"
+      and ($s.Condition | keys) == ["StringEquals"]
+      and ($s.Condition.StringEquals | keys | sort) == (["oidc.vercel.com/\($t):aud", "oidc.vercel.com/\($t):sub"] | sort)
+      and $s.Condition.StringEquals["oidc.vercel.com/\($t):aud"] == "https://vercel.com/\($t)"
+      and ($s.Condition.StringEquals["oidc.vercel.com/\($t):sub"] | type == "string"
+           and startswith("owner:\($t):project:") and endswith(":environment:production") and (contains("*") | not)))' <<<"$t"
 }
 c_write_rights() {
   local attached names list p doc verdict
@@ -95,7 +120,13 @@ c_write_rights() {
 c_read_mfa() {
   local t
   t="$(trust_of "$READ_ROLE")"
-  holds '([.Statement[] | select(.Effect == "Allow")] | length > 0) and all(.Statement[]; .Effect != "Allow" or (.Condition.Bool["aws:MultiFactorAuthPresent"] // "") == "true")' <<<"$t"
+  # every Allow: MFA, and only IAM users as principals (never the account root, which any of its principals can be
+  # delegated from, nor "*")
+  holds '([.Statement[] | select(.Effect == "Allow")] | length > 0) and all(.Statement[]; .Effect != "Allow" or (
+    (.Condition.Bool["aws:MultiFactorAuthPresent"] // "") == "true"
+    and (.Principal | type == "object" and keys == ["AWS"])
+    and (.Principal.AWS | (if type == "array" then . else [.] end) | length > 0
+         and all(.[]; type == "string" and test("^arn:aws:iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]+$")))))' <<<"$t"
 }
 c_no_keys() {
   local users list u keys verdict
@@ -122,7 +153,7 @@ check "lifecycle: expiry after the retention, never before" c_lifecycle
 check "policy: TLS only, write-once (If-None-Match), no deletes" c_policy
 check "write role: only Vercel OIDC, Production of one project" c_write_trust
 check "write role: no managed policies, no delete or wildcard rights" c_write_rights
-check "owner read role: MFA required" c_read_mfa
+check "owner read role: IAM users only, MFA required" c_read_mfa
 check "no IAM user in the account has an access key (no static keys)" c_no_keys
 
 if [ "$failed" = 0 ]; then echo "RESULT: VERIFIED"; else echo "RESULT: NOT AS REQUIRED (see FAIL above; nothing was changed)"; fi
