@@ -1,0 +1,70 @@
+# Redesign 2.0 · visual regression of the design system
+
+The design system gallery (`/design`) is photographed section by section and compared with pictures kept in the
+repository. A colour, radius, shadow, spacing or type change in a shared token or primitive shows up as a red check
+with the old picture, the new one and the difference side by side. Nothing changes a shared primitive unnoticed.
+
+## What is covered, and what is not
+
+|                |                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| Page           | `/design` only: every section of the gallery, and the open sheet                                   |
+| Themes         | Maison (light) and Noir (dark)                                                                     |
+| Screens        | phone 390 × 844 and desktop 1280 × 800, one device pixel per CSS pixel                             |
+| Pictures       | `apps/web/e2e-design/__screenshots__/<phone or desktop>/<section>-<theme>.png`                     |
+| Not covered    | product pages. They need an account and data, so they stay in the end-to-end suite (main, nightly) |
+| Product routes | photographed by hand with `e2e/redesign-baseline.spec.ts` before and after a phase (BASELINE.md)   |
+
+The gallery is the right place for this check because every primitive of the design system is shown there, with
+made-up content, without a database. A primitive that is not in the gallery is not protected: add it to the gallery
+when you add it to `src/ui`.
+
+## Run it
+
+```bash
+pnpm build                                        # once, or after a change
+pnpm --filter @cellr/web design:visual            # compare
+pnpm --filter @cellr/web design:visual:update     # take the pictures anew
+```
+
+It starts one copy of the production build on port 3110 with `DESIGN_GALLERY=1`. No database, no local stack, no
+account, no secret, no production data, no paid service. The environment names a backend address because the build
+wants one; a signed-out visit to `/design` never calls it.
+
+## In CI
+
+Job **Design system · visual regression** in `.github/workflows/ci.yml`, on every pull request and on `main`. It is
+a job of its own: no existing check was changed, moved or made optional.
+
+- **Minutes:** install, a Chromium download, one production build and the comparison: about 4 to 6 minutes of one
+  `ubuntu-24.04` runner per run (estimate; the real duration is on the run's page). The repository is public, so
+  standard runners are not billed; the cost is queue time and energy, not money.
+- **Storage:** nothing is uploaded when the check is green. When it is red, the report with the three pictures per
+  difference is kept for 7 days (a few MB). The pictures in the repository are a few MB in total (PNG).
+- **Secrets:** none. The job has the workflow's read-only `contents` permission and nothing else.
+- CI never writes a picture (`updateSnapshots: "none"`): a missing picture fails, it is not accepted silently.
+
+## When the check is red
+
+1. Open the run, download the artifact `design-visual-report`, open `index.html`: expected, actual, difference.
+2. **You did not mean to change that section:** it is a regression. Fix the code. Do not update the picture.
+3. **You meant it:** run `design:visual:update`, look at every changed picture yourself, and commit the pictures in
+   the same pull request as the code, in a commit that says which sections changed and why. The reviewer sees the
+   old and the new picture in the pull request's file view.
+
+Never update pictures to get a green check. A changed picture is a design decision, and it is reviewed as one.
+
+## How exact is it
+
+Two machines do not draw text identically (a different browser build, a different rasteriser), so a picture may
+differ from its reference in up to 1% of its pixels, each pixel compared with Playwright's default colour
+threshold (0.2). A change of a colour token, a radius, a shadow or a padding moves far more than that. A change
+that stays under it, such as one hairline moving by one pixel on a large section, can slip through: the check is a
+net for accidents, not a substitute for looking.
+
+Animations are stopped and reduced motion is on, so a picture never catches a transition half way.
+
+The first pictures were taken in the development container with Chromium's headless shell, build 1243; CI
+downloads the build the pinned Playwright version names (1248 for Playwright 1.64.0). Locally the full Chromium and
+the headless shell draw the gallery identically. If a Playwright upgrade changes how text is drawn, the upgrade's
+pull request updates the pictures, and says so.
