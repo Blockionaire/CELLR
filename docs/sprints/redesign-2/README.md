@@ -7,18 +7,18 @@ record of the first overhaul and is superseded.
 
 ## Status
 
-| Phase | Scope                                                                      | State                                        |
-| ----- | -------------------------------------------------------------------------- | -------------------------------------------- |
-| 0     | Read-only audit, library research, plan                                    | done, approved 2026-12-10                    |
-| 1a    | Baseline (pictures, measurements), visual regression harness               | in review (this folder, `BASELINE.md`)       |
-| 1b    | Design System 2.0: tokens and primitives, opt-in                           | see `DESIGN-SYSTEM-2.md` when its PR is open |
-| 1c    | Six interactive screen prototypes in `/design`                             | see `PROTOTYPES.md` when its PR is open      |
-| 2     | Shell, navigation, system states, Home                                     | not started; needs the owner's approval      |
-| 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                                  |
-| 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                                  |
-| 5     | Insights, taste profile, journal, ratings, catalogue record, friends       | not started                                  |
-| 6     | Account, onboarding, sign-in, import, admin (tokens only), remaining pages | not started                                  |
-| 7     | Consistency sweep, budgets, full accessibility and end-to-end run, report  | not started                                  |
+| Phase | Scope                                                                      | State                                   |
+| ----- | -------------------------------------------------------------------------- | --------------------------------------- |
+| 0     | Read-only audit, library research, plan                                    | done, approved 2026-12-10               |
+| 1a    | Baseline (pictures, measurements), visual regression harness               | in review (this folder, `BASELINE.md`)  |
+| 1b    | Design System 2.0: tokens and primitives, opt-in                           | in review (`DESIGN-SYSTEM-2.md`)        |
+| 1c    | Six interactive screen prototypes in `/design`                             | see `PROTOTYPES.md` when its PR is open |
+| 2     | Shell, navigation, system states, Home                                     | not started; needs the owner's approval |
+| 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                             |
+| 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                             |
+| 5     | Insights, taste profile, journal, ratings, catalogue record, friends       | not started                             |
+| 6     | Account, onboarding, sign-in, import, admin (tokens only), remaining pages | not started                             |
+| 7     | Consistency sweep, budgets, full accessibility and end-to-end run, report  | not started                             |
 
 Every phase starts only after the owner has approved the one before it. Phase 1 changes no production route: new
 tokens and primitives are opt-in, and a screen moves to them in its own phase.
@@ -31,6 +31,8 @@ tokens and primitives are opt-in, and a screen moves to them in its own phase.
 | [VISUAL-REGRESSION.md](VISUAL-REGRESSION.md) | The `/design` snapshot check: what it covers, how to run it, when a picture may change |
 | [ROUTE-REGISTER.md](ROUTE-REGISTER.md)       | Every route: state today, proposed change, phase, status. This is the sprint's scope   |
 | [RISK-REGISTER.md](RISK-REGISTER.md)         | Risks, measures and their state                                                        |
+| [DESIGN-SYSTEM-2.md](DESIGN-SYSTEM-2.md)     | Tokens and primitives 2.0, the chart kit, what was deferred and why, admin reuse       |
+| [PROVENANCE.md](PROVENANCE.md)               | Where new interface code comes from and under which licence                            |
 | `baseline/screens/`                          | The fold of the six core screens before the redesign (Dutch, both themes)              |
 | `baseline/perf/`                             | Raw results of the measurements, every run                                             |
 

@@ -64,6 +64,16 @@ net for accidents, not a substitute for looking.
 
 Animations are stopped and reduced motion is on, so a picture never catches a transition half way.
 
+## What the pictures are
+
+| Added in | Sections                                                             | Pictures |
+| -------- | -------------------------------------------------------------------- | -------- |
+| 1a       | The nine sections the gallery had, and the open sheet                | 40       |
+| 1b       | The 16 sections of Design System 2.0 (tokens, primitives, chart kit) | 64       |
+
+Phase 1b retook none of the 40: they passed as they were, which is the proof that the new tokens and primitives
+changed nothing that existed.
+
 The first pictures were taken in the development container with Chromium's headless shell, build 1243; CI
 downloads the build the pinned Playwright version names (1248 for Playwright 1.64.0). Locally the full Chromium and
 the headless shell draw the gallery identically. If a Playwright upgrade changes how text is drawn, the upgrade's

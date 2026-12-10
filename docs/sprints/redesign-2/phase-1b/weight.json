@@ -1,0 +1,1652 @@
+{
+  "note": "bytes; encoded = as sent over the wire (gzip, response headers included), decoded = after unpacking",
+  "shared": {
+    "n": 16,
+    "encoded": 321144,
+    "decoded": 999210,
+    "files": [
+      "/_next/static/chunks/3zsht094e1222.js",
+      "/_next/static/chunks/1sijar4feym24.js",
+      "/_next/static/chunks/turbopack-2u1d16houkiyo.js",
+      "/_next/static/chunks/37yihasp_fjgo.js",
+      "/_next/static/chunks/10r3bey_gpcya.js",
+      "/_next/static/chunks/0oi8y98lljdft.js",
+      "/_next/static/chunks/1tlfhikkuu6an.js",
+      "/_next/static/chunks/0ag2pk6sth6i4.js",
+      "/_next/static/chunks/0k0-kxytt6kaz.js",
+      "/_next/static/chunks/0byup40i6vkg4.js",
+      "/_next/static/chunks/0c0oixg6mgd2_.js",
+      "/_next/static/chunks/1d1qk3pm7e-0m.js",
+      "/_next/static/chunks/1ngrxcnzfkun8.js",
+      "/_next/static/chunks/2hatgqgk29yii.js",
+      "/_next/static/chunks/3k6iqgfan9x4c.js",
+      "/_next/static/chunks/2f13ijt20-uks.js"
+    ]
+  },
+  "routes": {
+    "home": {
+      "document": {
+        "n": 1,
+        "encoded": 77645,
+        "decoded": 325339
+      },
+      "scriptNamedInHtml": {
+        "n": 19,
+        "encoded": 351852,
+        "decoded": 1083284
+      },
+      "scriptLater": {
+        "n": 16,
+        "encoded": 181578,
+        "decoded": 540266
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 2,
+        "encoded": 121631,
+        "decoded": 120626
+      },
+      "data": {
+        "n": 23,
+        "encoded": 47370,
+        "decoded": 71587
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 3,
+        "encoded": 30708,
+        "decoded": 84074
+      },
+      "total": {
+        "n": 65,
+        "encoded": 891621,
+        "decoded": 2385493
+      },
+      "domNodes": 750,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/",
+          "kind": "Document",
+          "encoded": 77645
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "cellar": {
+      "document": {
+        "n": 1,
+        "encoded": 68969,
+        "decoded": 286515
+      },
+      "scriptNamedInHtml": {
+        "n": 23,
+        "encoded": 385954,
+        "decoded": 1176350
+      },
+      "scriptLater": {
+        "n": 14,
+        "encoded": 165419,
+        "decoded": 493170
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 3,
+        "encoded": 142698,
+        "decoded": 141154
+      },
+      "data": {
+        "n": 18,
+        "encoded": 57397,
+        "decoded": 109194
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 7,
+        "encoded": 64810,
+        "decoded": 177140
+      },
+      "total": {
+        "n": 63,
+        "encoded": 931982,
+        "decoded": 2450774
+      },
+      "domNodes": 813,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/cellar",
+          "kind": "Document",
+          "encoded": 68969
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "wine-detail": {
+      "document": {
+        "n": 1,
+        "encoded": 68602,
+        "decoded": 264425
+      },
+      "scriptNamedInHtml": {
+        "n": 23,
+        "encoded": 411903,
+        "decoded": 1264511
+      },
+      "scriptLater": {
+        "n": 17,
+        "encoded": 191337,
+        "decoded": 566486
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 3,
+        "encoded": 74012,
+        "decoded": 72560
+      },
+      "image": {
+        "n": 2,
+        "encoded": 121653,
+        "decoded": 120648
+      },
+      "data": {
+        "n": 19,
+        "encoded": 51766,
+        "decoded": 101090
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 7,
+        "encoded": 90759,
+        "decoded": 265301
+      },
+      "total": {
+        "n": 67,
+        "encoded": 979418,
+        "decoded": 2583679
+      },
+      "domNodes": 767,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/cellar/7eef8881-8f83-4da0-9b79-9b271d401536",
+          "kind": "Document",
+          "encoded": 68602
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "sommelier": {
+      "document": {
+        "n": 1,
+        "encoded": 62014,
+        "decoded": 217850
+      },
+      "scriptNamedInHtml": {
+        "n": 22,
+        "encoded": 379607,
+        "decoded": 1164859
+      },
+      "scriptLater": {
+        "n": 15,
+        "encoded": 171766,
+        "decoded": 504661
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 12,
+        "encoded": 46404,
+        "decoded": 96690
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 6,
+        "encoded": 58463,
+        "decoded": 165649
+      },
+      "total": {
+        "n": 55,
+        "encoded": 870631,
+        "decoded": 2327280
+      },
+      "domNodes": 227,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/sommelier",
+          "kind": "Document",
+          "encoded": 62014
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "insights": {
+      "document": {
+        "n": 1,
+        "encoded": 77665,
+        "decoded": 374269
+      },
+      "scriptNamedInHtml": {
+        "n": 18,
+        "encoded": 334805,
+        "decoded": 1033492
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 202893,
+        "decoded": 599309
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 14,
+        "encoded": 51105,
+        "decoded": 104064
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 2,
+        "encoded": 13661,
+        "decoded": 34282
+      },
+      "total": {
+        "n": 56,
+        "encoded": 877308,
+        "decoded": 2454354
+      },
+      "domNodes": 953,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/insights",
+          "kind": "Document",
+          "encoded": 77665
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "scan": {
+      "document": {
+        "n": 1,
+        "encoded": 63058,
+        "decoded": 223468
+      },
+      "scriptNamedInHtml": {
+        "n": 24,
+        "encoded": 429343,
+        "decoded": 1320014
+      },
+      "scriptLater": {
+        "n": 14,
+        "encoded": 128752,
+        "decoded": 364389
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 11,
+        "encoded": 41357,
+        "decoded": 88400
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 8,
+        "encoded": 108199,
+        "decoded": 320804
+      },
+      "total": {
+        "n": 55,
+        "encoded": 873350,
+        "decoded": 2339491
+      },
+      "domNodes": 278,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/scan",
+          "kind": "Document",
+          "encoded": 63058
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "tonight": {
+      "document": {
+        "n": 1,
+        "encoded": 61350,
+        "decoded": 214081
+      },
+      "scriptNamedInHtml": {
+        "n": 22,
+        "encoded": 379819,
+        "decoded": 1165262
+      },
+      "scriptLater": {
+        "n": 16,
+        "encoded": 173861,
+        "decoded": 507860
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 12,
+        "encoded": 46967,
+        "decoded": 98546
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 6,
+        "encoded": 58675,
+        "decoded": 166052
+      },
+      "total": {
+        "n": 56,
+        "encoded": 872837,
+        "decoded": 2328969
+      },
+      "domNodes": 203,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/tonight",
+          "kind": "Document",
+          "encoded": 61350
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "wishlist": {
+      "document": {
+        "n": 1,
+        "encoded": 61906,
+        "decoded": 213261
+      },
+      "scriptNamedInHtml": {
+        "n": 20,
+        "encoded": 360125,
+        "decoded": 1104198
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 202893,
+        "decoded": 599309
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 15,
+        "encoded": 52240,
+        "decoded": 104127
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 38981,
+        "decoded": 104988
+      },
+      "total": {
+        "n": 59,
+        "encoded": 888004,
+        "decoded": 2364115
+      },
+      "domNodes": 222,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/wishlist",
+          "kind": "Document",
+          "encoded": 61906
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "ratings": {
+      "document": {
+        "n": 1,
+        "encoded": 64038,
+        "decoded": 241585
+      },
+      "scriptNamedInHtml": {
+        "n": 20,
+        "encoded": 360447,
+        "decoded": 1108229
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 202893,
+        "decoded": 599309
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 18,
+        "encoded": 56814,
+        "decoded": 111038
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 39303,
+        "decoded": 109019
+      },
+      "total": {
+        "n": 62,
+        "encoded": 895032,
+        "decoded": 2403381
+      },
+      "domNodes": 501,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/ratings",
+          "kind": "Document",
+          "encoded": 64038
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "taste-profile": {
+      "document": {
+        "n": 1,
+        "encoded": 62003,
+        "decoded": 218024
+      },
+      "scriptNamedInHtml": {
+        "n": 21,
+        "encoded": 363823,
+        "decoded": 1114340
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 202893,
+        "decoded": 599309
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 11,
+        "encoded": 43967,
+        "decoded": 94625
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 5,
+        "encoded": 42679,
+        "decoded": 115130
+      },
+      "total": {
+        "n": 56,
+        "encoded": 883526,
+        "decoded": 2369518
+      },
+      "domNodes": 265,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/taste-profile",
+          "kind": "Document",
+          "encoded": 62003
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "friends": {
+      "document": {
+        "n": 1,
+        "encoded": 60979,
+        "decoded": 216860
+      },
+      "scriptNamedInHtml": {
+        "n": 21,
+        "encoded": 365135,
+        "decoded": 1117639
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 202893,
+        "decoded": 599309
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 10,
+        "encoded": 43161,
+        "decoded": 93593
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 5,
+        "encoded": 43991,
+        "decoded": 118429
+      },
+      "total": {
+        "n": 55,
+        "encoded": 883008,
+        "decoded": 2370621
+      },
+      "domNodes": 252,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/friends",
+          "kind": "Document",
+          "encoded": 60979
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "profile": {
+      "document": {
+        "n": 1,
+        "encoded": 63703,
+        "decoded": 238069
+      },
+      "scriptNamedInHtml": {
+        "n": 21,
+        "encoded": 363121,
+        "decoded": 1113995
+      },
+      "scriptLater": {
+        "n": 16,
+        "encoded": 188252,
+        "decoded": 555525
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 21,
+        "encoded": 54262,
+        "decoded": 101667
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 5,
+        "encoded": 41977,
+        "decoded": 114785
+      },
+      "total": {
+        "n": 64,
+        "encoded": 880178,
+        "decoded": 2352476
+      },
+      "domNodes": 454,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/profile",
+          "kind": "Document",
+          "encoded": 63703
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "cellar-add": {
+      "document": {
+        "n": 1,
+        "encoded": 60394,
+        "decoded": 211739
+      },
+      "scriptNamedInHtml": {
+        "n": 23,
+        "encoded": 392007,
+        "decoded": 1195740
+      },
+      "scriptLater": {
+        "n": 16,
+        "encoded": 179741,
+        "decoded": 533963
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 12,
+        "encoded": 47162,
+        "decoded": 102500
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 7,
+        "encoded": 70863,
+        "decoded": 196530
+      },
+      "total": {
+        "n": 57,
+        "encoded": 890144,
+        "decoded": 2387162
+      },
+      "domNodes": 443,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/cellar/add",
+          "kind": "Document",
+          "encoded": 60394
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "cellar-history": {
+      "document": {
+        "n": 1,
+        "encoded": 61767,
+        "decoded": 214591
+      },
+      "scriptNamedInHtml": {
+        "n": 20,
+        "encoded": 357625,
+        "decoded": 1094853
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 202893,
+        "decoded": 599309
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 15,
+        "encoded": 53481,
+        "decoded": 108270
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 36481,
+        "decoded": 95643
+      },
+      "total": {
+        "n": 59,
+        "encoded": 886606,
+        "decoded": 2360243
+      },
+      "domNodes": 239,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/cellar/history",
+          "kind": "Document",
+          "encoded": 61767
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/13cqwjd0hh-3h.js",
+          "kind": "Script",
+          "encoded": 36745
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        }
+      ]
+    },
+    "sign-in": {
+      "document": {
+        "n": 1,
+        "encoded": 55333,
+        "decoded": 195485
+      },
+      "scriptNamedInHtml": {
+        "n": 18,
+        "encoded": 339869,
+        "decoded": 1046917
+      },
+      "scriptLater": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 3,
+        "encoded": 26338,
+        "decoded": 66725
+      },
+      "total": {
+        "n": 24,
+        "encoded": 606042,
+        "decoded": 1585622
+      },
+      "domNodes": 136,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/sign-in",
+          "kind": "Document",
+          "encoded": 55333
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        },
+        {
+          "file": "/_next/static/chunks/0c0oixg6mgd2_.js",
+          "kind": "Script",
+          "encoded": 33008
+        }
+      ]
+    },
+    "design": {
+      "document": {
+        "n": 1,
+        "encoded": 71229,
+        "decoded": 333283
+      },
+      "scriptNamedInHtml": {
+        "n": 19,
+        "encoded": 355812,
+        "decoded": 1106705
+      },
+      "scriptLater": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26019,
+        "decoded": 147838
+      },
+      "font": {
+        "n": 3,
+        "encoded": 74012,
+        "decoded": 72560
+      },
+      "image": {
+        "n": 1,
+        "encoded": 99295,
+        "decoded": 98829
+      },
+      "data": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "other": {
+        "n": 1,
+        "encoded": 34126,
+        "decoded": 46121
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 42281,
+        "decoded": 126513
+      },
+      "total": {
+        "n": 26,
+        "encoded": 660493,
+        "decoded": 1805336
+      },
+      "domNodes": 1762,
+      "largest": [
+        {
+          "file": "/brand/logo-lockup.png",
+          "kind": "Image",
+          "encoded": 99295
+        },
+        {
+          "file": "/_next/static/chunks/0oi8y98lljdft.js",
+          "kind": "Script",
+          "encoded": 72381
+        },
+        {
+          "file": "/design",
+          "kind": "Document",
+          "encoded": 71229
+        },
+        {
+          "file": "/_next/static/chunks/10r3bey_gpcya.js",
+          "kind": "Script",
+          "encoded": 44741
+        },
+        {
+          "file": "/_next/static/chunks/0byup40i6vkg4.js",
+          "kind": "Script",
+          "encoded": 44433
+        },
+        {
+          "file": "/_next/static/chunks/3k6iqgfan9x4c.js",
+          "kind": "Script",
+          "encoded": 35982
+        },
+        {
+          "file": "/icons/icon.svg",
+          "kind": "Other",
+          "encoded": 34126
+        },
+        {
+          "file": "/_next/static/chunks/0c0oixg6mgd2_.js",
+          "kind": "Script",
+          "encoded": 33008
+        }
+      ]
+    }
+  },
+  "translations": {
+    "namespaces": 69,
+    "testable": 60,
+    "foundInHomeHtml": 60,
+    "missingFromHomeHtml": [],
+    "enJsonBytes": 165442,
+    "nlJsonBytes": 172993
+  },
+  "disk": {
+    "js": {
+      "files": 97,
+      "raw": 4062471,
+      "gzip": 1263096,
+      "largest": [
+        {
+          "file": "chunks/3qjywq_yt3i4h.js",
+          "raw": 951368,
+          "gzip": 251769
+        },
+        {
+          "file": "chunks/0oi8y98lljdft.js",
+          "raw": 229282,
+          "gzip": 71757
+        },
+        {
+          "file": "chunks/10r3bey_gpcya.js",
+          "raw": 159598,
+          "gzip": 44135
+        },
+        {
+          "file": "chunks/0byup40i6vkg4.js",
+          "raw": 129724,
+          "gzip": 43827
+        },
+        {
+          "file": "chunks/0cz1d0mv5g_q7.js",
+          "raw": 112594,
+          "gzip": 39627
+        },
+        {
+          "file": "chunks/13cqwjd0hh-3h.js",
+          "raw": 124831,
+          "gzip": 36140
+        },
+        {
+          "file": "chunks/3k6iqgfan9x4c.js",
+          "raw": 107745,
+          "gzip": 35377
+        },
+        {
+          "file": "chunks/0c0oixg6mgd2_.js",
+          "raw": 114566,
+          "gzip": 32410
+        },
+        {
+          "file": "chunks/1vxmjhkua1iwe.js",
+          "raw": 79015,
+          "gzip": 23776
+        },
+        {
+          "file": "chunks/0_rxl7ftr5v6r.js",
+          "raw": 56140,
+          "gzip": 19272
+        },
+        {
+          "file": "chunks/2_1s0wddzsh2o.js",
+          "raw": 65687,
+          "gzip": 19262
+        },
+        {
+          "file": "chunks/1k-7rw6b6x092.js",
+          "raw": 65964,
+          "gzip": 19065
+        },
+        {
+          "file": "chunks/2qgdyfx0csrkx.js",
+          "raw": 51333,
+          "gzip": 18571
+        },
+        {
+          "file": "chunks/1pe7xmqyd9jg9.js",
+          "raw": 62022,
+          "gzip": 17242
+        },
+        {
+          "file": "chunks/1ajw4na6cy56_.js",
+          "raw": 54470,
+          "gzip": 15994
+        }
+      ]
+    },
+    "css": {
+      "files": 1,
+      "raw": 147838,
+      "gzip": 25436,
+      "largest": [
+        {
+          "file": "chunks/2576xz8imq4g0.css",
+          "raw": 147838,
+          "gzip": 25436
+        }
+      ]
+    }
+  }
+}
