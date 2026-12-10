@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { BottleGlyph, type BottleShape, type WineTint } from "@/ui/bottle-glyph";
 import { BottomNav } from "@/ui/app-shell/bottom-nav";
 import { Rail } from "@/ui/app-shell/rail";
@@ -15,6 +15,8 @@ import { Stepper } from "@/ui/stepper";
 import { ThemeSelector, type ThemePreference } from "@/ui/theme";
 import { useToast } from "@/ui/toast";
 import { Logo } from "@/ui/logo";
+import { Block } from "./block";
+import { GalleryTwo } from "./gallery-2";
 
 const SWATCHES = [
   ["canvas", "Page", "bg-canvas"],
@@ -37,16 +39,6 @@ const SWATCHES = [
 
 const TINTS: WineTint[] = ["red", "white", "rose", "sparkling", "orange", "dessert", "fortified"];
 const SHAPES: BottleShape[] = ["bordeaux", "burgundy", "champagne"];
-
-function Block({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="border-t border-hairline py-8">
-      <h2 className="font-display text-headline">{title}</h2>
-      {note && <p className="mt-1 max-w-prose text-small text-ink-2">{note}</p>}
-      <div className="mt-5">{children}</div>
-    </section>
-  );
-}
 
 export function Gallery({ initialTheme }: { initialTheme: ThemePreference }) {
   const toast = useToast();
@@ -266,6 +258,9 @@ export function Gallery({ initialTheme }: { initialTheme: ThemePreference }) {
           <Rail className="lg:flex" />
         </div>
       </Block>
+
+      {/* Design System 2.0 (Redesign 2.0, phase 1b): new sections only, below the ones that were here. */}
+      <GalleryTwo />
     </div>
   );
 }
