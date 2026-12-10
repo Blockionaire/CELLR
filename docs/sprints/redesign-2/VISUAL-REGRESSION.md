@@ -87,7 +87,9 @@ After the independent design review (`PHASE-1D.md`) 48 of the 56 phase 1d pictur
 change: production's words for a drink stage, stars out of five, the photo in the review of a scan, the actions of
 the wine page, the rack fixes, and Noir's light at the top of the page. Every prototype picture was retaken in that
 run; the eight of phase 1d that came out identical and all phase 1c pictures were left as committed, and the check
-passes on them unchanged.
+passes on them unchanged. One exception, on purpose: the eight phase 1c pictures of the scanner and the sommelier
+(both themes, phone and desktop) still showed the reviewer's state control ("Prototype · staat"). That control now
+carries `data-prototype-chrome` like the other review tools and is out of the picture; nothing else in them moved.
 
 None of the 104 gallery pictures changed. The test server now also declares itself a Vercel preview, because the
 prototypes open nowhere else outside development (`PHASE-1D.md`, "The gate").

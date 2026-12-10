@@ -483,11 +483,15 @@ function Notes({ notes }: { notes: ScreenNotes }) {
 
 /**
  * A control that belongs to the prototype, not to the design: it lets a reviewer put a screen in a state the real
- * app reaches by itself (waiting for an answer, reading a label). Drawn so nobody mistakes it for product UI.
+ * app reaches by itself (waiting for an answer, reading a label). Drawn so nobody mistakes it for product UI, and
+ * marked as review tooling so a comparison picture leaves it out.
  */
 export function PrototypeControl({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="mx-gutter mt-3 flex flex-wrap items-center gap-2 rounded-tile border border-dashed border-hairline px-3 py-2">
+    <div
+      data-prototype-chrome
+      className="mx-gutter mt-3 flex flex-wrap items-center gap-2 rounded-tile border border-dashed border-hairline px-3 py-2"
+    >
       <span className="text-micro font-medium uppercase tracking-[0.12em] text-ink-3">{label}</span>
       {children}
     </div>
