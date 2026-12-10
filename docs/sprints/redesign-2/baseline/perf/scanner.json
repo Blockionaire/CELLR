@@ -1,0 +1,38 @@
+{
+  "note": "milliseconds since navigation start; the camera is Chromium's test pattern, so the device's own start-up time is not in here",
+  "slowPhone": {
+    "latencyMs": 150,
+    "downKbps": 1600,
+    "upKbps": 750,
+    "cpu": 4
+  },
+  "runs": 5,
+  "slow-phone": {
+    "shutterInPage": {
+      "median": 1045.8,
+      "min": 1030.5,
+      "max": 1071.3,
+      "runs": [1053.8, 1044.1, 1071.3, 1045.8, 1030.5]
+    },
+    "cameraLive": {
+      "median": 4083.4,
+      "min": 3961.3,
+      "max": 4130.8,
+      "runs": [4130.8, 4083.4, 4103, 3961.3, 4015.5]
+    }
+  },
+  "unshaped": {
+    "shutterInPage": {
+      "median": 146.2,
+      "min": 105.1,
+      "max": 188.3,
+      "runs": [144.4, 105.1, 188.3, 184.1, 146.2]
+    },
+    "cameraLive": {
+      "median": 489.2,
+      "min": 462.6,
+      "max": 535.5,
+      "runs": [535.5, 464, 507.2, 489.2, 462.6]
+    }
+  }
+}
