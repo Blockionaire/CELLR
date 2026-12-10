@@ -1,0 +1,77 @@
+# Hosted validation of the Shared Racks branch on a REAL, THROWAWAY Supabase project (synthetic data only).
+# docs/sprints/smart-cellar-3d/HOSTED-VALIDATION.md. Lives only on its own branch: never merged.
+#
+# The logs of this public repository are public. Every step runs through scripts/hosted-validation/run.sh, which masks
+# all output (no secret, connection string, host, project ref, JWT, user id or e-mail address); the results are
+# counts, durations, sizes, hashes of synthetic content and PASS/FAIL. No artifact is uploaded.
+#
+# Secrets come ONLY from the GitHub Environment `validation-tmp`, and only into the steps that need them:
+#   VALIDATION_DB_URL            the throwaway project's session pooler URI (with its password)
+#   VALIDATION_SERVICE_ROLE_KEY  its service role key
+#   VALIDATION_SUPABASE_URL      its https API URL
+#   VALIDATION_USER_PASSWORD     optional: the synthetic users' password (needed for preview-export.mjs afterwards)
+#   VALIDATION_PUBLISHABLE_KEY   optional: users sign in with it instead of the service key
+name: Hosted validation (throwaway project)
+
+on:
+  push:
+    branches: [claude/hosted-validation-bqvck4]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Shared Racks on a throwaway hosted project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: validation-tmp
+    steps:
+      - uses: actions/checkout@v4
+
+      # First, before anything is installed or written: the target must be the throwaway project (protected refs by
+      # sha256; the marker table, created only on a fresh, empty project). Any refusal stops the job here.
+      - name: guard
+        env: &target
+          HV_DB_URL: ${{ secrets.VALIDATION_DB_URL }}
+          HV_API_URL: ${{ secrets.VALIDATION_SUPABASE_URL }}
+          HV_SERVICE_KEY: ${{ secrets.VALIDATION_SERVICE_ROLE_KEY }}
+          HV_USER_PASSWORD: ${{ secrets.VALIDATION_USER_PASSWORD }}
+          HV_PUBLISHABLE_KEY: ${{ secrets.VALIDATION_PUBLISHABLE_KEY }}
+        run: bash scripts/hosted-validation/run.sh guard
+
+      - name: Postgres tools of the server's version
+        env: *target
+        run: bash scripts/hosted-validation/run.sh pg-tools
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+
+      - name: migrate (supabase db push, then the permission suite)
+        env: *target
+        run: bash scripts/hosted-validation/run.sh migrate
+      - name: privileges
+        env: *target
+        run: bash scripts/hosted-validation/run.sh privileges
+      - name: seed (synthetic users, racks, 80k history lines, Storage files)
+        env: *target
+        run: bash scripts/hosted-validation/run.sh seed
+      - name: export-db (paged history export, integrity hash, hourly budget)
+        env: *target
+        run: bash scripts/hosted-validation/run.sh export-db
+      - name: restore (restore point, replay, Storage restore, interrupted run)
+        env: *target
+        run: bash scripts/hosted-validation/run.sh restore
+      # Last: it leaves the repository test's own synthetic people in the project.
+      - name: replay-suite (scripts/db-restore-privacy-replay.sh on hosted)
+        env: *target
+        run: bash scripts/hosted-validation/run.sh replay-suite
+
+      - name: report
+        if: always()
+        run: bash scripts/hosted-validation/run.sh report
