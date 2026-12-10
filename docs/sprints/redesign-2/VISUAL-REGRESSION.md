@@ -83,6 +83,12 @@ that says "prototype", the variant chooser, the notes button and the state contr
 and are taken out before the picture is made (by the test, for the picture only: the accessibility rules run on the
 whole page, tools included). The 12 retaken pictures differ from their predecessors by exactly that strip; the desktop pictures of phase 1c never contained it; two of them were retaken on purpose (Insights, both themes), because Insights now sits under the Cellar tab of the prototype's tab bar, a difference too small for the check to flag by itself. A desktop picture is the wide frame where a
 variant has a desktop design (Home A, Cellar A, Racks C, Wine A, Insights) and the phone-sized frame elsewhere.
+After the independent design review (`PHASE-1D.md`) 48 of the 56 phase 1d pictures were retaken, each for a named
+change: production's words for a drink stage, stars out of five, the photo in the review of a scan, the actions of
+the wine page, the rack fixes, and Noir's light at the top of the page. Every prototype picture was retaken in that
+run; the eight of phase 1d that came out identical and all phase 1c pictures were left as committed, and the check
+passes on them unchanged.
+
 None of the 104 gallery pictures changed. The test server now also declares itself a Vercel preview, because the
 prototypes open nowhere else outside development (`PHASE-1D.md`, "The gate").
 

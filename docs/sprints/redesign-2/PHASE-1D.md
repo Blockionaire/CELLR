@@ -29,26 +29,32 @@ on purpose, what each interaction does, benefits, trade-offs and what would need
 Everything shown is made up and lives in the page's memory (`data.ts`, `store.tsx`): twelve invented wines, 41
 bottles, three racks. The same set feeds every variant of every phase, so comparisons show the same cellar.
 
+**The existing app with the same cellar.** The photographer of phase 1a (`e2e/redesign-baseline.spec.ts`) takes
+`REDESIGN_DATASET=prototype`: it then fills a household of the local stack with these twelve wines, every bottle at
+its exact place in the three racks, and photographs the real pages. Production, phase 1c and phase 1d are compared
+on those pictures: same wines, same viewport (390 by 844 and 1280 by 800), same theme, review tools taken out.
+Several verdicts below changed once the three stood side by side.
+
 ## The variants, and whether each beats what exists
 
 "Existing" is the production screen at the baseline of phase 1a (`baseline/screens/`).
 
-| Screen    | Variant                   | Against the existing screen                                                                                                                                                    | Advice                                                            |
-| --------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Home      | **A · Editorial**         | Better: a real bottle with its reason is the first thing on screen, the collection starts above the fold, and figures and notices are lines of a page instead of stacked cards | **Recommended**                                                   |
-| Home      | B · Kelderblik            | More striking, less calm: the dark window takes half the screen and leaves less room for the reason                                                                            | Not as the main direction; its lit shelf could return inside A    |
-| Cellar    | **A · Bestaande kaarten** | The card **is** the existing card. Better around it: search always in view, one line of counts and value, the drink window as a thin line, filters kept in the address         | **Recommended**                                                   |
-| Cellar    | B · Schap                 | More beautiful as a picture and denser, but with less information per wine until you tap                                                                                       | As a third view beside grid and list, not as their replacement    |
-| Racks     | **C · Miniatuur**         | Better than the existing slot view and far better than the 1c dots: furniture you recognise, every bottle drawn the way it really lies                                         | **Recommended**                                                   |
-| Racks     | B · Capsules              | Calm and dense, fits a phone without sideways scrolling; wrong for racks where the label faces you                                                                             | Part of C (racks with the neck towards you)                       |
-| Racks     | A · Liggende flessen      | The most recognisable bottles, but the widest: four or more columns scroll sideways on a phone, and dark bottles are faint on dark wood in Noir                                | Part of C (wall racks only)                                       |
-| Wine      | **A · Ankers**            | The hero **is** the existing hero. Better below it: named parts, a navigation that follows the scroll, a drink window you can look ahead in, a fixed action bar                | **Recommended**                                                   |
-| Wine      | B · Tabs                  | Shorter screens, but two thirds of the page hidden behind tabs                                                                                                                 | Not recommended                                                   |
-| Sommelier | **1d**                    | Better: an answer has a fixed structure and the recommended bottle is a real bottle card. Every part maps to a field the backend already returns                               | **Recommended**                                                   |
-| Insights  | **1d**                    | Better: eight questions, each with its own form, each leading to the bottles behind it. Two charts need history the product does not keep yet (see below)                      | **Recommended**, without the two history charts until data exists |
-| Scanner   | **A · Volledig beeld**    | Better on a phone: the camera fills the screen and the shutter is at the thumb                                                                                                 | **Recommended** for phones                                        |
-| Scanner   | B · In de app             | Tidier than today and the tab bar stays; less immersive than A                                                                                                                 | The tablet and desktop form of the same scanner                   |
-| Several   | **1d**                    | The same functions as the existing Bulk Scan, in three calm steps; the camera stays open while labels are read                                                                 | **Recommended**                                                   |
+| Screen    | Variant                   | Against the existing screen                                                                                                                                                                                                                                                                                                                                                  | Advice                                                               |
+| --------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Home      | **A · Editorial**         | Better: a real bottle with its reason is the first thing on screen, the collection starts above the fold, and figures and notices are lines of a page instead of stacked cards                                                                                                                                                                                               | **Recommended**                                                      |
+| Home      | B · Kelderblik            | More striking, less calm: the dark window takes half the screen and leaves less room for the reason                                                                                                                                                                                                                                                                          | Not as the main direction; its lit shelf could return inside A       |
+| Cellar    | **A · Bestaande kaarten** | The card **is** the existing card, unchanged (a drink-window line that was added to it at first was removed after the independent review: more lines under the picture, not a better card). Better around it: one row less above the first bottle (the insights card became a link beside the counts) and filters kept in the address. Search stays as direct as it is today | **Recommended**: the existing card under the new header              |
+| Cellar    | B · Schap                 | More beautiful as a picture and denser, but with less information per wine until you tap                                                                                                                                                                                                                                                                                     | As a third view beside grid and list, not as their replacement       |
+| Racks     | **C · Miniatuur**         | Better than the existing racks view (a list of racks with their occupancy; places only after a tap) and far better than the 1c dots: furniture you recognise, every bottle drawn the way it really lies                                                                                                                                                                      | **Recommended**                                                      |
+| Racks     | B · Capsules              | Dense, fits a phone without sideways scrolling; wrong for racks where the label faces you, and the weakest as a picture: the review still read the capsules as tokens                                                                                                                                                                                                        | Part of C (racks with the neck towards you)                          |
+| Racks     | A · Liggende flessen      | The most recognisable bottles, but the widest: four or more columns scroll sideways on a phone, and dark bottles are faint on dark wood in Noir                                                                                                                                                                                                                              | Part of C (wall racks only)                                          |
+| Wine      | **A · Ankers**            | The hero **is** the existing hero. Better below it in one thing: named parts and a navigation that follows the scroll. **Not better** than the existing page in the content of those parts: the drink-window curve with "Vandaag", the list of bottles with their places, editing, label management and sources stay as they are                                             | **Recommended**: the anchors of A on the existing content            |
+| Wine      | B · Tabs                  | Shorter screens, but two thirds of the page hidden behind tabs                                                                                                                                                                                                                                                                                                               | Not recommended                                                      |
+| Sommelier | **1d**                    | Better: an answer has a fixed structure and the recommended bottle is a real bottle card. Every part maps to a field the backend already returns                                                                                                                                                                                                                             | **Recommended**                                                      |
+| Insights  | 1d                        | **Different, not better as a whole.** Beside the same cellar the existing page is stronger in structure (tiles, stage tiles, windows per wine with a bottle and "Vandaag", "Klaar om te drinken, jaar voor jaar"). Better than 1c                                                                                                                                            | **Keep the existing page**; take four parts from 1d (see "Insights") |
+| Scanner   | **A · Volledig beeld**    | Better on a phone: the camera fills the screen and the shutter is at the thumb                                                                                                                                                                                                                                                                                               | **Recommended** for phones                                           |
+| Scanner   | B · In de app             | Tidier than today and the tab bar stays; less immersive than A                                                                                                                                                                                                                                                                                                               | The tablet and desktop form of the same scanner                      |
+| Several   | **1d**                    | The same functions as the existing Bulk Scan, in three calm steps; the camera stays open while labels are read, and each row of the review shows the photo it is about                                                                                                                                                                                                       | **Recommended**                                                      |
 
 No scores are given: each verdict names what is better and what is worse, and the notes in the prototype carry the
 trade-offs.
@@ -60,7 +66,14 @@ trade-offs.
 - **Wine page hero**: bottle, flowing background, vintage as a watermark, the label print, the editorial type.
 - **CELLR's own 2D bottles** (`BottlePortrait`, `WinePicture`, `BottleGlyph`) everywhere a bottle appears,
   including scan results and rack places.
-- **Drink stages in words** with a dot, as production's `DrinkLabel` does; colour is never the only carrier.
+- **Drink stages in production's own words** ("Nog niet", "Opent zich", "Op zijn best", "Binnenkort drinken") with
+  a dot, as production's `DrinkLabel` does; colour is never the only carrier. The phase 1c prototypes keep the
+  words they were delivered with.
+- **The rating in stars out of five**, on the card and on the wine page alike.
+- **The actions of the wine page where they are today**, directly under the facts; a single floating "Fles openen"
+  appears only once they have scrolled out of view.
+- **The four taste scales a wine profile has** (body, tannin, acidity, sweetness), under the app's own names.
+- **The existing Insights page as a whole** (see the verdict above).
 - **Grid, list, racks and 3D** stay reachable from one switch. The 3D cellar is not rebuilt in the prototype; its
   item says the existing one stays.
 - **Insights from the cellar**: the card is not removed but became a compact link beside the counts.
@@ -148,10 +161,28 @@ the "Meerdere flessen" prototype shows; its notes list the functions kept.
 | Betaalde waarde per maand  | how did the value grow    | line                                 | none                      | **no reliable history yet**                   |
 | Geopende flessen per maand | how much do I open        | columns                              | none                      | **only as far as openings were recorded**     |
 
+**Verdict: keep the existing Insights page.** Photographed beside the same cellar, production's page already has a
+ring per type, a stage bar with stage tiles, drink windows per wine with the bottle and a "Vandaag" marker, and
+stacked columns per year; each block has a character of its own. Eight blocks under the same heading and the same
+"Tabel" button read as more uniform, not as richer. What phase 1d adds and production lacks, and what is proposed
+to graft onto the existing page:
+
+1. the ring per rack (how full each rack is);
+2. columns per vintage, with the wines of a year under them;
+3. a chart leading to the cellar filtered on what was chosen;
+4. opened bottles per month in which an unknown month is not a zero, **only where history was recorded**.
+
 All are hand-built SVG on the chart kit of phase 1b; no chart library. Every chart has a table as its twin, takes
 the keyboard, and writes its values in text ink, never in a series colour. The ring uses four fixed parts (red,
 white, sparkling, other): the wine-type colours themselves failed the palette check for telling parts apart, so the
-ring takes the chart colours, and red and white keep the same hue in both themes.
+ring takes the chart colours, and red and white keep the same hue in both themes. The small types share one
+colour in the ring and are each named and counted in the legend. (Measured: of production's six type colours,
+sparkling and dessert are 9.6 apart where 15 is the floor for telling two chart colours apart. Production names
+and counts every part beside its ring, which carries it; a proposal for phase 2, nothing changed here.)
+
+Two things the review found in the chart kit of phase 1b are noted and not changed in this pull request: the value
+line fills the area under a line whose axis does not start at zero, which overstates the rise; and the chart
+headings are set in the sans face where the page's other headings use the display face.
 
 **Missing data is never zero.** In "Geopende flessen per maand" a month without a record is a dashed outline with a
 dash and is named "geen gegevens"; a month with a recorded zero is a zero. **A trend is shown in production only
@@ -230,6 +261,35 @@ prototype route.
 | Whether preview deployments are behind Vercel's deployment protection             | Decides who can reach a preview at all; the gate only decides what a preview shows | **unverified** |
 | Whether any custom environment (staging) exists                                   | A custom environment is not a preview for this gate and stays closed               | **unverified** |
 
+## Independent design review, and what was done with it
+
+A separate reviewer, given only the pictures (production, phase 1c and phase 1d of the same cellar, Maison and
+Noir) and the brief, judged every screen. Its overall verdict: the direction would probably be approved on four
+screens and rejected on two. Closest: Scanner A, Home A, the Cellar A header, the Wine hero with anchors. Furthest:
+Insights, the review step of several bottles, the Sommelier's opening screen, Racks B.
+
+| Finding                                                                                                   | What was done                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The shelf (Cellar B) cut house names ("NGE AKKER")                                                        | A fault in the shortening rule, fixed and covered by a test; the house wraps to two lines                                           |
+| Two rating scales (8,4 on a card, 4,2 out of 5 on the wine page)                                          | Stars out of five everywhere, as production                                                                                         |
+| Home said "waarde" for what was paid                                                                      | "betaald"; production says the current value is unknown                                                                             |
+| The wine page's anchors were half hidden under a floating action bar                                      | Actions moved to where production has them; a single floating button only once they are out of view                                 |
+| Racks A ran off the right edge without a cue                                                              | The edge fades and a line says the rack continues                                                                                   |
+| Racks B: capsules read as tokens, letters unexplained, captions named the wrong orientation               | More glass and less foil, a line that says what is drawn, captions that claim an orientation only in C. Still the weakest direction |
+| Racks C: selection ring looked like the gold stage ring; the place was cut off; the sheet covered a title | A white ring with a dark edge; the place wraps; the chosen rack scrolls clear of the sheet                                          |
+| Stage dots showed while "Drinkrijpheid tonen" was off                                                     | The overlay is now the only place they show                                                                                         |
+| Desktop Home: the bottle overlapped the dinner entry and a chevron sat on the capsule                     | Both moved clear                                                                                                                    |
+| "Foto 2 klopt" without showing the photo                                                                  | The photo is in every row of the review, and beside the result of a single scan                                                     |
+| Cellar A card: six lines of meta and an unlabelled mini bar                                               | The added line removed; the card is production's card                                                                               |
+| Noir was flat near-black where production has a wine-coloured light at the top of every page              | The 1d frames carry the same light                                                                                                  |
+| Stage words differed from production's                                                                    | Production's words throughout 1d                                                                                                    |
+| Wine page: six taste axes, two of which a profile does not have                                           | The four real scales                                                                                                                |
+| Insights: different, not better                                                                           | Verdict changed to "keep the existing page" (see "Insights")                                                                        |
+
+Not taken up, on purpose: "Body" is the app's own word today; the place map of dots on the wine page is the
+existing `SlotMap`; the bottles of one wine type share a silhouette because that is CELLR's bottle artwork; the
+"Tabel" switch stays on every chart because it is the accessible twin of the chart.
+
 ## Checks
 
 | What                                                                                                                                                                                                                                                  | Where                                                         | Result on 2026-12-10       |
@@ -248,6 +308,9 @@ the page, and two result headings that had lost their heading role to a status r
 
 ## What phase 1d does not settle
 
+- **The stage of a wine is production's to decide.** The phase 1d variants say a stage in production's words, but
+  the made-up cellar assigns the stages itself. A production screen shows production's stage from production's
+  own calculation, which the redesign does not touch.
 - Dutch only. The texts of a screen are written in both languages in the phase that builds it.
 - The prototypes are client components holding made-up data. Production keeps Server Components where they are;
   what becomes interactive is decided per screen in its phase.
