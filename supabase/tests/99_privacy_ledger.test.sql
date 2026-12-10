@@ -596,11 +596,21 @@ begin
                     values ('step_done', 'restore', 'storage_restore', now(), '{"backupId": 7}')$q$) like '23514:%'
     and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
                     values ('step_done', 'restore', 'sr_replay', now(), '{"backupId": "2026-12-01T03-00-00Z"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, restore_point, evidence)
+                    values ('held', 'restore', now(), '{"backupId": "2026-12-01T03-00-00Z"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_skipped', 'no_storage_backup', 'storage_restore', now(), '{"projectRef": "x"}')$q$) like '23514:%'
     and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
                     values ('step_done', 'restore', 'storage_restore', now(),
                             '{"projectRef": "abcdefghijklmnopqrst", "backupId": "2026-12-01T03-00-00Z",
                               "reportAt": "2026-12-01T04:00:00.000Z", "exclusionsSha256": "00ff"}')$q$) = '');
-  delete from private.privacy_ledger_audit where step = 'storage_restore';
+  perform test.rec('...a hold names its target project; an unverifiable skip carries the owner''s approval (an HMAC)',
+    test.error_of($q$insert into private.privacy_ledger_audit (event, reason, restore_point, evidence)
+                    values ('held', 'restore', now(), '{"projectRef": "abcdefghijklmnopqrst"}')$q$) = ''
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_skipped', 'no_storage_backup', 'storage_restore', now(),
+                            '{"approvedBy": "k1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}')$q$) = '');
+  delete from private.privacy_ledger_audit where step = 'storage_restore' or (event = 'held' and evidence is not null);
   insert into private.privacy_ledger_audit (event, reason, step, restore_point, counts, objects_digest)
   values ('step_done', 'restore', 'sr_replay', now(), '{"3a": 2, "total": 2}', private.privacy_ledger_objects_digest());
   perform test.rec('...and a step with counts and the stored files'' digest is recorded',

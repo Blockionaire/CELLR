@@ -9,9 +9,14 @@
  * The steps are rows of private.privacy_ledger_audit, written by the steps themselves. A restore starts at its newest
  * 'held' row (the hold that recorded its restore point); rows before it, or for another restore point, do not count.
  * Of each step the newest row counts: a replay that changed something after a later step makes that step stale.
+ *
+ * A skip the tool cannot check (old_project_unavailable, no_storage_backup) counts only with the owner's approval
+ * recorded on it (review run 19, m-b); only shared_racks_not_installed is checked against the database.
  */
 export const RESTORE_STEPS = ["ledger_apply", "sr_replay", "storage_restore"] as const;
 export type RestoreStep = (typeof RESTORE_STEPS)[number];
+/** The one skip reason the tool checks itself; every other skip needs the owner's approval. */
+export const CHECKED_SKIP_REASONS: readonly string[] = ["shared_racks_not_installed"];
 
 export interface StepRow {
   id: number;
@@ -22,6 +27,10 @@ export interface StepRow {
   objectsDigest: string | null;
   /** When the row was written (the database's clock), ISO; storage-done's report must be newer than its previous step. */
   at?: string;
+  /** The row's reason code (a skip's). */
+  reason?: string | null;
+  /** A skip's recorded owner approval (key id and HMAC), when it has one. */
+  approvedBy?: string | null;
 }
 
 export type OrderCheck =
@@ -53,6 +62,15 @@ export function checkRestoreOrder(
   }
   for (const step of RESTORE_STEPS)
     if (!latest[step]) return { ok: false, reason: `step_missing:${step}` };
+  for (const step of RESTORE_STEPS) {
+    const r = latest[step];
+    if (
+      r.event === "step_skipped" &&
+      !CHECKED_SKIP_REASONS.includes(r.reason ?? "") &&
+      !r.approvedBy
+    )
+      return { ok: false, reason: `skip_not_approved:${step}` };
+  }
   for (let i = 1; i < RESTORE_STEPS.length; i++) {
     const before = latest[RESTORE_STEPS[i - 1]!];
     const step = RESTORE_STEPS[i]!;

@@ -510,7 +510,7 @@ const components = [
         severity: "low",
         title: "Some restore steps rest on the operator and the owner",
         detail:
-          "storage-done checks the Storage report against the backup's manifest, the ledger's exclusion list and the restored database, and records its evidence, but cannot prove the report is the Storage tool's own rather than a careful forgery. The skips old_project_unavailable and no_storage_backup cannot be checked and need the owner's sign-off in the run log. The hold is the app's release gate: the restored project's API answers whoever has its keys, so it is not exposed or switched to before certify (docs/BACKUP-RECOVERY.md §7.6).",
+          "storage-done checks the Storage report against the backup's manifest, the ledger's exclusion list, the project the hold named (hold --project-ref) and the restored database, and records its evidence, but cannot prove the report is the Storage tool's own rather than a careful forgery. The skips old_project_unavailable and no_storage_backup cannot be checked: they count only with the owner's approval recorded on them (an HMAC of the label), which rests on the operator entering it truthfully. The hold is the app's release gate: the restored project's API answers whoever has its keys, so it is not exposed or switched to before certify (docs/BACKUP-RECOVERY.md §7.6).",
       },
     ],
   },
@@ -3356,7 +3356,7 @@ const edges: SystemEdge[] = [
     "svc-privacy-ledger",
     "backup-tooling",
     "ops",
-    "the restore order: storage-done checks the Storage restore's report and the backup's manifest (both options, this backup into a named project after the step before it, complete totals, the exclusion list recomputed from the ledger, nothing restored without a row) and records its evidence before certify may release; proven against the Storage tool's own backup and restore",
+    "the restore order: storage-done checks the Storage restore's report and the backup's manifest (both options, this backup into the project the hold named, after the step before it, complete totals, the exclusion list recomputed from the ledger, nothing restored without a row) and records its evidence before certify may release; proven against the Storage tool's own backup and restore",
     ev("scripts/privacy-ledger/cli.ts", "storage_without_only_rows_at_target"),
     ev("scripts/privacy-ledger/cli.ts", 'throw new Refused("storage_exclusions_mismatch")'),
     ev("scripts/privacy-ledger/cli.ts", 'throw new Refused("storage_report_stale")'),
@@ -3988,7 +3988,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.3",
+  version: "1.25.4",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

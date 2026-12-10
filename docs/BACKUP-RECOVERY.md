@@ -515,11 +515,12 @@ Storage backup brings the bytes.
 3. **Database.** Restore into a **new** project (Supabase: _Restore to a new project_ / duplicate project) or a local
    stack, not in place, unless the owner decides that downtime and losing everything after the backup point is
    acceptable. From a logical dump: exactly §6.6, including the fingerprint comparison. Then `MIGRATIONS.md` §5 for the
-   migration history, and the checks in §6.5. **Hold it at once** (`pnpm privacy-ledger hold --restore-point <ISO>`, §7.6 step 1): from then
-   on the app answers 503 on every page and API of that database until step 4d.
+   migration history, and the checks in §6.5. **Hold it at once**
+   (`pnpm privacy-ledger hold --restore-point <ISO> --project-ref <new-ref>`, §7.6 step 1): from then on the app
+   answers 503 on every page and API of that database until step 4d.
 4. **Privacy replay and Storage** (§7.6), in this order and no other (with the ledger on, `certify` enforces it):
-   - **4a. Ledger replay:** `hold --restore-point <ISO>` (step 3), `verify`, `plan`, any `resolve`, then
-     `apply` the ledger's replay to the restored database;
+   - **4a. Ledger replay:** `hold --restore-point <ISO> --project-ref <new-ref>` (step 3), `verify`, `plan`, any
+     `resolve`, then `apply` the ledger's replay to the restored database;
    - **4b. Shared Racks' replay** from the old project, while it can be read (§7.6.1): dry run, then `--apply`;
      when it cannot run, `skip --step sr_replay` with its reason (§7.6 step 6);
    - **4c. Storage**, into that same new project, never before 4a and 4b, leaving out what was deleted:
@@ -586,10 +587,13 @@ report (file names, kept in the restore's private folder).
 
 **Steps** (`pnpm privacy-ledger <command>` from the repository; exit 0 done, 1 refused, 2 usage):
 
-1. `hold --restore-point <ISO>` — before anything else. The restored database answers 503 on every page and API
-   (health excepted) until step 9. Records the restore point; holding again with **another** restore point starts the
+1. `hold --restore-point <ISO> --project-ref <ref>` — before anything else. The restored database answers 503 on every
+   page and API (health excepted) until step 9. Records the restore point and the restored project's ref (20
+   lowercase letters and digits; checked against `REPLAY_RESTORED_DB_URL` where its host or user names a project, so a
+   typo is refused: `project_ref_mismatch`). Holding again with **another** restore point or project starts the
    restore over (every step recorded before it no longer counts). `apply` and `certify` hold too, and a refusal never
-   releases.
+   releases; but only `hold` names the project, and `storage-done` and `certify` refuse a restore whose project was
+   not named (`restore_target_not_recorded`): run `hold` with `--project-ref` first, or the restore starts over.
 2. `verify` — the whole ledger: one version per object, no delete marker, every MAC, every seal and the chain from the
    genesis (or the retention boundary), and every action's phases. Must print `RESULT: VERIFIED` and
    `keys missing from the keyring: none`.
@@ -606,12 +610,13 @@ report (file names, kept in the restore's private folder).
 6. **Shared Racks' replay** (§7.6.1), while the old project can be read: dry run, then `--apply`. It records the step
    `sr_replay` with its counts. When it cannot run, say so explicitly:
    `skip --step sr_replay --reason old_project_unavailable|shared_racks_not_installed --restore-point <ISO>` (the
-   second reason is checked against the database).
+   second reason is checked against the database; the first is the owner's decision and needs
+   `--approved-by <owner label>`, below).
 7. **Storage** (§7 step 4c): `exclusions`, then the restore with `--only-rows-at-target` and `--exclude-list`, dry run
    then `--execute --fill-missing`, until VERIFIED.
 8. `storage-done --report <restore-report.json> --exclude-list <file> --manifest <backup>/manifest.json --restore-point <ISO>`
    — checks the Storage step and records it (`storage_restore`, below). Without any Storage backup to restore:
-   `skip --step storage_restore --reason no_storage_backup --restore-point <ISO>`.
+   `skip --step storage_restore --reason no_storage_backup --restore-point <ISO> --approved-by <owner label>`.
 9. `certify --restore-point <ISO> [--old]` — checks the order (below), plans again (must be nothing), records the
    ledger's commits as known, closes the pending notes and releases the hold: `RESULT: CERTIFIED`. Only now may the
    app serve this database.
@@ -633,10 +638,11 @@ its report, the backup's manifest and the ledger instead. It refuses unless:
 
 - the report is an executed, VERIFIED run (no problem, nothing failed or left planned) with `--only-rows-at-target` and
   an exclusion list, that restored no object without a row;
-- it is a run of **this** backup into a named project: the report names the backup id of the manifest given and a
-  target project ref (not the backup's own project), and its time is after the step before it (a report from before
-  Shared Racks' replay, or of another restore, is refused as stale; one more than ten minutes ahead of the database's
-  clock too);
+- it is a run of **this** backup into **this** restore's project: the report names the backup id of the manifest
+  given, and as its target exactly the project ref `hold --project-ref` recorded (a real run into another project, a
+  rehearsal of the same backup for example, is refused: `storage_report_other_target`; so is the backup's own
+  project); and its time is after the step before it (a report from before Shared Racks' replay, an earlier run into
+  this project, is refused as stale; one more than ten minutes ahead of the database's clock too);
 - it is complete: every total the Storage tool writes is there, they count exactly its items, every item is an object
   of the manifest, and a backup with files to restore has items;
 - the exclusion list given is exactly the one the ledger gives for this manifest **now** (`storage-done` computes it
@@ -653,8 +659,11 @@ exclusion list stay in the restore's private folder until `certify`, and the ope
 output with the run log.
 
 **A skip is an owner decision.** `old_project_unavailable` (Shared Racks' replay) and `no_storage_backup` (Storage)
-cannot be checked by the tool. The run log names the reason and carries the owner's sign-off line before `certify`:
-`skip <step> <reason>: approved by the owner on <date>, because <why>`. Without that line the restore is not certified.
+cannot be checked by the tool, so `skip` takes them only with `--approved-by <owner label>`: the approval is recorded
+with the skip as the active key's id and an HMAC of the label (as `resolve` stores an operator), never the label
+itself. `certify` refuses a skip of those reasons recorded without it (`skip_not_approved:<step>`), and so does the
+step after it. The run log carries the matching line: `skip <step> <reason>: approved by <owner label> on <date>,
+because <why>`.
 
 **The hold is the app's, not the database's.** The restored project's database is closed by the app's release gate
 (503), not by Postgres: its API (PostgREST, Auth, Storage) answers whoever has its keys. Until `certify` the restored
@@ -675,6 +684,9 @@ the switch (§7 step 5) waits for CERTIFIED.
 | `request_needs_admin N`                                                                                                                                           | The ledger holds decided Shared Racks privacy requests, and `--admin` is missing or not an account here                  | Add `--admin <your admin account id>`                                                                                                 |
 | `requests_not_in_restored_database N`                                                                                                                             | A request decided after the restore point was also registered after it: the ledger holds no content to register it again | `--old` with Shared Racks' replay (§7.6.1), which registers and decides it. Without the old project: an owner decision (ADR-001 §3.1) |
 | `restore_point_mismatch`                                                                                                                                          | The restore point differs from the one `hold` recorded                                                                   | Use the recorded one, or `hold --restore-point <new>` to start over                                                                   |
+| `project_ref_mismatch` (hold)                                                                                                                                     | `--project-ref` is not the project `REPLAY_RESTORED_DB_URL` names                                                        | Correct the ref or the URL; nothing was recorded                                                                                      |
+| `restore_target_not_recorded` (storage-done, certify)                                                                                                             | No `hold --project-ref` named the restored project for this restore                                                      | `hold --restore-point <ISO> --project-ref <ref>`: the restore starts over from `apply`                                                |
+| `skip_not_approved:<step>`                                                                                                                                        | A skip the tool cannot check was recorded without the owner's approval                                                   | The owner decides; `skip` again with `--approved-by`                                                                                  |
 | `step_missing:<step>`, `step_out_of_order:<step>` (certify)                                                                                                       | A mandatory step was not recorded for this restore point, or ran before a step it must follow                            | Run the step (or `skip` it with its reason); a stale later step is run again                                                          |
 | `storage_changed_since_step` (certify), `storage_*` (storage-done)                                                                                                | The stored files' rows changed after the Storage step, or the Storage run is not as required                             | Find out what changed; run the Storage step and `storage-done` again                                                                  |
 | `ledger_unreadable`                                                                                                                                               | The bucket could not be listed or read                                                                                   | Check the read session (MFA, expiry) and the region; run again                                                                        |
@@ -889,7 +901,7 @@ not replayed (an access or portability hold then ends at its own bound, at most 
 retention closes it; an objection or restriction stays in force); and a request both registered and decided after the
 restore point cannot be registered again from the ledger, so the replay refuses (`requests_not_in_restored_database`)
 and the owner decides (ADR-001 §3.1). Skip this replay explicitly then: `skip --step sr_replay --reason
-old_project_unavailable`.
+old_project_unavailable --approved-by <owner label>`.
 
 ### 7.6.2 Real-AWS validation (owner-run, before switching the ledger on)
 

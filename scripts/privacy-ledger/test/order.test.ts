@@ -11,7 +11,11 @@ const row = (
 ): StepRow => ({ id: next++, event, step, restorePoint, objectsDigest: null });
 const held = (rp = RP) => row("held", null, rp);
 const done = (step: NonNullable<StepRow["step"]>, rp = RP) => row("step_done", step, rp);
-const skipped = (step: NonNullable<StepRow["step"]>, rp = RP) => row("step_skipped", step, rp);
+const skipped = (step: NonNullable<StepRow["step"]>, rp = RP): StepRow => ({
+  ...row("step_skipped", step, rp),
+  reason: step === "sr_replay" ? "old_project_unavailable" : "no_storage_backup",
+  approvedBy: "k1:00ff",
+});
 
 describe("the restore order (certify, BACKUP-RECOVERY §7.6)", () => {
   it("passes with every step done, in order, for this restore point", () => {
@@ -187,5 +191,66 @@ describe("the restore order (certify, BACKUP-RECOVERY §7.6)", () => {
       RP,
     );
     expect(ok.ok && ok.previous?.step).toBe("sr_replay");
+  });
+});
+
+// review run 19 (m-b): a skip the tool cannot check counts only with the owner's approval on it
+describe("an unverifiable skip needs the owner's approval", () => {
+  const unapproved = (step: NonNullable<StepRow["step"]>, reason: string): StepRow => ({
+    ...row("step_skipped", step),
+    reason,
+    approvedBy: null,
+  });
+  it.each([
+    ["sr_replay", "old_project_unavailable"],
+    ["storage_restore", "no_storage_backup"],
+  ] as const)("certify refuses %s skipped (%s) without it", (step, reason) => {
+    const rows = [
+      held(),
+      done("ledger_apply"),
+      step === "sr_replay" ? unapproved(step, reason) : done("sr_replay"),
+      step === "storage_restore" ? unapproved(step, reason) : done("storage_restore"),
+    ];
+    expect(checkRestoreOrder(rows, RP, RP)).toEqual({
+      ok: false,
+      reason: `skip_not_approved:${step}`,
+    });
+  });
+  it("a skip without a reason counts as unverifiable", () => {
+    const rows = [
+      held(),
+      done("ledger_apply"),
+      { ...row("step_skipped", "sr_replay"), reason: null },
+    ];
+    expect(stepsBefore("storage_restore", rows, RP)).toEqual({
+      ok: false,
+      reason: "skip_not_approved:sr_replay",
+    });
+  });
+  it("storage-done refuses after an unapproved Shared Racks skip; the checked reason needs none", () => {
+    expect(
+      stepsBefore(
+        "storage_restore",
+        [held(), done("ledger_apply"), unapproved("sr_replay", "old_project_unavailable")],
+        RP,
+      ),
+    ).toEqual({ ok: false, reason: "skip_not_approved:sr_replay" });
+    expect(
+      stepsBefore(
+        "storage_restore",
+        [held(), done("ledger_apply"), unapproved("sr_replay", "shared_racks_not_installed")],
+        RP,
+      ).ok,
+    ).toBe(true);
+  });
+  it("a newer approved skip replaces an unapproved one", () => {
+    const rows = [
+      held(),
+      done("ledger_apply"),
+      unapproved("sr_replay", "old_project_unavailable"),
+      skipped("sr_replay"),
+      done("storage_restore"),
+    ];
+    expect(checkRestoreOrder(rows, RP, RP).ok).toBe(true);
   });
 });

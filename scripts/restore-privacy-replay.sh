@@ -370,7 +370,7 @@ begin
   end if;
   select held, restore_point into st from private.privacy_ledger_state;
   if not coalesce(st.held, false) or st.restore_point is null then
-    insert into replay_step values ('not recorded: the restored project is not held for a ledger restore (privacy-ledger hold --restore-point)');
+    insert into replay_step values ('not recorded: the restored project is not held for a ledger restore (privacy-ledger hold --restore-point --project-ref)');
     return;
   end if;
   select coalesce(max(id), 0) into v_start from private.privacy_ledger_audit

@@ -113,7 +113,8 @@ not hand-merge). `scripts/storage-backup/cli.ts` and `src/restore.ts` merge clea
 **The one combined restore order** (ledger on; database already restored into a new project by §7 step 3; the same
 `REPLAY_RESTORED_DB_URL` and `REPLAY_OLD_DB_URL` for both tools):
 
-1. **Hold:** `pnpm privacy-ledger hold --restore-point <ISO>`. The app answers 503 for that database until step 5.
+1. **Hold:** `pnpm privacy-ledger hold --restore-point <ISO> --project-ref <the restored project's ref>`. The app
+   answers 503 for that database until step 5.
 2. **Ledger replay:** `pnpm privacy-ledger verify` (`RESULT: VERIFIED`, no missing keys), then
    `plan --restore-point <ISO> [--old]`; on `held_actions`, `held` and
    `resolve --action <id> --decision apply|skip --operator <label>`; then `apply --restore-point <ISO> [--old]`
@@ -121,7 +122,8 @@ not hand-merge). `scripts/storage-backup/cli.ts` and `src/restore.ts` merge clea
 3. **Shared Racks replay** (only while the old project can be read): `bash scripts/restore-privacy-replay.sh` (dry run,
    counts), then `--apply` (`--allow-large-plan` only after checking a large plan); a second dry run shows zeros. It
    sets `cellr.privacy_replay` (round 5), so its deletions do not land in the restored database's outbox. It records
-   the step `sr_replay`; when it cannot run: `pnpm privacy-ledger skip --step sr_replay --reason <code>`.
+   the step `sr_replay`; when it cannot run: `pnpm privacy-ledger skip --step sr_replay --reason <code>` (with
+   `--approved-by <owner label>` for `old_project_unavailable`).
 4. **Storage**, never before steps 2 and 3: the exclusion list, then the restore with both options (a dry run; then
    the same with `--execute --fill-missing`, until VERIFIED):
 

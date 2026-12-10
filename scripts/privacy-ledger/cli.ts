@@ -8,16 +8,25 @@ import {
   PRL_PERSONAL_BUCKETS,
   canonicalJson,
   dayOf,
+  hmacSha256,
   parseKeyring,
   resolutionKey,
   signResolution,
   subjectOf,
+  toHex,
   type Keyring,
 } from "@cellr/domain";
 import { acksWithoutRecords, assess, type Assessment } from "./src/assess";
 import { mask } from "./src/mask";
-import { checkRestoreOrder, stepsBefore, type RestoreStep, type StepRow } from "./src/order";
+import {
+  CHECKED_SKIP_REASONS,
+  checkRestoreOrder,
+  stepsBefore,
+  type RestoreStep,
+  type StepRow,
+} from "./src/order";
 import { readOldDb, replay } from "./src/replay";
+import { PROJECT_REF, refsOfDbUrl } from "./src/target";
 import { credentialsFromEnv, createReadStore, loadLedger, type LedgerLocation } from "./src/store";
 
 const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOVERY.md §7.6)
@@ -25,19 +34,22 @@ const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOV
   verify                       Checks the whole ledger: versions, MACs, seals, the chain, every action. Counts.
                                Also names the key ids anything within the retention was written under that the
                                keyring lacks: run it with a NEW keyring before deploying it (a key rotation).
-  hold    [--restore-point <ISO>]
+  hold    [--restore-point <ISO> --project-ref <ref>]
                                Holds the restored database: the app answers 503 until it is certified. Records the
-                               restore point; another one than recorded starts the restore over.
+                               restore point and the restored project it is for (checked against the database URL
+                               where it names one); another restore point or project starts the restore over.
+                               storage-done and certify refuse a restore whose project was not recorded so.
   plan    --restore-point <ISO> [--old] [--admin <account id>]
                                What a replay would do to the restored database (rolled back). Counts per kind.
   apply   --restore-point <ISO> [--old] [--admin <account id>]
                                The same, in one transaction, committed only when complete (and, with --old, when
                                both sources agree), with the step ledger_apply. Holds the database first; a refusal
                                leaves it held. --admin: your admin account, for Shared Racks request grants.
-  skip    --step sr_replay|storage_restore --reason <code> --restore-point <ISO>
+  skip    --step sr_replay|storage_restore --reason <code> --restore-point <ISO> [--approved-by <owner label>]
                                Records that a step cannot run, with a reason code: sr_replay old_project_unavailable
                                or shared_racks_not_installed (checked); storage_restore no_storage_backup. A skip
-                               the tool cannot check is the owner's decision: signed off in the run log.
+                               the tool cannot check is the owner's decision: --approved-by is required for it (stored
+                               as an HMAC only), and certify refuses such a skip without it.
   storage-done --report <restore-report.json> --exclude-list <file> --manifest <backup>/manifest.json
                --restore-point <ISO>
                                Checks the Storage restore and records the step storage_restore: a VERIFIED run with
@@ -149,23 +161,50 @@ async function setHeld(db: Client, held: boolean) {
  * 'held'); `hold` with another one starts the restore over (a new 'held' row: every step before it no longer counts);
  * any other command with another one is refused.
  */
-async function bindRestorePoint(db: Client, rp: string, reset: boolean) {
+async function bindRestorePoint(
+  db: Client,
+  rp: string,
+  reset: boolean,
+  projectRef: string | null = null,
+) {
   const st = (
     await db.query<{ same: boolean | null }>(
       "select restore_point = $1::timestamptz as same from private.privacy_ledger_state",
       [rp],
     )
   ).rows[0];
-  if (st?.same === true) return;
+  // review run 19 (m-a): `hold` names the restored project; another one than recorded starts the restore over too
+  if (st?.same === true && (projectRef === null || (await restoreTarget(db, rp)) === projectRef))
+    return;
   if (st?.same === false && !reset) throw new Refused("restore_point_mismatch");
   await db.query(
     "update private.privacy_ledger_state set restore_point = $1::timestamptz, held_since = now()",
     [rp],
   );
   await db.query(
-    "insert into private.privacy_ledger_audit (event, reason, restore_point) values ('held', 'restore', $1::timestamptz)",
-    [rp],
+    `insert into private.privacy_ledger_audit (event, reason, restore_point, evidence)
+     values ('held', 'restore', $1::timestamptz, $2::jsonb)`,
+    [rp, projectRef === null ? null : JSON.stringify({ projectRef })],
   );
+}
+
+/** The restored project this restore is for: recorded by `hold --project-ref` on its newest 'held' row. */
+async function restoreTarget(db: Client, rp: string): Promise<string | null> {
+  return (
+    (
+      await db.query<{ ref: string | null }>(
+        `select evidence->>'projectRef' as ref from private.privacy_ledger_audit
+          where event = 'held' and restore_point = $1::timestamptz order by id desc limit 1`,
+        [rp],
+      )
+    ).rows[0]?.ref ?? null
+  );
+}
+
+/** The owner's approval of a skip, as the operator label is stored: key id and an HMAC, never the label. */
+function approvalOf(ring: Keyring, label: string): string {
+  const key = ring.keys.get(ring.active)!;
+  return `${key.kid}:${toHex(hmacSha256(key.subject, new TextEncoder().encode(`approver\u001f${label.trim()}`)))}`;
 }
 
 async function stepRows(db: Client): Promise<{ rows: StepRow[]; recorded: string | null }> {
@@ -177,9 +216,12 @@ async function stepRows(db: Client): Promise<{ rows: StepRow[]; recorded: string
       rp: string;
       digest: string | null;
       at: string;
+      reason: string | null;
+      approved: string | null;
     }>(
       `select id::text, event, step, to_char(restore_point at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rp,
-              objects_digest as digest, to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+              objects_digest as digest, to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,
+              reason, evidence->>'approvedBy' as approved
          from private.privacy_ledger_audit where event in ('held', 'step_done', 'step_skipped') order by id`,
     )
   ).rows.map((r) => ({
@@ -189,6 +231,8 @@ async function stepRows(db: Client): Promise<{ rows: StepRow[]; recorded: string
     restorePoint: r.rp,
     objectsDigest: r.digest,
     at: r.at,
+    reason: r.reason,
+    approvedBy: r.approved,
   }));
   const st = (
     await db.query<{ rp: string | null }>(
@@ -341,6 +385,8 @@ async function main(argv: string[]): Promise<number> {
       reason: { type: "string" },
       report: { type: "string" },
       "exclude-list": { type: "string" },
+      "project-ref": { type: "string" },
+      "approved-by": { type: "string" },
     },
     strict: true,
   });
@@ -420,7 +466,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === "skip" || command === "storage-done") {
     const usage =
       command === "skip"
-        ? "skip --step sr_replay|storage_restore --reason <code> --restore-point <ISO>"
+        ? "skip --step sr_replay|storage_restore --reason <code> --restore-point <ISO> [--approved-by <owner label>]"
         : "storage-done --report <restore-report.json> --exclude-list <file> --manifest <backup>/manifest.json --restore-point <ISO>";
     const rp = restorePointOf(usage);
     const step: RestoreStep =
@@ -431,6 +477,14 @@ async function main(argv: string[]): Promise<number> {
     };
     if (command === "skip" && !(reasons[step] ?? []).includes(values.reason ?? ""))
       throw new Usage(usage); // ledger_apply can never be skipped
+    // review run 19 (m-b): a skip the tool cannot check is the owner's decision, recorded with it
+    const approved =
+      command === "skip" && !CHECKED_SKIP_REASONS.includes(values.reason ?? "")
+        ? values["approved-by"]?.trim()
+        : undefined;
+    if (command === "skip" && !CHECKED_SKIP_REASONS.includes(values.reason ?? "") && !approved)
+      throw new Usage(`${usage} (--approved-by is required for ${values.reason})`);
+    const approval = approved ? approvalOf(keyring(), approved) : null;
     if (
       command === "storage-done" &&
       (!values.report || !values["exclude-list"] || !values.manifest)
@@ -449,9 +503,16 @@ async function main(argv: string[]): Promise<number> {
           (await db.query("select to_regclass('private.shared_rack_members') as t")).rows[0]?.t
         )
           throw new Refused("shared_racks_installed");
-        await recordStep(db, "step_skipped", step, values.reason!, rp, null);
-        if (values.reason !== "shared_racks_not_installed")
-          out("the owner signs this skip off in the run log before certify (BACKUP-RECOVERY §7.6)");
+        await recordStep(
+          db,
+          "step_skipped",
+          step,
+          values.reason!,
+          rp,
+          null,
+          approval === null ? null : { approvedBy: approval },
+        );
+        if (approval) out("the owner's approval is recorded (as an HMAC)");
         out(`RESULT: SKIPPED ${step} (${values.reason}; still held)`);
         return 0;
       }
@@ -488,6 +549,10 @@ async function main(argv: string[]): Promise<number> {
         throw new Refused("storage_report_without_target");
       if (manifest.backupId !== backupId) throw new Refused("storage_report_other_backup");
       if (projectRef === manifest.source?.projectRef) throw new Refused("storage_target_is_source");
+      // review run 19 (m-a): a real run into another project (a rehearsal) is not this restore's
+      const target = await restoreTarget(db, rp);
+      if (!target) throw new Refused("restore_target_not_recorded");
+      if (projectRef !== target) throw new Refused("storage_report_other_target");
       const reportAt = typeof report.at === "string" ? Date.parse(report.at) : Number.NaN;
       const since = Date.parse(before.previous?.at ?? "");
       const dbNow = Date.parse(
@@ -619,8 +684,15 @@ async function main(argv: string[]): Promise<number> {
         await setHeld(db, true);
         const given = values["restore-point"];
         if (given !== undefined) {
-          if (Number.isNaN(Date.parse(given))) throw new Usage("hold [--restore-point <ISO>]");
-          await bindRestorePoint(db, new Date(given).toISOString(), true);
+          const ref = values["project-ref"]?.trim() ?? "";
+          if (Number.isNaN(Date.parse(given)) || !PROJECT_REF.test(ref))
+            throw new Usage(
+              "hold [--restore-point <ISO> --project-ref <the restored project's ref>]",
+            );
+          // a typo, or the URL of another project: refused before anything is recorded
+          const named = refsOfDbUrl(env("REPLAY_RESTORED_DB_URL"));
+          if (named.some((r) => r !== ref)) throw new Refused("project_ref_mismatch");
+          await bindRestorePoint(db, new Date(given).toISOString(), true, ref);
         }
         out("held: the app answers 503 until certified");
         return 0;
@@ -637,6 +709,12 @@ async function main(argv: string[]): Promise<number> {
         const order = checkRestoreOrder(rows, recorded, rp);
         if (!order.ok) {
           out(`REFUSED: ${order.reason}`);
+          out("RESULT: REFUSED (nothing released; the restored database stays held)");
+          return 1;
+        }
+        // review run 19 (m-a): a restore is certified only for the project its hold named
+        if (!(await restoreTarget(db, rp))) {
+          out("REFUSED: restore_target_not_recorded");
           out("RESULT: REFUSED (nothing released; the restored database stays held)");
           return 1;
         }

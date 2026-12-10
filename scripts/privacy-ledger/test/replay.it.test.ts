@@ -1112,6 +1112,14 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     );
     await c0.end();
     expect(cli(["hold"], env).code).toBe(0);
+    // review run 19 (m-a): a hold with a restore point names the restored project, in the Supabase format
+    expect(cli(["hold", "--restore-point", restorePoint], env).code).toBe(2);
+    expect(
+      cli(["hold", "--restore-point", restorePoint, "--project-ref", "Not-A-Ref"], env).code,
+    ).toBe(2);
+    expect(
+      cli(["hold", "--restore-point", restorePoint, "--project-ref", TARGET_REF], env).code,
+    ).toBe(0);
     const c00 = await connect("r1");
     expect(
       await one(
@@ -1192,8 +1200,20 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     refusedCertify(/REFUSED: step_missing:sr_replay/);
     expect(await held("r1")).toBe(true);
     refusedCertify(/restore_point_mismatch/, `${addDays(D, -1)}T12:00:00Z`);
-    const skip = (s: string, reason: string) =>
-      step(["skip", "--step", s, "--reason", reason, "--restore-point", restorePoint], env);
+    const skip = (s: string, reason: string, approvedBy: string | null = "the owner") =>
+      step(
+        [
+          "skip",
+          "--step",
+          s,
+          "--reason",
+          reason,
+          "--restore-point",
+          restorePoint,
+          ...(approvedBy === null ? [] : ["--approved-by", approvedBy]),
+        ],
+        env,
+      );
     // Storage before Shared Racks' replay: refused; a skip is a reason code, checked; the ledger is never skipped
     expect(skip("storage_restore", "no_storage_backup").out).toMatch(/step_missing:sr_replay/);
     expect(skip("sr_replay", "shared_racks_not_installed").out).toMatch(/shared_racks_installed/);
@@ -1201,7 +1221,20 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     // a real Storage run made now, before the step before it is recorded: too early, now and later
     const tooEarly = await storageFiles("r1");
     expect(step(["storage-done", ...tooEarly], env).out).toMatch(/step_missing:sr_replay/);
-    // without the old project Shared Racks' replay cannot run: recorded as skipped, with its reason
+    // review run 19 (m-b): a skip the tool cannot check is the owner's decision: without their approval it is a usage
+    // error, and a skip recorded without it (by hand, or an older tool) does not count
+    expect(skip("sr_replay", "old_project_unavailable", null).code).toBe(2);
+    const ch = await connect("r1");
+    await ch.query(
+      `insert into private.privacy_ledger_audit (event, reason, step, restore_point)
+       values ('step_skipped', 'old_project_unavailable', 'sr_replay', $1::timestamptz)`,
+      [restorePoint],
+    );
+    await ch.end();
+    const unapproved = step(["storage-done", ...tooEarly], env);
+    expect(unapproved.code, unapproved.out).toBe(1);
+    expect(unapproved.out).toMatch(/skip_not_approved:sr_replay/);
+    // without the old project Shared Racks' replay cannot run: recorded as skipped, with its reason and the approval
     const skipped = skip("sr_replay", "old_project_unavailable");
     expect(skipped.out).toMatch(/RESULT: SKIPPED sr_replay/);
     expect(skipped.code).toBe(0);
@@ -1262,6 +1295,16 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     await storageRefused(
       /storage_report_other_backup/,
       await storageFiles("r1", { change: { backupId: "2020-01-01T00-00-00Z" } }),
+    );
+    // review run 19 (m-a): a real run of this backup into another project (a rehearsal) is not this restore's
+    await storageRefused(
+      /storage_report_other_target/,
+      await storageFiles("r1", {
+        change: (r) => ({
+          ...r,
+          target: { ...(r.target as object), projectRef: "otherproject00000001" },
+        }),
+      }),
     );
     // ...an exclusion list that is empty, or not the ledger's
     await storageRefused(
@@ -1333,7 +1376,8 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     await cs.end();
     expect(steps.rows).toEqual([
       { step: "ledger_apply", event: "step_done" },
-      { step: "sr_replay", event: "step_skipped" },
+      { step: "sr_replay", event: "step_skipped" }, // the one without the owner's approval (by hand)
+      { step: "sr_replay", event: "step_skipped" }, // the approved one, which counts
       { step: "storage_restore", event: "step_done" },
     ]);
     expect(evidence).toHaveLength(1);
@@ -1439,7 +1483,9 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     await copyDb("snap", "r5");
     const env = { ...restoredUrl("r5"), REPLAY_OLD_DB_URL: urlFor("main") };
     const since = await dbNow("r5");
-    expect(cli(["hold", "--restore-point", restorePoint], env).code).toBe(0);
+    expect(
+      cli(["hold", "--restore-point", restorePoint, "--project-ref", TARGET_REF], env).code,
+    ).toBe(0);
     const applied = cli(["apply", "--restore-point", restorePoint, "--old", ...ADMIN()], env);
     expect(applied.out).toMatch(/RESULT: APPLIED/);
     // Storage before Shared Racks' replay: refused
@@ -1471,7 +1517,9 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
   it("Shared Racks' replay out of order (before the ledger's apply): Storage and certify refuse until it runs again after it", async () => {
     await copyDb("snap", "r8");
     const env = { ...restoredUrl("r8"), REPLAY_OLD_DB_URL: urlFor("main") };
-    expect(cli(["hold", "--restore-point", restorePoint], env).code).toBe(0);
+    expect(
+      cli(["hold", "--restore-point", restorePoint, "--project-ref", TARGET_REF], env).code,
+    ).toBe(0);
     const sr = srReplay("r8", ["--apply"]);
     expect(sr.out).toMatch(/ledger restore step: recorded: sr_replay/);
     expect(cli(["apply", "--restore-point", restorePoint, "--old", ...ADMIN()], env).out).toMatch(
@@ -1571,6 +1619,77 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     const r = cli(["apply", "--restore-point", restorePoint, ...ADMIN()], restoredUrl("r4"));
     expect(r.out).toMatch(/RESULT: APPLIED/);
     await expectReplayed("r4", { t4Kept: false });
+  });
+
+  it("review run 19: certify needs the project the hold named, and an unverifiable skip only counts with the owner's approval", async () => {
+    await copyDb("snap", "r9");
+    const env = restoredUrl("r9");
+    // a restore started by apply alone: no project recorded
+    expect(cli(["apply", "--restore-point", restorePoint, ...ADMIN()], env).out).toMatch(
+      /RESULT: APPLIED/,
+    );
+    const skip = (s: string, reason: string) =>
+      cli(["skip", "--step", s, "--reason", reason, "--restore-point", restorePoint], env);
+    const approved = (s: string, reason: string) =>
+      cli(
+        [
+          "skip",
+          "--step",
+          s,
+          "--reason",
+          reason,
+          "--restore-point",
+          restorePoint,
+          "--approved-by",
+          "Owner Name",
+        ],
+        env,
+      );
+    expect(skip("sr_replay", "old_project_unavailable").code).toBe(2);
+    expect(approved("sr_replay", "old_project_unavailable").out).toMatch(/RESULT: SKIPPED/);
+    expect(skip("storage_restore", "no_storage_backup").code).toBe(2);
+    expect(approved("storage_restore", "no_storage_backup").out).toMatch(/RESULT: SKIPPED/);
+    // the approval is a key id and an HMAC: the label itself is nowhere
+    const c = await connect("r9");
+    const approvals = (
+      await c.query<{ a: string }>(
+        "select evidence->>'approvedBy' as a from private.privacy_ledger_audit where event = 'step_skipped' order by id",
+      )
+    ).rows.map((x) => x.a);
+    expect(approvals).toHaveLength(2);
+    for (const a of approvals) expect(a).toMatch(/^[a-z0-9-]+:[0-9a-f]{64}$/);
+    expect(
+      Number(
+        await scalar(
+          c,
+          "select count(*) from private.privacy_ledger_audit where evidence::text ilike '%owner%'",
+        ),
+      ),
+    ).toBe(0);
+    const certify = (pattern: RegExp) => {
+      const r = cli(["certify", "--restore-point", restorePoint, ...ADMIN()], env);
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toMatch(pattern);
+    };
+    // every step is there, but no hold named the restored project: refused
+    certify(/REFUSED: restore_target_not_recorded/);
+    const storage = cli(["storage-done", ...(await storageFiles("r9"))], env);
+    expect(storage.code, storage.out).toBe(1);
+    expect(storage.out).toMatch(/restore_target_not_recorded/);
+    // a skip recorded without the owner's approval (by hand, or an older tool) does not count
+    await c.query(
+      `insert into private.privacy_ledger_audit (event, reason, step, restore_point)
+       values ('step_skipped', 'no_storage_backup', 'storage_restore', $1::timestamptz)`,
+      [restorePoint],
+    );
+    await c.end();
+    certify(/REFUSED: skip_not_approved:storage_restore/);
+    // naming the project now starts the restore over: every step again, from the ledger's apply
+    expect(
+      cli(["hold", "--restore-point", restorePoint, "--project-ref", TARGET_REF], env).code,
+    ).toBe(0);
+    certify(/REFUSED: step_missing:ledger_apply/);
+    expect(await held("r9")).toBe(true);
   });
 
   it("the Storage exclusion list names the files the ledger says went, and nothing else", async () => {
