@@ -392,7 +392,7 @@ const components = [
         severity: "medium",
         title: "The HMAC keyring is held outside every system that holds the data",
         detail:
-          "The key lives in a Vercel environment variable (Production) and in the owner's offline escrow. Losing both makes the ledger unusable for a restore: the restore then fails closed and the environment stays held (docs/BACKUP-RECOVERY.md §7.6).",
+          "The key lives in a Vercel environment variable (Production) and in the owner's offline escrow. Losing both makes the ledger unusable for a restore: the restore tool refuses (missing_or_invalid_key, unknown_kid), the restored database stays held, and only a restore with the old database (--old) remains (docs/BACKUP-RECOVERY.md §7.6).",
       },
       {
         id: "R-PRL-3",
@@ -400,6 +400,49 @@ const components = [
         title: "Deletions that bypass the app reach the ledger only through the relay",
         detail:
           "A deletion the app did not write first (a direct API delete RLS allows, the Storage API) is recorded by the relay from the database's own note of it. A database lost after such a deletion and before the next relay (daily, from the Vercel cron) loses that record. Health counts these as unledgered, and fails when one has waited more than 26 hours.",
+      },
+      {
+        id: "R-PRL-4",
+        severity: "medium",
+        title: "Legal points are open: a new processor, pseudonymous personal data, the notice",
+        detail:
+          "To validate by the owner with counsel (ADR-001 §5): AWS as a new processor (DPA, EU region, the transfer question for a US-owned provider); the ledger as pseudonymous personal data (Art. 30 record, lawful basis, DPIA screening); the privacy notice update; whether a self-service deletion counts as an Art. 17 request; Art. 11 for access requests; who may hold the escrowed key and the read role; the scope left out. None is confirmed; they belong before CELLR_PRIVACY_LEDGER goes on in Production.",
+      },
+      {
+        id: "R-PRL-5",
+        severity: "medium",
+        title: "A compromised Production deployment can forge ledger records",
+        detail:
+          "Production holds the MAC key and the write role, so code running there can add records that verify (Object Lock stops changes and deletions). A forged commit makes a restore delete something that was not deleted; a forged record cannot hide a real deletion. The read role, the escrowed key and the restore tool are outside that deployment (ADR-001 §3.1).",
+      },
+      {
+        id: "R-PRL-6",
+        severity: "medium",
+        title: "A restore nobody held opens while the ledger cannot be read",
+        detail:
+          "A restored database carries its restore point's heartbeat and any override. If the operator skips the hold and the ledger cannot be read, the gate cannot check for gaps and serves the database for up to 24 hours (the heartbeat) or 7 days (an override). The hold is step 1 of the restore procedure and clears both (ADR-001 §3.1, docs/BACKUP-RECOVERY.md §7.6).",
+      },
+      {
+        id: "R-PRL-7",
+        severity: "low",
+        title:
+          "Unconfirmed actions in a disaster window are applied by a restore without the old database",
+        detail:
+          "A crash between authorization and deletion, an unexpected error from the deletion, or a failed second authorization write while the ledger is down (review run 14: C7, C10, C13) leaves an authorized action unconfirmed (apply_unconfirmed) until the relay records its outcome. A disaster in that window, restored without the old database, applies it if its subject still exists; with --old only when the old database shows it happened (ADR-001 §3).",
+      },
+      {
+        id: "R-PRL-8",
+        severity: "low",
+        title: "A deferred deletion registration lives only in the primary database",
+        detail:
+          '"Delete my account as soon as possible", registered while the ledger is unreachable, exists only in the database until the relay carries it out; a restore to an earlier point loses it (ADR-001 §2.6, §3.1).',
+      },
+      {
+        id: "R-PRL-9",
+        severity: "medium",
+        title: "Shared Racks: the migration order and the replay follow-up",
+        detail:
+          "0067 is never applied before 0066 (docs/MIGRATIONS.md); otherwise rack departures are not captured and Health fails (sr_uncaptured). The restore tool cannot replay rack_stay and request yet (unsupported_kind), so the ledger stays off until Shared Racks is on main and its follow-up exists (docs/sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md).",
       },
     ],
   },
@@ -3596,7 +3639,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.1",
+  version: "1.24.2",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

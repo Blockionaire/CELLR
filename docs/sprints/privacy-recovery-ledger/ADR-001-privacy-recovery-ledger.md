@@ -252,6 +252,12 @@ fire before every other AFTER trigger of their table (same-event triggers fire i
 - **The deletion request** lives only in the primary database until it runs (§2.6).
 - **Shared Racks before 0066.** If 0067 were applied before 0066, departures in Shared Racks would not be captured:
   Health fails (`sr_uncaptured`) instead of missing them in silence; the order is a hard rule (docs/MIGRATIONS.md).
+- **A lost keyring.** Without the keyring (Vercel and the escrow both lost) the ledger cannot be verified: the restore
+  tool refuses, the restored database stays held, and only a restore with the old database (`--old`) remains.
+- **Unconfirmed actions** (C7, C10, C13 of review run 14): §3 above.
+
+These risks, and the legal points of §5, are kept in the architecture register (`/admin/system`, component
+`svc-privacy-ledger`, R-PRL-1 to R-PRL-9).
 
 ## 4. Costs
 
@@ -285,6 +291,8 @@ a few small private tables. Both negligible at these sizes.
 6. Who may hold the escrowed key and the read role (two people, or one with a sealed backup).
 7. Scope edges left out: visibility changes, a restored old PIN hash, manual app-wide requests (the Shared Racks
    follow-up adds `request`).
+
+State 2026-12-10: all seven open (register R-PRL-4); none is confirmed by counsel.
 
 ## 6. Not done here
 
