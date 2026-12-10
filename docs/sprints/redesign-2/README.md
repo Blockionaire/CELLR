@@ -12,7 +12,7 @@ record of the first overhaul and is superseded.
 | 0     | Read-only audit, library research, plan                                    | done, approved 2026-12-10               |
 | 1a    | Baseline (pictures, measurements), visual regression harness               | in review (this folder, `BASELINE.md`)  |
 | 1b    | Design System 2.0: tokens and primitives, opt-in                           | in review (`DESIGN-SYSTEM-2.md`)        |
-| 1c    | Six interactive screen prototypes in `/design`                             | see `PROTOTYPES.md` when its PR is open |
+| 1c    | Six interactive screen prototypes in `/design`                             | in review (`PROTOTYPES.md`)             |
 | 2     | Shell, navigation, system states, Home                                     | not started; needs the owner's approval |
 | 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                             |
 | 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                             |
@@ -33,6 +33,7 @@ tokens and primitives are opt-in, and a screen moves to them in its own phase.
 | [RISK-REGISTER.md](RISK-REGISTER.md)         | Risks, measures and their state                                                        |
 | [DESIGN-SYSTEM-2.md](DESIGN-SYSTEM-2.md)     | Tokens and primitives 2.0, the chart kit, what was deferred and why, admin reuse       |
 | [PROVENANCE.md](PROVENANCE.md)               | Where new interface code comes from and under which licence                            |
+| [PROTOTYPES.md](PROTOTYPES.md)               | The six screen prototypes: how to view them, what they show, how they are checked      |
 | `baseline/screens/`                          | The fold of the six core screens before the redesign (Dutch, both themes)              |
 | `baseline/perf/`                             | Raw results of the measurements, every run                                             |
 

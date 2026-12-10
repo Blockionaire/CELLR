@@ -81,7 +81,7 @@ export const NOTES: Record<ScreenKey, ScreenNotes> = {
       "Kies een of meer types: de aantallen staan al in de chips.",
       "Wissel tussen Raster, Lijst en Rekken.",
       "Tik in Rekken op een gevulde plek: je ziet welke wijn er ligt.",
-      "Tik op het hart, of open het menu met de drie puntjes voor de sortering.",
+      "Tik op het hart, of open het menu rechtsboven voor de sortering.",
       "Tik op een fles: hij reist mee naar de wijnpagina.",
     ],
     reused: [
