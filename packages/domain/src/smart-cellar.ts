@@ -171,7 +171,7 @@ export interface SmartCellarCapabilities {
 
 // ---- Depth as a capability (sprint 9) ---------------------------------------------------------------------------------------
 
-/** What the database says about depth (public.smart_cellar_depth_status(), migration 0067), in the domain's words. */
+/** What the database says about depth (public.smart_cellar_depth_status(), migration 0068), in the domain's words. */
 export interface DepthDatabaseStatus {
   /** private.cellar_settings.depth_placement: the database's own switch. */
   depthPlacement: boolean;
@@ -179,12 +179,12 @@ export interface DepthDatabaseStatus {
   legacyCellIndex: boolean;
   /** bottles_slot_index_unique (0043) is in force. */
   indexUnique: boolean;
-  /** move_bottle_v2 (0067) exists. */
+  /** move_bottle_v2 (0068) exists. */
   moveV2: boolean;
 }
 
 export type DepthBlock =
-  /** The database cannot say (no migration 0067, or the answer could not be read): never taken as "on". */
+  /** The database cannot say (no migration 0068, or the answer could not be read): never taken as "on". */
   | "database_unknown"
   /** The database's switch is off. */
   | "database_switch_off"

@@ -133,7 +133,7 @@ Replace a place's layout behind its row lock; refuse `in_use`, `semantics_change
 A split of the shelves (rows). A zone never names a cell or an index, so depth does not change zones: a back bottle
 is in the zone of its shelf. Nothing to do.
 
-### 1.9 `move_bottle_v2` (gated file of sprint 4, promoted in 0067)
+### 1.9 `move_bottle_v2` (gated file of sprint 4, promoted in 0068)
 
 Reviewed again for this sprint (§6.1); unchanged.
 
@@ -222,7 +222,7 @@ The app may offer depth only when **all** hold, decided on the server per reques
 1. the new gate is open: `CELLR_SMART_CELLAR_DEPTH === "1"` on a deployment where unreleased work may be shown
    (`smartCellarMayShowIn`: `next dev`, a Vercel preview; never production, never an unmarked build), and placement
    writes are open there (`placement.canWrite`, which already needs a test database);
-2. the database says the switch is on: `public.smart_cellar_depth_status()` (0067) → `depth_placement = true`;
+2. the database says the switch is on: `public.smart_cellar_depth_status()` (0068) → `depth_placement = true`;
 3. the database says the old index is gone: same function → `legacy_cell_index = false`, `index_unique = true`;
 4. `move_bottle_v2` is there (same function → `move_v2 = true`).
 
@@ -239,10 +239,10 @@ Forward-only. Each phase is its own pull request and its own owner approval. (a)
 
 | Phase | What                                                                                                                                                            | Kind | Precondition (runnable)                                                                                                                                        | Who is affected                                                                                       | Recovery                                                                                                                                                                                                                                 |
 | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A** | Migration 0067: `move_bottle_v2`, `smart_cellar_depth_status()`, `private.depth_occupancy_report()`. App with the depth gate (closed on production by code).    | (a)  | `docs/MIGRATIONS.md` §2. Check after: `select public.smart_cellar_depth_status()` → `{"depth_placement": false, "legacy_cell_index": true, …}`.                | Nobody (new functions, no caller in production)                                                       | App rollback; the functions are inert. A new migration could drop them.                                                                                                                                                                  |
+| **A** | Migration 0068: `move_bottle_v2`, `smart_cellar_depth_status()`, `private.depth_occupancy_report()`. App with the depth gate (closed on production by code).    | (a)  | `docs/MIGRATIONS.md` §2. Check after: `select public.smart_cellar_depth_status()` → `{"depth_placement": false, "legacy_cell_index": true, …}`.                | Nobody (new functions, no caller in production)                                                       | App rollback; the functions are inert. A new migration could drop them.                                                                                                                                                                  |
 | **B** | The UI half (sprint 9 report §8), legacy readers fixed (§3: racks grid, legacy 3D, export v1, sommelier copy, friend racks).                                    | app  | Every "precondition of D" row of §3 done (UI and server readers, friend racks, the shared racks' front rule); the depth e2e (`STACK_DEPTH=1`) green.           | Nobody until D                                                                                        | App rollback.                                                                                                                                                                                                                            |
 | **C** | Drop `bottles_slot_unique`: `gated-migrations/smart_cellar_drop_legacy_slot_index.sql` (exists).                                                                | (b)  | Inside the file: the new index exists, is the one 0043 defines, valid; no two bottles share a whole spot. And: `smart_cellar_depth_status()` → switch **off**. | Nobody: with the switch off every place is one deep (§1.4), so a cell still holds one bottle (bounds) | **Reversible while the switch is off**: `create unique index bottles_slot_unique on public.bottles (location_id, loc_row, loc_col) where status = 'in_cellar' and location_id is not null;` (cannot fail: no cell holds two). Rehearsed. |
-| **D** | The switch: `gated-migrations/smart_cellar_depth_switch_on.sql` (sets `depth_placement = true` after checking C and 0067). Then the reviewed code change of §5. | (c)  | Inside the file: old index gone, new index valid, `move_bottle_v2` present. A backup (`BACKUP-RECOVERY.md`).                                                   | Every household: deep templates savable, index > 1 possible                                           | Switch off: `gated-migrations/smart_cellar_depth_switch_off.sql`, a kill switch (no new bottle at an index above 1 anywhere, 0067). Back bottles **stay** (nothing is moved). See the limits below.                                      |
+| **D** | The switch: `gated-migrations/smart_cellar_depth_switch_on.sql` (sets `depth_placement = true` after checking C and 0068). Then the reviewed code change of §5. | (c)  | Inside the file: old index gone, new index valid, `move_bottle_v2` present. A backup (`BACKUP-RECOVERY.md`).                                                   | Every household: deep templates savable, index > 1 possible                                           | Switch off: `gated-migrations/smart_cellar_depth_switch_off.sql`, a kill switch (no new bottle at an index above 1 anywhere, 0068). Back bottles **stay** (nothing is moved). See the limits below.                                      |
 
 ### Rollback limits (what cannot be undone once a bottle sits at index > 1)
 
@@ -251,7 +251,7 @@ Forward-only. Each phase is its own pull request and its own owner approval. (a)
 two bottles; from the first such cell on, the way back needs those cells emptied to one bottle by their households.
 Check before any step back: `select count(*) from private.depth_occupancy_report() where bottles > 1` must be 0.
 
-**Switching off is a kill switch (0067, `bottles_location_depth`).** With the switch off no bottle is newly put on an
+**Switching off is a kill switch (0068, `bottles_location_depth`).** With the switch off no bottle is newly put on an
 index above 1, in any place, also in places that are already deep (0043 alone only stopped places being made
 deeper). Back bottles that are there stay, may be opened, or brought forward to an index 1 (pinned in
 `99_smart_cellar_depth.test.sql`; rehearsed with the collapse in `db-smart-cellar-upgrade.sh` step 7).
@@ -259,7 +259,7 @@ deeper). Back bottles that are there stay, may be opened, or brought forward to 
 - `bottles_slot_unique` cannot be created again while any cell holds two bottles; old clients then see ambiguous
   data (§3). Switching depth off does not move a single bottle and stops new deep places only.
 - The way back, never automatic, never data loss:
-  1. `select * from private.depth_occupancy_report()` (0067, owner only): every cell holding more than one bottle and
+  1. `select * from private.depth_occupancy_report()` (0068, owner only): every cell holding more than one bottle and
      every bottle at index > 1, per household and place.
   2. **Tell the households first.** The collapse records a lone back bottle as "front" while it physically stands at
      the back. Read `private.depth_occupancy_report()` (rows with `bottles = 1` and `max_index > 1`) and tell each

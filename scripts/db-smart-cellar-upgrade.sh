@@ -15,7 +15,7 @@
 #      there, or is not the right one, and leaves the database as it was. With the new index in place it drops the
 #      old one. The picture is still the same.
 #   5. After that: the same app actions again, and the switch for more than one bottle per cell is off.
-#   2b/6. Every later migration up to 0067 (0065 compare-and-swap, 0066 shared racks, 0067 depth) on the same filled database (untouched again), and a compare-and-swap save
+#   2b/6. Every later migration up to 0068 (0065 compare-and-swap, 0066 shared racks, 0068 depth) on the same filled database (untouched again), and a compare-and-swap save
 #      (0065) of a place from before templates that holds bottles: stale and saved, every bottle where it was.
 #   7. DEPTH (ADR-011 phases C-D and the way back), on this throwaway database only: the gated switch refuses while the
 #      old index is there; with it gone it switches on; bottles at the back; switched off again nothing moves; the
@@ -95,7 +95,7 @@ cmp -s "$WORK/before" "$WORK/expanded" || fail "0043-0045 changed, moved or rewr
 ! grep -liE 'drop +index' "$ROOT"/supabase/migrations/2026112*.sql >/dev/null || fail "a Smart Cellar migration in supabase/migrations drops an index"
 echo "• after 0043-0045 (what a release deploys): every place and bottle is the same row, in the same spot of the table, last written by the same transaction; the old index is still in force and no migration drops it"
 
-# ---- 2b. Every later migration (main's own, 0065 layout compare-and-swap, 0066 shared racks, 0067 depth; all additive), on the same filled database ------
+# ---- 2b. Every later migration (main's own, 0065 layout compare-and-swap, 0066 shared racks, 0068 depth; all additive), on the same filled database ------
 for f in "$ROOT"/supabase/migrations/*.sql; do
   v="$(basename "$f" | cut -c1-14)"
   [ "$v" -gt 20261122000045 ] || continue
@@ -104,10 +104,10 @@ done
 [ "$(su "select count(*) from pg_proc where oid = 'public.save_storage_layout_v2(uuid,uuid,public.location_kind,text,text,smallint,smallint,smallint,jsonb,jsonb,timestamptz)'::regprocedure")" = 1 ] \
   || fail "after 0065 save_storage_layout_v2 is missing"
 [ "$(su "select public.smart_cellar_depth_status()::text")" = '{"move_v2": true, "index_unique": true, "depth_placement": false, "legacy_cell_index": true}' ] \
-  || fail "after 0067 the database does not say: switch off, old index in force: $(su "select public.smart_cellar_depth_status()")"
+  || fail "after 0068 the database does not say: switch off, old index in force: $(su "select public.smart_cellar_depth_status()")"
 picture "$WORK/cas"
 cmp -s "$WORK/before" "$WORK/cas" || fail "a migration after 0045 changed, moved or rewrote a place or a bottle: $(diff "$WORK/before" "$WORK/cas" | head -5)"
-echo "• after every later migration (up to 0067): every place and bottle still the same row, untouched; save_storage_layout_v2 and move_bottle_v2 are there; the database says depth is off and the old index in force"
+echo "• after every later migration (up to 0068): every place and bottle still the same row, untouched; save_storage_layout_v2 and move_bottle_v2 are there; the database says depth is off and the old index in force"
 
 # ---- 3. The app of today on what is deployed: 0043-0045, the old index in force -------------------------------------
 app_still_works() {   # $1 = label

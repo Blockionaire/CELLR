@@ -1,5 +1,7 @@
 # Smart Cellar 3D, sprint 9 — Depth Storage: compatibility, migrations and disabled-by-default implementation
 
+> **Renumbered 2026-12-10:** the depth migration this report calls 0067 is now `20261218000068_smart_cellar_depth_additive.sql` (0068); 0067 is the app-wide privacy recovery ledger. The report below is kept as written.
+
 Pull request: "Depth Storage: compatibility, migrations and disabled-by-default implementation". Branch
 `claude/sc3d-depth-bqvck4`, on top of sprint 8 (`claude/sc3d-layout-cas-bqvck4`). The audit and the rollout design:
 [`ADR-011`](ADR-011-depth-placement-rollout.md). **This is the backend half.** The UI half (index-aware picking in the

@@ -1999,7 +1999,7 @@ const edges: SystemEdge[] = [
     "svc-smart-cellar",
     "data-cellar",
     "data-write",
-    "layout and zones (save_storage_layout_v2 compare-and-swap where 0065 is there, else 0045's save); depth moves (move_bottle_v2) and the depth status (0067), only where the depth gate is open",
+    "layout and zones (save_storage_layout_v2 compare-and-swap where 0065 is there, else 0045's save); depth moves (move_bottle_v2) and the depth status (0068), only where the depth gate is open",
     web("server/smart-cellar/repository.ts", '.rpc("save_storage_layout_v2"'),
     web("server/smart-cellar/repository.ts", '.rpc("move_bottle_v2"'),
     web("server/smart-cellar/repository.ts", '.rpc("smart_cellar_depth_status")'),
@@ -3492,8 +3492,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.0",
-  reviewedOn: "2026-12-06",
+  version: "1.24.1",
+  reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,
   edges,

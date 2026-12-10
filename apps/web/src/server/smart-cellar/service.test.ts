@@ -69,7 +69,7 @@ function fakeRepo(
     now?: { inCellar: boolean; spot: SmartSpot | null };
     adviceBottle?: AdviceBottleRow;
     adviceOccupants?: AdviceOccupant[];
-    /** What the database says about depth (0067); undefined: it cannot say. */
+    /** What the database says about depth (0068); undefined: it cannot say. */
     depthStatus?: DepthDatabaseStatus | null;
   } = {},
 ) {
@@ -1057,7 +1057,7 @@ describe("depth: offered only where the gate is open AND the database says so (A
     });
   });
 
-  it("gate open, a database that cannot say (no 0067): off", async () => {
+  it("gate open, a database that cannot say (no 0068): off", async () => {
     const { repo } = fakeRepo([deepPlace()]);
     const caps = await svc(repo, true).capabilities();
     expect(caps.depth).toMatchObject({

@@ -1,5 +1,7 @@
 # Smart Cellar 3D — completion mega sprint: management report
 
+> **Renumbered 2026-12-10:** the depth migration this report calls 0067 is now `20261218000068_smart_cellar_depth_additive.sql` (0068); 0067 is the app-wide privacy recovery ledger. The report below is kept as written.
+
 One coordinated initiative in six focused pull requests, built by five specialised workstreams (Quick Add and mobile
 UX, Shared Racks, depth storage and Rack Builder reliability, 3D rendering polish, independent quality and security)
 and integrated by the lead. Dates: 2026-11-23 to 2026-11-25.

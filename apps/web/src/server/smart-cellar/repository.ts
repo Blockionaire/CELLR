@@ -613,7 +613,7 @@ export function createSmartCellarRepository(db: Db): SmartCellarRepository {
     async depthStatus() {
       const { data, error } = await db.rpc("smart_cellar_depth_status");
       if (error) {
-        // no 0067 here (PostgREST, or Postgres, has no such function): the database cannot say, which is "off"
+        // no 0068 here (PostgREST, or Postgres, has no such function): the database cannot say, which is "off"
         if (isFunctionMissing(error)) return null;
         throw mapSmartCellarError(error);
       }
@@ -634,7 +634,7 @@ export function createSmartCellarRepository(db: Db): SmartCellarRepository {
         p_to_index: to?.index ?? null,
       } as never);
       if (error) {
-        // the database's switch is off (0067: no new bottle behind another while it is): the same refusal as the app's
+        // the database's switch is off (0068: no new bottle behind another while it is): the same refusal as the app's
         if (error.message === "depth_not_enabled")
           throw new DomainError(
             "CONFLICT",

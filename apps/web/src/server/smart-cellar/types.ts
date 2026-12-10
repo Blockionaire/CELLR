@@ -153,13 +153,13 @@ export interface SmartCellarRepository {
     bottleId: string,
   ): Promise<{ inCellar: boolean; spot: SmartSpot | null } | null>;
   /**
-   * What the database says about depth (public.smart_cellar_depth_status(), 0067), or null when it cannot say (no
-   * 0067: PostgREST has no such function; or an answer that is not the four facts). Read-only. Asked only where the
+   * What the database says about depth (public.smart_cellar_depth_status(), 0068), or null when it cannot say (no
+   * 0068: PostgREST has no such function; or an answer that is not the four facts). Read-only. Asked only where the
    * server's depth gate is open (sprint 9).
    */
   depthStatus(): Promise<DepthDatabaseStatus | null>;
   /**
-   * One call of move_bottle_v2 (0067): one bottle from the whole spot the caller saw to a whole target, depth included
+   * One call of move_bottle_v2 (0068): one bottle from the whole spot the caller saw to a whole target, depth included
    * (a back bottle to another cell goes out first, then in), in one transaction. Used where depth is open.
    */
   moveBottleV2(

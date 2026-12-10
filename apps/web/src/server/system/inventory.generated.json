@@ -279,7 +279,7 @@
     "wine_source_notices",
     "withdraw_bottle_photos"
   ],
-  "migrations": { "count": 60, "latest": "20261217000067_smart_cellar_depth_additive.sql" },
+  "migrations": { "count": 60, "latest": "20261218000068_smart_cellar_depth_additive.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",

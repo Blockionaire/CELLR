@@ -390,7 +390,7 @@ export function createSmartCellarService({
       // never past index 1 while depth is off, whatever chose the index (the caller, or a compartment's counter)
       if (to && to.index > 1 && !depthOpen)
         throw new DomainError("CONFLICT", PLACEMENT_MESSAGES.depth);
-      // with depth, move_bottle_v2 (0067): it also moves a back bottle to the same index of another cell, which one
+      // with depth, move_bottle_v2 (0068): it also moves a back bottle to the same index of another cell, which one
       // conditional UPDATE cannot (0043 refuses it as ambiguous). Without depth: the one UPDATE, as before.
       const outcome = depthOpen
         ? await repo.moveBottleV2(householdId, bottleId, move.from, to)
