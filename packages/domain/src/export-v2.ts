@@ -61,8 +61,95 @@ export type ExportV2Bottle = CellrExport["bottles"][number] & {
   index: number | null;
 };
 
+/** A spot in a shared rack, in the export's words. */
+export interface ExportV2RackSpot {
+  shelf: number;
+  position: number;
+  index: number;
+}
+
+/**
+ * MY DATA IN SHARED RACKS (ADR-010 §15: right of access and portability). Only what is about the person exporting,
+ * and only what they could see themselves: never another member's name or id, nothing of another household.
+ */
+export interface ExportV2SharedRacks {
+  /** Every rack I am or was in. `rack` is its name now, or as it read when I left. */
+  memberships: Array<{
+    rackId: string;
+    rack: string | null;
+    role: "owner" | "member";
+    status: "active" | "left" | "removed";
+    joinedAt: string;
+    endedAt: string | null;
+  }>;
+  /** My households' bottles that stand in a shared rack: the rack and spot while I am a member of it. */
+  bottles: Array<{
+    producer: string | null;
+    wine: string | null;
+    vintage: number | null;
+    rack: string | null;
+    spot: ExportV2RackSpot | null;
+    placedAt: string | null;
+  }>;
+  /**
+   * My own privacy requests about shared racks (ADR-010 §15): which right, which rack (null: all of mine), where it
+   * stands and when (an extended deadline, and for a granted erasure or objection the moment up to which the history
+   * forgot me). Kept 24 months after it was closed or refused. `closedReason` "expired": closed by the system when its
+   * hold's bound passed (30 days after an access or portability request was granted), else null.
+   */
+  requests: Array<{
+    kind: string;
+    rackId: string | null;
+    status: string;
+    receivedAt: string;
+    dueAt: string;
+    extendedTo: string | null;
+    decidedAt: string | null;
+    closedAt: string | null;
+    closedReason: string | null;
+    cutoff: string | null;
+  }>;
+  /**
+   * The invitations to me and those I sent, without the other person (that is their data): which rack, which way,
+   * where it stands and when.
+   */
+  invitations: Array<{
+    rackId: string;
+    direction: "received" | "sent";
+    status: string;
+    createdAt: string;
+    expiresAt: string;
+    respondedAt: string | null;
+  }>;
+  /**
+   * EVERY line of a rack's history in which I acted, owned the bottle or was the one it was about, whenever it was
+   * written (also from an earlier stay, and about my bottle after I left), oldest first. No limit of lines (owner
+   * decision 2026-12-07, ADR-010 §15.5): the file is written page by page as the database reads it.
+   */
+  history: ExportV2SharedRackLine[];
+}
+
+/** One line of a shared rack's history in my export: what happened, when, where, and which of the three I was. */
+export interface ExportV2SharedRackLine {
+  rackId: string;
+  type: string;
+  occurredAt: string;
+  asActor: boolean;
+  asOwner: boolean;
+  asSubject: boolean;
+  wine: { producer: string | null; name: string | null; vintage: number | null } | null;
+  from: ExportV2RackSpot | null;
+  to: ExportV2RackSpot | null;
+}
+
 export interface CellrExportV2 extends Omit<CellrExport, "version" | "places" | "bottles"> {
   version: typeof EXPORT_V2_VERSION;
   places: ExportV2Place[];
   bottles: ExportV2Bottle[];
+  /**
+   * Only where Shared Racks is open for this person (lib/shared-racks-gate.ts); absent everywhere else, so a file
+   * written there reads exactly as before. Added after version 2 was first written: a reader that does not know it
+   * may skip it.
+   */
+  sharedRacks?: ExportV2SharedRacks;
 }

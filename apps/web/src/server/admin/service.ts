@@ -30,6 +30,8 @@ import {
   type MasterQuery,
   type PhotoStage,
   summarizeHealth,
+  sharedRacksPrivacyAttention,
+  type SharedRacksPrivacyOps,
   type ComponentHealth,
   type HealthHistorySample,
   type HealthOverlay,
@@ -110,6 +112,16 @@ import { reasonOf, withTimeout } from "@/server/health/probes";
 import { runManualRound, type RoundResult } from "@/server/health/round";
 import { logWarn } from "@/server/log";
 import { readHealth } from "@/server/privileged/health";
+import {
+  closeSharedRackRequest,
+  decideSharedRackRequest,
+  extendSharedRackRequest,
+  findSharedRackRequests,
+  openSharedRackRequest,
+  readSharedRacksPrivacy,
+  removeSharedRackPerson,
+  verifySharedRackRequest,
+} from "@/server/privileged/shared-racks-privacy";
 import { assertAdmin, verifyAdmin, type AdminSession } from "./access";
 import { ModerationSchema, moderateReview, reviewQueue } from "@/server/privileged/reviews-admin";
 
@@ -312,6 +324,32 @@ export async function adminHealth(
   }
 }
 
+/** Shared Racks privacy and retention for System › Health: counts only, or why there are none. Never throws. */
+export type AdminSharedRacksPrivacyView =
+  | {
+      state: "available";
+      ops: SharedRacksPrivacyOps;
+      attention: ReturnType<typeof sharedRacksPrivacyAttention>;
+    }
+  | { state: "unavailable"; reason: "not_installed" | "not_configured" | "timeout" | "error" };
+
+export async function adminSharedRacksPrivacy(
+  session: AdminSession,
+  { timeoutMs = 4_000, now = new Date() }: { timeoutMs?: number; now?: Date } = {},
+): Promise<AdminSharedRacksPrivacyView> {
+  assertAdmin(session);
+  try {
+    const ops = await withTimeout(readSharedRacksPrivacy(session), timeoutMs);
+    if (ops === null) return { state: "unavailable", reason: "not_configured" };
+    if (ops === "missing") return { state: "unavailable", reason: "not_installed" };
+    return { state: "available", ops, attention: sharedRacksPrivacyAttention(ops, now) };
+  } catch (e) {
+    const reason = reasonOf(e);
+    logWarn("shared_racks_privacy_unavailable", { reason });
+    return { state: "unavailable", reason: reason === "timeout" ? "timeout" : "error" };
+  }
+}
+
 /**
  * The map's health overlay: one status per measured component, or why there is none. Short timeout, never throws:
  * the architecture map renders the same with or without it.
@@ -347,6 +385,21 @@ export function adminHealthConfig(session: AdminSession) {
     vercel: h.vercel !== null,
   };
 }
+
+/**
+ * System › Privacy: a privacy request about shared racks, handled without SQL (0066, section 9). Each step takes the
+ * admin session again; the privileged functions pass the admin's own id to the database, which records it.
+ */
+export type { SharedRackStepResult } from "@/server/privileged/shared-racks-privacy";
+export const sharedRackRequests = {
+  find: findSharedRackRequests,
+  open: openSharedRackRequest,
+  verify: verifySharedRackRequest,
+  extend: extendSharedRackRequest,
+  decide: decideSharedRackRequest,
+  close: closeSharedRackRequest,
+  removePerson: removeSharedRackPerson,
+};
 
 /** "Measure now": one round, as the heartbeat runs it (bounded by the same one-a-minute rule). */
 export const systemHealth = {

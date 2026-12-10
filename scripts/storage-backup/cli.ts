@@ -29,8 +29,9 @@ const HELP = `CELLR Storage backup (docs/BACKUP-RECOVERY.md)
   verify     <backup folder>  [--db-inventory <file.csv>]  [--remote --url ... --project-ref ...]
              Re-hashes every file against the manifest. --remote compares with the project now (read-only).
   restore    <backup folder> --url <test project> --project-ref <test ref>  [--execute]
-             [--fill-missing | --overwrite] [--bucket <id>]... [--report-dir <folder>]
-             Dry run unless --execute. Refuses production and the source project.
+             [--fill-missing | --overwrite] [--only-rows-at-target] [--bucket <id>]... [--report-dir <folder>]
+             Dry run unless --execute. Refuses production and the source project. --only-rows-at-target: only
+             objects whose row the target's database has (a recovery, after the privacy replay: §7.6).
   archive    <backup folder> (--recipient age1... | --recipients-file <file> | --passphrase) [--check-identity <file>]
              Writes <backup folder>.tar.age and its .sha256 next to it.
 
@@ -225,6 +226,7 @@ async function main(argv: string[], signal: AbortSignal): Promise<number> {
         execute: { type: "boolean" },
         "fill-missing": { type: "boolean" },
         overwrite: { type: "boolean" },
+        "only-rows-at-target": { type: "boolean" },
         bucket: { type: "string", multiple: true },
         "report-dir": { type: "string" },
         concurrency: { type: "string" },
@@ -259,6 +261,7 @@ async function main(argv: string[], signal: AbortSignal): Promise<number> {
       target,
       execute,
       onExisting,
+      onlyRowsAtTarget: values["only-rows-at-target"] === true,
       allowUnverifiedBackup: values["allow-unverified-backup"] === true,
       buckets: values.bucket,
       concurrency: int(values.concurrency, "concurrency", 4, 1, 16),

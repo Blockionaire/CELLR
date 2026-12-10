@@ -7,6 +7,8 @@ import {
   type CellrExportV2,
   type ExportV2Bottle,
   type ExportV2Place,
+  type ExportV2SharedRackLine,
+  type ExportV2SharedRacks,
   type SmartStorageUnitView,
   type StorageUnitView,
   type WishlistView,
@@ -29,7 +31,28 @@ export interface ExportDeps {
    * is not switched on (version 2 is then not offered at all).
    */
   smartPlaces?: ((householdId: string) => Promise<SmartStorageUnitView[]>) | null;
+  /**
+   * Version 2 only: this person's own shared-rack data (ADR-010 §15, right of access), or null where Shared Racks is
+   * not open for them (lib/shared-racks-gate.ts): the file then has no `sharedRacks` at all, as before. The history
+   * has no limit of lines, so it is not read here: `history` reads it page by page as the file is written.
+   */
+  sharedRacks?: (() => Promise<SharedRacksExportSource | null>) | null;
   now?: () => Date;
+}
+
+/** This person's shared-rack data: all of it but the history, and the history to read page by page. */
+export interface SharedRacksExportSource {
+  head: Omit<ExportV2SharedRacks, "history">;
+  history: () => AsyncIterable<ExportV2SharedRackLine[]>;
+}
+
+/**
+ * Version 2 as it is written: the document, whose `sharedRacks.history` is empty here, and, where there is a
+ * shared-rack section, its history to write into it page by page (server/export/stream.ts). Memory is one page.
+ */
+export interface ExportV2Parts {
+  data: CellrExportV2;
+  history: (() => AsyncIterable<ExportV2SharedRackLine[]>) | null;
 }
 
 /** Pure: a place in version 2's words. An index is only called a depth where the arrangement is known. */
@@ -162,27 +185,39 @@ export function createExportService(deps: ExportDeps) {
      * bottle's index (bottles and their indexes from one read). Only where the Smart Cellar API is switched on; never
      * instead of version 1.
      */
-    async everythingV2(): Promise<CellrExportV2> {
+    async everythingV2(): Promise<ExportV2Parts> {
       const smartPlaces = deps.smartPlaces;
       if (!smartPlaces) throw new DomainError("VALIDATION", "That export version isn't available.");
       const household = await deps.household();
-      const [shared, places, bottles] = await Promise.all([
+      const [shared, places, bottles, sharedRacks] = await Promise.all([
         common(household),
         smartPlaces(household.id),
         deps.repo.bottles(household.id, { withIndex: true }),
+        deps.sharedRacks ? deps.sharedRacks() : Promise.resolve(null),
       ]);
       return {
-        app: shared.app,
-        version: EXPORT_V2_VERSION,
-        exportedAt: shared.exportedAt,
-        household: shared.household,
-        places: places.map(toExportV2Place),
-        bottles: bottles.map(bottleV2),
-        tastings: shared.tastings,
-        favorites: shared.favorites,
-        wishlist: shared.wishlist,
+        data: {
+          app: shared.app,
+          version: EXPORT_V2_VERSION,
+          exportedAt: shared.exportedAt,
+          household: shared.household,
+          places: places.map(toExportV2Place),
+          bottles: bottles.map(bottleV2),
+          tastings: shared.tastings,
+          favorites: shared.favorites,
+          wishlist: shared.wishlist,
+          // only where Shared Racks is open for this person: anywhere else the file reads exactly as before
+          ...(sharedRacks ? { sharedRacks: { ...sharedRacks.head, history: [] } } : {}),
+        },
+        history: sharedRacks ? sharedRacks.history : null,
       };
     },
+
+    /**
+     * Whether version 2 has a shared-rack history to write for this person (no limit of lines): the route then holds
+     * it to one export at a time and a few an hour (ADR-010 §15.5), before anything is read.
+     */
+    streamsHistory: Boolean(deps.smartPlaces && deps.sharedRacks),
   };
 }
 

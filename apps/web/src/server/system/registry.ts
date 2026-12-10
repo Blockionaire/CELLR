@@ -107,7 +107,12 @@ const components = [
     responsibility:
       "Server-rendered admin pages; each checks the admin session itself and answers 404 otherwise. Changes go through Server Actions that check again and are audited. Mobile-first since Mobile Admin Portal 2.0: a header and a tab bar below 1024 px (the sidebar above), lists as cards, the architecture as a list with a map mode. Installs as its own home-screen app, CELLR Admin (public manifest /admin.webmanifest: names and icons only).",
     inputs: ["Verified admin session (CELLR_ADMIN_USER_IDS)"],
-    outputs: ["Catalogue decisions", "Bottle art", "Source decisions"],
+    outputs: [
+      "Catalogue decisions",
+      "Bottle art",
+      "Source decisions",
+      "Shared Racks privacy requests handled (System › Privacy)",
+    ],
     sources: [W + "app/admin/", W + "app/admin.webmanifest/", W + "features/admin/"],
     hosts: ["github.com"],
   },
@@ -294,6 +299,62 @@ const components = [
         title: "The production database host is written in code in a public repository",
         detail:
           "PRODUCTION_DATABASE_HOSTS (lib/smart-cellar-write-target.ts) names the production host so the write guard can refuse it whatever is configured; the storage-backup and catalogue tools hard-code the production ref for the same reason, and production-catalog.yml names it as the one target its production route may write (scripts/catalog-tools/production.ts). Deliberate: the host is public in every browser bundle, and a fail-closed guard must know it. Docs no longer repeat it (CLAUDE.md, Hard rules). Whether to keep it in code or move it to configuration with a fail-closed default is the owner's decision, not yet confirmed.",
+      },
+    ],
+  },
+  {
+    id: "svc-shared-racks",
+    name: "Shared Racks API",
+    layer: "service",
+    status: "gated",
+    summary: "One rack, several households, every bottle its own owner",
+    responsibility:
+      "A physical rack shared by people of different households (ADR-010): racks, members and invitations per person, the bottles in it as a narrow projection, placing, moving and taking out, and an append-only history. Every call runs as the signed-in person through one database function, which takes the person from the session and checks their active membership itself; the service passes no identity. A plain member takes out only their own bottles; an owner of the rack anyone's (owner decision 2026-12-06). A member reads history only from their own latest joining onwards, also who placed or moved a bottle and when, when others joined and when the rack was made; lines are named by random ids and the rack's version is a random token, so no number counts anything. When an account is deleted the history keeps its lines but clears that person's references and names together (the one exception of the append-only trigger). Closed unless CELLR_SHARED_RACKS is 1: on `next dev` and Vercel previews for everyone; on production only the closed pilot, for the people in CELLR_SHARED_RACKS_PILOT_USER_IDS on the authorized production release, decided per request from the signed-in user (lib/shared-racks-gate.ts). With the list unset (as merged) every route answers 404 on production.",
+    inputs: ["Verified user", "Storage config", "A bottle of the person's own household"],
+    outputs: [
+      "Rack, member and invitation views",
+      "The projection of the bottles in a rack (label, owner, spot)",
+      "Placements, moves and takings-out (one function each)",
+      "Rack history (read-only)",
+    ],
+    sources: [W + "server/shared-racks/"],
+    routes: [
+      "/api/v1/shared-racks",
+      "/api/v1/shared-racks/[id]",
+      "/api/v1/shared-racks/[id]/bottles",
+      "/api/v1/shared-racks/[id]/bottles/[placementId]/move",
+      "/api/v1/shared-racks/[id]/bottles/[placementId]/take-out",
+      "/api/v1/shared-racks/[id]/events",
+      "/api/v1/shared-racks/[id]/invitations",
+      "/api/v1/shared-racks/[id]/layout",
+      "/api/v1/shared-racks/[id]/leave",
+      "/api/v1/shared-racks/[id]/members",
+      "/api/v1/shared-racks/[id]/members/[userId]",
+      "/api/v1/shared-racks/[id]/restore",
+      "/api/v1/shared-racks/bottles",
+      "/api/v1/shared-racks/bottles/[bottleId]",
+      "/api/v1/shared-racks/invitations",
+      "/api/v1/shared-racks/invitations/[id]",
+    ],
+    gates: [
+      {
+        name: "CELLR_SHARED_RACKS",
+        kind: "env",
+        note: "1: open on `next dev` and Vercel previews for everyone signed in, writing only to a database known not to be production; on production only the closed pilot below. Unset: closed everywhere, the pilot included (the kill switch).",
+      },
+      {
+        name: "CELLR_SHARED_RACKS_PILOT_USER_IDS",
+        kind: "env",
+        note: "The closed production pilot (owner decision 2026-12-06): Supabase Auth user ids, comma-separated, at most 50; unset, empty or one malformed entry = nobody, no wildcard (the admin and scanner-beta list rules). Opens shared racks on the authorized production release (CELLR_SMART_CELLAR_PRODUCTION_DATABASE) only for those people, with CELLR_SHARED_RACKS=1, decided per request from the session's user on the server. Everyone else on production: 404, nothing rendered or downloaded. Whether and with which ids it is set in any deployment is the owner's decision and cannot be read from the repository.",
+      },
+    ],
+    risks: [
+      {
+        id: "R-SR-1",
+        severity: "low",
+        title: "No product screen and no production release yet",
+        detail:
+          "The foundation is the database step (migration 0066), the API and their tests. A closed production pilot path exists in code (CELLR_SHARED_RACKS_PILOT_USER_IDS on the authorized release) and is closed while that list is unset. Whether the migration is applied anywhere but a throwaway database, whether the pilot is opened and for whom, and any wider release, are the owner's decisions and cannot be read from the repository (docs/MIGRATIONS.md, ADR-010 §9).",
       },
     ],
   },
@@ -852,7 +913,7 @@ const components = [
     status: "implemented",
     summary: "The household's data as a file (v1, v2)",
     responsibility:
-      "Exports bottles, tastings, places, favourites and the wishlist; version 2 adds smart places.",
+      "Exports bottles, tastings, places, favourites and the wishlist; version 2 adds smart places and, where Shared Racks is open, the person's own shared-rack data, streamed page by page (one such export at a time per person, a few an hour).",
     inputs: ["Household"],
     outputs: ["Export file"],
     sources: [W + "server/export/"],
@@ -972,7 +1033,7 @@ const components = [
     status: "implemented",
     summary: "verifyAdmin + every admin read and decision",
     responsibility:
-      "Verifies the admin session (allowlist + auth server) and is the only door from admin pages to privileged reads and audited decisions.",
+      "Verifies the admin session (allowlist + auth server) and is the only door from admin pages to privileged reads and audited decisions (System › Privacy's request steps among them: sharedRackRequests).",
     inputs: ["Session", "CELLR_ADMIN_USER_IDS"],
     outputs: ["Admin views", "Audited changes"],
     sources: [W + "server/admin/"],
@@ -1284,6 +1345,44 @@ const components = [
     ],
   },
   {
+    id: "data-shared-racks",
+    name: "Shared racks",
+    layer: "data",
+    status: "implemented",
+    summary: "Racks, members, invitations, occupancy, history (private schema)",
+    responsibility:
+      "Seven tables in the `private` schema, which the data API does not expose: shared_racks, shared_rack_members, shared_rack_invitations, shared_rack_placements (one row per bottle standing in a rack: unique per whole spot and per bottle), shared_rack_events (append-only, with exceptions that prove themselves from the data), shared_rack_privacy_requests (the register of privacy requests, no free text, guarded by its own trigger: only the allowed state steps, dates from the clock, the registering, verifying, deciding and closing admin recorded; a decision needs an admin, a grant a verified identity, and only the retention closes by nobody, once a hold's bound has passed) and shared_rack_retention_runs (counts per retention run, 90 days). Row level security without a policy and no grant to any API role: the only way in is the SECURITY DEFINER functions of migration 0066. A bottle in a shared rack stays a public.bottles row of its owner's household; a trigger on bottles ends the placement when the bottle is given a private place, leaves the cellar or is deleted. Placements are operational data kept while the bottle stands; the history, ended memberships and invitations are historical data with their own periods (hourly retention in bounded batches, ADR-010 §15). A departure clears what still points back at the person (names and references, the bottle's id, a finished stay's placement, the membership row's moments, accepted invitations, the shared-rack buckets of private.rate_events); an open access, portability or rectification request, and a granted access or portability request, is a legal hold that defers this, BOUNDED in one place (private.shared_rack_hold_ends: an open request until its answer date + 7 days, a granted one 30 days after its decision, after which the retention closes it as expired); meanwhile the remaining members read the held former member as masked, and the hourly sweep applies whatever was held or missed. Because the tables are private they are not in the generated inventory (which lists the public schema).",
+    inputs: [],
+    outputs: [],
+    sources: [M + "20261216000066_shared_racks.sql"],
+    tables: [],
+    risks: [
+      {
+        id: "R-SR-PRIV-1",
+        severity: "medium",
+        title: "Retention periods and legal bases are product proposals, not yet confirmed",
+        detail:
+          "30 days (invitations), 12 months (ended memberships), 36 months (identifiable history), 24 months after an archived rack settled, 24 months for closed privacy requests: proposed by the product owner and documented in SHARED-RACKS-PRIVACY-ASSESSMENT.md with the balancing test; confirmation by the owner and a lawyer is open. Shared Racks stays closed until then.",
+      },
+      {
+        id: "R-SR-PRIV-2",
+        severity: "low",
+        title:
+          "Pseudonymised, not anonymous, while a bottle stands; a restricted owner stays visible",
+        detail:
+          "While a former member's (or a restricted member's) bottle stands in the rack, the lines of its stay keep its placement and the rack shows whose bottle it is: operationally necessary (the members must be able to hand it back), decided by the owner on 2026-12-06. Those lines are pseudonymised until the bottle has left and its lines are untied; a placement that still stands keeps its aged lines tied too. The register guard reduces mistakes but does not stop an operator who owns the database (ADR-010 §15.4). Deleting a leaver's shared-rack rate counts lets a leave and rejoin start a fresh hourly budget (bounded by the invitation limit). The hosted platform's request logs are outside the database and kept by the platform (runbook).",
+      },
+      {
+        id: "R-SR-PRIV-3",
+        severity: "high",
+        title:
+          "Pilot without an operational Privacy Recovery Ledger: accepted temporarily by the owner (2026-12-10)",
+        detail:
+          "Risk: after a restore with the original project lost, privacy actions taken after the restore point (account and file deletions, departures, executed requests) cannot be replayed. Owner of the risk: the product owner, who accepted it explicitly and temporarily on 2026-12-10, as risk acceptance only and not as permission to activate. Conditions: at most three preselected pilot users; the hosted restore validation succeeded; full CI and independent review green; the legal pilot conditions met; the current privacy notice published; a fresh, checked backup. If the original project is lost entirely, the restored environment stays closed while safe privacy recovery cannot be guaranteed (SHARED-RACKS-PILOT.md §7). No public release of Shared Racks without an operational, validated ledger. Stop rules: SHARED-RACKS-PILOT.md §6. End date: the end of the pilot period (two weeks from its start), or earlier once the ledger is operational and validated; any extension needs a new owner decision.",
+      },
+    ],
+  },
+  {
     id: "data-sommelier",
     name: "Sommelier history",
     layer: "data",
@@ -1376,7 +1475,8 @@ const components = [
     name: "Postgres pg_cron",
     layer: "platform",
     status: "implemented",
-    summary: "Purges: scan reads, conversations, health history, scan sessions",
+    summary:
+      "Purges: scan reads, conversations, health history, scan sessions, shared racks retention",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1385,11 +1485,13 @@ const components = [
       M + "20261123000046_sommelier_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
+      M + "20261216000066_shared_racks.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
       "health-samples-purge",
       "scan-sessions-purge",
+      "shared-racks-retention",
       "sommelier-conversations-purge",
     ],
     risks: [
@@ -1816,6 +1918,7 @@ const edges: SystemEdge[] = [
   // Composition root → services (dependency injection)
   wired("composition-root", "svc-cellar", "builds", "createCellarService(cellars"),
   wired("composition-root", "svc-smart-cellar", "builds", "createSmartCellarService({"),
+  wired("composition-root", "svc-shared-racks", "builds", "createSharedRacksService({"),
   wired("composition-root", "svc-households", "builds", "createHouseholdService("),
   wired("composition-root", "svc-account", "builds", "createAccountService({"),
   wired("composition-root", "svc-images", "builds", "createImageService("),
@@ -1966,6 +2069,135 @@ const edges: SystemEdge[] = [
     "control",
     "CELLR_SMART_CELLAR",
     web(SERVICES, "getSmartCellarAccess()"),
+  ),
+
+  // Shared racks (ADR-010)
+  edge(
+    "svc-shared-racks",
+    "data-shared-racks",
+    "data-write",
+    "racks, members, invitations, placements; one function per write",
+    web("server/shared-racks/repository.ts", '.rpc("shared_rack_place"'),
+    web("server/shared-racks/repository.ts", '.rpc("shared_rack_respond_invitation"'),
+    web("server/shared-racks/repository.ts", '.rpc("shared_rack_events"'),
+  ),
+  edge(
+    "svc-shared-racks",
+    "domain-rules",
+    "request",
+    "layout rules, permissions, contracts",
+    web("server/shared-racks/service.ts", "resolveSharedRack(rack)"),
+  ),
+  edge(
+    "svc-shared-racks",
+    "runtime-config",
+    "control",
+    "CELLR_SHARED_RACKS, CELLR_SHARED_RACKS_PILOT_USER_IDS (per signed-in user)",
+    web(SERVICES, "getSharedRacksAccess(ctx.userId)"),
+  ),
+  edge(
+    "data-shared-racks",
+    "data-cellar",
+    "data-write",
+    "reads the label of a placed bottle; takes the caller's own bottle off its private place when it is put in a rack",
+    ev(M + "20261216000066_shared_racks.sql", "join public.bottles b on b.id = p.bottle_id"),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "update public.bottles set location_id = null, loc_row = null, loc_col = null where id = b.id",
+    ),
+  ),
+  edge(
+    "data-cellar",
+    "data-shared-racks",
+    "data-write",
+    "a bottle given a private place, opened, removed or deleted ends its shared placement (trigger)",
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create trigger bottles_shared_rack_update after update on public.bottles",
+    ),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create trigger bottles_shared_rack_delete before delete on public.bottles",
+    ),
+  ),
+  edge(
+    "data-shared-racks",
+    "data-catalog",
+    "data-read",
+    "producer, wine and vintage of a placed bottle",
+    ev(M + "20261216000066_shared_racks.sql", "join public.wine_vintages v on v.id = b.vintage_id"),
+  ),
+  edge(
+    "data-shared-racks",
+    "data-identity",
+    "data-read",
+    "names of members; household membership of the person placing a bottle",
+    ev(M + "20261216000066_shared_racks.sql", "from public.profiles p where p.id = p_user"),
+    ev(M + "20261216000066_shared_racks.sql", "from public.household_members hm"),
+  ),
+  edge(
+    "data-shared-racks",
+    "supabase-postgres",
+    "ops",
+    "tables in the private schema",
+    ev(M + "20261216000066_shared_racks.sql", "create table private.shared_rack_placements"),
+  ),
+  // Scheduled by the migration where pg_cron exists; whether a hosted database has run it is not visible here.
+  edge(
+    "pg-cron",
+    "data-shared-racks",
+    "ops",
+    "hourly retention: deletes old invitations, ended memberships, settled archived racks and closed privacy requests in batches; removes names from history after 36 months (pseudonymous, not anonymous; a purged rack is gone); the sweep and the purge work on whole persons and racks; closes granted access and portability requests whose 30-day hold has passed; never a bottle",
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "cron.schedule('shared-racks-retention', '29 * * * *', 'select private.shared_rack_retention()')",
+    ),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create function private.shared_rack_retention(p_batch int default 5000) returns jsonb",
+    ),
+  ),
+  edge(
+    "privileged-ops",
+    "data-shared-racks",
+    "data-read",
+    "System › Health: counts only of the retention's runs, what is overdue and the privacy requests (service role)",
+    web("server/privileged/shared-racks-privacy.ts", 'db.rpc("admin_shared_racks_privacy")'),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create function public.admin_shared_racks_privacy()",
+    ),
+  ),
+  edge(
+    "privileged-ops",
+    "data-shared-racks",
+    "data-write",
+    "System › Privacy: a privacy request from receipt to closing (open, verify identity, extend, decide, close; an operator's removal), with the admin's id recorded; one person's unfinished requests read, never their data (service role)",
+    web("server/privileged/shared-racks-privacy.ts", '"admin_shared_rack_request_decide"'),
+    web("server/privileged/shared-racks-privacy.ts", '"admin_shared_rack_requests"'),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create function public.admin_shared_rack_request_decide(p_admin uuid, p_request uuid, p_grant boolean)",
+    ),
+    ev(
+      M + "20261216000066_shared_racks.sql",
+      "create trigger shared_rack_privacy_requests_guard before insert or update or delete",
+    ),
+  ),
+  edge(
+    "github-actions",
+    "data-shared-racks",
+    "verifies",
+    "permission suite and the rack under concurrency",
+    ev(".github/workflows/ci.yml", "bash scripts/db-shared-racks-concurrency.sh"),
+    ev("supabase/tests/99_shared_racks.test.sql", "every permission boundary"),
+    ev("supabase/tests/99_shared_racks_privacy.test.sql", "the privacy requests register"),
+    ev("supabase/tests/99_shared_racks_privacy_hold.test.sql", "the LEGAL HOLD"),
+    ev("scripts/db-shared-racks-roundtrip.sh", "THE ROLLBACK IN 0066'S HEADER"),
+    ev("supabase/tests/99_shared_racks_export_pages.test.sql", "NO LIMIT OF LINES"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-restore-privacy-replay.sh"),
+    ev("scripts/db-restore-privacy-replay.sh", "NOTHING DELETED COMES BACK"),
+    ev(".github/workflows/ci.yml", "REPLAY_TEST_MODE=supabase"),
   ),
 
   // Households, account, auth
@@ -2482,6 +2714,16 @@ const edges: SystemEdge[] = [
   ),
   wired("svc-export", "svc-wishlist", "wishlist", "wishlist: () => wishlist.list()"),
   edge(
+    "svc-export",
+    "data-shared-racks",
+    "data-read",
+    "export version 2: the person's own shared-rack data (memberships, own bottles, requests, invitations) and every line about them, read page by page (1000 a page, no limit of lines), only where the Shared Racks gate is open for them (ADR-010 §15.5)",
+    web(SERVICES, "const head = await racks.myExportHead();"),
+    web(SERVICES, "history: () => racks.myHistory()"),
+    web("server/shared-racks/repository.ts", '.rpc("my_shared_rack_export"'),
+    web("server/shared-racks/repository.ts", '.rpc("my_shared_rack_history", args)'),
+  ),
+  edge(
     "svc-feedback",
     "data-ops",
     "data-write",
@@ -2669,6 +2911,7 @@ const edges: SystemEdge[] = [
     "request",
     "admin reads and decisions",
     web("server/admin/service.ts", "@/server/privileged/admin"),
+    web("server/admin/service.ts", "@/server/privileged/shared-racks-privacy"),
   ),
   edge(
     "admin-service",
@@ -3101,6 +3344,14 @@ const edges: SystemEdge[] = [
     web("app/admin/layout.tsx", 'from "../splash-screens"'),
   ),
   edge(
+    "api-v1",
+    "svc-export",
+    "request",
+    "version 2 streamed: the document, then the history page by page as the client reads it (memory stays at one page; a streamed response is not held to the 4.5 MB body limit, ADR-010 §15.5)",
+    web("app/api/v1/export/route.ts", 'from "@/server/export/stream"'),
+    web("server/export/stream.ts", "new ReadableStream"),
+  ),
+  edge(
     "admin-portal",
     "api-v1",
     "control",
@@ -3341,7 +3592,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.22.2",
+  version: "1.23.12",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

@@ -17,6 +17,7 @@ import { cellarGalleryOpenIn } from "@/lib/cellar-gallery-gate";
 import { smartCellarAccessIn, type SmartCellarAccess } from "@/lib/smart-cellar-gate";
 import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
 import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
+import { sharedRacksAccessIn, type SharedRacksAccess } from "@/lib/shared-racks-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, isDevelopment, type PublicEnv } from "@/lib/public-env";
 import { logWarn } from "./log";
@@ -90,6 +91,17 @@ export function getPlacementAccess(): PlacementAccess {
  */
 export function isAdviceOpen(): boolean {
   return adviceOpenIn(process.env, getPlacementAccess());
+}
+
+/**
+ * Whether the Shared Racks API answers here and may write, FOR THIS SIGNED-IN PERSON (CELLR_SHARED_RACKS=1: `next dev`
+ * and Vercel previews for everyone, writing only to a database known not to be production; on production only the
+ * closed pilot: the people in CELLR_SHARED_RACKS_PILOT_USER_IDS, on the authorized production release). Decided per
+ * request on the server, from the session's user id, never from anything the browser sends. The rule and its reasons:
+ * lib/shared-racks-gate.ts, ADR-010 §9.
+ */
+export function getSharedRacksAccess(userId: string | null): SharedRacksAccess {
+  return sharedRacksAccessIn(process.env, userId);
 }
 
 export interface AiEnv {

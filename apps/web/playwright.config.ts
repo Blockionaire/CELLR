@@ -158,6 +158,11 @@ export default defineConfig({
         // ... and so must placement (sprint 4)
         CELLR_SMART_CELLAR_PLACEMENT: "1",
         CELLR_SMART_CELLAR_ADVICE: "1",
+        // asked for on a production build: shared racks must stay closed here, every route 404 (ADR-010)
+        CELLR_SHARED_RACKS: "1",
+        // ...and a closed-pilot list naming one test person (e2e/shared-racks-api.spec.ts): this unmarked build is not
+        // the authorized production release, so it stays closed for that person and for everyone else (ADR-010 §9)
+        CELLR_SHARED_RACKS_PILOT_USER_IDS: "00000000-0000-4000-8000-0000005a1107",
       },
     },
     {
@@ -180,6 +185,8 @@ export default defineConfig({
         // placing, moving and swapping bottles in the new 3D view, writing to the local stack (sprint 4)
         CELLR_SMART_CELLAR_PLACEMENT: "1",
         CELLR_SMART_CELLAR_ADVICE: "1",
+        // shared racks are open here, and write: a preview whose database is the local stack (ADR-010)
+        CELLR_SHARED_RACKS: "1",
       },
     },
     {

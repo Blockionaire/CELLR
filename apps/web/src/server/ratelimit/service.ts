@@ -19,6 +19,15 @@ export const LIMITS = {
   sommelierEngine: { bucket: "sommelier_engine", limit: 300, windowSeconds: 3600 },
   /** A full copy of the household's data is a big read: plenty for a person, not for a loop. */
   export: { bucket: "export", limit: 10, windowSeconds: 3600 },
+  /**
+   * An export with a shared-rack history has no limit of lines (ADR-010 §15.5): it is streamed for up to the route's
+   * maxDuration (60 s). ONE AT A TIME: one start in any 70 s, so two can never run side by side (a second is refused
+   * at once, before anything is read); counted under an advisory lock in consume_rate_limit, so two at the same
+   * moment cannot both pass.
+   */
+  exportStream: { bucket: "export_stream", limit: 1, windowSeconds: 70 },
+  /** ...and A FEW AN HOUR: enough to retry a failed download, never a loop on the database. */
+  exportStreamHour: { bucket: "export_stream_hour", limit: 4, windowSeconds: 3600 },
   /** Every label read costs money: a person scanning a whole case is fine, a script is not. */
   scans: { bucket: "scans", limit: 40, windowSeconds: 3600 },
   /** A wine profile costs a call each; a person going through a cellar is fine, a loop is not. */

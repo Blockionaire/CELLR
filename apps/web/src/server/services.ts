@@ -76,6 +76,7 @@ import {
   getPushEnv,
   getSmartCellarAccess,
   getScanGate,
+  getSharedRacksAccess,
 } from "@/server/env";
 import {
   completeScanSession,
@@ -91,6 +92,8 @@ import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
+import { createSharedRacksRepository } from "@/server/shared-racks/repository";
+import { createSharedRacksService } from "@/server/shared-racks/service";
 import { createTasteRepository } from "@/server/taste/repository";
 import { createTasteService } from "@/server/taste/service";
 import { createWishlistRepository } from "@/server/wishlist/repository";
@@ -355,6 +358,13 @@ export function servicesFor(ctx: RequestContext) {
     }),
     // The Smart Cellar API (sprint 1C): closed unless CELLR_SMART_CELLAR opens it, and never writing on production.
     smartCellar,
+    // Shared racks (ADR-010): closed unless CELLR_SHARED_RACKS opens it; on production only for the closed pilot's
+    // people, decided for THIS request's signed-in person. Everything runs as that person, through the database's own
+    // functions; no identity is passed along.
+    sharedRacks: createSharedRacksService({
+      repo: createSharedRacksRepository(ctx.db),
+      access: getSharedRacksAccess(ctx.userId),
+    }),
     export: createExportService({
       repo: createExportRepository(ctx.db),
       household,
@@ -371,6 +381,14 @@ export function servicesFor(ctx: RequestContext) {
       // export version 2 (sprint 1C): only where the Smart Cellar API reads
       smartPlaces: smartCellarAccess.reads
         ? async (householdId) => (await smartCellarRepo.listPlaces(householdId)).map(toUnitView)
+        : null,
+      // the person's own shared-rack data (ADR-010 §15), only where Shared Racks is open for them
+      sharedRacks: getSharedRacksAccess(ctx.userId).open
+        ? async () => {
+            const racks = createSharedRacksRepository(ctx.db);
+            const head = await racks.myExportHead();
+            return head ? { head, history: () => racks.myHistory() } : null;
+          }
         : null,
     }),
     stats: createStatsService({
