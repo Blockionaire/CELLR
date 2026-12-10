@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, type BrowserContext, type Page } from "@playwright/test";
 import { APP_URL, INTERACTIVE_URL, MILESTONE1_URL, signIn, sql, uniqueEmail } from "./helpers";
-import { seedRedesignCellar, type Seeded } from "./redesign-fixtures";
+import { CELLAR_VIEW_COOKIE } from "../src/features/cellar/view-mode";
+import { seedPrototypeCellar, seedRedesignCellar, type Seeded } from "./redesign-fixtures";
 
 /**
  * Not a test: the photographer of Redesign 2.0 (docs/sprints/redesign-2/BASELINE.md). It fills one believable
@@ -14,6 +15,9 @@ import { seedRedesignCellar, type Seeded } from "./redesign-fixtures";
  *
  * SCREENS=home,cellar · LOCALES=nl · THEMES=dark · SIZES=phone narrow it down. The same spec photographs the "after"
  * of every later phase: only SHOTS_DIR changes.
+ *
+ * REDESIGN_DATASET=prototype fills the household with the made-up cellar of the screen prototypes instead, so a
+ * production page and a prototype can be compared on the same wines (phase 1d).
  */
 test.skip(!process.env.REDESIGN_BASELINE, "only when asked for (REDESIGN_BASELINE=1)");
 
@@ -59,6 +63,17 @@ const screensFor = (s: Seeded): Shot[] => [
         .first()
         .click();
       await p.getByRole("dialog").waitFor();
+    },
+  },
+  {
+    // the racks view is a choice the cellar remembers in a cookie, not an address
+    name: "cellar-racks",
+    url: "/cellar",
+    act: async (p) => {
+      await p.context().addCookies([{ name: CELLAR_VIEW_COOKIE, value: "racks", url: APP_URL }]);
+      await p.reload();
+      await p.waitForLoadState("networkidle");
+      await p.context().clearCookies({ name: CELLAR_VIEW_COOKIE });
     },
   },
   { name: "wine-detail-photo", url: `/cellar/${s.photo}`, core: true, base: MILESTONE1_URL },
@@ -155,7 +170,10 @@ test("photograph every page: en and nl, Maison and Noir, phone and desktop", asy
 }) => {
   test.setTimeout(3_600_000);
   fs.mkdirSync(OUT, { recursive: true });
-  const seeded = await seedRedesignCellar(page, request);
+  const seeded =
+    process.env.REDESIGN_DATASET === "prototype"
+      ? await seedPrototypeCellar(page, request)
+      : await seedRedesignCellar(page, request);
   const state = await page.context().storageState();
 
   // a second person with nothing yet: the empty states (and, before that, the first-run screens)

@@ -228,10 +228,13 @@ test.describe("what the Phase 1d variants do", () => {
       await page.keyboard.press("ArrowDown");
       await expect(rack.getByRole("button", { name: /^Rij 2, plek 3:/ })).toBeFocused();
 
+      // drinking readiness is an overlay: not a mark of it shows until it is switched on
       const overlay = page.getByRole("switch", { name: "Drinkrijpheid tonen" });
+      await expect(rack.locator("[data-stage]")).toHaveCount(0);
       await overlay.click();
       await expect(overlay).toHaveAttribute("aria-checked", "true");
       await expect(page.getByRole("list", { name: "Legenda drinkrijpheid" })).toBeVisible();
+      await expect(rack.locator("[data-stage]")).toHaveCount(19);
     });
   }
 
@@ -240,6 +243,49 @@ test.describe("what the Phase 1d variants do", () => {
     const nav = page.getByRole("navigation", { name: "Onderdelen van deze pagina" });
     await nav.getByRole("button", { name: "In je kelder" }).click();
     await expect(page.locator("#s-cellar")).toBeInViewport();
+  });
+
+  test("wine: the actions sit under the facts, and one floating button appears only once they are out of view", async ({
+    page,
+  }) => {
+    await open(page, "wine");
+    const actions = page.getByRole("group", { name: "Acties" });
+    await expect(actions.getByRole("button", { name: "Fles openen" })).toBeVisible();
+    await expect(actions.getByRole("link", { name: "Verplaatsen" })).toBeVisible();
+    await expect(actions.getByRole("button", { name: "Bewerken" })).toBeVisible();
+    const floating = page.locator("[data-floating-action]");
+    await expect(floating).toHaveCount(0);
+
+    await page
+      .getByRole("navigation", { name: "Onderdelen van deze pagina" })
+      .getByRole("button", { name: "Geschiedenis" })
+      .click();
+    await expect(floating).toBeVisible();
+    // and it never lies over the row of anchors
+    const row = await page
+      .getByRole("navigation", { name: "Onderdelen van deze pagina" })
+      .boundingBox();
+    const button = await floating.boundingBox();
+    expect(button!.y).toBeGreaterThan(row!.y + row!.height);
+  });
+
+  test("cellar: a card says the rating in stars out of five and the stage in the app's own words", async ({
+    page,
+  }) => {
+    await open(page, "cellar");
+    await expect(
+      frame(page)
+        .getByLabel(/^Jouw waardering: \d,\d van de 5 sterren$/)
+        .first(),
+    ).toBeVisible();
+    await expect(frame(page).getByText("Binnenkort drinken").first()).toBeVisible();
+    await expect(frame(page).getByText("Over hoogtepunt")).toHaveCount(0);
+  });
+
+  test("cellar: the shelf never cuts a house's name in the middle of a word", async ({ page }) => {
+    await open(page, "cellar", "?v=b");
+    await expect(frame(page).getByText("De Lange Akker", { exact: true })).toBeVisible();
+    await expect(frame(page).getByText(/^nge Akker$/i)).toHaveCount(0);
   });
 
   test("wine: the tabs show one part at a time", async ({ page }) => {
@@ -260,7 +306,7 @@ test.describe("what the Phase 1d variants do", () => {
     await open(page, "home", isMobile ? "" : "?d=desktop");
     await expect(page.getByRole("heading", { name: /Goedenavond/ })).toBeVisible();
     await frame(page)
-      .getByRole("link", { name: /over hun hoogtepunt/ })
+      .getByRole("link", { name: /moet je binnenkort drinken/ })
       .click();
     await expect(page).toHaveURL(/\/design\/prototypes\/cellar\?phase=fading/);
     await expect(frame(page).getByRole("link", { name: /Sauternes/ })).toBeVisible();
@@ -300,6 +346,8 @@ test.describe("what the Phase 1d variants do", () => {
       await open(page, "scan", `?v=${variant}`);
       await page.getByRole("button", { name: "Maak een foto van het etiket" }).click();
       await expect(page.getByLabel("Naam")).toHaveValue(/Les Granits/);
+      // what was read is checked against the photo itself, which is on the screen beside it
+      await expect(page.getByRole("img", { name: "Je foto van het etiket" })).toBeVisible();
       await page.getByRole("button", { name: "1 fles toevoegen" }).click();
       await expect(page.getByRole("heading", { name: "Toegevoegd" })).toBeVisible();
       await expect(frame(page)).toContainText("42");
@@ -318,6 +366,14 @@ test.describe("what the Phase 1d variants do", () => {
     await expect(page.getByRole("button", { name: "Zelf invullen zonder foto" })).toBeVisible();
   });
 
+  test("scan: a wine typed in by hand shows no photo, because none was taken", async ({ page }) => {
+    await open(page, "scan");
+    await page.getByRole("button", { name: "Zelf invullen zonder foto" }).click();
+    await expect(page.getByLabel("Naam")).toBeVisible();
+    await expect(frame(page).getByText("Zelf ingevuld")).toBeVisible();
+    await expect(page.getByRole("img", { name: "Je foto van het etiket" })).toHaveCount(0);
+  });
+
   test("several bottles: four photos, each approved, land in the cellar as one batch", async ({
     page,
   }) => {
@@ -330,6 +386,9 @@ test.describe("what the Phase 1d variants do", () => {
       .locator("button:not([aria-pressed])", { hasText: /^Controleren$/ })
       .click();
     await expect(page.getByText("Geen jaargang gelezen")).toBeVisible();
+    // every row shows the photo it asks about
+    for (const n of [1, 2, 3, 4])
+      await expect(frame(page).getByRole("img", { name: `Foto ${n}`, exact: true })).toBeVisible();
     await page.getByLabel("Jaargang").fill("2021");
     for (const n of [1, 2, 3, 4])
       await page.getByRole("button", { name: `Foto ${n} klopt` }).click();
