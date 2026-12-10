@@ -227,6 +227,7 @@
     "privacy_ledger_deferred_users",
     "privacy_ledger_gate",
     "privacy_ledger_gate_verified",
+    "privacy_ledger_held",
     "privacy_ledger_my_deletion_request",
     "privacy_ledger_my_review",
     "privacy_ledger_pend",

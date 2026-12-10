@@ -602,9 +602,11 @@ key the keyring lacks), and a commit in the ledger this database has no ack for.
 (or is not configured) for more than **24 hours** since the gate last verified it open (the heartbeat in
 `private.privacy_ledger_state.verified_open_at`), unless the owner's override is active. Open in degraded mode
 (destructive actions refused with "try again later", everything else works): within those 24 hours, while the override
-is active (`override`), and when the gate's own database read fails (`db_unreadable`, logged, asked again after 30
-seconds). A restored database carries its restore point's heartbeat; a point-in-time restore can be minutes old, so
-**only the hold** (step 1) keeps such a restore closed while the ledger is down. Residuals: ADR-001 §3.1.
+is active (`override`), and when the gate's service-role read fails while the publishable-key read of the hold
+(`privacy_ledger_held()`) says not held (`db_unreadable`, logged, asked again after 30 seconds; held, or unanswered:
+503). A restored database carries its restore point's heartbeat; a point-in-time restore can be minutes old, so
+**only the hold** (step 1) keeps such a restore closed while the ledger is down; `hold` clears that heartbeat
+(audited), and the first gate check after `certify` writes a fresh one. Residuals: ADR-001 §3.1.
 
 **The override (a ledger outage longer than 24 hours).** The owner, in the Supabase SQL editor (no API role can run
 it), with a reason code (`ledger_outage`, `switch_on` or `maintenance`; never free text):

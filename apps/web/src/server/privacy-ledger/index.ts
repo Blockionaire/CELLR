@@ -12,6 +12,7 @@ import { runDeferredDeletion } from "@/server/privileged/privacy-ledger-deferred
 import type { LedgerConfig } from "./config";
 import { getLedgerConfig } from "./settings";
 import { cachedGate, checkGate, type GateState } from "./gate";
+import { readLedgerHeldPublic } from "./held";
 import { createPrivacyLedger, guardOf, type Guard, type PrivacyLedger } from "./ledger";
 import { relayOnce, type RelayResult } from "./relay";
 import { getVercelOidcTokenEnv } from "@/server/env";
@@ -117,8 +118,9 @@ let gate: (() => Promise<GateState>) | null = null;
 /**
  * Is this deployment allowed to serve? Closed while a restored database is held, while the ledger shows deletions it
  * does not know or a seal that does not verify, and while the ledger cannot be read unless the database was verified
- * open within the last day or the owner's override is active (gate.ts). Open in degraded mode when the database's side
- * cannot be read (destructive actions refuse anyway: they need it). Open when the ledger is off.
+ * open within the last day or the owner's override is active (gate.ts). Open in degraded mode when the service-role
+ * read fails but the publishable-key fallback says the database is not held (destructive actions refuse anyway: they
+ * need the service role); closed when it says held or cannot answer. Open when the ledger is off.
  * Cached ten minutes per process; checked on the first request of a fresh instance.
  */
 export async function privacyGate(): Promise<GateState> {
@@ -130,7 +132,7 @@ export async function privacyGate(): Promise<GateState> {
       checkGate({
         keyring: config.keyring,
         store,
-        db: { read: readLedgerGate, verified: markGateVerified },
+        db: { read: readLedgerGate, verified: markGateVerified, held: readLedgerHeldPublic },
         now: () => new Date(),
         log,
       }),

@@ -245,6 +245,7 @@ describe("the release gate", () => {
       ...row,
     }),
     verified: async () => {},
+    held: async () => false,
   });
   const commitIn = async (store: LedgerStore, day: string) => {
     const { signRecord, serializeRecord, recordKey } = await import("@cellr/domain");

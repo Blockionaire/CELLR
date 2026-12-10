@@ -2,7 +2,7 @@
 
 Status: **accepted by the owner (decisions 1–10 below), implemented behind `CELLR_PRIVACY_LEDGER`, not live.** Written
 2026-12-10; revised the same day after the independent reviews (run 14: §2.5, §2.6, §2.7, §2.9, §3; run 15: §2.1,
-§2.7, §2.9, §3, §3.1). Migration `20261217000067_privacy_recovery_ledger.sql`. Operations: `docs/BACKUP-RECOVERY.md` §6.4,
+§2.7, §2.9, §3, §3.1; run 16: §2.7, §3.1). Migration `20261217000067_privacy_recovery_ledger.sql`. Operations: `docs/BACKUP-RECOVERY.md` §6.4,
 §7 and §7.6. Shared Racks follow-up: [`HANDOFF-SHARED-RACKS.md`](HANDOFF-SHARED-RACKS.md).
 
 ## 1. Context
@@ -156,14 +156,19 @@ fallback exists for long outages; condition (d): a restored environment stays cl
 (503): held, gap, bad seal. Open in **degraded mode**, where destructive actions are refused anyway because they need
 the ledger and the database:
 
-- `db_unreadable`: the gate's database side cannot be read (an RPC error, a service key problem). Logged, asked again
-  after 30 seconds. A database that cannot be read cannot be served much either, and the pending note every
-  destructive action needs fails too.
+- `db_unreadable`: the gate's service-role read fails (an RPC error, a service key problem) **and** the hold, read
+  with the publishable key (`privacy_ledger_held()`: a boolean, nothing else, executable by anon and authenticated),
+  says the database is not held. Logged, asked again after 30 seconds. Held, or that read failing too: closed. So a
+  restore into a project whose service key is missing or stale stays closed (review run 16), and the live database
+  keeps serving through a service-key problem; the pending note every destructive action needs fails there too.
 - `override`: the owner's override for a long ledger outage (`private.privacy_ledger_override(until, reason)`: at most
   7 days ahead, `null` clears it, a reason code from a fixed list, every change audited in `privacy_ledger_audit`, no
   API role may run it). It opens an unreadable or unconfigured ledger (`unverified`, `ledger_unreadable`, not
-  configured), never held, gap or bad seal. Health shows it (degraded, `override`). The restore tool's `hold` ends an
-  override a backup carried (audited, reason `restore`).
+  configured), never held, gap or bad seal. Health shows it (degraded, `override`).
+
+The restore tool's `hold` ends an override and clears the heartbeat a backup carried (each audited, reason
+`restore`): a held restore can never take a fresh heartbeat past `certify`. After `certify` the first gate check that
+verifies the database against the ledger writes a new one (until then an unreadable ledger keeps it closed).
 
 A seal under a key id the keyring lacks is a bad seal (closed, logged as such); `verify` names such key ids, so a key
 rotation is checked before the new keyring is deployed (keep an old key at least 43 days, §7.6).
@@ -225,13 +230,15 @@ fire before every other AFTER trigger of their table (same-event triggers fire i
   delete existing ones: Object Lock). A forged commit makes a restore delete something that was not deleted; forged
   records cannot hide a real deletion. The read role, the escrowed key and the restore tool are outside that
   deployment.
-- **The heartbeat window.** A database restored to a point younger than 24 hours (point-in-time recovery makes that
-  minutes), started without the hold while the ledger cannot be read at the same time, is served. The restore
-  procedure holds the database before the app starts (§7.6), so this needs two failures at once. The same holds for a
-  restore nobody held whose backup carried an active override (at most 7 days).
-- **The database's side unreadable.** The gate opens (`db_unreadable`) when its RPC fails: a held database whose gate
-  RPC also fails would be served. Destructive actions still refuse (the pending note fails), and the hold is set by the
-  restore procedure on a database that answers; this needs the hold and a broken RPC at once.
+- **A restore nobody held, while the ledger cannot be read.** A database restored to a point younger than 24 hours
+  (point-in-time recovery makes that minutes) carries a heartbeat that young, and possibly an active override (at most
+  7 days). If the operator skips the hold (§7.6 step 1) and the ledger cannot be read at that time, the gap check
+  cannot run and the gate opens. That is one missed procedural step during a ledger outage, not two independent
+  faults: the hold is what keeps a restore closed, and it is the first step of the procedure for that reason (it also
+  clears the inherited heartbeat and override).
+- **The service-role read failing.** The gate then trusts the publishable-key read of the hold; only when that says
+  "not held" does it open (`db_unreadable`). A held database stays closed. The cost is availability: a live
+  database that answers neither read is closed (503) until one of them answers again.
 - **The override.** While it is active, a ledger that cannot be read does not close the app. It is the owner's
   decision, at most 7 days, audited and on Health; destructive actions stay refused.
 - **The daily relay window.** A deletion that bypassed the app (dashboard, direct API) waits for the daily relay; a

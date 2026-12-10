@@ -3917,6 +3917,7 @@ export type Database = {
       privacy_ledger_deferred_users: { Args: Record<PropertyKey, never>; Returns: string[] };
       privacy_ledger_gate: { Args: { p_from: string; p_ids?: string[] }; Returns: Json };
       privacy_ledger_gate_verified: { Args: Record<PropertyKey, never>; Returns: undefined };
+      privacy_ledger_held: { Args: Record<PropertyKey, never>; Returns: boolean };
       privacy_ledger_my_deletion_request: { Args: Record<PropertyKey, never>; Returns: string };
       privacy_ledger_my_review: { Args: { p_review: string }; Returns: boolean };
       privacy_ledger_pend: {

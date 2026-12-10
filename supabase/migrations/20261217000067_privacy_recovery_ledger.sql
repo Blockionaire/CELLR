@@ -131,11 +131,12 @@ create table private.privacy_ledger_resolutions (
   resolver    text not null check (resolver ~ '^[0-9a-f]{64}$')
 );
 
--- Who changed the override, and when: codes only (no free text, so no personal data can be written here).
+-- Who changed the override, and when, and the restore tool's hold clearing an inherited override or heartbeat: codes
+-- only (no free text, so no personal data can be written here).
 create table private.privacy_ledger_audit (
   id     bigint generated always as identity primary key,
   at     timestamptz not null default now(),
-  event  text not null check (event in ('override_set', 'override_cleared')),
+  event  text not null check (event in ('override_set', 'override_cleared', 'heartbeat_cleared')),
   until  timestamptz,
   reason text not null check (reason in ('ledger_outage', 'switch_on', 'maintenance', 'restore'))
 );
@@ -291,7 +292,9 @@ create trigger a_privacy_ledger_capture after delete on public.bottle_photo_subm
 create trigger a_privacy_ledger_capture after update of catalog_contribute on public.profiles
   for each row execute function private.privacy_ledger_capture('consent');
 
--- Shared Racks (0066): a stay that ends (left, or removed) and a privacy request decided. Only when 0066 ran (HARD
+-- Shared Racks (0066): a stay that ends (left, or removed) and a privacy request decided. KEEP IN STEP: 0066 (Shared
+-- Racks foundation branch) ends with an idempotent copy of these two CREATE TRIGGER statements, for the order 0067
+-- before 0066; 99_privacy_ledger.test.sql pins their definition, so a change here or there fails a test. Only when 0066 ran (HARD
 -- RULE: 0066 is applied first; when it is not, privacy_ledger_status reports srUncaptured and Health fails). The app's
 -- hooks for these come with the Shared Racks follow-up; until then they are relayed as backstops. Applied the other
 -- way round, 0066 creates these two triggers itself, idempotently, when private.privacy_ledger_capture exists
@@ -435,6 +438,14 @@ create function public.privacy_ledger_gate(p_from date, p_ids uuid[] default '{}
                 where phase = 'commit' and day >= p_from group by day) d), '{}'::jsonb),
     'acked', coalesce((select jsonb_agg(a.action_id) from private.privacy_ledger_ack a
                         where a.phase = 'commit' and a.action_id = any (coalesce(p_ids, '{}'))), '[]'::jsonb))
+$$;
+
+-- Is this database held? The one bit the release gate needs when its service-role read fails (a restore into a project
+-- whose service key is missing or stale): asked with the publishable key, so it answers for anon and authenticated.
+-- Returns the boolean only, nothing else of the state.
+create function public.privacy_ledger_held() returns boolean
+  language sql stable security definer set search_path = '' as $$
+  select coalesce((select held from private.privacy_ledger_state), true)
 $$;
 
 -- The gate was verified open against the ledger: the heartbeat. At most once an hour, never on a held database.
@@ -590,7 +601,7 @@ revoke all on function public.privacy_ledger_pend(uuid, text, text, text), publi
   public.privacy_ledger_deferred_due(int), public.privacy_ledger_deferred_attempt(uuid, boolean),
   public.privacy_ledger_deferred_users(), public.privacy_ledger_request_deletion(text),
   public.privacy_ledger_withdraw_deletion(), public.privacy_ledger_my_deletion_request(),
-  public.privacy_ledger_my_review(uuid)
+  public.privacy_ledger_my_review(uuid), public.privacy_ledger_held()
   from public, anon, authenticated;
 -- the purge is pg_cron's (it runs as the owner): no API role
 revoke all on function public.privacy_ledger_purge() from public, anon, authenticated, service_role;
@@ -601,6 +612,8 @@ grant execute on function public.privacy_ledger_pend(uuid, text, text, text), pu
   public.privacy_ledger_deferred_due(int), public.privacy_ledger_deferred_attempt(uuid, boolean),
   public.privacy_ledger_deferred_users()
   to service_role;
+-- the hold, as a boolean, for the release gate's fallback read (publishable key)
+grant execute on function public.privacy_ledger_held() to anon, authenticated, service_role;
 grant execute on function public.privacy_ledger_request_deletion(text), public.privacy_ledger_withdraw_deletion(),
   public.privacy_ledger_my_deletion_request(), public.privacy_ledger_my_review(uuid)
   to authenticated;

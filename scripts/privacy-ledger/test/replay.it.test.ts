@@ -206,6 +206,7 @@ const gateDbOf = (c: Client): GateDb => ({
       ])
     ).j,
   verified: async () => void (await c.query("select public.privacy_ledger_gate_verified()")),
+  held: async () => (await scalar(c, "select public.privacy_ledger_held()")) === true,
 });
 
 // ---- the restore tool ------------------------------------------------------------------------------------------------
@@ -833,9 +834,13 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     await copyDb("snap", "r1");
     const env = restoredUrl("r1");
     // review run 15 (MA-1): an override the backup carried ends with the hold (audited): a restore never opens by it
+    // review run 16 (M-1): so does a heartbeat it carried (a point-in-time restore's can be minutes old)
     const c0 = await connect("r1");
     await c0.query(
       "select private.privacy_ledger_override(now() + interval '1 day', 'ledger_outage')",
+    );
+    await c0.query(
+      "update private.privacy_ledger_state set verified_open_at = now() - interval '5 minutes'",
     );
     await c0.end();
     expect(cli(["hold"], env).code).toBe(0);
@@ -843,10 +848,24 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     expect(
       await one(
         c00,
-        `select (select override_until is null from private.privacy_ledger_state) as cleared,
-                (select count(*)::int from private.privacy_ledger_audit where event = 'override_cleared' and reason = 'restore') as audited`,
+        `select (select override_until is null and verified_open_at is null from private.privacy_ledger_state) as cleared,
+                (select count(*)::int from private.privacy_ledger_audit where event = 'override_cleared' and reason = 'restore') as audited,
+                (select count(*)::int from private.privacy_ledger_audit where event = 'heartbeat_cleared' and reason = 'restore') as beat`,
       ),
-    ).toEqual({ cleared: true, audited: 1 });
+    ).toEqual({ cleared: true, audited: 1, beat: 1 });
+    // ...and while held, a gate whose service-role read fails asks the hold as anon: closed
+    await c00.query("set role anon");
+    const noService = await checkGate({
+      keyring: parseKeyring(RING2),
+      store: appStore(BUCKET),
+      db: {
+        read: async () => Promise.reject(new Error("service key missing")),
+        verified: async () => {},
+        held: async () => (await scalar(c00, "select public.privacy_ledger_held()")) === true,
+      },
+      now: () => new Date(CLI_NOW),
+    });
+    expect(noService).toEqual({ open: false, reason: "held", gapDays: 0 });
     await c00.end();
     const first = cli(["plan", "--restore-point", restorePoint], env);
     expect(first.code).toBe(1);
@@ -901,7 +920,8 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       now: () => new Date(CLI_NOW),
     });
     expect(gate).toEqual({ open: true, reason: "ok" });
-    // ...and leaves its heartbeat: the database now stays open through a short ledger outage
+    // ...and the first gate check after certify leaves a fresh heartbeat (hold cleared the inherited one): the
+    // database now stays open through a short ledger outage
     expect(
       Number(
         (

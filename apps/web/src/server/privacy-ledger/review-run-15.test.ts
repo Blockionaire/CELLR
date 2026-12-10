@@ -73,6 +73,7 @@ const gateDb = (row: Partial<Awaited<ReturnType<GateDb["read"]>>> = {}) => {
     verified: async () => {
       db.beats++;
     },
+    held: async () => false,
   };
   return db;
 };
@@ -92,6 +93,35 @@ describe("review run 15 (MA-1): availability", () => {
     });
     expect(log).toHaveBeenCalledWith("privacy_ledger_gate_db_unreadable", expect.any(Error));
     expect(db.beats).toBe(0);
+  });
+
+  it("G10 (review run 16, M-1) the service-role read fails: only the hold, read with the publishable key, decides", async () => {
+    const failing = (held: () => Promise<boolean>) => ({
+      ...gateDb(),
+      read: async () => Promise.reject(new Error("service key missing")),
+      held,
+    });
+    const at = (db: GateDb) => checkGate({ keyring, store: store(), db, now: () => NOW });
+    // a restore into a project whose service key is missing or stale: held, so closed
+    expect(await at(failing(async () => true))).toEqual({
+      open: false,
+      reason: "held",
+      gapDays: 0,
+    });
+    // the live database (not held): open in degraded mode, as before
+    expect(await at(failing(async () => false))).toEqual({ open: true, reason: "db_unreadable" });
+    // the fallback cannot answer either: closed
+    const log = vi.fn();
+    expect(
+      await checkGate({
+        keyring,
+        store: store(),
+        db: failing(async () => Promise.reject(new Error("anon refused"))),
+        now: () => NOW,
+        log,
+      }),
+    ).toEqual({ open: false, reason: "unverified", gapDays: 0 });
+    expect(log).toHaveBeenCalledWith("privacy_ledger_gate_held_unreadable", expect.any(Error));
   });
 
   it("the owner's override opens an unreadable or unconfigured ledger in degraded mode", async () => {

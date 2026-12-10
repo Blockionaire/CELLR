@@ -108,16 +108,21 @@ function printAssessment(a: Assessment) {
 }
 
 /**
- * Holding also ends an override the backup carried (an override is the live database's, never a restore's: a restored
- * database opens only through its certified replay), and audits that.
+ * Holding also ends an override and clears the gate's heartbeat the backup carried (both are the live database's,
+ * never a restore's: a point-in-time restore can carry a heartbeat minutes old, and a restored database opens only
+ * through its certified replay; after certify the first gate check that verifies it against the ledger writes a fresh
+ * heartbeat), and audits each.
  */
 async function setHeld(db: Client, held: boolean) {
   await db.query(
     held
       ? `insert into private.privacy_ledger_audit (event, until, reason)
            select 'override_cleared', null, 'restore' from private.privacy_ledger_state where override_until is not null;
+         insert into private.privacy_ledger_audit (event, until, reason)
+           select 'heartbeat_cleared', null, 'restore' from private.privacy_ledger_state where verified_open_at is not null;
          update private.privacy_ledger_state
-            set held = true, held_since = coalesce(held_since, now()), override_until = null, override_reason = null`
+            set held = true, held_since = coalesce(held_since, now()), override_until = null, override_reason = null,
+                verified_open_at = null`
       : "update private.privacy_ledger_state set held = false, held_since = null, certified_at = now()",
   );
 }

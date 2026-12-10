@@ -30,8 +30,10 @@ import type { LedgerStore } from "./s3";
  * destructive actions are refused anyway (authorize needs the ledger, and the pend needs the database):
  *  - `override`: the ledger cannot be read or is not configured, and the owner's override is active
  *    (private.privacy_ledger_override, at most 7 days, audited, shown on Health). Never for held, gap or bad_seal.
- *  - `db_unreadable`: the database's side of the gate cannot be read (an RPC error, a service key problem). Logged,
- *    rechecked after GATE_ERROR_TTL_MS. Residual: a held database whose gate RPC also fails opens (ADR §3.1).
+ *  - `db_unreadable`: the database's side of the gate cannot be read (an RPC error, a service key problem) AND the
+ *    publishable-key fallback (privacy_ledger_held) says the database is not held. Logged, rechecked after
+ *    GATE_ERROR_TTL_MS. Held, or the fallback unanswered too: closed (a restore into a project whose service key is
+ *    missing or stale is held, and stays closed).
  * Only aggregates leave.
  */
 
@@ -50,6 +52,8 @@ export interface GateDb {
   }>;
   /** Leaves the heartbeat (the database keeps at most one an hour). */
   verified(): Promise<void>;
+  /** The fallback when `read` fails: is the database held? Asked with the publishable key. Throws when unanswered. */
+  held(): Promise<boolean>;
 }
 
 export type GateState =
@@ -64,7 +68,7 @@ export type GateState =
 export const HEARTBEAT_WINDOW_HOURS = 24;
 /** The gate's cache, per process, and how long a seal read for it may be reused. */
 export const GATE_TTL_MS = 10 * 60_000;
-/** A check that failed (the database could not be asked): open in degraded mode, and asked again after this. */
+/** A check that failed (the database could not be asked) is asked again after this. */
 export const GATE_ERROR_TTL_MS = 30_000;
 
 const sealCache = new Map<string, { seal: Seal | null; at: number }>();
@@ -142,7 +146,15 @@ export async function checkGate(deps: {
     );
   } catch (e) {
     deps.log?.("privacy_ledger_gate_db_unreadable", e);
-    return { open: true, reason: "db_unreadable" };
+    // only the hold decides here: open (degraded) when the database says it is not held, closed otherwise
+    const held = await deps.db.held().catch((err: unknown) => {
+      deps.log?.("privacy_ledger_gate_held_unreadable", err);
+      return null;
+    });
+    if (held === false) return { open: true, reason: "db_unreadable" };
+    return held
+      ? { open: false, reason: "held", gapDays: 0 }
+      : { open: false, reason: "unverified", gapDays: 0 };
   }
   if (row.held) return { open: false, reason: "held", gapDays: 0 };
   if (!readable) {
@@ -175,7 +187,7 @@ function unknownKid(keyring: Keyring, body: string): boolean {
 
 /**
  * The gate, cached per server process for GATE_TTL_MS (a restore is held from before the app starts). A check that
- * throws anyway is treated as the database's side being unreadable (open, degraded), kept only GATE_ERROR_TTL_MS.
+ * throws anyway (checkGate catches what it expects) is closed, and that answer is kept only GATE_ERROR_TTL_MS.
  */
 export function cachedGate(
   check: () => Promise<GateState>,
@@ -193,7 +205,7 @@ export function cachedGate(
       })
       .catch((error: unknown): GateState => {
         log?.("privacy_ledger_gate_unchecked", error);
-        const value: GateState = { open: true, reason: "db_unreadable" };
+        const value: GateState = { open: false, reason: "unverified", gapDays: 0 };
         state = { value, until: now() + GATE_ERROR_TTL_MS };
         return value;
       })

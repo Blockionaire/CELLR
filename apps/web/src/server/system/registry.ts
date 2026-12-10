@@ -339,7 +339,7 @@ const components = [
     status: "gated",
     summary: "Write-once record of privacy deletions; replay after a restore",
     responsibility:
-      'Before a destructive privacy action runs (account, household, leaving or removal, files, tastings, reviews, friends, push, conversations, withdrawn contributions, moderator removals), its intent and authorization are written to an S3 bucket with Object Lock (compliance mode, 42 days) as HMAC-pseudonymised records: kinds, days and keyed hashes only, never a name, address, path, text or actor. When the ledger cannot be written, the action is refused (TRY_LATER) and nothing is deleted. Triggers on every in-scope table note the deletion in the database (private.privacy_ledger_*, migration 0067); the relay (after each action and daily from the Vercel cron) turns those notes into commits or failures and seals each finished day into a hash chain. While the ledger is unreachable a person can register "delete my account as soon as possible" (non-destructive; the relay carries it out once it is back). A restored database is held (503 on every page and API) until the restore tool (scripts/privacy-ledger) has verified the ledger, replayed what happened after the restore point and certified it; the release gate also closes on commits the database does not know, on a seal that does not verify, and while the ledger cannot be read unless the database was verified open against it within the last day (a heartbeat in private.privacy_ledger_state) or a time-boxed override set by the owner (private.privacy_ledger_override, at most 7 days, audited, on Health) is active; when the database read of the gate itself fails it stays open in degraded mode (destructive actions refuse anyway). A withdrawn catalogue consent (profiles.catalog_contribute) is recorded too (consent_off / consent_on), so a restore re-applies the latest choice of each person. Inert while CELLR_PRIVACY_LEDGER is off. ADR: docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md.',
+      'Before a destructive privacy action runs (account, household, leaving or removal, files, tastings, reviews, friends, push, conversations, withdrawn contributions, moderator removals), its intent and authorization are written to an S3 bucket with Object Lock (compliance mode, 42 days) as HMAC-pseudonymised records: kinds, days and keyed hashes only, never a name, address, path, text or actor. When the ledger cannot be written, the action is refused (TRY_LATER) and nothing is deleted. Triggers on every in-scope table note the deletion in the database (private.privacy_ledger_*, migration 0067); the relay (after each action and daily from the Vercel cron) turns those notes into commits or failures and seals each finished day into a hash chain. While the ledger is unreachable a person can register "delete my account as soon as possible" (non-destructive; the relay carries it out once it is back). A restored database is held (503 on every page and API) until the restore tool (scripts/privacy-ledger) has verified the ledger, replayed what happened after the restore point and certified it; the release gate also closes on commits the database does not know, on a seal that does not verify, and while the ledger cannot be read unless the database was verified open against it within the last day (a heartbeat in private.privacy_ledger_state) or a time-boxed override set by the owner (private.privacy_ledger_override, at most 7 days, audited, on Health) is active; when the service-role read of the gate fails it opens in degraded mode only if the hold, read with the publishable key, says not held (destructive actions refuse anyway). A withdrawn catalogue consent (profiles.catalog_contribute) is recorded too (consent_off / consent_on), so a restore re-applies the latest choice of each person. Inert while CELLR_PRIVACY_LEDGER is off. ADR: docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md.',
     inputs: [
       "Privacy actions from the services (guard)",
       "Deletions noted by the database triggers",
@@ -2905,6 +2905,17 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "svc-privacy-ledger",
+    "request-context",
+    "request",
+    "the release gate's fallback when its service-role read fails: the hold, read with the publishable key (privacy_ledger_held RPC, a boolean)",
+    web(
+      "server/privacy-ledger/held.ts",
+      'import { createPublishableClient } from "@/server/db/clients"',
+    ),
+    web("server/privacy-ledger/held.ts", '.rpc("privacy_ledger_held")'),
+  ),
+  edge(
+    "svc-privacy-ledger",
     "data-identity",
     "data-write",
     "a restore's replay sets each person's latest recorded consent withdrawal again (profiles), so their catalogue signals are forgotten again",
@@ -3585,7 +3596,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.0",
+  version: "1.24.1",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

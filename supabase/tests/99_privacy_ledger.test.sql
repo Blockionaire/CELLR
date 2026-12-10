@@ -54,10 +54,27 @@ begin
   -- review run 14, E: what the API roles can execute, and nothing else
   select string_agg(p.proname, ',' order by p.proname) into s from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
    where p.proname like 'privacy_ledger%' and has_function_privilege('authenticated', p.oid, 'execute');
-  perform test.rec('prl: a person can execute only the deletion request, its withdrawal, their own state and the review check',
-    s = 'privacy_ledger_my_deletion_request,privacy_ledger_my_review,privacy_ledger_request_deletion,privacy_ledger_withdraw_deletion');
-  perform test.rec('prl: anon can execute none of it',
-    not exists (select 1 from pg_proc p where p.proname like 'privacy_ledger%' and has_function_privilege('anon', p.oid, 'execute')));
+  perform test.rec('prl: a person can execute only the deletion request, its withdrawal, their own state, the review check and the hold',
+    s = 'privacy_ledger_held,privacy_ledger_my_deletion_request,privacy_ledger_my_review,privacy_ledger_request_deletion,privacy_ledger_withdraw_deletion');
+  select string_agg(p.proname, ',' order by p.proname) into s from pg_proc p
+   where p.proname like 'privacy_ledger%' and has_function_privilege('anon', p.oid, 'execute');
+  perform test.rec('prl: anon can execute only the hold (review run 16, M-1: the gate''s fallback read)',
+    s = 'privacy_ledger_held');
+  perform test.rec('prl (M-1): privacy_ledger_held returns a boolean and nothing else, as its owner, with an empty search_path',
+    (select pg_get_function_result(p.oid) = 'boolean' and pg_get_function_arguments(p.oid) = '' and p.prosecdef
+            and not p.proretset and p.proconfig = array['search_path=""']
+       from pg_proc p where p.oid = 'public.privacy_ledger_held()'::regprocedure));
+  perform test.as_anon();
+  perform test.rec('prl (M-1): anon reads the hold (not held)', public.privacy_ledger_held() = false);
+  perform test.su();
+  update private.privacy_ledger_state set held = true, held_since = now();
+  perform test.as_user(1);
+  perform test.rec('...and held, as a person too', public.privacy_ledger_held() = true);
+  perform test.as_anon();
+  perform test.rec('...while anon still cannot read the state itself',
+    test.cannot_read('select 1 from private.privacy_ledger_state'));
+  perform test.su();
+  update private.privacy_ledger_state set held = false, held_since = null;
 
   -- ---- capture: the person's own deletions, in the same transaction ------------------------------------------------
   perform test.as_user(1);
@@ -475,6 +492,22 @@ begin
     (select array_agg(tgname order by tgname) from pg_trigger
       where tgrelid = 'public.profiles'::regclass and tgname in ('a_privacy_ledger_capture', 'profiles_catalog_forget'))
     = array['a_privacy_ledger_capture', 'profiles_catalog_forget']::name[]);
+
+  -- ---- the Shared Racks capture triggers, pinned (review run 16) -----------------------------------------------------
+  -- 0066 (Shared Racks foundation branch) carries an idempotent copy of 0067's two CREATE TRIGGER statements (for the
+  -- order 0067 before 0066): whichever created them, their table, timing, events, columns and function are these.
+  perform test.su();
+  if to_regclass('private.shared_rack_privacy_requests') is not null then
+    perform test.rec('prl: the Shared Racks capture triggers are exactly 0067''s (table, AFTER, events, columns, function, argument)',
+      (select array_agg(pg_get_triggerdef(g.oid) order by c.relname) from pg_trigger g join pg_class c on c.oid = g.tgrelid
+        where g.tgname = 'a_privacy_ledger_capture'
+          and g.tgrelid in ('private.shared_rack_members'::regclass, 'private.shared_rack_privacy_requests'::regclass))
+      = array[
+          'CREATE TRIGGER a_privacy_ledger_capture AFTER DELETE OR UPDATE OF status ON private.shared_rack_members FOR EACH ROW EXECUTE FUNCTION private.privacy_ledger_capture(''rack_stay'')',
+          'CREATE TRIGGER a_privacy_ledger_capture AFTER UPDATE OF status ON private.shared_rack_privacy_requests FOR EACH ROW EXECUTE FUNCTION private.privacy_ledger_capture(''request'')']
+      and (select bool_and(g.tgenabled = 'O') from pg_trigger g where g.tgname = 'a_privacy_ledger_capture'
+             and g.tgrelid in ('private.shared_rack_members'::regclass, 'private.shared_rack_privacy_requests'::regclass)));
+  end if;
 
   -- ---- the hold ---------------------------------------------------------------------------------------------------
   perform test.su();
