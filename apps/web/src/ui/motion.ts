@@ -13,3 +13,11 @@ export const spring = {
 } as const;
 
 export const fade: Transition = { duration: 0.15, ease: [0.2, 0.8, 0.2, 1] };
+
+/**
+ * Design System 2.0: the three durations of design-system-2.css, in seconds for motion. A change of state a finger
+ * caused is `quick`; a panel that swaps or a sheet's content is `base`; an object that travels is `slow`.
+ */
+export const duration = { quick: 0.15, base: 0.22, slow: 0.42 } as const;
+/** `--ease-cellr` as motion wants it. */
+export const easeCellr = [0.2, 0.8, 0.2, 1] as const;
