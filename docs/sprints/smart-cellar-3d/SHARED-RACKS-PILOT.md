@@ -1,8 +1,10 @@
 # Shared Racks — release plan for the closed pilot
 
-Status 2026-12-07: **prepared, not started.** #131 (foundation, migration `20261216000066_shared_racks.sql`) and #143
-(screens) are reviewed, hardened and closed everywhere, including privacy, retention and the handling of privacy
-requests (independent review runs 10 and 11). Nothing of Shared Racks is merged, applied, deployed or switched on.
+Status 2026-12-10: **ready for the owner's GOs, not started.** #131 (foundation, migration
+`20261216000066_shared_racks.sql`, at `608e481f`) and #143 (screens, at `517e89af`) are reviewed and hardened,
+including privacy, retention, the handling of privacy requests and the privacy replay after a restore (independent
+review runs 10–13); the full CI on `517e89af` is 23/23 green (§5). The pilot runs **without** the Privacy Recovery
+Ledger (§2a). Nothing of Shared Racks is merged, applied, deployed or switched on.
 Every numbered step below that touches production is a separate owner GO. This file holds no production identifier,
 URL or setting value (the repository is public); user ids for the pilot and admin lists are entered by the owner in
 Vercel, never here.
@@ -26,13 +28,28 @@ page `/shared-racks/privacy` answer 404, no screen renders, requests or download
 | #   | Precondition                                                                                                                                      | State 2026-12-07                                                                                       |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | P1  | Release 2 (#130, compare-and-swap) merged and deployed                                                                                            | owner GO given, waits for the recorded close of X-Wines Phase D (`docs/sprints/ratings/ACTIVATION.md`) |
-| P2  | Migrations in number order on production: 0064 (#198, scanner) → 0065 (#130)                                                                      | 0064 waits for #198 (conflict with `main`, scanner workstream); 0065 waits for its own owner GO        |
+| P2  | Migrations in number order on production: 0064 (#198, scanner) → 0065 (#130), then 0066 in step 3. Production and staging end at 0063 today       | 0064 waits for #198 (conflict with `main`, scanner workstream); 0065 waits for its own owner GO        |
 | P3  | The owner's decisions and the lawyer's validation of the points marked **[CONFIRM]** in the assessment (§6, §7): bases, periods, roles, DPIA      | open; the code implements the proposals, so a change of period is a forward-fix migration              |
 | P4  | The notice published where testers receive CELLR's privacy statement (`docs/BETA-OPERATIONS.md` §6), with the controller identity and the address | open (text ready in nl/en; the in-app layers are built and refer to that statement)                    |
 | P5  | #131 and #143 green on their final commits: required checks, the whole end-to-end suite, independent review                                       | see §5                                                                                                 |
 | P6  | A recent production backup confirmed by the owner (as for every migration, `docs/MIGRATIONS.md` §2)                                               | at the time of step 3                                                                                  |
 | P7  | The pilot's three members have read the notice (shown in the app before creating and before accepting) and know whom to ask about their data      | at step 5                                                                                              |
 | P8  | The people allowed to handle privacy requests are on the admin allowlist (`CELLR_ADMIN_USER_IDS`) and have read assessment §4                     | at step 4                                                                                              |
+
+## 2a. The Privacy Recovery Ledger is not part of the pilot
+
+The app-wide Privacy Recovery Ledger (migration 0067, flag `CELLR_PRIVACY_LEDGER`, branch
+`claude/privacy-recovery-ledger-bqvck4`, no pull request yet) is a separate workstream. **The pilot does not wait for
+it** (owner decision). During the pilot the flag stays unset, and a restore follows §7 below with the Shared Racks
+replay only. Two rules hold whatever its timing:
+
+- **0067 is never applied before 0066** (`docs/MIGRATIONS.md`). Should it happen anyway, 0066 creates the ledger's
+  capture triggers on `private.shared_rack_members` and `private.shared_rack_privacy_requests` itself when the ledger
+  is installed (`608e481f`, tested by `supabase/tests/99_shared_racks_ledger_trigger.test.sql`).
+- **The ledger is switched on only after #131 is on `main` and the Shared Racks follow-up exists**: replay support for
+  the ledger's kinds `rack_stay` and `request` (the ledger branch's
+  `docs/sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md`). Switched on before it, the first rack departure
+  makes every ledger restore refuse (`unsupported_kind`).
 
 ## 3. Steps (each a separate owner GO)
 
@@ -94,15 +111,17 @@ they are proven by the database suite and the browser spec (backdated).
 
 ## 5. Evidence before the GOs
 
-| Check                                                                                                         | Result                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Database suite (RLS, functions, triggers, red team, privacy, legal hold and its bound)                        | 2,737 passed, 0 failed (implementer, foundation and UI branch)                                                               |
-| Concurrency (incl. leave vs retention, purge vs restore, erasure vs account deletion, replay after unlinking) | passed                                                                                                                       |
-| Dump/restore round trip, and the rollback in 0066's header (back to the schema before 0066, then 0066 again)  | 87 constraints and indexes identical; rollback exact                                                                         |
-| Migration on volume (300,000 bottles, 2,000 users): atomic, run time, locks, backward compatibility           | review run 10: atomic, 0.08 s, no rewrite, main's suite passes with 0066 applied                                             |
-| Browser (`shared-racks`, `shared-racks-3d`, `shared-racks-api`, `account`, `admin-privacy`), both projects    | 64 passed, 18 skipped (desktop-only specs), 0 failed                                                                         |
-| Independent reviews (runs 2, 7–11)                                                                            | run 10: 2 blockers, 5 majors, all fixed; run 11: no blockers, 1 major and 8 minors, fixed (one accepted); see the report §16 |
-| Full GitHub CI incl. every end-to-end shard on the final commit of #143                                       | see the pull request                                                                                                         |
+| Check                                                                                                         | Result                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Full GitHub CI on the final commit of #143 (`517e89af`, which contains #131's `608e481f`)**                 | **23/23 green**: format, lint, types and unit tests, both database jobs (including _Database · real Supabase stack_), backup and recovery, every end-to-end shard (3D and the rest) and the whole app against the local stack. #131 on `608e481f`: required checks green (its end-to-end jobs did not run there) |
+| Database suite (RLS, functions, triggers, red team, privacy, legal hold and its bound)                        | 2,775 passed, 0 failed (review run 13, foundation and UI branch); in CI on `517e89af` again                                                                                                                                                                                                                      |
+| The export: every line, no hang                                                                               | Version 2 streams the whole history (no limit of lines, nothing truncated). The 20-minute hang of the export-pages test on the real Supabase stack is fixed in 0066 (`plan_cache_mode = force_custom_plan` on `private.shared_rack_history_page`): CI green                                                      |
+| The export's direct page budget                                                                               | `public.my_shared_rack_history` counts every call against 1000 pages an hour per person (`private.consume_rate_limit`, bucket `export_history_page`), refused before anything is read; a 61-page export passes unchanged                                                                                         |
+| Privacy replay after a restore (`scripts/db-restore-privacy-replay.sh`)                                       | passed on a throwaway cluster and as `postgres` on the real Supabase stack (CI): nothing deleted after the restore point comes back, files and photos included                                                                                                                                                   |
+| Concurrency (incl. leave vs retention, purge vs restore, erasure vs account deletion, replay after unlinking) | passed                                                                                                                                                                                                                                                                                                           |
+| Dump/restore round trip, and the rollback in 0066's header (back to the schema before 0066, then 0066 again)  | 90 constraints and indexes identical; rollback exact                                                                                                                                                                                                                                                             |
+| Migration on volume (300,000 bottles, 2,000 users): atomic, run time, locks, backward compatibility           | review run 10: atomic, 0.08 s, no rewrite, main's suite passes with 0066 applied                                                                                                                                                                                                                                 |
+| Independent reviews (runs 2, 7–13)                                                                            | run 10: 2 blockers, 5 majors, all fixed; run 11: 1 major and 8 minors, fixed (one accepted); run 12: the restore blocker, fixed by the replay; run 13: 1 major (deleted files back after a restore) and minors, fixed (one accepted). Report §15–§18                                                             |
 
 ## 6. Watch during the pilot (two weeks proposed)
 
@@ -137,5 +156,18 @@ privacy request past due; a granted request not closed after 32 days; any runtim
   tested but drops every shared rack with its history; it is for a production that never opened the pilot, or after
   the owner decides to discard the pilot's data. Bottles in a rack stay their owners' rows; with the gate closed each
   household still sees them in its own cellar.
-- **After a database restore:** `docs/BACKUP-RECOVERY.md` §7.6 (run the retention at once, re-apply privacy decisions
-  taken after the restore point, tell people whose departure could not be replayed).
+- **After a database restore** (`docs/BACKUP-RECOVERY.md` §7 and §7.6), into a new project, in this order:
+  1. the database (§7 step 3), while the old project still exists;
+  2. the privacy replay: `bash scripts/restore-privacy-replay.sh` with `REPLAY_OLD_DB_URL` and
+     `REPLAY_RESTORED_DB_URL` (a dry run, counts only), then the same with `--apply`; a second dry run must show
+     zeros. It runs the retention first and last, and replays deleted accounts, decided requests, departures and
+     deleted files and photos;
+  3. **only then** Storage: `pnpm storage-backup restore … --only-rows-at-target`, then the same with
+     `--execute --fill-missing --only-rows-at-target`, until VERIFIED. Run before the replay, or without that option,
+     it brings deleted files back;
+  4. what the register refused to take again, by hand in System › Privacy; tell the people whose departure could not
+     be replayed;
+  5. only then switch the app to the new project.
+
+  When the old project cannot be read, nothing records what people did after the restore point (the ledger of §2a is
+  off during the pilot): only the correspondence and the people themselves can say.
