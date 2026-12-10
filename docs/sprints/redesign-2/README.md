@@ -13,6 +13,7 @@ record of the first overhaul and is superseded.
 | 1a    | Baseline (pictures, measurements), visual regression harness               | in review (this folder, `BASELINE.md`)  |
 | 1b    | Design System 2.0: tokens and primitives, opt-in                           | in review (`DESIGN-SYSTEM-2.md`)        |
 | 1c    | Six interactive screen prototypes in `/design`                             | in review (`PROTOTYPES.md`)             |
+| 1d    | Visual excellence: several directions per screen, reference register       | in review (`PHASE-1D.md`)               |
 | 2     | Shell, navigation, system states, Home                                     | not started; needs the owner's approval |
 | 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                             |
 | 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                             |
@@ -25,17 +26,19 @@ tokens and primitives are opt-in, and a screen moves to them in its own phase.
 
 ## Documents
 
-| File                                         | What it is                                                                             |
-| -------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [BASELINE.md](BASELINE.md)                   | Pictures and lab measurements before any change; budgets; problems that exist today    |
-| [VISUAL-REGRESSION.md](VISUAL-REGRESSION.md) | The `/design` snapshot check: what it covers, how to run it, when a picture may change |
-| [ROUTE-REGISTER.md](ROUTE-REGISTER.md)       | Every route: state today, proposed change, phase, status. This is the sprint's scope   |
-| [RISK-REGISTER.md](RISK-REGISTER.md)         | Risks, measures and their state                                                        |
-| [DESIGN-SYSTEM-2.md](DESIGN-SYSTEM-2.md)     | Tokens and primitives 2.0, the chart kit, what was deferred and why, admin reuse       |
-| [PROVENANCE.md](PROVENANCE.md)               | Where new interface code comes from and under which licence                            |
-| [PROTOTYPES.md](PROTOTYPES.md)               | The six screen prototypes: how to view them, what they show, how they are checked      |
-| `baseline/screens/`                          | The fold of the six core screens before the redesign (Dutch, both themes)              |
-| `baseline/perf/`                             | Raw results of the measurements, every run                                             |
+| File                                           | What it is                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [BASELINE.md](BASELINE.md)                     | Pictures and lab measurements before any change; budgets; problems that exist today    |
+| [VISUAL-REGRESSION.md](VISUAL-REGRESSION.md)   | The `/design` snapshot check: what it covers, how to run it, when a picture may change |
+| [ROUTE-REGISTER.md](ROUTE-REGISTER.md)         | Every route: state today, proposed change, phase, status. This is the sprint's scope   |
+| [RISK-REGISTER.md](RISK-REGISTER.md)           | Risks, measures and their state                                                        |
+| [DESIGN-SYSTEM-2.md](DESIGN-SYSTEM-2.md)       | Tokens and primitives 2.0, the chart kit, what was deferred and why, admin reuse       |
+| [PROVENANCE.md](PROVENANCE.md)                 | Where new interface code comes from and under which licence                            |
+| [PROTOTYPES.md](PROTOTYPES.md)                 | The six screen prototypes: how to view them, what they show, how they are checked      |
+| [PHASE-1D.md](PHASE-1D.md)                     | Phase 1d: the variants and their verdicts, what is kept, the gate, `ink-3`, the checks |
+| [REFERENCE-REGISTER.md](REFERENCE-REGISTER.md) | External interface references: what was looked at, licence, what was done with it      |
+| `baseline/screens/`                            | The fold of the six core screens before the redesign (Dutch, both themes)              |
+| `baseline/perf/`                               | Raw results of the measurements, every run                                             |
 
 The Phase 0 report (audit, library comparison, design direction) was delivered to the owner as a document outside
 the repository; what later phases need from it is in the files above.

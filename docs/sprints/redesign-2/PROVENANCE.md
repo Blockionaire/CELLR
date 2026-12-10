@@ -46,6 +46,9 @@ copyrightable work; these rows are here for honesty about influence, not because
 | ---------- | ------ | ----------------- | ------- | -------------- | ------- |
 | none       |        |                   |         |                |         |
 
+Phase 1d took over no source either. What was looked at, and why each idea was rebuilt on CELLR's own primitives or
+left out, is in [REFERENCE-REGISTER.md](REFERENCE-REGISTER.md).
+
 ## Not used, and why
 
 | Source                 | Licence                 | Decision                                                                                            |

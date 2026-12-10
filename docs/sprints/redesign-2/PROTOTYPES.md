@@ -1,17 +1,22 @@
 # Redesign 2.0 · the six screen prototypes (phase 1c)
 
+> **Phase 1d built on this.** The owner approved the technical side of these prototypes and not their visual
+> direction. The new variants, their verdicts and the stricter gate are in [PHASE-1D.md](PHASE-1D.md). The six
+> prototypes below are kept unchanged and open with `?v=1c`, so the two can be compared; without it a screen opens
+> on its phase 1d variant.
+
 Six phone screens that show where the redesign is heading, built from Design System 2.0 and CELLR's existing bottle
 artwork, so the owner can judge the direction by using it before any production route changes. They are proposals,
 not product: nothing here is reachable in production and no production route was touched.
 
 ## How to look at them, safely
 
-| Where                   | How                                                                                                 |
-| ----------------------- | --------------------------------------------------------------------------------------------------- |
-| Locally                 | `pnpm dev`, then open `/design/prototypes` (the gallery at `/design` links to it)                   |
-| A production build      | only with `DESIGN_GALLERY=1` set, as the visual regression job does; without it the route is 404    |
-| Production              | never: the same switch as the gallery (`isDesignGalleryEnabled`), and the variable is not set there |
-| Without running a thing | the pictures in `apps/web/e2e-design/__screenshots__/phone/prototype-<screen>-<theme>.png`          |
+| Where                   | How                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| Locally                 | `pnpm dev`, then open `/design/prototypes` (the gallery at `/design` links to it)                |
+| A Vercel preview        | only with `DESIGN_GALLERY=1` set on that preview; without it the route is 404                    |
+| Production              | never: closed on a production deployment whatever is set (`isPrototypeGalleryEnabled`, phase 1d) |
+| Without running a thing | the pictures in `apps/web/e2e-design/__screenshots__/phone/prototype-<screen>-<theme>.png`       |
 
 On a phone the prototype fills the screen under one line that says it is a prototype on made-up data; "Toelichting"
 opens the review notes, the theme switch and the way to the other screens. On a desktop the screen stands in a

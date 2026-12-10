@@ -2825,9 +2825,10 @@ const edges: SystemEdge[] = [
     "github-actions",
     "web-foundation",
     "verifies",
-    "the design system gallery and the six screen prototypes look as they did (both themes, phone and desktop) on every pull request; the prototypes also pass the automated accessibility rules",
+    "the design system gallery and every variant of the screen prototypes look as they did (both themes, phone and desktop) on every pull request; the prototypes also pass the automated accessibility rules and do not scroll sideways on a phone. The test server says it is a Vercel preview, the only place outside development where the prototypes open (lib/cellar-gallery-gate.ts)",
     ev(".github/workflows/ci.yml", "design:visual"),
     ev("apps/web/playwright.design.config.ts", 'DESIGN_GALLERY: "1"'),
+    ev("apps/web/playwright.design.config.ts", 'VERCEL_ENV: "preview"'),
   ),
   edge(
     "backup-tooling",
@@ -3356,7 +3357,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.2",
+  version: "1.23.3",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,
