@@ -384,7 +384,7 @@ SQL
   || fail "the person who came back is not a member again"
 echo "• applied in one transaction: every line, membership, invitation, account, household, stored file's row and photo left is in the old project and says no more there; no picture names a file that is gone; nothing past its age is left"
 again=$(bash "$ROOT/scripts/restore-privacy-replay.sh") || fail "the second dry run failed: $again"
-[ "$(grep -cE ': 0$' <<<"$again")" = 7 ] && grep -qxF "2 privacy requests to take further: 1" <<<"$again" \
+[ "$(grep -cE ': 0$' <<<"$again")" = 8 ] && grep -qxF "2 privacy requests to take further: 1" <<<"$again" \
   || fail "a second dry run still finds work beyond the one request left for the operator: $again"
 [ "$(new "select count(*) from private.shared_rack_privacy_requests where user_id = test.uid(1) and kind = 'access' and status = 'open' and extended_to is null")" = 1 ] \
   || fail "the late extension was forced through"
