@@ -5,7 +5,7 @@ begin;
 do $$
 declare
   h1 uuid; h2 uuid; cp uuid; cw uuid; v uuid; t1 uuid; t2 uuid; rv uuid; rv2 uuid; fr uuid; ps uuid; sc uuid;
-  sub uuid; a1 uuid := gen_random_uuid(); a2 uuid := gen_random_uuid(); n int; j jsonb; s text; joined timestamptz;
+  sub uuid; a1 uuid := gen_random_uuid(); a2 uuid := gen_random_uuid(); a3 uuid := gen_random_uuid(); a4 uuid := gen_random_uuid(); n int; j jsonb; s text; joined timestamptz;
   outbox_before int;
 begin
   perform test.mk_users(5);
@@ -278,6 +278,34 @@ begin
   j := public.privacy_ledger_relay_timeouts(15);
   perform test.rec('prl: an intent whose deletion never came is closed as failed after the timeout',
     jsonb_array_length(j) = 1 and j -> 0 ->> 'actionId' = a2::text and j -> 0 ->> 'phase' = 'failure');
+  -- ADR §2.10: no failure while a deletion of the same kind, written after the intent, is still unrelayed (it may be
+  -- this action's own: a confirmed action must never become a failure record)
+  perform public.privacy_ledger_pend(a3, 'review', repeat('c', 64), 'user');
+  perform public.privacy_ledger_pend(a4, 'conversation', repeat('d', 64), 'user');
+  perform test.su();
+  update private.privacy_ledger_pending set created_at = now() - interval '1 hour' where action_id in (a3, a4);
+  insert into private.privacy_ledger_outbox (kind, ref, actor) values ('review', '["r"]', 'user');
+  insert into private.privacy_ledger_outbox (kind, ref, actor, created_at)
+  values ('conversation', '["s"]', 'user', now() - interval '2 hours');
+  perform test.as_service();
+  perform public.privacy_ledger_relay_timeouts(15);
+  perform test.su();
+  perform test.rec('prl (§2.10): an intent with an unrelayed deletion of its kind after it is not failed',
+    (select closed_at is null from private.privacy_ledger_pending where action_id = a3)
+    and not exists (select 1 from private.privacy_ledger_ack where action_id = a3));
+  perform test.rec('...an unrelayed row older than the intent does not hold it open',
+    (select closed_at is not null from private.privacy_ledger_pending where action_id = a4)
+    and exists (select 1 from private.privacy_ledger_ack where action_id = a4 and phase = 'failure'));
+  select id into n from private.privacy_ledger_outbox where kind = 'review' and action_id is null;
+  perform test.as_service();
+  perform public.privacy_ledger_relay_assign(jsonb_build_array(jsonb_build_object('id', n, 'actionId', a3, 'origin', 'app')));
+  perform public.privacy_ledger_relay_timeouts(15);
+  perform test.su();
+  perform test.rec('...the next pass matches it: a commit, never a failure',
+    exists (select 1 from private.privacy_ledger_ack where action_id = a3 and phase = 'commit')
+    and not exists (select 1 from private.privacy_ledger_ack where action_id = a3 and phase = 'failure'));
+  delete from private.privacy_ledger_outbox where kind = 'conversation' and action_id is null;
+  perform test.as_service();
   perform test.su();
   perform test.rec('prl: the status is numbers and booleans only (fits a health detail)',
     private.health_detail_ok(public.privacy_ledger_status()));

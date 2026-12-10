@@ -342,6 +342,80 @@ describe("review run 14: the relay never leaves a commit without its intent", ()
   });
 });
 
+describe("relay frequency (ADR §2.10): a confirmed action survives a total database loss between relay runs", () => {
+  /**
+   * The person got success: guarded() returned. The database then fails completely, before or during the next relay
+   * run (here: the relay matched the deletion and wrote the ack, but its commit PUT failed). What a restore without
+   * the old database has is the ledger alone.
+   */
+  async function confirmedThenLost(failCommit: boolean) {
+    // the ledger fails only the commit PUT (the action itself is confirmed before any commit is written)
+    const s = store(failCommit ? { failKey: /\.commit$/ } : {});
+    const db = okDb();
+    const [one] = spec(1);
+    const ran = vi.fn(async () => "deleted");
+    expect(await guarded(ledgerOn(s, db), [one!], ran)).toBe("deleted");
+    const actionId = db.pended[0]!;
+    const work = {
+      outbox: [
+        { id: 1, kind: "review", ref: [...one!.fields], actor: "user" as const, young: false },
+      ],
+      pending: [...s.objects.values()].flatMap((b) => {
+        const v = verifyRecord(keyring, b);
+        return v.ok && v.record.phase === "intent"
+          ? [{ actionId, kind: v.record.kind, subject: v.record.subject }]
+          : [];
+      }),
+      recent: [],
+      unshipped: [],
+    };
+    const relayDb: RelayDb = {
+      work: async () => work,
+      assign: async (rows) =>
+        rows.map((r) => ({
+          actionId: r.actionId!,
+          phase: "commit" as const,
+          day: TODAY,
+          kind: null,
+          ref: null,
+          origin: null,
+        })),
+      timeouts: async () => [],
+      shipped: async () => {},
+      sealReady: async () => false,
+    };
+    const r = await relayOnce({ keyring, store: s, db: relayDb, now: () => NOW });
+    return { s, r };
+  }
+
+  it("the commit PUT failed after the action: the ledger still names it, authorized, and a restore applies it", async () => {
+    const { s, r } = await confirmedThenLost(true);
+    expect(r.failedToShip).toBe(1);
+    // the database is gone: only the ledger is left. Restored the same day (or the next): applied
+    expect(states(s)).toEqual(["apply_unconfirmed:authorized_unconfirmed"]);
+    // restored after the authorization expired: held for an operator, never skipped (the restore refuses until a
+    // person resolves it)
+    const later = [...classifyActions(records(s), new Map(), addDays(TODAY, 3)).values()];
+    expect(later.map((v) => `${v.state}:${v.reason}`)).toEqual(["hold:expired_unconfirmed"]);
+    const resolved = [
+      ...classifyActions(
+        records(s),
+        new Map([[later[0]!.id, "apply"]]),
+        addDays(TODAY, 3),
+      ).values(),
+    ];
+    expect(resolved[0]!.state).toBe("apply");
+  });
+
+  it("the relay ran in time: committed, applied whenever the restore happens within the retention", async () => {
+    const { s, r } = await confirmedThenLost(false);
+    expect(r.shipped).toBe(1);
+    expect(
+      [...classifyActions(records(s), new Map(), addDays(TODAY, 30)).values()].map((v) => v.state),
+    ).toEqual(["apply"]);
+  });
+});
+
 describe("review run 14 (M-2): the release gate fails closed", () => {
   beforeEach(() => resetSealCache());
   const gateDb = (

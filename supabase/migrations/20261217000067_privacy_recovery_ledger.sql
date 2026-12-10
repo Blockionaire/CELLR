@@ -380,15 +380,22 @@ begin
 end $$;
 
 -- Intents whose deletion never reached the database within p_minutes: closed as failed (ack 'failure'), returned to
--- be sent.
+-- be sent. Not while an outbox row of the same kind, written after the intent, is still unrelayed (beyond the relay's
+-- batch, or committed after its snapshot): that row may be this action's own deletion, and a failure record would
+-- make a restore skip an action the person was told succeeded (ADR §2.10). The database cannot tell (the subject is a
+-- keyed hash), so it waits: the next pass matches the row, or the intent fails once no such row is left.
 create function public.privacy_ledger_relay_timeouts(p_minutes int default 15) returns jsonb
   language plpgsql volatile security definer set search_path = '' as $$
 declare today date := (now() at time zone 'UTC')::date;
 begin
   with gone as (
-    update private.privacy_ledger_pending set closed_at = now()
-     where matched_at is null and closed_at is null and created_at < now() - make_interval(mins => greatest(p_minutes, 1))
-    returning action_id)
+    update private.privacy_ledger_pending p set closed_at = now()
+     where p.matched_at is null and p.closed_at is null
+       and p.created_at < now() - make_interval(mins => greatest(p_minutes, 1))
+       and not exists (select 1 from private.privacy_ledger_outbox x
+                        where x.action_id is null and x.done_at is null and x.kind = p.kind
+                          and x.created_at >= p.created_at)
+    returning p.action_id)
   insert into private.privacy_ledger_ack (action_id, phase, day) select action_id, 'failure', today from gone
   on conflict do nothing;
   return (select coalesce(jsonb_agg(jsonb_build_object('actionId', action_id, 'phase', phase, 'day', day)), '[]'::jsonb)
