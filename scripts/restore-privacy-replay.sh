@@ -79,8 +79,8 @@ for arg in "$@"; do
   esac
 done
 
-: "${REPLAY_OLD_DB_URL:?set REPLAY_OLD_DB_URL to the OLD project's database connection string}"
-: "${REPLAY_RESTORED_DB_URL:?set REPLAY_RESTORED_DB_URL to the RESTORED project's database connection string}"
+: "${REPLAY_OLD_DB_URL:?set REPLAY_OLD_DB_URL to the database connection string of the OLD project}"
+: "${REPLAY_RESTORED_DB_URL:?set REPLAY_RESTORED_DB_URL to the database connection string of the RESTORED project}"
 [ "$REPLAY_OLD_DB_URL" != "$REPLAY_RESTORED_DB_URL" ] || { echo "the old and the restored project are the same: refused" >&2; exit 2; }
 
 WORK="$(umask 077 && mktemp -d)"
