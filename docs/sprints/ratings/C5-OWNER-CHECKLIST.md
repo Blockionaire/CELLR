@@ -63,8 +63,13 @@ AI calls avoided and estimated saving (`/admin/ai` shows the same for 7/30/90 da
 and, for S3, the same queries limited to the beta's households. Scans of people with Do Not Track send no timing; the
 readout says how many were timed.
 
-**S1 result, 2026-12-10 (on `main` at `84d207b`).** (a) CI by hand with every Wine Intelligence feature on: run on
-`main` the same day (result below when complete). (b) `pnpm scan:bench --synthetic`, 16 fictitious labels × 3: wrong identities 0 and wrong
+**S1 result, 2026-12-10.** (a) CI by hand with every feature on (`main` at `8e86d6d`, the e2e suite against the
+server with `CELLR_FEATURES=all,…`): every scanner spec passed, 0 failed (`scan-resolver`, `scan-records`, `scan`,
+`scan-api`, `scan-provenance`, `scan-sessions-api`, `scanner2*`). 17 tests elsewhere failed, all outside the scanner
+and all specs that assert the default-off behaviour of other switches that this server also turns on (Smart Cellar
+gates on a production build answer 403 or 200 instead of 404; Sommelier `fallback` answers when the AI is down;
+Tonight and reserved-bottle wording; one desktop contrast audit, the known flake of issue #193). Not a scanner
+finding; making those specs aware of the all-on server is test work outside this sprint. (b) `pnpm scan:bench --synthetic`, 16 fictitious labels × 3: wrong identities 0 and wrong
 vintages 0 for both pipelines; the new pipeline proposes 27 of 48 without the model (baseline 12), local
 photo→proposal p50 253 ms and p95 285 ms (baseline 256 and 326); estimated model calls 0.71 against 1.22 USD per 1,000
 scans; Bulk 5/10/20 about 200–210 ms a bottle locally. Timing only, never accuracy. (c) Staging, read-only, in a
