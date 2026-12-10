@@ -2982,3 +2982,23 @@ begin
 exception when others then
   raise warning 'could not schedule the shared racks retention (%): schedule private.shared_rack_retention() hourly by hand (docs/sprints/smart-cellar-3d/ADR-010-shared-racks.md §15).', sqlerrm;
 end $$;
+
+-- The Privacy Recovery Ledger (0067, its own branch), whichever of the two migrations runs first. HARD RULE: 0067 is
+-- never applied before 0066 (docs/MIGRATIONS.md on the ledger branch), but if it was, 0067 found no Shared Racks
+-- tables and created no capture triggers on them: this creates them here, idempotently, with the definition 0067 uses
+-- (docs/sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md). Without the ledger installed it does nothing.
+do $$
+begin
+  if to_regprocedure('private.privacy_ledger_capture()') is not null then
+    if not exists (select 1 from pg_trigger where tgrelid = 'private.shared_rack_members'::regclass
+                    and tgname = 'a_privacy_ledger_capture') then
+      create trigger a_privacy_ledger_capture after delete or update of status on private.shared_rack_members
+        for each row execute function private.privacy_ledger_capture('rack_stay');
+    end if;
+    if not exists (select 1 from pg_trigger where tgrelid = 'private.shared_rack_privacy_requests'::regclass
+                    and tgname = 'a_privacy_ledger_capture') then
+      create trigger a_privacy_ledger_capture after update of status on private.shared_rack_privacy_requests
+        for each row execute function private.privacy_ledger_capture('request');
+    end if;
+  end if;
+end $$;
