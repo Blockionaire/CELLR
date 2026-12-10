@@ -106,7 +106,8 @@ export function ColumnChart({
             i === 0 ||
             i === columns.length - 1 ||
             selected === c.key ||
-            (every > 0 && i % every === 0);
+            // a thinned label right before the last one would run into it
+            (i % every === 0 && columns.length - 1 - i >= every);
           // a thinned label next to the chosen one would touch it
           const crowded =
             selected != null &&
