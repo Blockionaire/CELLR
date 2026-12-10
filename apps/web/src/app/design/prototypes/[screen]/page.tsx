@@ -6,6 +6,7 @@ import { HomePrototype } from "@/features/design/prototypes/home";
 import { InsightsPrototype } from "@/features/design/prototypes/insights";
 import { NOTES, SCREENS, type ScreenKey } from "@/features/design/prototypes/notes";
 import { ScanPrototype } from "@/features/design/prototypes/scan";
+import { isDesignGalleryEnabled } from "@/server/env";
 import { SommelierPrototype } from "@/features/design/prototypes/sommelier";
 import { WinePrototype } from "@/features/design/prototypes/wine";
 
@@ -22,6 +23,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function PrototypeScreenPage({ params, searchParams }: Props) {
+  // closed in the layout as well: a page never relies on its layout alone to stay out of production
+  if (!isDesignGalleryEnabled()) notFound();
   const { screen } = await params;
   if (!isScreen(screen)) notFound();
 
