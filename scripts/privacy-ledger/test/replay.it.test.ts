@@ -1690,6 +1690,28 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     ).toBe(0);
     certify(/REFUSED: step_missing:ledger_apply/);
     expect(await held("r9")).toBe(true);
+    // review run 20 (n-1): a remote host that names no project (0.0.0.0 reaches this machine, but is not loopback by
+    // name) cannot be cross-checked: refused, unless the operator says so, and then recorded
+    const remote = { REPLAY_RESTORED_DB_URL: urlFor("r9").replace("@127.0.0.1:", "@0.0.0.0:") };
+    expect(remote.REPLAY_RESTORED_DB_URL).toContain("@0.0.0.0:");
+    const other = "otherproject00000001";
+    const refused = cli(["hold", "--restore-point", restorePoint, "--project-ref", other], remote);
+    expect(refused.code, refused.out).toBe(1);
+    expect(refused.out).toMatch(/project_ref_not_checkable/);
+    const unchecked = cli(
+      ["hold", "--restore-point", restorePoint, "--project-ref", other, "--unchecked-url"],
+      remote,
+    );
+    expect(unchecked.code, unchecked.out).toBe(0);
+    expect(unchecked.out).toMatch(/not cross-checked/);
+    const c2 = await connect("r9");
+    expect(
+      await scalar(
+        c2,
+        "select evidence from private.privacy_ledger_audit where event = 'held' order by id desc limit 1",
+      ),
+    ).toEqual({ projectRef: other, urlCheck: "unchecked" });
+    await c2.end();
   });
 
   it("the Storage exclusion list names the files the ledger says went, and nothing else", async () => {

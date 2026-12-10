@@ -26,7 +26,7 @@ import {
   type StepRow,
 } from "./src/order";
 import { readOldDb, replay } from "./src/replay";
-import { PROJECT_REF, refsOfDbUrl } from "./src/target";
+import { PROJECT_REF, projectOfDbUrl } from "./src/target";
 import { credentialsFromEnv, createReadStore, loadLedger, type LedgerLocation } from "./src/store";
 
 const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOVERY.md §7.6)
@@ -34,10 +34,11 @@ const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOV
   verify                       Checks the whole ledger: versions, MACs, seals, the chain, every action. Counts.
                                Also names the key ids anything within the retention was written under that the
                                keyring lacks: run it with a NEW keyring before deploying it (a key rotation).
-  hold    [--restore-point <ISO> --project-ref <ref>]
+  hold    [--restore-point <ISO> --project-ref <ref> [--unchecked-url]]
                                Holds the restored database: the app answers 503 until it is certified. Records the
-                               restore point and the restored project it is for (checked against the database URL
-                               where it names one); another restore point or project starts the restore over.
+                               restore point and the restored project it is for, checked against the database URL
+                               (its host or pooler user); a remote URL that names no project is refused unless
+                               --unchecked-url, which is recorded. Another restore point or project starts over.
                                storage-done and certify refuse a restore whose project was not recorded so.
   plan    --restore-point <ISO> [--old] [--admin <account id>]
                                What a replay would do to the restored database (rolled back). Counts per kind.
@@ -166,6 +167,7 @@ async function bindRestorePoint(
   rp: string,
   reset: boolean,
   projectRef: string | null = null,
+  extra: Record<string, string> = {},
 ) {
   const st = (
     await db.query<{ same: boolean | null }>(
@@ -184,7 +186,7 @@ async function bindRestorePoint(
   await db.query(
     `insert into private.privacy_ledger_audit (event, reason, restore_point, evidence)
      values ('held', 'restore', $1::timestamptz, $2::jsonb)`,
-    [rp, projectRef === null ? null : JSON.stringify({ projectRef })],
+    [rp, projectRef === null ? null : JSON.stringify({ projectRef, ...extra })],
   );
 }
 
@@ -387,6 +389,7 @@ async function main(argv: string[]): Promise<number> {
       "exclude-list": { type: "string" },
       "project-ref": { type: "string" },
       "approved-by": { type: "string" },
+      "unchecked-url": { type: "boolean" },
     },
     strict: true,
   });
@@ -689,10 +692,23 @@ async function main(argv: string[]): Promise<number> {
             throw new Usage(
               "hold [--restore-point <ISO> --project-ref <the restored project's ref>]",
             );
-          // a typo, or the URL of another project: refused before anything is recorded
-          const named = refsOfDbUrl(env("REPLAY_RESTORED_DB_URL"));
-          if (named.some((r) => r !== ref)) throw new Refused("project_ref_mismatch");
-          await bindRestorePoint(db, new Date(given).toISOString(), true, ref);
+          // a typo, or the URL of another project: refused before anything is recorded. A remote host that names no
+          // project (a raw IP, a custom name) cannot be checked: only with --unchecked-url, and recorded so
+          const named = projectOfDbUrl(env("REPLAY_RESTORED_DB_URL"));
+          if (named.refs.some((r) => r !== ref)) throw new Refused("project_ref_mismatch");
+          const unchecked = named.refs.length === 0 && !named.local;
+          if (unchecked && values["unchecked-url"] !== true)
+            throw new Refused(
+              "project_ref_not_checkable (the URL names no project: --unchecked-url)",
+            );
+          if (unchecked) out("project ref: not cross-checked (the URL names no project; recorded)");
+          await bindRestorePoint(
+            db,
+            new Date(given).toISOString(),
+            true,
+            ref,
+            unchecked ? { urlCheck: "unchecked" } : {},
+          );
         }
         out("held: the app answers 503 until certified");
         return 0;

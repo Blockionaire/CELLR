@@ -153,11 +153,11 @@ create table private.privacy_ledger_audit (
                                                  and not jsonb_path_exists(counts, '$.* ? (@.type() != "number")'))),
   objects_digest text check (objects_digest is null or objects_digest ~ '^[0-9a-f]{32}$'),
   -- a step's evidence, short plain values under named keys, never a person's id, a file name or a secret: the hold's
-  -- target project (projectRef); the Storage step's backup, target, report time and exclusion list SHA-256
+  -- target project (projectRef, and urlCheck 'unchecked' when the database URL named none); the Storage step's backup, target, report time and exclusion list SHA-256
   -- (storage-done); the owner's approval of a skip the tool cannot check (approvedBy: key id and an HMAC of the label)
   evidence jsonb check (evidence is null or (jsonb_typeof(evidence) = 'object' and not jsonb_path_exists(evidence,
     '$.keyvalue() ? (!(@.key == "projectRef" || @.key == "backupId" || @.key == "reportAt" || @.key == "exclusionsSha256"
-                       || @.key == "approvedBy")
+                       || @.key == "approvedBy" || @.key == "urlCheck")
                      || @.value.type() != "string" || !(@.value like_regex "^[A-Za-z0-9:._-]{1,96}$"))'))),
   check ((event in ('step_done', 'step_skipped')) = (step is not null)),
   check (event not in ('held', 'step_done', 'step_skipped') or restore_point is not null),
@@ -167,7 +167,10 @@ create table private.privacy_ledger_audit (
   check (evidence is null or event in ('held', 'step_skipped')
          or (event = 'step_done' and step = 'storage_restore')),
   check (event <> 'held' or evidence is null
-         or not jsonb_path_exists(evidence, '$.keyvalue() ? (@.key != "projectRef")')),
+         or not jsonb_path_exists(evidence, '$.keyvalue() ? (@.key != "projectRef" && @.key != "urlCheck")')),
+  check (event <> 'step_done' or evidence is null
+         or not jsonb_path_exists(evidence, '$.keyvalue() ? (@.key != "projectRef" && @.key != "backupId"
+                                                             && @.key != "reportAt" && @.key != "exclusionsSha256")')),
   check (event <> 'step_skipped' or evidence is null
          or not jsonb_path_exists(evidence, '$.keyvalue() ? (@.key != "approvedBy")'))
 );

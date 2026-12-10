@@ -600,6 +600,13 @@ begin
                     values ('held', 'restore', now(), '{"backupId": "2026-12-01T03-00-00Z"}')$q$) like '23514:%'
     and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
                     values ('step_skipped', 'no_storage_backup', 'storage_restore', now(), '{"projectRef": "x"}')$q$) like '23514:%'
+    -- review run 20 (n-2): the Storage step carries its four keys only, never an approval or a hold's flag
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'storage_restore', now(), '{"approvedBy": "k1:00ff"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_done', 'restore', 'storage_restore', now(), '{"urlCheck": "unchecked"}')$q$) like '23514:%'
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
+                    values ('step_skipped', 'no_storage_backup', 'storage_restore', now(), '{"urlCheck": "unchecked"}')$q$) like '23514:%'
     and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
                     values ('step_done', 'restore', 'storage_restore', now(),
                             '{"projectRef": "abcdefghijklmnopqrst", "backupId": "2026-12-01T03-00-00Z",
@@ -607,6 +614,9 @@ begin
   perform test.rec('...a hold names its target project; an unverifiable skip carries the owner''s approval (an HMAC)',
     test.error_of($q$insert into private.privacy_ledger_audit (event, reason, restore_point, evidence)
                     values ('held', 'restore', now(), '{"projectRef": "abcdefghijklmnopqrst"}')$q$) = ''
+    and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, restore_point, evidence)
+                    values ('held', 'restore', now(),
+                            '{"projectRef": "abcdefghijklmnopqrst", "urlCheck": "unchecked"}')$q$) = ''
     and test.error_of($q$insert into private.privacy_ledger_audit (event, reason, step, restore_point, evidence)
                     values ('step_skipped', 'no_storage_backup', 'storage_restore', now(),
                             '{"approvedBy": "k1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}')$q$) = '');
