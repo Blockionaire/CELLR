@@ -33,8 +33,8 @@ Merged with merge commits (not squashed), so that #200 could be retargeted onto 
 ## 3. Deployment
 
 `main` is built by Vercel on every merge (`docs/BETA-OPERATIONS.md` §5). Both merges built and became the production
-deployment without an error. The deployment of `5e7d44d` (before Release 1) stays available as a ready production
-deployment; see §5 for how to return to it.
+deployment without an error. The last production deployment before Release 1 (`5e7d44d`, built 2026-12-04 15:39 UTC)
+stays available as a ready production deployment; see §5 for how to return to it.
 
 These deployments fell inside the 72-hour watch of the X-Wines catalogue release (Phase D,
 `docs/sprints/ratings/ACTIVATION.md`, 2026-12-04 10:58 UTC to 2026-12-07 ~11:00 UTC). No runtime error was recorded
@@ -69,11 +69,14 @@ the iPhone acceptance on production and reported **all six acceptance checks pas
 
 The app only: nothing in the database changed with Release 1, so there is nothing else to undo.
 
-- **Back to before Release 1 (`5e7d44d`):** Vercel → Deployments → the production deployment of `5e7d44d` →
-  **Promote to Production**. Vercel offers _Instant Rollback_ only for its most recent rollback candidates; after
+- **Back to before Release 1 (`5e7d44d`):** Vercel → Deployments → the production deployment of `5e7d44d` built
+  **2026-12-04 15:39 UTC** → **Promote to Production**. Vercel offers _Instant Rollback_ only for its most recent rollback candidates; after
   Release 1's three production deployments (`dc4ab02`, `9dcd13a`, and the documentation merge `8d08305`) the
   deployment of `5e7d44d` is no longer one, so promoting it is the way back (it rebuilds nothing and needs no
   redeploy). `docs/BETA-OPERATIONS.md` §5 names both.
+  **Not** the earlier production deployment of the same commit (15:12 UTC): it was built before
+  `sommelier_interactive` was added to production's `CELLR_FEATURES` (15:39 UTC), and a deployment keeps the settings
+  it was built with, so promoting it would also switch Sommelier Interactive off.
 - **Back to the previous Release 1 deployment** (`9dcd13a`, the same app as `8d08305`): _Instant Rollback_.
 - **Only the writes in doubt:** `CELLR_SMART_CELLAR=read` and a redeploy stop every placement write and keep the views.
 
