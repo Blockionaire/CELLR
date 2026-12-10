@@ -36,6 +36,7 @@ export type OnExisting = "skip" | "fill-missing" | "overwrite";
 
 export type PlanAction =
   | "upload" // not at the target
+  | "no-row-at-target" // not at the target, and only objects with a row there are restored (--only-rows-at-target)
   | "identical" // at the target, same SHA-256: nothing to do
   | "metadata-only" // a row at the target without a readable file
   | "conflict"; // at the target with different content
@@ -47,6 +48,7 @@ export type Outcome =
   | "already-identical"
   | "skipped-conflict"
   | "skipped-metadata-only"
+  | "skipped-no-row"
   | "failed"
   | "planned";
 
@@ -68,6 +70,13 @@ export interface RestoreOptions {
   target: Target;
   execute: boolean;
   onExisting: OnExisting;
+  /**
+   * Restore only objects that have a row at the target (after a database restore, and after the privacy replay of
+   * docs/BACKUP-RECOVERY.md §7.6): a file whose row the restored database no longer has (deleted after the restore
+   * point, by the person or with their account) is not brought back. Nothing is uploaded without a row, and no
+   * bucket is created.
+   */
+  onlyRowsAtTarget?: boolean;
   allowUnverifiedBackup?: boolean;
   buckets?: string[] | undefined;
   concurrency: number;
@@ -190,7 +199,15 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
   );
   const problems: string[] = [];
   const notes: string[] = [];
-  const bucketsToCreate = buckets.filter((b) => !before.buckets.has(b.id));
+  const bucketsToCreate = options.onlyRowsAtTarget
+    ? []
+    : buckets.filter((b) => !before.buckets.has(b.id));
+  if (options.onlyRowsAtTarget)
+    for (const b of buckets)
+      if (!before.buckets.has(b.id))
+        notes.push(
+          `bucket ${b.id} is not at the target: nothing of it is restored (--only-rows-at-target)`,
+        );
   for (const b of buckets) {
     const t = before.buckets.get(b.id);
     if (t && (t.public !== b.public || t.fileSizeLimit !== b.fileSizeLimit))
@@ -202,7 +219,7 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
   const items: RestoreItem[] = [];
   for (const o of objects) {
     const existing = before.objects.get(objectId(o.bucket, o.key));
-    let action: PlanAction = "upload";
+    let action: PlanAction = options.onlyRowsAtTarget ? "no-row-at-target" : "upload";
     if (existing) {
       const p = await probe(client, o.bucket, o.key);
       action = p === "missing" ? "metadata-only" : p.sha256 === o.sha256 ? "identical" : "conflict";
@@ -221,7 +238,10 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
   logger.info(
     `plan: ${bucketsToCreate.length} bucket(s) to create, ${count("upload")} to upload ` +
       `(${formatBytes(items.filter((i) => i.action === "upload").reduce((s, i) => s + i.bytes, 0))}), ` +
-      `${count("identical")} already identical, ${count("metadata-only")} without a file, ${count("conflict")} different`,
+      `${count("identical")} already identical, ${count("metadata-only")} without a file, ${count("conflict")} different` +
+      (options.onlyRowsAtTarget
+        ? `, ${count("no-row-at-target")} without a row at the target (not restored)`
+        : ""),
   );
 
   // ---- 3. Execute ---------------------------------------------------------------------------------------------------
@@ -252,7 +272,9 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
             ? "already-identical"
             : item.action === "conflict"
               ? "skipped-conflict"
-              : "skipped-metadata-only";
+              : item.action === "no-row-at-target"
+                ? "skipped-no-row"
+                : "skipped-metadata-only";
         return;
       }
       try {
@@ -353,6 +375,12 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     if (!options.execute && item.action === "conflict")
       notes.push(`${label}: different content at the target`);
   }
+  const noRow = items.filter((i) => i.action === "no-row-at-target").length;
+  if (noRow)
+    notes.push(
+      `${noRow} object(s) of the backup have no row at the target and are not restored (--only-rows-at-target: ` +
+        "deleted after the restore point, by the person or with their account)",
+    );
   if (!options.execute)
     notes.push("dry run: nothing was written. Run again with --execute to restore");
   if (check.problems.length)
@@ -371,6 +399,7 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     at: now().toISOString(),
     execute: options.execute,
     onExisting: options.onExisting,
+    onlyRowsAtTarget: options.onlyRowsAtTarget === true,
     bucketsCreated: options.execute ? bucketsToCreate.map((b) => b.id) : [],
     bucketsToCreate: bucketsToCreate.map((b) => b.id),
     totals: Object.fromEntries(
@@ -381,6 +410,7 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
         "already-identical",
         "skipped-conflict",
         "skipped-metadata-only",
+        "skipped-no-row",
         "failed",
         "planned",
       ].map((k) => [k, items.filter((i) => i.outcome === k).length]),
@@ -399,7 +429,10 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     [
       `# Restore of ${manifest.backupId} into ${options.target.projectRef}: ${options.execute ? (problems.length ? "FAILED" : "VERIFIED") : "DRY RUN"}`,
       "",
-      `Target ${options.target.origin}. Existing objects: ${options.onExisting}.`,
+      `Target ${options.target.origin}. Existing objects: ${options.onExisting}.` +
+        (options.onlyRowsAtTarget
+          ? " Only objects with a row at the target (--only-rows-at-target)."
+          : ""),
       "",
       ...Object.entries(report.totals).map(([k, v]) => `- ${k}: ${v}`),
       `- read back and SHA-256 verified: ${report.roundTripVerified}`,

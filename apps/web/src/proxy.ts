@@ -2,15 +2,21 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCsp } from "@/lib/csp";
 import { getPublicEnv, isDevelopment } from "@/lib/public-env";
-import { ADMIN_NOT_FOUND_PATH, classifyPath, refuseAdmin } from "@/lib/routes";
-import { getAdminAllowlist } from "@/server/env";
+import {
+  ADMIN_NOT_FOUND_PATH,
+  classifyPath,
+  refuseAdmin,
+  refuseSharedRacksPage,
+} from "@/lib/routes";
+import { getAdminAllowlist, getSharedRacksAccess } from "@/server/env";
 import { privacyGate } from "@/server/privacy-ledger";
 
 /**
  * Runs before every page request:
  *  1. refreshes the Supabase session cookie when it is about to expire,
  *  2. sends signed-out visitors to /sign-in (and signed-in ones away from it),
- *  3. answers /admin with a real 404 for a signed-in person who is not on the admin allowlist,
+ *  3. answers /admin with a real 404 for a signed-in person who is not on the admin allowlist, and the Shared Racks
+ *     pages (/shared-racks) for a signed-in person the Shared Racks gate is closed to,
  *  4. attaches a fresh nonce-based Content-Security-Policy,
  *  5. answers 503 "being restored" while a restored database is not yet certified against the Privacy Recovery
  *     Ledger (inert while the ledger is off; the API routes check the same gate in server/http.ts).
@@ -77,7 +83,12 @@ export async function proxy(request: NextRequest) {
   // The admin pages refuse non-admins themselves, but under the root loading boundary their notFound() comes after a
   // 200 has been streamed. Decide the status here instead: the request is rewritten to a path no route matches, so
   // the answer is the app's ordinary not-found page with a real 404. (Admins still pass every check in the pages.)
-  if (!redirectTo && refuseAdmin(pathname, userId, getAdminAllowlist())) {
+  // The Shared Racks pages do the same for everyone the gate is closed to (the page checks the gate again).
+  if (
+    !redirectTo &&
+    (refuseAdmin(pathname, userId, getAdminAllowlist()) ||
+      refuseSharedRacksPage(pathname, userId, (id) => getSharedRacksAccess(id).open))
+  ) {
     // a page is shown the not-found page; anything else (a form post, a server action) gets an empty 404
     const page = request.method === "GET" || request.method === "HEAD";
     const notFound = page

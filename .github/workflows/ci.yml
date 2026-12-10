@@ -126,8 +126,22 @@ jobs:
       # people adding into one place: the bottles are counted after every step.
       - name: Adding bottles exactly once under concurrency
         run: bash scripts/db-add-once-concurrency.sh
+      - name: Layout saves under concurrency · compare-and-swap (0065)
+        run: bash scripts/db-layout-cas-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
+      # Shared racks (migration 0066): one spot and many hands, a change racing a removal, one invitation answered
+      # twice, the owner's own cellar against the rack; the history must replay to exactly the occupancy.
+      - name: Shared racks under concurrency
+        run: bash scripts/db-shared-racks-concurrency.sh
+      # ...and every constraint of its tables reads the same after a dump and a restore (what the backup rehearsal
+      # compares on a real Supabase stack, checked here without Docker).
+      - name: Shared racks · constraints survive a dump and restore
+        run: bash scripts/db-shared-racks-roundtrip.sh
+      # ...and after a restore, what people removed after the restore point is removed again (BACKUP-RECOVERY §7.6):
+      # two throwaway databases, a dump before departures and an account deletion, the replay, nothing comes back.
+      - name: Privacy replay after a restore
+        run: bash scripts/db-restore-privacy-replay.sh
 
   privacy-ledger:
     # docs/BACKUP-RECOVERY.md §7.6. The Privacy Recovery Ledger end to end: the app's write path and relay against MinIO
@@ -289,6 +303,10 @@ jobs:
       - run: DB_TEST_MODE=supabase DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres bash scripts/db-test.sh
       # Storage policies through the Storage API, and account deletion through the Auth admin API.
       - run: node scripts/real-stack-smoke.mjs
+      # The privacy replay after a restore (BACKUP-RECOVERY §7.6) as the hosted database owner runs it: `postgres`, not
+      # a superuser here, against Storage's own delete guard. Last: it leaves its synthetic people in the stack.
+      - name: Privacy replay after a restore, as the hosted role
+        run: REPLAY_TEST_MODE=supabase DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres bash scripts/db-restore-privacy-replay.sh
       - if: always()
         run: supabase stop --no-backup
 
