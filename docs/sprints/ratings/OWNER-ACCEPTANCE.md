@@ -139,8 +139,9 @@ Nothing opens without your explicit GO. Order: A2 merged → migration `20261212
 
 **The controlled phase is not a technical gate.** Unlike the scanner (`CELLR_SCAN_BETA`), the community has no switch
 per person: `community_reviews` and `admin_community_open` are global, so once open, every signed-in account older
-than 24 hours can publish and every reader sees the reviews. How the controlled phase is limited (an owner decision,
-open as of 2026-12-10) is recorded here before C5 below; building a per-person gate would be new scope.
+than 24 hours can publish and every reader sees the reviews. **Owner's decision of 2026-12-10:** for now only the
+staging rehearsal (session step 3); how the production phase is limited is decided after the scanner's evaluation, and
+recorded here before C5 below. Building a per-person gate would be new scope.
 
 | #   | Do                                                                                                                                                            | Passes when                                                                   |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
