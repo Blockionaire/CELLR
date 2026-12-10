@@ -1019,10 +1019,17 @@ const components = [
     status: "implemented",
     summary: "Design system, app shell, translations, small pure helpers",
     responsibility:
-      "Plumbing every screen shares: UI primitives and the app shell, theming, translations (next-intl), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
+      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
     inputs: ["Props", "Messages", "Public configuration"],
     outputs: ["Rendered UI", "Formatted values"],
-    sources: [W + "ui/", W + "i18n/", W + "lib/", W + "test/"],
+    sources: [
+      W + "ui/",
+      W + "i18n/",
+      W + "lib/",
+      W + "test/",
+      W + "app/globals.css",
+      W + "app/design-system-2.css",
+    ],
     packages: [
       "next",
       "react",
@@ -3349,7 +3356,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.0",
+  version: "1.23.1",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,
