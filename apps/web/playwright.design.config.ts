@@ -73,6 +73,10 @@ export default defineConfig({
       NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321",
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_localstack_0000000000",
       DESIGN_GALLERY: "1",
+      // The prototypes open only where the app can tell it is a preview (lib/cellar-gallery-gate.ts): this server
+      // says what Vercel says on a preview deployment, as the one in playwright.config.ts does.
+      VERCEL: "1",
+      VERCEL_ENV: "preview",
     },
   },
 });
