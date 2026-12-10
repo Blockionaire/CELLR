@@ -3963,6 +3963,22 @@ export type Database = {
         };
         Returns: string;
       };
+      save_storage_layout_v2: {
+        Args: {
+          p_appearance: Json;
+          p_cell_capacity: number;
+          p_cols: number;
+          p_expected_updated_at: string;
+          p_household: string;
+          p_kind: Database["public"]["Enums"]["location_kind"];
+          p_location: string;
+          p_rows: number;
+          p_slot_semantics: string;
+          p_template: string;
+          p_zones: Json;
+        };
+        Returns: string;
+      };
       scan_plan_of: { Args: { p_household: string }; Returns: Json };
       scan_plan_set: { Args: { p_household: string; p_plan: string }; Returns: string };
       scan_session_complete: {
