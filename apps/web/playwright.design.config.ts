@@ -15,6 +15,11 @@ const PORT = 3110;
 // As in playwright.config.ts: the sandbox ships Chromium at a fixed path; CI lets Playwright find its own.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
 
+// Chromium on Linux takes its text hinting and sub-pixel settings from the machine's fontconfig, so the same build
+// draws the same font differently on two machines. These switch both off, which makes the text of a picture depend
+// on the browser and the web fonts only.
+const BROWSER_ARGS = ["--no-sandbox", "--font-render-hinting=none", "--disable-lcd-text"];
+
 export default defineConfig({
   testDir: "./e2e-design",
   outputDir: "./test-results/design",
@@ -44,9 +49,7 @@ export default defineConfig({
     locale: "en-US",
     timezoneId: "Europe/Amsterdam",
     reducedMotion: "reduce",
-    launchOptions: executablePath
-      ? { executablePath, args: ["--no-sandbox"] }
-      : { args: ["--no-sandbox"] },
+    launchOptions: executablePath ? { executablePath, args: BROWSER_ARGS } : { args: BROWSER_ARGS },
   },
   projects: [
     {
