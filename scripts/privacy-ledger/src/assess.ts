@@ -34,6 +34,8 @@ export const REPLAYABLE_KINDS: readonly PrlKind[] = [
   "push",
   "conversation",
   "submission",
+  "consent_off",
+  "consent_on",
 ];
 
 export const REFUSALS = [

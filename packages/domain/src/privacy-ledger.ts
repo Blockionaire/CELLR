@@ -38,6 +38,10 @@ export const PRL_INTENT_TIMEOUT_MINUTES = 15;
  *  - file: bucket, object name (names are random: a re-upload has a new name)
  *  - tasting, review, friendship, push (subscription), conversation, submission (bottle-library photo): their id
  *  - rack_stay, request: reserved for the Shared Racks follow-up (migration 0066), not written on main.
+ *  - consent_off, consent_on: user id. Not deletions: a person's catalogue consent withdrawn (catalog_contribute became
+ *    false, which forgets their signals) and that withdrawal undone. A restore applies each person's LATEST one
+ *    (consentDecision below), so an executed withdrawal is not undone by a restore and a later change of mind is not
+ *    overruled by an older withdrawal.
  */
 export const PRL_KINDS = [
   "account",
@@ -52,6 +56,8 @@ export const PRL_KINDS = [
   "submission",
   "rack_stay",
   "request",
+  "consent_off",
+  "consent_on",
 ] as const;
 export type PrlKind = (typeof PRL_KINDS)[number];
 
@@ -68,6 +74,8 @@ export const PRL_FIELDS: Record<PrlKind, readonly string[]> = {
   submission: ["submission_id"],
   rack_stay: ["rack_id", "user_id", "joined_at"],
   request: ["request_id"],
+  consent_off: ["user_id"],
+  consent_on: ["user_id"],
 };
 
 /** Buckets that hold people's own files. Deletions in other buckets (catalogue pictures) are not privacy actions. */
@@ -737,6 +745,28 @@ export function classifyActions(
   return out;
 }
 
+/**
+ * One person's catalogue consent as the ledger last saw it, from their applicable consent_off / consent_on actions:
+ * the one on the newest day wins. Two on the same day cannot be ordered (a relay pass ships only the newest change per
+ * person, so this takes two passes in one day): the withdrawal wins, the privacy-safe side (the person can say yes
+ * again; a withdrawal undone by a restore would bring their signals back). null: none.
+ */
+export function consentDecision(
+  actions: ReadonlyArray<Pick<ActionView, "kind" | "lastDay">>,
+): "off" | "on" | null {
+  let day: string | null = null;
+  let off = false;
+  for (const a of actions) {
+    if (a.kind !== "consent_off" && a.kind !== "consent_on") continue;
+    const isOff = a.kind === "consent_off";
+    if (day === null || a.lastDay > day) {
+      day = a.lastDay;
+      off = isOff;
+    } else if (a.lastDay === day && isOff) off = true;
+  }
+  return day === null ? null : off ? "off" : "on";
+}
+
 // ---- Horizon and the backup-validity rule ----------------------------------------------------------------------------
 
 /**
@@ -792,8 +822,23 @@ export interface LedgerAudit {
   goLiveDay: string | null;
   /** The newest day any record has (null: no records). */
   newestDay: string | null;
+  /**
+   * Key ids that records, seals or resolutions within the retention were written under and the keyring lacks (a key
+   * dropped from the keyring too early: every seal under it is a bad seal, and the release gate stays closed). Key ids
+   * are labels, not secrets.
+   */
+  missingKids: string[];
   ok: boolean;
 }
+
+const kidIn = (body: string): string | null => {
+  try {
+    const kid = (JSON.parse(body) as { kid?: unknown }).kid;
+    return typeof kid === "string" && KID.test(kid) ? kid : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Checks a whole ledger: every object has one version and no delete marker, is a known key and a valid record, seal
@@ -816,6 +861,7 @@ export function auditLedger(
   const sealsByDay = new Map<string, Seal>();
   const resolutions = new Map<string, Resolution["decision"]>();
   const byDay = new Map<string, ListedObject[]>();
+  const missingKids = new Set<string>();
   // the bucket's lifecycle expires a day's objects once their retention has run out (a delete marker, then the
   // version goes): those days are behind every horizon and are not judged
   const expiredThrough = addDays(today, -PRL_RETENTION_DAYS);
@@ -834,6 +880,8 @@ export function auditLedger(
       problems.unreadable++;
       continue;
     }
+    const kid = kidIn(o.body);
+    if (kid && !keyring.keys.has(kid)) missingKids.add(kid);
     if (parsed.type === "record") {
       const list = byDay.get(parsed.day) ?? [];
       list.push({ key: o.key, etag: o.etag });
@@ -903,5 +951,14 @@ export function auditLedger(
     if (v.state === "invalid") problems.invalid_action++;
 
   const ok = AUDIT_PROBLEMS.every((p) => problems[p] === 0);
-  return { problems, records, seals, resolutions, goLiveDay: genesis?.day ?? null, newestDay, ok };
+  return {
+    problems,
+    records,
+    seals,
+    resolutions,
+    goLiveDay: genesis?.day ?? null,
+    newestDay,
+    missingKids: [...missingKids].sort(),
+    ok,
+  };
 }

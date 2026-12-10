@@ -29,8 +29,9 @@ import type { LedgerStore } from "./s3";
  * Per outbox row:
  *  - it matches an open intent of the app (same kind and subject): the intent's COMMIT;
  *  - otherwise it is an action of its own, with an intent and a commit: `scope` (a file under an account or household
- *    the app is deleting), `system` (a push endpoint the push service reported gone, an upload undone within minutes)
- *    or `backstop` (a path that bypassed the app: counted `unledgered` on Health).
+ *    the app is deleting), `system` (a push endpoint the push service reported gone, an upload undone within minutes,
+ *    a catalogue consent withdrawn or given again) or `backstop` (a path that bypassed the app: counted `unledgered`
+ *    on Health).
  * An intent whose deletion never reaches the database is closed as a FAILURE after 15 minutes.
  * The database writes the ack BEFORE the record is sent, so every commit in the ledger has an ack (the release gate).
  */
@@ -133,6 +134,8 @@ export async function relayOnce(deps: {
       if (inScope) origin = "scope";
       else if (row.young) origin = "system";
     } else if (row.kind === "push" && row.actor === "service") origin = "system";
+    // a consent change is the person's own setting, not a deletion that bypassed the app
+    else if (row.kind === "consent_off" || row.kind === "consent_on") origin = "system";
     assignments.push({ id: row.id, actionId: null, origin });
   }
 

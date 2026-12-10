@@ -349,7 +349,14 @@ describe("review run 14 (M-2): the release gate fails closed", () => {
   ): GateDb & { beats: number } => {
     const db = {
       beats: 0,
-      read: async () => ({ held: false, days: {}, acked: [], verifiedAgeSec: null, ...row }),
+      read: async () => ({
+        held: false,
+        days: {},
+        acked: [],
+        verifiedAgeSec: null,
+        overrideActive: false,
+        ...row,
+      }),
       verified: async () => {
         db.beats++;
       },
@@ -469,7 +476,8 @@ describe("review run 14 (M-2): the release gate fails closed", () => {
     expect(held.beats + unreadable.beats).toBe(0);
   });
 
-  it("G7 a check that throws (database unreachable) is closed, and asked again after a short while", async () => {
+  // superseded by review run 15 (MA-1): the database's side unreadable opens in degraded mode (review-run-15.test.ts)
+  it("G7 a check that throws (database unreachable) opens degraded, and is asked again after a short while", async () => {
     let t = 0;
     let fail = true;
     const check = vi.fn(async (): Promise<GateState> => {
@@ -477,7 +485,7 @@ describe("review run 14 (M-2): the release gate fails closed", () => {
       return { open: true, reason: "ok" };
     });
     const gate = cachedGate(check, () => t);
-    expect(await gate()).toEqual({ open: false, reason: "unverified", gapDays: 0 });
+    expect(await gate()).toEqual({ open: true, reason: "db_unreadable" });
     t = GATE_ERROR_TTL_MS - 1;
     await gate();
     expect(check).toHaveBeenCalledTimes(1);

@@ -1,6 +1,7 @@
 import {
   PRL_PERSONAL_BUCKETS,
   canonicalTimestamp,
+  consentDecision,
   subjectOf,
   type ActionView,
   type Keyring,
@@ -18,6 +19,11 @@ import type { Client } from "pg";
  * in its folders. Everything happens as the app's own path would leave it (a moderator's removal is a status, an
  * author's is a delete), with `cellr.privacy_replay` on so the ledger's capture triggers ignore it, and the time-based
  * retention run before and after, as the old project's hourly jobs did.
+ *
+ * Catalogue consent (consent_off / consent_on) is not a deletion: per person the LATEST recorded choice wins
+ * (consentDecision), and a withdrawal is applied as the person's own setting (catalog_contribute = false), so the
+ * existing triggers forget their signals exactly as they did when the person clicked. A later "yes" is left as the
+ * restored database has it.
  *
  * With the old database as a second source: an unconfirmed action is applied only when the old database shows it
  * happened, every committed action must agree with the old database, and every deletion the old database shows (of a
@@ -53,6 +59,8 @@ export interface OldDb {
   conversations: Set<string>;
   submissions: Set<string>;
   vintages: Set<string>;
+  /** Profiles whose catalogue consent is withdrawn (catalog_contribute false). */
+  consentOff: Set<string>;
 }
 
 export interface ReplayResult {
@@ -63,7 +71,10 @@ export interface ReplayResult {
   unexplained: Record<string, number>;
   /** Committed ledger actions the old database contradicts, per kind. */
   contradicted: Record<string, number>;
-  /** Unconfirmed actions the old database shows did not happen (not applied). */
+  /**
+   * Unconfirmed actions the old database shows did not happen, and consent withdrawals it shows the person undid
+   * after the last relay (not applied).
+   */
   notHappened: number;
   refused: string | null;
   applied: boolean;
@@ -114,6 +125,31 @@ export async function findTargets(
     }
   };
   const want = (k: PrlKind) => index.has(k);
+  // consent: every action per person (not one per subject), so the latest can win
+  const consent = new Map<string, ActionView[]>();
+  for (const a of applicable) {
+    if ((a.kind !== "consent_off" && a.kind !== "consent_on") || !a.subject) continue;
+    const kid = kidOf.get(a.id);
+    if (!kid) continue;
+    const k = `${kid}:${a.kind}:${a.subject}`;
+    consent.set(k, [...(consent.get(k) ?? []), a]);
+  }
+  if (consent.size)
+    for (const r of await rows(
+      db,
+      "select id::text as a, (catalog_contribute is distinct from false)::text as b from public.profiles",
+    )) {
+      const mine = [...keyring.keys.entries()].flatMap(([kid, k]) =>
+        (["consent_off", "consent_on"] as const).flatMap(
+          (kind) => consent.get(`${kid}:${kind}:${subjectOf(k, kind, [r.a!])}`) ?? [],
+        ),
+      );
+      if (r.b !== "true" || consentDecision(mine) !== "off") continue;
+      const newest = mine
+        .filter((a) => a.kind === "consent_off")
+        .sort((x, y) => (x.lastDay < y.lastDay ? 1 : -1))[0]!;
+      out.push({ kind: "consent_off", fields: [r.a!], action: newest });
+    }
   if (want("account"))
     for (const r of await rows(db, "select id::text as a from auth.users"))
       match("account", [r.a!]);
@@ -206,6 +242,9 @@ export async function readOldDb(db: Client): Promise<OldDb> {
       conversations: await ids("select id::text as a from public.sommelier_conversations"),
       submissions: await ids("select id::text as a from public.bottle_photo_submissions"),
       vintages: await ids("select id::text as a from public.wine_vintages"),
+      consentOff: await ids(
+        "select id::text as a from public.profiles where catalog_contribute is false",
+      ),
     };
     return old;
   } finally {
@@ -240,6 +279,8 @@ function happenedInOld(t: Target, old: OldDb): boolean {
       return !old.conversations.has(a!);
     case "submission":
       return !old.submissions.has(a!);
+    case "consent_off":
+      return old.consentOff.has(a!);
     default:
       return false;
   }
@@ -301,6 +342,10 @@ function applySql(db: Client, targets: readonly Target[]): string[] {
   );
   sql.push(
     `update public.community_reviews set status = 'removed', updated_at = now() where id in (${list(db, moderator)}) and status <> 'removed'`,
+  );
+  // a catalogue consent withdrawn: the person's own setting, so 0024/0029's triggers forget their signals
+  sql.push(
+    `update public.profiles set catalog_contribute = false where id in (${ids("consent_off")}) and catalog_contribute is distinct from false`,
   );
   sql.push(`delete from public.tastings where id in (${ids("tasting")})`);
   sql.push(`delete from public.friendships where id in (${ids("friendship")})`);
@@ -434,17 +479,15 @@ async function unexplainedInOld(db: Client, old: OldDb): Promise<Record<string, 
       await r("select id::text as a, user_id::text as u from public.bottle_photo_submissions")
     ).filter((x) => !old.submissions.has(x.a!) && old.users.has(x.u!)).length,
   );
+  count(
+    "consent_off",
+    (
+      await r(
+        "select id::text as a from public.profiles where catalog_contribute is distinct from false",
+      )
+    ).filter((x) => old.consentOff.has(x.a!)).length,
+  );
   return out;
-}
-
-/** How many of the targets still need doing (0 after a complete apply). */
-async function remainingOf(
-  db: Client,
-  keyring: Keyring,
-  applicable: readonly ActionView[],
-  kidOf: ReadonlyMap<string, string>,
-) {
-  return (await findTargets(db, keyring, applicable, kidOf)).length;
 }
 
 export async function replay(opts: {
@@ -475,10 +518,17 @@ export async function replay(opts: {
     await db.query("set local storage.allow_delete_query = 'true'");
     await retention(db);
     let targets = await findTargets(db, keyring, opts.applicable, kidOf);
+    // consent withdrawals the old database shows the person undid after the last relay: its choice is the newer one
+    const undone = new Set<string>();
     if (opts.old) {
       const old = opts.old;
       targets = targets.filter((t) => {
         const happened = happenedInOld(t, old);
+        if (t.kind === "consent_off" && !happened) {
+          undone.add(t.fields[0]!);
+          result.notHappened++;
+          return false;
+        }
         if (t.action.state === "apply_unconfirmed" && !happened) {
           result.notHappened++;
           return false;
@@ -501,7 +551,9 @@ export async function replay(opts: {
           (a) => a.state === "apply" || targets.some((t) => t.action.id === a.id),
         )
       : opts.applicable;
-    result.remaining = await remainingOf(db, keyring, applied, kidOf);
+    result.remaining = (await findTargets(db, keyring, applied, kidOf)).filter(
+      (t) => !(t.kind === "consent_off" && undone.has(t.fields[0]!)),
+    ).length;
     if (opts.old) result.unexplained = await unexplainedInOld(db, opts.old);
     if (result.remaining > 0) result.refused = "not_complete";
     else if (Object.keys(result.contradicted).length)

@@ -10,6 +10,7 @@ import {
   canonicalJson,
   canonicalTimestamp,
   classifyActions,
+  consentDecision,
   dayHash,
   decodeXmlText,
   hkdfSha256,
@@ -416,6 +417,17 @@ describe("auditLedger", () => {
     expect(a.records).toHaveLength(5);
   });
 
+  it("review run 15 (MA-1): names the key ids the ledger was written under that the keyring lacks (a rotation check)", () => {
+    const { objects, today } = good();
+    expect(auditLedger(ring, objects, today).missingKids).toEqual([]);
+    // the same ledger read with a keyring that dropped k2026 too early: every seal is bad, and the cause is named
+    const rotated = parseKeyring(`k2027:${KEY_B}`);
+    const a = auditLedger(rotated, objects, today);
+    expect(a.missingKids).toEqual(["k2026"]);
+    expect(a.problems.bad_seal).toBeGreaterThan(0);
+    expect(a.ok).toBe(false);
+  });
+
   it("C3: an action that never started (a cancellation without its intent) does not block a restore", () => {
     const { objects, today } = good();
     const orphan = rec(U1, "2026-12-03", "cancellation", { reason: "error" });
@@ -580,5 +592,30 @@ describe("auditLedger", () => {
     const next = buildSeal(key, "2026-12-02", [], s);
     expect(next.prev).toBe(sealDigest(s));
     expect(verifySeal(ring, JSON.stringify({ ...next, records: 1 }))).toBeNull();
+  });
+});
+
+describe("review run 15 (MA-2): catalogue consent, the latest choice wins", () => {
+  const off = (lastDay: string) => ({ kind: "consent_off" as const, lastDay });
+  const on = (lastDay: string) => ({ kind: "consent_on" as const, lastDay });
+
+  it("the newest day wins, in either direction", () => {
+    expect(consentDecision([])).toBeNull();
+    expect(consentDecision([off("2026-12-01")])).toBe("off");
+    expect(consentDecision([off("2026-12-01"), on("2026-12-03")])).toBe("on");
+    expect(consentDecision([on("2026-12-03"), off("2026-12-05"), on("2026-12-04")])).toBe("off");
+  });
+
+  it("two on the same day cannot be ordered: the withdrawal wins (privacy-safe), in any order", () => {
+    expect(consentDecision([on("2026-12-05"), off("2026-12-05")])).toBe("off");
+    expect(consentDecision([off("2026-12-05"), on("2026-12-05")])).toBe("off");
+  });
+
+  it("other kinds are ignored; consent kinds are subjects of one user id", () => {
+    expect(consentDecision([{ kind: "tasting", lastDay: "2026-12-09" }, on("2026-12-01")])).toBe(
+      "on",
+    );
+    expect(subjectOf(key, "consent_off", [U1])).not.toBe(subjectOf(key, "consent_on", [U1]));
+    expect(() => subjectOf(key, "consent_off", ["not-an-id"])).toThrow();
   });
 });

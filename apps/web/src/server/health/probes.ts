@@ -300,7 +300,8 @@ async function deployStatus(d: ProbeDeps): Promise<Measurement[]> {
 /**
  * The Privacy Recovery Ledger (ADR: docs/sprints/privacy-recovery-ledger). Failed: switched on but misconfigured or
  * unreachable, a restored database held, or nothing sealed for more than two days. Degraded: anything that needs a
- * look (an intent in doubt, a deletion that bypassed the app, a backlog older than an hour, a waiting request).
+ * look (the owner's override active, an intent in doubt, a deletion that bypassed the app, a backlog older than an
+ * hour, a waiting request).
  */
 /**
  * Deletions the ledger saw only through its backstop, per 24 hours, before Health calls it degraded. A few are
@@ -324,6 +325,8 @@ export function classifyLedger(p: LedgerProbe): { status: HealthStatus; reason: 
   if (s.oldestBacklogSec > BACKLOG_FAILED_SEC) return { status: "failed", reason: "backlog_stale" };
   if (p.lastSealAgeDays !== null && p.lastSealAgeDays > 2)
     return { status: "failed", reason: "seal_stale" };
+  // the owner's override: the release gate may be open without the ledger (degraded mode), for at most 7 days
+  if (s.overrideActive) return { status: "degraded", reason: "override" };
   if (s.unledgered24h > UNLEDGERED_TOLERANCE_24H)
     return { status: "degraded", reason: "unledgered" };
   if (s.inDoubt > 0) return { status: "degraded", reason: "in_doubt" };
@@ -358,6 +361,7 @@ async function privacyLedger(d: ProbeDeps): Promise<Measurement[]> {
       deferredWaiting: s?.deferredWaiting ?? null,
       deferredBlocked: s?.deferredBlocked ?? null,
       srUncaptured: s?.srUncaptured ?? null,
+      overrideActive: s?.overrideActive ?? null,
     }),
   ];
 }

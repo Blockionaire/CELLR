@@ -557,7 +557,8 @@ file (file names, kept in the restore's private folder).
 1. `hold` — before anything else. The restored database answers 503 on every page and API (health excepted) until
    step 7. `apply` and `certify` hold too, and a refusal never releases.
 2. `verify` — the whole ledger: one version per object, no delete marker, every MAC, every seal and the chain from the
-   genesis (or the retention boundary), and every action's phases. Must print `RESULT: VERIFIED`.
+   genesis (or the retention boundary), and every action's phases. Must print `RESULT: VERIFIED` and
+   `keys missing from the keyring: none`.
 3. `plan --restore-point <ISO> [--old]` — the replay, rolled back: counts per kind, and every reason to refuse.
 4. When it says `REFUSED: held_actions N`: `held` lists them (action id, kind, day, why: an unconfirmed admin decision
    or an expired authorization). Decide each with the owner, then
@@ -574,7 +575,7 @@ file (file names, kept in the restore's private folder).
 
 | Output                                                                                                                                                            | Means                                                                 | What to do                                                                                                                  |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `missing_or_invalid_key`, `unknown_kid`                                                                                                                           | No keyring, or not the one that wrote the ledger                      | Take the right keyring from escrow. Without it the ledger is unusable: only a restore with `--old` remains                  |
+| `missing_or_invalid_key`, `unknown_kid`, `keys missing from the keyring: <kid>`                                                                                   | No keyring, or not the one that wrote the ledger (a kid dropped)      | Take the right keyring from escrow. Without it the ledger is unusable: only a restore with `--old` remains                  |
 | `bad_mac`, `malformed_record`, `key_mismatch`, `bad_seal`, `seal_mismatch`, `seal_missing`, `seal_chain_broken`, `second_version`, `delete_marker`, `unknown_key` | The ledger was altered, truncated or written by something else        | Stop. Treat as a security incident; do not release. Only the old database (with `--old`) and the owner's decision can go on |
 | `no_seal` (without `--old`)                                                                                                                                       | The ledger has no seal yet (the go-live day): nothing proves it whole | Use `--old`, or wait for the first seal (00:17 UTC next day)                                                                |
 | `restore_point_before_horizon` (without `--old`)                                                                                                                  | The backup is older than max(go-live, today − 42 days)                | Use a newer backup, or the old database with `--old`. Never release this one without either                                 |
@@ -591,18 +592,32 @@ held (a restore not yet certified). `sr_uncaptured` — Shared Racks' tables exi
 trigger (0067 was applied before 0066): its departures are not recorded; apply the follow-up's trigger block
 (`sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md`). `backlog_stale` — a deletion has waited more than 26 hours
 for the relay (the daily cron did not run, or the ledger is down): the purge keeps it until the relay takes it.
-`seal_stale` — no seal for more than two days (the daily cron did not run, or a day could not be sealed). `backlog` /
+`seal_stale` — no seal for more than two days (the daily cron did not run, or a day could not be sealed). `override`
+(degraded) — the owner's override is active (below). `backlog` /
 `in_doubt` — the relay is behind. `unledgered` — more than 10 deletions in 24 hours reached the ledger only through its
 backstop (a path that bypassed the app, or a published review its tasting's own edit removed).
 
-**The release gate while running.** Besides a hold, the app answers 503 (maintenance) when a seal does not verify,
-when the ledger shows a commit this database has no ack for, and when the ledger cannot be read (or is not
-configured) for more than **24 hours** since the gate last verified it open (the heartbeat in
-`private.privacy_ledger_state.verified_open_at`): a ledger outage longer than a day closes the app until the ledger
-answers again. Switching the ledger on with a ledger that never answered closes it at once; switch it off again
-(`CELLR_PRIVACY_LEDGER` unset) to reopen. A restored database carries its restore point's heartbeat, so one from a
-backup a day old or older never opens without the ledger. Residual: a restore younger than 24 hours, started without
-the hold, while the ledger is down (ADR-001 §3.1).
+**The release gate while running.** Always 503 (maintenance): a hold, a seal that does not verify (also one under a
+key the keyring lacks), and a commit in the ledger this database has no ack for. 503 too when the ledger cannot be read
+(or is not configured) for more than **24 hours** since the gate last verified it open (the heartbeat in
+`private.privacy_ledger_state.verified_open_at`), unless the owner's override is active. Open in degraded mode
+(destructive actions refused with "try again later", everything else works): within those 24 hours, while the override
+is active (`override`), and when the gate's own database read fails (`db_unreadable`, logged, asked again after 30
+seconds). A restored database carries its restore point's heartbeat; a point-in-time restore can be minutes old, so
+**only the hold** (step 1) keeps such a restore closed while the ledger is down. Residuals: ADR-001 §3.1.
+
+**The override (a ledger outage longer than 24 hours).** The owner, in the Supabase SQL editor (no API role can run
+it), with a reason code (`ledger_outage`, `switch_on` or `maintenance`; never free text):
+
+```sql
+select private.privacy_ledger_override(now() + interval '2 days', 'ledger_outage');  -- at most 7 days ahead
+select private.privacy_ledger_override(null, 'ledger_outage');                       -- clears it
+select * from private.privacy_ledger_audit order by at desc limit 5;                 -- every change, audited
+```
+
+It opens the app in degraded mode while the ledger cannot be read or is not configured. It never opens a held
+database, a gap or a bad seal, and destructive actions stay refused. Health shows `override` (degraded) while it is
+active. Clear it as soon as the ledger answers. The restore tool's `hold` ends an override a backup carried.
 
 **Owner setup (once, before switching it on).** Nothing here may be done by an agent.
 
@@ -618,14 +633,26 @@ the hold, while the ledger is down (ADR-001 §3.1).
    `CELLR_PRIVACY_LEDGER_REGION`, `CELLR_PRIVACY_LEDGER_ROLE_ARN` (the stack's outputs). Enable Vercel's OIDC token
    (team issuer mode). Never set the `_ENDPOINT` or `_TEST_*` names there: static keys are refused on Vercel.
 6. Apply migration 0067 by `MIGRATIONS.md` §2. Then the go-live inventory (§6.4.1).
-7. Set `CELLR_PRIVACY_LEDGER=on` in Production and redeploy. Check Health › `privacy.ledger` (reachable), delete a test
-   account's tasting, and the next day `verify` must show one sealed day (the genesis). **To verify** on that first
-   run: the OIDC subject format and that the bucket refuses a put without `If-None-Match`.
+7. **Switch it on** (so a misconfiguration at switch-on cannot 503 Production; no new code):
+   1. `verify` with the keyring from escrow against the new bucket: `RESULT: VERIFIED` (an empty ledger is sound).
+   2. The override for 24 hours: `select private.privacy_ledger_override(now() + interval '24 hours', 'switch_on');`
+   3. Set `CELLR_PRIVACY_LEDGER=on` in Production and redeploy.
+   4. Confirm: Health › `privacy.ledger` is reachable (degraded `override` is expected); delete a test account's
+      tasting and see its records (`verify`: one action, applied); the next day `verify` shows one sealed day (the
+      genesis); `select verified_open_at from private.privacy_ledger_state` is recent (the heartbeat).
+   5. Clear the override: `select private.privacy_ledger_override(null, 'switch_on');` Health turns healthy.
+
+   When step 4 fails: the app stayed open through the override. Switch the flag off again, fix, start over at 1.
+   **To verify** on that first run: the OIDC subject format and that the bucket refuses a put without `If-None-Match`.
+
 8. A restore drill into a throwaway project (§5 with this section), then quarterly.
 
-**Key rotation.** Put a new kid in front (`k2:…,k1:…`), escrow it the same way, redeploy. Keep the old kid in Vercel
-and escrow until 43 days after the rotation (its last records have expired), then delete it everywhere: that makes
-its expired records unreadable for good. On suspicion of a leak, rotate at once and note the date.
+**Key rotation.** Put a new kid in front (`k2:…,k1:…`), escrow it the same way, redeploy. **Rule: keep the old kid in
+Vercel and escrow for at least 43 days after the rotation** (its last records and seals have expired), then delete it
+everywhere: that makes its expired records unreadable for good. A kid dropped earlier turns every seal under it into a
+bad seal, and the release gate closes (it stays closed: `bad_seal` is never overridden). Before deploying a keyring
+without a kid, run `verify` with exactly that keyring: it must print `keys missing from the keyring: none`. On
+suspicion of a leak, rotate at once, keep the old kid for verification only, and note the date.
 
 **Switching it off** (`CELLR_PRIVACY_LEDGER` unset) makes every privacy action run as before and opens the gate; the
 records already written stay until they expire. A restore during that time is unsafe for the deletions made while it

@@ -21,6 +21,8 @@ import { credentialsFromEnv, createReadStore, loadLedger, type LedgerLocation } 
 const HELP = `CELLR privacy recovery ledger: the restore side (docs/BACKUP-RECOVERY.md §7.6)
 
   verify                       Checks the whole ledger: versions, MACs, seals, the chain, every action. Counts.
+                               Also names the key ids anything within the retention was written under that the
+                               keyring lacks: run it with a NEW keyring before deploying it (a key rotation).
   hold                         Holds the restored database: the app answers 503 until it is certified.
   plan    --restore-point <ISO> [--old]
                                What a replay would do to the restored database (rolled back). Counts per kind.
@@ -100,13 +102,22 @@ function printAssessment(a: Assessment) {
     }`,
   );
   out(`horizon: ${a.horizon}${a.audit.goLiveDay ? ` (go-live ${a.audit.goLiveDay})` : ""}`);
+  // a key dropped from the keyring too early: what was written under it cannot be verified (bad seals close the gate)
+  out(`keys missing from the keyring: ${a.audit.missingKids.join(", ") || "none"}`);
   for (const [k, n] of Object.entries(a.refusals)) out(`REFUSED: ${k} ${n}`);
 }
 
+/**
+ * Holding also ends an override the backup carried (an override is the live database's, never a restore's: a restored
+ * database opens only through its certified replay), and audits that.
+ */
 async function setHeld(db: Client, held: boolean) {
   await db.query(
     held
-      ? "update private.privacy_ledger_state set held = true, held_since = coalesce(held_since, now())"
+      ? `insert into private.privacy_ledger_audit (event, until, reason)
+           select 'override_cleared', null, 'restore' from private.privacy_ledger_state where override_until is not null;
+         update private.privacy_ledger_state
+            set held = true, held_since = coalesce(held_since, now()), override_until = null, override_reason = null`
       : "update private.privacy_ledger_state set held = false, held_since = null, certified_at = now()",
   );
 }
@@ -296,7 +307,10 @@ async function main(argv: string[]): Promise<number> {
             .join(", ") || "nothing"
         }`,
       );
-      if (old) out(`unconfirmed and not seen in the old database (not applied): ${r.notHappened}`);
+      if (old)
+        out(
+          `unconfirmed and not seen in the old database, or a consent withdrawal undone since (not applied): ${r.notHappened}`,
+        );
       for (const [k, n] of Object.entries(r.contradicted))
         out(`contradicted by the old database: ${k} ${n}`);
       for (const [k, n] of Object.entries(r.unexplained))

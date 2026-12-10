@@ -1,7 +1,8 @@
 # ADR-001: Privacy Recovery Ledger
 
 Status: **accepted by the owner (decisions 1–10 below), implemented behind `CELLR_PRIVACY_LEDGER`, not live.** Written
-2026-12-10; revised the same day after the independent review (run 14: §2.5, §2.6, §2.7, §2.9, §3). Migration `20261217000067_privacy_recovery_ledger.sql`. Operations: `docs/BACKUP-RECOVERY.md` §6.4,
+2026-12-10; revised the same day after the independent reviews (run 14: §2.5, §2.6, §2.7, §2.9, §3; run 15: §2.1,
+§2.7, §2.9, §3, §3.1). Migration `20261217000067_privacy_recovery_ledger.sql`. Operations: `docs/BACKUP-RECOVERY.md` §6.4,
 §7 and §7.6. Shared Racks follow-up: [`HANDOFF-SHARED-RACKS.md`](HANDOFF-SHARED-RACKS.md).
 
 ## 1. Context
@@ -22,19 +23,31 @@ it cannot be sure.
 
 One action per privacy deletion (`packages/domain/src/privacy-ledger.ts`, `PRL_FIELDS`):
 
-| Kind                   | Path                                                                                           | Subject: HMAC of                  |
-| ---------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------- |
-| `account`              | account deletion (also a registered one, origin `deferred`)                                    | user id                           |
-| `household`            | household deleted by its owner, with its last member's account, or when its last member leaves | household id                      |
-| `household_stay`       | leaving a household, being removed                                                             | household id, user id, joined_at  |
-| `file`                 | photo, texture, avatar replaced or removed; contribution withdrawn                             | bucket, object name               |
-| `tasting`              | tasting deleted (also with its bottle)                                                         | tasting id                        |
-| `review`               | review removed by its author or a moderator (outcome)                                          | review id                         |
-| `friendship`           | friend removed, request declined                                                               | friendship id                     |
-| `push`                 | push unsubscribe                                                                               | subscription id                   |
-| `conversation`         | Sommelier conversation cleared                                                                 | conversation id                   |
-| `submission`           | bottle photo contribution withdrawn                                                            | submission id                     |
-| `rack_stay`, `request` | Shared Racks (0066): reserved, the follow-up                                                   | rack, user, joined_at; request id |
+| Kind                   | Path                                                                                            | Subject: HMAC of                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------- |
+| `account`              | account deletion (also a registered one, origin `deferred`)                                     | user id                           |
+| `household`            | household deleted by its owner, with its last member's account, or when its last member leaves  | household id                      |
+| `household_stay`       | leaving a household, being removed                                                              | household id, user id, joined_at  |
+| `file`                 | photo, texture, avatar replaced or removed; contribution withdrawn                              | bucket, object name               |
+| `tasting`              | tasting deleted (also with its bottle)                                                          | tasting id                        |
+| `review`               | review removed by its author or a moderator (outcome)                                           | review id                         |
+| `friendship`           | friend removed, request declined                                                                | friendship id                     |
+| `push`                 | push unsubscribe                                                                                | subscription id                   |
+| `conversation`         | Sommelier conversation cleared                                                                  | conversation id                   |
+| `submission`           | bottle photo contribution withdrawn                                                             | submission id                     |
+| `rack_stay`, `request` | Shared Racks (0066): reserved, the follow-up                                                    | rack, user, joined_at; request id |
+| `consent_off`          | catalogue consent withdrawn (`catalog_contribute` became false: the person's signals forgotten) | user id                           |
+| `consent_on`           | that withdrawal undone (false became yes, or no choice)                                         | user id                           |
+
+The two consent kinds are not deletions: an executed privacy decision (the signals forgotten on withdrawal) must not
+be undone by a restore, and a later change of mind must not be overruled by an older withdrawal. A trigger on
+`profiles` records both transitions (origin `system`: the person's own setting, not a bypass); an unrelayed change is
+replaced by a newer one, so one relay pass ships one choice per person. The replay takes each person's **latest**
+recorded choice (newest day; two on the same day cannot be ordered, so the withdrawal wins, the privacy-safe side) and,
+when it is a withdrawal, sets `catalog_contribute = false` on the restored profile, so the existing triggers forget
+the signals exactly as the click did. A later "yes" is left as the restored database has it. With the old database, a
+withdrawal the old database shows undone since is not applied, and a withdrawal it shows that the ledger lacks refuses
+the restore. No guard in the app: the click deletes nothing irreversible the ledger must authorize first.
 
 Time-based retention (pg_cron purges) is not recorded: the replay runs every purge once on the restored database, and
 because restored rows keep their timestamps one run deletes everything the lost runs deleted.
@@ -133,10 +146,27 @@ held: when the ledger holds commits the database has no ack for (every sealed da
 unsealed day that has records, not only the newest), when a seal within the retention does not verify, and when the
 ledger cannot be read (or is not configured) unless the database holds a recent **heartbeat**: the moment a gate check
 last verified it open against the ledger (`verified_open_at`, written at most hourly, never on a held database). The
-window is 24 hours: long enough to ride out an object-storage incident of ordinary length without taking the app down,
-and short enough that a database restored from a daily backup (a day old or older) never opens without the ledger. A
-gate check that cannot ask the database is closed and asked again after 30 seconds; seals read for it are reused only
-within the gate's 10-minute cache.
+window is 24 hours: long enough to ride out an object-storage incident of ordinary length without taking the app down.
+It does **not** cover every restore: a restore point can be minutes old (point-in-time recovery), and a database
+restored from one carries a heartbeat that young; only the hold (§7.6) or a readable ledger (the gap check) closes
+such a restore (§3.1). Seals read for the gate are reused only within its 10-minute cache.
+
+Availability (owner condition (a): destructive actions fail closed, non-destructive rights stay available, a secured
+fallback exists for long outages; condition (d): a restored environment stays closed when in doubt). Always closed
+(503): held, gap, bad seal. Open in **degraded mode**, where destructive actions are refused anyway because they need
+the ledger and the database:
+
+- `db_unreadable`: the gate's database side cannot be read (an RPC error, a service key problem). Logged, asked again
+  after 30 seconds. A database that cannot be read cannot be served much either, and the pending note every
+  destructive action needs fails too.
+- `override`: the owner's override for a long ledger outage (`private.privacy_ledger_override(until, reason)`: at most
+  7 days ahead, `null` clears it, a reason code from a fixed list, every change audited in `privacy_ledger_audit`, no
+  API role may run it). It opens an unreadable or unconfigured ledger (`unverified`, `ledger_unreadable`, not
+  configured), never held, gap or bad seal. Health shows it (degraded, `override`). The restore tool's `hold` ends an
+  override a backup carried (audited, reason `restore`).
+
+A seal under a key id the keyring lacks is a bad seal (closed, logged as such); `verify` names such key ids, so a key
+rotation is checked before the new keyring is deployed (keep an old key at least 43 days, §7.6).
 
 ### 2.8 Status and switch (owner decision 9)
 
@@ -158,7 +188,7 @@ fire before every other AFTER trigger of their table (same-event triggers fire i
 | `tastings_community_review_delete` (tastings, BEFORE DELETE)                                                                 | the published review of a deleted tasting                                               | yes: `review`; the app writes it with the tasting; with the household, account or vintage: a cascade                                                                                                                                   |
 | `shared_rack_members_gone` (0066, BEFORE DELETE)                                                                             | ends invitations, archives a rack whose last owner left                                 | no ledger kind (rack state); the stay itself is `rack_stay`                                                                                                                                                                            |
 | `bottles_shared_rack_update`, `bottles_shared_rack_delete` (0066)                                                            | a bottle's rack placement                                                               | no ledger kind (cellar state)                                                                                                                                                                                                          |
-| `profiles_catalog_forget`, `profiles_catalog_forget_signals` (profiles)                                                      | a person's catalogue signals when they withdraw consent                                 | **not recorded** (residual, §3): a restore brings the signals back together with the consent of its moment                                                                                                                             |
+| `profiles_catalog_forget`, `profiles_catalog_forget_signals` (profiles)                                                      | a person's catalogue signals when they withdraw consent                                 | yes, since run 15: the consent change itself (`consent_off`, `consent_on`, §2.1); the replay sets the latest withdrawal again and these triggers forget the signals                                                                    |
 | `wines_catalog_forget`, `producers_catalog_forget`, `*_master_audit_forget`, `wine_bottle_art_file_gone`, `*_catalog_search` | catalogue data, search rows, queued catalogue files                                     | no person data                                                                                                                                                                                                                         |
 | `zones_lock_location`, `shared_rack_privacy_requests_guard`, `shared_rack_events_no_change`                                  | guards (refuse, change nothing)                                                         | —                                                                                                                                                                                                                                      |
 
@@ -181,22 +211,37 @@ fire before every other AFTER trigger of their table (same-event triggers fire i
   reaches the ledger (§2.5), so only a signed-in person's own repeated requests can add writes; at list prices that is
   far below a cent per thousand. Mentioned, not changed: no rate limit was added.
 
-### 3.1 Residual risks (after review run 14)
+- **C13.** When the second of a request's authorization PUTs fails and the ledger stays down, the cancellations fail
+  too: the ledger holds an intent and an authorization for an action that never ran (the person was told `TRY_LATER`).
+  The pending note in the database makes the relay write its failure after 15 minutes once the ledger answers. A
+  disaster before that, restored without the old database, applies the deletion the person asked for (within its one-day
+  expiry; after that it is held for an operator). With `--old` it is not applied (the old database shows it did not
+  happen).
+
+### 3.1 Residual risks (after review runs 14 and 15)
 
 - **A compromised Production deployment can forge records.** The Production environment holds the MAC key and the
   role that writes: whoever runs code there can write intents, authorizations and commits that verify (not change or
   delete existing ones: Object Lock). A forged commit makes a restore delete something that was not deleted; forged
   records cannot hide a real deletion. The read role, the escrowed key and the restore tool are outside that
   deployment.
-- **The heartbeat window.** A database restored from a backup younger than 24 hours, started without the hold while
-  the ledger cannot be read at the same time, is served. The restore procedure holds the database before the app
-  starts (§7.6), so this needs two failures at once.
+- **The heartbeat window.** A database restored to a point younger than 24 hours (point-in-time recovery makes that
+  minutes), started without the hold while the ledger cannot be read at the same time, is served. The restore
+  procedure holds the database before the app starts (§7.6), so this needs two failures at once. The same holds for a
+  restore nobody held whose backup carried an active override (at most 7 days).
+- **The database's side unreadable.** The gate opens (`db_unreadable`) when its RPC fails: a held database whose gate
+  RPC also fails would be served. Destructive actions still refuse (the pending note fails), and the hold is set by the
+  restore procedure on a database that answers; this needs the hold and a broken RPC at once.
+- **The override.** While it is active, a ledger that cannot be read does not close the app. It is the owner's
+  decision, at most 7 days, audited and on Health; destructive actions stay refused.
 - **The daily relay window.** A deletion that bypassed the app (dashboard, direct API) waits for the daily relay; a
   database lost within that window, restored without the old database, loses that record. The cron stays daily: the
   hosting plan cannot be verified from code, and a sub-daily schedule can fail deploys on some plans. The owner can
   run it more often.
-- **Unrecorded consent withdrawal.** A person's catalogue signals forgotten on withdrawn consent are not a ledger kind
-  (§2.9).
+- **Consent changes on one day.** Two consent changes of one person relayed in two passes on the same UTC day cannot
+  be ordered: the withdrawal wins (privacy-safe; the person's "yes" has to be given again). A consent change waits
+  for the next relay (after any guarded action, or the daily run): a database lost before that, restored without the
+  old database, keeps the restore point's choice.
 - **The deletion request** lives only in the primary database until it runs (§2.6).
 - **Shared Racks before 0066.** If 0067 were applied before 0066, departures in Shared Racks would not be captured:
   Health fails (`sr_uncaptured`) instead of missing them in silence; the order is a hard rule (docs/MIGRATIONS.md).

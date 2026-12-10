@@ -236,7 +236,14 @@ describe("seals", () => {
 describe("the release gate", () => {
   beforeEach(() => resetSealCache());
   const gateDb = (row: Partial<Awaited<ReturnType<GateDb["read"]>>> = {}): GateDb => ({
-    read: async () => ({ held: false, days: {}, acked: [], verifiedAgeSec: null, ...row }),
+    read: async () => ({
+      held: false,
+      days: {},
+      acked: [],
+      verifiedAgeSec: null,
+      overrideActive: false,
+      ...row,
+    }),
     verified: async () => {},
   });
   const commitIn = async (store: LedgerStore, day: string) => {
@@ -351,6 +358,7 @@ describe("health: the ledger probe", () => {
     deferredWaiting: 0,
     deferredBlocked: 0,
     srUncaptured: false,
+    overrideActive: false,
   };
   const probe = { enabled: true, configOk: true, reachable: true, lastSealAgeDays: 1, status };
 

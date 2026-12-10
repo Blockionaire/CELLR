@@ -421,6 +421,16 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       ["bottle-submissions", ids.subPath],
     ] as const)
       await file(b, n);
+    // catalogue consent (review run 15, MA-2): users 4 and 5 said yes, and each has a signal
+    await main.query(
+      "update public.profiles set catalog_contribute = true where id = any ($1::uuid[])",
+      [[uid(4), uid(5)]],
+    );
+    for (const n of [4, 5])
+      await main.query(
+        "insert into public.catalog_scan_signals (kind, user_id, signal) values ('ai', $1, 'accepted')",
+        [uid(n)],
+      );
     await main.query("delete from private.privacy_ledger_outbox");
   });
 
@@ -586,6 +596,23 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     );
     // a deletion that bypassed the app: the backstop
     await as("service", 0, "delete from public.friendships where id = $1", [ids.f25]);
+    // catalogue consent (review run 15, MA-2): user 4 withdraws it (their signals are forgotten); user 5 withdraws it
+    // and says yes again before the relay (only the newest choice is relayed)
+    const consent = (n: number, v: boolean) =>
+      as("user", n, "update public.profiles set catalog_contribute = $2 where id = $1", [
+        uid(n),
+        v,
+      ]);
+    await consent(4, false);
+    await consent(5, false);
+    await consent(5, true);
+    expect(
+      await scalar(
+        main,
+        "select count(*)::int from public.catalog_scan_signals where user_id = any ($1::uuid[])",
+        [[uid(4), uid(5)]],
+      ),
+    ).toBe(0);
     // authorized and carried out, but the disaster came before the relay: the ledger has no commit
     const [t3] = await act([{ kind: "tasting", fields: [ids.t3], auth: "user" }], () =>
       as("user", 2, "delete from public.tastings where id = $1", [ids.t3]),
@@ -701,7 +728,10 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     expect(r.code).toBe(0);
   });
 
-  const expectReplayed = async (db: string, { t4Kept }: { t4Kept: boolean }) => {
+  const expectReplayed = async (
+    db: string,
+    { t4Kept, consent4 = "false" }: { t4Kept: boolean; consent4?: "true" | "false" },
+  ) => {
     const c = await connect(db);
     const n = async (sql: string, p: unknown[] = []) => Number(await scalar(c, sql, p));
     try {
@@ -772,6 +802,28 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       ).toBe("published");
       expect(await n("select count(*) from public.households where id = $1", [ids.h2])).toBe(1);
       expect(await n("select count(*) from public.wines where id = $1", [ids.wine])).toBe(1);
+      // catalogue consent (MA-2): user 4's withdrawal is applied as their own setting, so their signal is forgotten
+      // again; user 5's latest choice was yes: nothing of theirs changes
+      expect(
+        String(
+          await scalar(c, "select catalog_contribute::text from public.profiles where id = $1", [
+            uid(4),
+          ]),
+        ),
+      ).toBe(consent4);
+      expect(
+        await n("select count(*) from public.catalog_scan_signals where user_id = $1", [uid(4)]),
+      ).toBe(consent4 === "false" ? 0 : 1);
+      expect(
+        String(
+          await scalar(c, "select catalog_contribute::text from public.profiles where id = $1", [
+            uid(5),
+          ]),
+        ),
+      ).toBe("true");
+      expect(
+        await n("select count(*) from public.catalog_scan_signals where user_id = $1", [uid(5)]),
+      ).toBe(1);
     } finally {
       await c.end();
     }
@@ -780,7 +832,22 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
   it("without the old database: refused while actions are held; an operator resolves them; an interrupted apply leaves nothing; then applied, certified and released", async () => {
     await copyDb("snap", "r1");
     const env = restoredUrl("r1");
+    // review run 15 (MA-1): an override the backup carried ends with the hold (audited): a restore never opens by it
+    const c0 = await connect("r1");
+    await c0.query(
+      "select private.privacy_ledger_override(now() + interval '1 day', 'ledger_outage')",
+    );
+    await c0.end();
     expect(cli(["hold"], env).code).toBe(0);
+    const c00 = await connect("r1");
+    expect(
+      await one(
+        c00,
+        `select (select override_until is null from private.privacy_ledger_state) as cleared,
+                (select count(*)::int from private.privacy_ledger_audit where event = 'override_cleared' and reason = 'restore') as audited`,
+      ),
+    ).toEqual({ cleared: true, audited: 1 });
+    await c00.end();
     const first = cli(["plan", "--restore-point", restorePoint], env);
     expect(first.code).toBe(1);
     expect(first.out).toMatch(/REFUSED: held_actions 2/);
@@ -804,6 +871,8 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     const plan = cli(["plan", "--restore-point", restorePoint], env);
     expect(plan.code).toBe(0);
     expect(plan.out).toMatch(/planned: .*account 2/);
+    expect(plan.out).toMatch(/planned: .*consent_off 1/);
+    expect(plan.out).toMatch(/keys missing from the keyring: none/);
     const killed = cli(["apply", "--restore-point", restorePoint], {
       ...env,
       PRL_TEST_FAIL_AFTER: "4",
@@ -875,6 +944,14 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
 
   it("with the old database: both sources agree; an unconfirmed action the old database shows did not happen is not applied", async () => {
     await copyDb("snap", "r2");
+    // review run 15 (MA-2): user 4 said yes again after the last relay: the old database has the newer choice, so
+    // the ledger's withdrawal is not applied (and is not a contradiction)
+    await main.query("begin");
+    await main.query("set local cellr.privacy_replay = 'on'");
+    await main.query("update public.profiles set catalog_contribute = true where id = $1", [
+      uid(4),
+    ]);
+    await main.query("commit");
     await svc.end();
     await main.end();
     try {
@@ -883,8 +960,8 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
         REPLAY_OLD_DB_URL: urlFor("main"),
       });
       expect(r.out).toMatch(/RESULT: APPLIED/);
-      expect(r.out).toMatch(/not applied\): 1/);
-      await expectReplayed("r2", { t4Kept: true });
+      expect(r.out).toMatch(/not applied\): 2/);
+      await expectReplayed("r2", { t4Kept: true, consent4: "true" });
     } finally {
       main = await connect("main");
       svc = await connect("main");
@@ -898,6 +975,10 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     await main.query("begin");
     await main.query("set local cellr.privacy_replay = 'on'");
     await main.query("delete from public.tastings where id = $1", [ids.t6]);
+    // ...and a consent withdrawal the ledger never heard of (review run 15, MA-2)
+    await main.query("update public.profiles set catalog_contribute = false where id = $1", [
+      uid(2),
+    ]);
     await main.query("commit");
     const r = cli(["apply", "--restore-point", restorePoint, "--old"], {
       ...restoredUrl("r3"),
@@ -905,6 +986,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/deleted in the old database, not in the ledger: tasting 1/);
+    expect(r.out).toMatch(/deleted in the old database, not in the ledger: consent_off 1/);
     const c = await connect("r3");
     expect(Number(await scalar(c, "select count(*) from auth.users where id = $1", [uid(1)]))).toBe(
       1,

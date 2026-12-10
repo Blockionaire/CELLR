@@ -25,10 +25,12 @@ assess.ts`, `REPLAYABLE_KINDS`). **Consequence:** with 0066 applied and the ledg
 
 ## Triggers: a hard rule on order
 
-**0067 is never applied before 0066** (docs/MIGRATIONS.md). Should it happen anyway (or should 0066's tables be
-recreated), the follow-up's migration creates both capture triggers itself, idempotently, whenever the ledger is
-installed. Put this block in it verbatim (the trigger name `a_privacy_ledger_capture` makes it fire before every other
-AFTER trigger of the table):
+**0067 is never applied before 0066** (docs/MIGRATIONS.md). Should it happen anyway, 0066 creates both capture
+triggers itself, idempotently, whenever the ledger is installed: since review run 15 this block ends
+`20261216000066_shared_racks.sql` on the foundation branch, with `supabase/tests/99_shared_racks_ledger_trigger.test.sql`
+(asserts only where the ledger is installed). Checked in both orders: one trigger per table, `srUncaptured` false. A
+later migration that recreates these tables repeats the block verbatim (the trigger name `a_privacy_ledger_capture`
+makes it fire before every other AFTER trigger of the table):
 
 ```sql
 do $$

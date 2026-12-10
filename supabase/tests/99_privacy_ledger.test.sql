@@ -382,6 +382,100 @@ begin
       not (public.privacy_ledger_status() ->> 'srUncaptured')::boolean);
   end if;
 
+  -- ---- the owner's override for a long ledger outage (review run 15, MA-1) -----------------------------------------
+  perform test.su();
+  perform test.rec('prl (MA-1): no API role may run the override (the owner runs it in the SQL editor)',
+    not has_function_privilege('anon', 'private.privacy_ledger_override(timestamptz, text)', 'execute')
+    and not has_function_privilege('authenticated', 'private.privacy_ledger_override(timestamptz, text)', 'execute')
+    and not has_function_privilege('service_role', 'private.privacy_ledger_override(timestamptz, text)', 'execute'));
+  perform test.as_service();
+  perform test.rec('...the service role is refused',
+    test.error_of('select private.privacy_ledger_override(now() + interval ''1 day'', ''ledger_outage'')') like '42501:%');
+  perform test.as_user(1);
+  perform test.rec('...and so is a person',
+    test.error_of('select private.privacy_ledger_override(now() + interval ''1 day'', ''ledger_outage'')') like '42501:%');
+  perform test.su();
+  perform test.rec('prl (MA-1): the override ends within 7 days',
+    test.error_of('select private.privacy_ledger_override(now() + interval ''8 days'', ''ledger_outage'')') like '22023:%'
+    and test.error_of('select private.privacy_ledger_override(now() - interval ''1 hour'', ''ledger_outage'')') like '22023:%');
+  perform test.rec('...for a reason code only (no free text that could name someone)',
+    test.error_of('select private.privacy_ledger_override(now() + interval ''1 day'', ''asked by a user'')') like '22023:%'
+    and test.error_of('select private.privacy_ledger_override(now() + interval ''1 day'', null)') like '22023:%');
+  perform test.rec('...and a refused call changes and audits nothing',
+    (select override_until is null from private.privacy_ledger_state)
+    and not exists (select 1 from private.privacy_ledger_audit));
+  perform test.as_service();
+  perform test.rec('prl (MA-1): no override: the gate and the status say so',
+    not (public.privacy_ledger_gate(current_date, '{}') ->> 'overrideActive')::boolean
+    and not (public.privacy_ledger_status() ->> 'overrideActive')::boolean);
+  perform test.su();
+  perform private.privacy_ledger_override(now() + interval '1 day', 'ledger_outage');
+  perform test.rec('prl (MA-1): the owner sets it: until, and why, audited',
+    (select override_until > now() and override_reason = 'ledger_outage' from private.privacy_ledger_state)
+    and (select count(*) from private.privacy_ledger_audit where event = 'override_set' and reason = 'ledger_outage' and until > now()) = 1);
+  perform test.as_service();
+  perform test.rec('...the gate (which opens an unreadable ledger in degraded mode) and Health (an aggregate) see it',
+    (public.privacy_ledger_gate(current_date, '{}') ->> 'overrideActive')::boolean
+    and (public.privacy_ledger_status() ->> 'overrideActive')::boolean);
+  perform test.su();
+  perform private.privacy_ledger_override(null, 'ledger_outage');
+  perform test.rec('prl (MA-1): cleared, and audited',
+    (select override_until is null and override_reason is null from private.privacy_ledger_state)
+    and exists (select 1 from private.privacy_ledger_audit where event = 'override_cleared' and until is null));
+  perform test.as_service();
+  perform test.rec('...the gate sees it gone', not (public.privacy_ledger_gate(current_date, '{}') ->> 'overrideActive')::boolean);
+  perform test.su();
+  update private.privacy_ledger_state set override_until = now() - interval '1 minute', override_reason = 'switch_on';
+  perform test.as_service();
+  perform test.rec('...and an override that ran out is not active',
+    not (public.privacy_ledger_gate(current_date, '{}') ->> 'overrideActive')::boolean);
+  perform test.su();
+  update private.privacy_ledger_state set override_until = null, override_reason = null;
+  delete from private.privacy_ledger_audit;
+
+  -- ---- catalogue consent (review run 15, MA-2) ----------------------------------------------------------------------
+  perform test.su();
+  insert into auth.users (id, email) values (test.uid(7), 'user7@example.test');
+  delete from private.privacy_ledger_outbox;
+  update public.profiles set catalog_contribute = true where id = test.uid(7);
+  perform test.rec('prl (MA-2): saying yes (from no choice) is not recorded',
+    not exists (select 1 from private.privacy_ledger_outbox));
+  insert into public.catalog_scan_signals (kind, user_id, signal) values ('ai', test.uid(7), 'accepted');
+  perform test.as_user(7);
+  update public.profiles set catalog_contribute = false where id = test.uid(7);
+  perform test.su();
+  perform test.rec('prl (MA-2): a person withdraws their consent: recorded as theirs (consent_off, their id), and their signals are forgotten',
+    (select count(*) from private.privacy_ledger_outbox) = 1
+    and exists (select 1 from private.privacy_ledger_outbox
+                 where kind = 'consent_off' and ref = jsonb_build_array(test.uid(7)::text) and actor = 'user')
+    and not exists (select 1 from public.catalog_scan_signals where user_id = test.uid(7)));
+  perform test.as_user(7);
+  update public.profiles set catalog_contribute = true where id = test.uid(7);
+  perform test.su();
+  perform test.rec('prl (MA-2): undone before the relay took it: only the newest choice waits (consent_on)',
+    (select count(*) from private.privacy_ledger_outbox) = 1
+    and exists (select 1 from private.privacy_ledger_outbox where kind = 'consent_on' and ref ->> 0 = test.uid(7)::text));
+  update private.privacy_ledger_outbox set action_id = gen_random_uuid(), origin = 'system', done_at = now();
+  update public.profiles set catalog_contribute = false where id = test.uid(7);
+  perform test.rec('...a choice the relay already took is kept (the ledger orders them by day); the dashboard is ''system''',
+    (select count(*) from private.privacy_ledger_outbox) = 2
+    and exists (select 1 from private.privacy_ledger_outbox where kind = 'consent_off' and actor = 'system' and action_id is null));
+  update public.profiles set catalog_contribute = null where id = test.uid(7);
+  perform test.rec('prl (MA-2): from no to no choice is the withdrawal undone too',
+    exists (select 1 from private.privacy_ledger_outbox where kind = 'consent_on' and action_id is null)
+    and not exists (select 1 from private.privacy_ledger_outbox where kind = 'consent_off' and action_id is null));
+  delete from private.privacy_ledger_outbox;
+  perform set_config('cellr.privacy_replay', 'on', true);
+  update public.profiles set catalog_contribute = false where id = test.uid(7);
+  perform set_config('cellr.privacy_replay', '', true);
+  update public.profiles set display_name = 'Seven' where id = test.uid(7);
+  perform test.rec('prl (MA-2): the replay''s own setting, and other profile changes, are not recorded',
+    not exists (select 1 from private.privacy_ledger_outbox));
+  perform test.rec('prl (MA-2): the capture trigger on profiles fires before the forget triggers',
+    (select array_agg(tgname order by tgname) from pg_trigger
+      where tgrelid = 'public.profiles'::regclass and tgname in ('a_privacy_ledger_capture', 'profiles_catalog_forget'))
+    = array['a_privacy_ledger_capture', 'profiles_catalog_forget']::name[]);
+
   -- ---- the hold ---------------------------------------------------------------------------------------------------
   perform test.su();
   perform test.rec('prl: a fresh database is not held', (select held from private.privacy_ledger_state) = false);

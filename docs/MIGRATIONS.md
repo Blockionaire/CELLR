@@ -23,9 +23,10 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > **Hard rule: 0067 is never applied before 0066** in an environment that will get Shared Racks. Applied the other way
 > round, Shared Racks' departures and privacy decisions are not captured (0067 found no tables to put its triggers
 > on). That cannot pass in silence: `privacy_ledger_status()` reports `srUncaptured` and Health's `privacy.ledger`
-> fails (`sr_uncaptured`). The cure is not to reorder history but the Shared Racks follow-up, which creates both
-> triggers idempotently whenever `private.privacy_ledger_capture` exists
-> (`sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md`, "Triggers").
+> fails (`sr_uncaptured`). Since review run 15, 0066 itself ends with the idempotent block that creates both triggers
+> whenever `private.privacy_ledger_capture` exists (Shared Racks foundation branch), so either order ends with one
+> capture trigger per table; checked in both orders (`sprints/privacy-recovery-ledger/HANDOFF-SHARED-RACKS.md`,
+> "Triggers"). The rule stays: it keeps the history in one order everywhere.
 >
 > **Update 2026-12-04:** production **and staging** hold **0001–0063**: 0062 (community hardening) and 0063 (scan record
 > text) applied by §2 on 2026-12-04, staging first, after the owner checked a recent production backup. Dry run: exactly

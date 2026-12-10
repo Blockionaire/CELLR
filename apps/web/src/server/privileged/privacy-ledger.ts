@@ -96,12 +96,13 @@ const GateSchema = z.object({
   days: z.record(z.string(), z.number().int()),
   acked: z.array(z.string().uuid()),
   verifiedAgeSec: z.number().int().nullable(),
+  overrideActive: z.boolean(),
 });
 export type GateRow = z.infer<typeof GateSchema>;
 
 /**
  * The release gate's database side: the hold, commits acknowledged per day since `from`, which of `ids` are acked,
- * and how long ago the gate was last verified open here (the heartbeat).
+ * how long ago the gate was last verified open here (the heartbeat), and whether the owner's override is active.
  */
 export async function readLedgerGate(from: string, ids: readonly string[]): Promise<GateRow> {
   const { data, error } = await client().rpc("privacy_ledger_gate", {
@@ -156,6 +157,8 @@ export const LedgerStatusSchema = z.object({
   deferredBlocked: z.number().int(),
   /** Shared Racks' tables exist without the ledger's capture trigger (0067 applied before 0066). */
   srUncaptured: z.boolean(),
+  /** The owner's override for a ledger outage is active (the release gate may be open in degraded mode). */
+  overrideActive: z.boolean(),
 });
 export type LedgerStatus = z.infer<typeof LedgerStatusSchema>;
 

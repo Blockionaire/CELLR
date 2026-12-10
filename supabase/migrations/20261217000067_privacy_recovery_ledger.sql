@@ -30,6 +30,13 @@
 --  5. deferred: "deletion requested" registrations, made while the ledger was unreachable; carried out by the relay
 --               once it is back.
 --  6. resolutions: the audit of held actions an operator resolved after a restore (counts and HMACs only).
+--  7. override: the owner's time-boxed override for a long ledger outage (at most 7 days, a reason code, audited in
+--               privacy_ledger_audit). It opens the release gate in degraded mode when the ledger cannot be read; it
+--               never opens a held database, a gap or a bad seal, and destructive actions stay refused (they need the
+--               ledger). Only the owner runs it (SQL editor); no API role can.
+--  8. consent:  a person's withdrawal of their catalogue consent (profiles.catalog_contribute becomes false, which
+--               makes 0024/0029's triggers forget their signals) and its reversal, so a restore keeps the latest
+--               choice (an executed privacy decision is not undone by a restore).
 --
 -- Inert until the app's CELLR_PRIVACY_LEDGER is switched on: the triggers only fill the outbox, which the purge
 -- empties after two days while the ledger is not in use (no heartbeat and no ack in 43 days); once it is in use, only
@@ -41,8 +48,10 @@
 --   drop trigger a_privacy_ledger_capture on auth.users; drop trigger a_privacy_ledger_capture on storage.objects;
 --   drop trigger a_privacy_ledger_capture on public.<each table below>; drop function private.privacy_ledger_capture();
 --   drop table private.privacy_ledger_pending, private.privacy_ledger_outbox, private.privacy_ledger_ack,
---     private.privacy_ledger_state, private.privacy_ledger_deferred, private.privacy_ledger_resolutions;
---   drop function public.privacy_ledger_* (every function below); select cron.unschedule('privacy-ledger-purge');
+--     private.privacy_ledger_state, private.privacy_ledger_deferred, private.privacy_ledger_resolutions,
+--     private.privacy_ledger_audit;
+--   drop function public.privacy_ledger_* (every function below), private.privacy_ledger_override(timestamptz, text);
+--   select cron.unschedule('privacy-ledger-purge');
 
 -- ---- 1. Tables -------------------------------------------------------------------------------------------------------
 
@@ -97,7 +106,11 @@ create table private.privacy_ledger_state (
   -- the release gate was last verified open against the ledger (at most hourly): a database restored from an older
   -- backup carries an old one, and stays closed while the ledger cannot be read
   verified_open_at timestamptz,
-  check (not held or held_since is not null)
+  -- the owner's override for a long ledger outage (private.privacy_ledger_override): until when, and why (a code)
+  override_until  timestamptz,
+  override_reason text check (override_reason in ('ledger_outage', 'switch_on', 'maintenance')),
+  check (not held or held_since is not null),
+  check ((override_until is null) = (override_reason is null))
 );
 insert into private.privacy_ledger_state (id) values (true);
 
@@ -118,14 +131,25 @@ create table private.privacy_ledger_resolutions (
   resolver    text not null check (resolver ~ '^[0-9a-f]{64}$')
 );
 
+-- Who changed the override, and when: codes only (no free text, so no personal data can be written here).
+create table private.privacy_ledger_audit (
+  id     bigint generated always as identity primary key,
+  at     timestamptz not null default now(),
+  event  text not null check (event in ('override_set', 'override_cleared')),
+  until  timestamptz,
+  reason text not null check (reason in ('ledger_outage', 'switch_on', 'maintenance', 'restore'))
+);
+
 alter table private.privacy_ledger_pending enable row level security;
 alter table private.privacy_ledger_outbox enable row level security;
 alter table private.privacy_ledger_ack enable row level security;
 alter table private.privacy_ledger_state enable row level security;
 alter table private.privacy_ledger_deferred enable row level security;
 alter table private.privacy_ledger_resolutions enable row level security;
+alter table private.privacy_ledger_audit enable row level security;
 revoke all on private.privacy_ledger_pending, private.privacy_ledger_outbox, private.privacy_ledger_ack,
-  private.privacy_ledger_state, private.privacy_ledger_deferred, private.privacy_ledger_resolutions
+  private.privacy_ledger_state, private.privacy_ledger_deferred, private.privacy_ledger_resolutions,
+  private.privacy_ledger_audit
   from public, anon, authenticated, service_role;
 
 -- ---- 2. The backstop: one outbox row per deleted row --------------------------------------------------------------
@@ -220,6 +244,20 @@ begin
         return null;
       end if;
       ref := jsonb_build_array(o ->> 'id');
+    when 'consent' then
+      -- catalogue consent withdrawn (becomes false: 0024/0029 forget the person's signals), or that withdrawal undone
+      -- (false becomes yes or no choice). Not a deletion: recorded so a restore keeps the person's latest choice.
+      if n ->> 'catalog_contribute' = 'false' and o ->> 'catalog_contribute' is distinct from 'false' then
+        k := 'consent_off';
+      elsif o ->> 'catalog_contribute' = 'false' and n ->> 'catalog_contribute' is distinct from 'false' then
+        k := 'consent_on';
+      else
+        return null;
+      end if;
+      ref := jsonb_build_array(o ->> 'id');
+      -- only the newest change the relay has not taken yet is kept: one relay pass ships one choice per person
+      delete from private.privacy_ledger_outbox x
+       where x.kind in ('consent_off', 'consent_on') and x.action_id is null and x.ref ->> 0 = o ->> 'id';
     else
       -- account, household, tasting, friendship, push, submission: the row's own id
       ref := jsonb_build_array(o ->> 'id');
@@ -250,11 +288,14 @@ create trigger a_privacy_ledger_capture after delete on public.sommelier_convers
   for each row execute function private.privacy_ledger_capture('conversation');
 create trigger a_privacy_ledger_capture after delete on public.bottle_photo_submissions
   for each row execute function private.privacy_ledger_capture('submission');
+create trigger a_privacy_ledger_capture after update of catalog_contribute on public.profiles
+  for each row execute function private.privacy_ledger_capture('consent');
 
 -- Shared Racks (0066): a stay that ends (left, or removed) and a privacy request decided. Only when 0066 ran (HARD
 -- RULE: 0066 is applied first; when it is not, privacy_ledger_status reports srUncaptured and Health fails). The app's
--- hooks for these come with the Shared Racks follow-up, which also creates these two triggers idempotently when
--- private.privacy_ledger_capture exists (HANDOFF-SHARED-RACKS.md); until then they are relayed as backstops.
+-- hooks for these come with the Shared Racks follow-up; until then they are relayed as backstops. Applied the other
+-- way round, 0066 creates these two triggers itself, idempotently, when private.privacy_ledger_capture exists
+-- (HANDOFF-SHARED-RACKS.md).
 do $$
 begin
   if to_regclass('private.shared_rack_members') is not null then
@@ -380,13 +421,15 @@ create function public.privacy_ledger_seal_ready(p_day date) returns boolean
 $$;
 
 -- The release gate's database side: the hold, the commits acknowledged per day since p_from, which of p_ids are
--- acknowledged commits, and how long ago (seconds, by this database's clock) the gate was last verified open here.
+-- acknowledged commits, how long ago (seconds, by this database's clock) the gate was last verified open here, and
+-- whether the owner's override is active.
 create function public.privacy_ledger_gate(p_from date, p_ids uuid[] default '{}') returns jsonb
   language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'held', (select held from private.privacy_ledger_state),
     'verifiedAgeSec', (select floor(extract(epoch from now() - verified_open_at))::int
                          from private.privacy_ledger_state),
+    'overrideActive', (select coalesce(override_until > now(), false) from private.privacy_ledger_state),
     'days', coalesce((select jsonb_object_agg(d.day, d.n) from (
                select day, count(*) as n from private.privacy_ledger_ack
                 where phase = 'commit' and day >= p_from group by day) d), '{}'::jsonb),
@@ -419,6 +462,7 @@ create function public.privacy_ledger_status() returns jsonb
     'unshipped', (select count(*) from private.privacy_ledger_ack where shipped_at is null),
     'deferredWaiting', (select count(*) from private.privacy_ledger_deferred where state = 'waiting'),
     'deferredBlocked', (select count(*) from private.privacy_ledger_deferred where state = 'blocked'),
+    'overrideActive', (select coalesce(override_until > now(), false) from private.privacy_ledger_state),
     -- Shared Racks' tables without the capture trigger (0067 applied before 0066): their departures are not captured
     'srUncaptured', exists (
       select 1 from (values ('private.shared_rack_members'), ('private.shared_rack_privacy_requests')) t(name)
@@ -426,6 +470,27 @@ create function public.privacy_ledger_status() returns jsonb
          and not exists (select 1 from pg_catalog.pg_trigger g
                           where g.tgrelid = to_regclass(t.name) and g.tgname = 'a_privacy_ledger_capture')))
 $$;
+
+-- The owner's override for a ledger outage that lasts longer than the heartbeat window (BACKUP-RECOVERY §7.6): until
+-- p_until (at most 7 days ahead; null clears it), for a reason code. While it is active the release gate opens in
+-- degraded mode (reason override) when the ledger cannot be read or is not configured; a held database, a gap and a
+-- bad seal stay closed, and destructive actions are still refused (they need the ledger). Every change is audited.
+-- No API role may run it: the owner runs it in the SQL editor.
+create function private.privacy_ledger_override(p_until timestamptz, p_reason text) returns void
+  language plpgsql volatile security invoker set search_path = '' as $$
+begin
+  if p_reason is null or p_reason not in ('ledger_outage', 'switch_on', 'maintenance') then
+    raise exception 'reason must be ledger_outage, switch_on or maintenance' using errcode = '22023';
+  end if;
+  if p_until is not null and (p_until <= now() or p_until > now() + interval '7 days') then
+    raise exception 'the override ends within 7 days from now' using errcode = '22023';
+  end if;
+  update private.privacy_ledger_state
+     set override_until = p_until, override_reason = case when p_until is null then null else p_reason end;
+  insert into private.privacy_ledger_audit (event, until, reason)
+  values (case when p_until is null then 'override_cleared' else 'override_set' end, p_until, p_reason);
+end $$;
+revoke all on function private.privacy_ledger_override(timestamptz, text) from public, anon, authenticated, service_role;
 
 -- ---- 4. The alternative procedure while the ledger is down: "deletion requested" ----------------------------------
 

@@ -117,7 +117,8 @@ let gate: (() => Promise<GateState>) | null = null;
 /**
  * Is this deployment allowed to serve? Closed while a restored database is held, while the ledger shows deletions it
  * does not know or a seal that does not verify, and while the ledger cannot be read unless the database was verified
- * open within the last day (gate.ts). Closed, briefly, when the database cannot be asked. Open when the ledger is off.
+ * open within the last day or the owner's override is active (gate.ts). Open in degraded mode when the database's side
+ * cannot be read (destructive actions refuse anyway: they need it). Open when the ledger is off.
  * Cached ten minutes per process; checked on the first request of a fresh instance.
  */
 export async function privacyGate(): Promise<GateState> {

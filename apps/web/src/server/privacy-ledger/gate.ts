@@ -25,7 +25,13 @@ import type { LedgerStore } from "./s3";
  *    A database restored from a backup carries the heartbeat of its restore point, so one older than
  *    HEARTBEAT_WINDOW_HOURS stays closed while the ledger is down. Within the window the live database keeps
  *    serving through a ledger outage (availability). Residual: a restore younger than the window, made while the
- *    ledger is down, without the hold (ADR §Threats).
+ *    ledger is down, without the hold (ADR §3.1).
+ * Open in degraded mode, so people keep their non-destructive rights (reading, export, a deletion request) while
+ * destructive actions are refused anyway (authorize needs the ledger, and the pend needs the database):
+ *  - `override`: the ledger cannot be read or is not configured, and the owner's override is active
+ *    (private.privacy_ledger_override, at most 7 days, audited, shown on Health). Never for held, gap or bad_seal.
+ *  - `db_unreadable`: the database's side of the gate cannot be read (an RPC error, a service key problem). Logged,
+ *    rechecked after GATE_ERROR_TTL_MS. Residual: a held database whose gate RPC also fails opens (ADR §3.1).
  * Only aggregates leave.
  */
 
@@ -39,13 +45,15 @@ export interface GateDb {
     acked: readonly string[];
     /** Seconds since the database last saw the gate verified open (null: never). Measured by the database. */
     verifiedAgeSec: number | null;
+    /** The owner's override is active (private.privacy_ledger_override). */
+    overrideActive: boolean;
   }>;
   /** Leaves the heartbeat (the database keeps at most one an hour). */
   verified(): Promise<void>;
 }
 
 export type GateState =
-  | { open: true; reason: "ok" | "off" | "ledger_unreadable" }
+  | { open: true; reason: "ok" | "off" | "ledger_unreadable" | "override" | "db_unreadable" }
   | { open: false; reason: "held" | "gap" | "bad_seal" | "unverified"; gapDays: number };
 
 /**
@@ -56,7 +64,7 @@ export type GateState =
 export const HEARTBEAT_WINDOW_HOURS = 24;
 /** The gate's cache, per process, and how long a seal read for it may be reused. */
 export const GATE_TTL_MS = 10 * 60_000;
-/** A check that failed (the database could not be asked): closed, and asked again after this. */
+/** A check that failed (the database could not be asked): open in degraded mode, and asked again after this. */
 export const GATE_ERROR_TTL_MS = 30_000;
 
 const sealCache = new Map<string, { seal: Seal | null; at: number }>();
@@ -96,6 +104,11 @@ export async function checkGate(deps: {
           if (cached) return cached.seal;
           const body = await store.get(`v1/seal/${d}`);
           const verified = body ? verifySeal(keyring, body) : null;
+          if (body && !verified && unknownKid(keyring, body))
+            deps.log?.(
+              "privacy_ledger_seal_unknown_kid",
+              new Error("a seal within the retention is under a key the keyring lacks"),
+            );
           const seal = verified && verified.day === d ? verified : null;
           sealCache.set(d, { seal, at: nowMs });
           return seal;
@@ -121,12 +134,19 @@ export async function checkGate(deps: {
       readable = false;
     }
   }
-  const row = await deps.db.read(
-    from,
-    unsealedCommits.map((c) => c.id),
-  );
+  let row: Awaited<ReturnType<GateDb["read"]>>;
+  try {
+    row = await deps.db.read(
+      from,
+      unsealedCommits.map((c) => c.id),
+    );
+  } catch (e) {
+    deps.log?.("privacy_ledger_gate_db_unreadable", e);
+    return { open: true, reason: "db_unreadable" };
+  }
   if (row.held) return { open: false, reason: "held", gapDays: 0 };
   if (!readable) {
+    if (row.overrideActive) return { open: true, reason: "override" };
     const recent =
       row.verifiedAgeSec !== null && row.verifiedAgeSec < HEARTBEAT_WINDOW_HOURS * 3600;
     return recent
@@ -143,9 +163,19 @@ export async function checkGate(deps: {
   return { open: true, reason: "ok" };
 }
 
+/** Does this seal name a key id the keyring lacks (a key dropped too early)? */
+function unknownKid(keyring: Keyring, body: string): boolean {
+  try {
+    const kid = (JSON.parse(body) as { kid?: unknown }).kid;
+    return typeof kid === "string" && !keyring.keys.has(kid);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The gate, cached per server process for GATE_TTL_MS (a restore is held from before the app starts). A check that
- * throws (the database could not be asked) is closed, and that answer is kept only GATE_ERROR_TTL_MS.
+ * throws anyway is treated as the database's side being unreadable (open, degraded), kept only GATE_ERROR_TTL_MS.
  */
 export function cachedGate(
   check: () => Promise<GateState>,
@@ -163,7 +193,7 @@ export function cachedGate(
       })
       .catch((error: unknown): GateState => {
         log?.("privacy_ledger_gate_unchecked", error);
-        const value: GateState = { open: false, reason: "unverified", gapDays: 0 };
+        const value: GateState = { open: true, reason: "db_unreadable" };
         state = { value, until: now() + GATE_ERROR_TTL_MS };
         return value;
       })
