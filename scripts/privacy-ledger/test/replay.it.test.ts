@@ -1286,7 +1286,7 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     expect(sr.out).toMatch(/^2 privacy requests to take further: 1$/m);
     expect(sr.out).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
     const again = srReplay("r5");
-    for (const line of again.out.split("\n").filter((l) => /^\d[a-c]? .*: \d+$/.test(l)))
+    for (const line of again.out.split("\n").filter((l) => /^\d[a-d]? .*: \d+$/.test(l)))
       expect(line).toMatch(/: 0$/);
     expect(step(["storage-done", ...(await storageFiles("r5"))], env).out).toMatch(
       /RESULT: RECORDED storage_restore/,
@@ -1338,6 +1338,8 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
     // it did what the capture would record: departures, a return to the rack, a grant, accounts deleted
     expect(sr.out).toMatch(/^3a rack departures to replay: 2$/m);
     expect(sr.out).toMatch(/^3b left and joined again after the restore point: 1$/m);
+    // ...and the photo contribution its person withdrew (their consent) is withdrawn again, not only its file
+    expect(sr.out).toMatch(/^4d photo contributions \(rows\) the old project no longer has: 1$/m);
     const c = await connect("r7");
     expect(
       (
@@ -1353,6 +1355,11 @@ run("privacy recovery ledger: write, relay, seal, restore", () => {
       ]),
     ).toBe("granted");
     expect(await scalar(c, "select count(*)::int from auth.users where id = $1", [uid(1)])).toBe(0);
+    expect(
+      await scalar(c, "select count(*)::int from public.bottle_photo_submissions where id = $1", [
+        ids.sub,
+      ]),
+    ).toBe(0);
     expect(
       await scalar(
         c,

@@ -21,7 +21,10 @@
 #      has, by bucket and name; (b) every bottle photo row (public.bottle_images) it no longer has, a bottle that
 #      still shows one in the restored project showing none (front_image_id / back_image_id cleared, nothing else of
 #      the bottle); (c) a picture of a photo or an avatar that names a file the old project no longer has: cleared, as
-#      the app clears it (bottle_images.web_path / texture_path, profiles.avatar_path);
+#      the app clears it (bottle_images.web_path / texture_path, profiles.avatar_path); (d) a photo contribution to the
+#      bottle library (public.bottle_photo_submissions) of a person who stays that the old project no longer has: the
+#      person withdrew it (public.withdraw_bottle_photos, the only way such a row goes while its account stays) →
+#      deleted again as the withdrawal deletes it (the points it earned, then the row; its photo rows go with it);
 #   0./5. a run of the shared-rack retention before (what is past its age goes first, as the old project's hourly runs
 #      took it, before a replayed request could hold it) and one after, which sweeps what the steps left due.
 # What it does not replay is everything else after the restore point (a bottle moved, a name changed, a photo
@@ -87,8 +90,9 @@ WORK="$(umask 077 && mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # ---- THE SOURCE: what happened after the restore point --------------------------------------------------------------
-# The plan reads ONLY these six files of the run, never the source itself: users.csv, households.csv (ids),
-# objects.csv (bucket, name), images.csv (ids), members.csv and requests.csv (the columns below). The one source is
+# The plan reads ONLY these seven files of the run, never the source itself: users.csv, households.csv (ids),
+# objects.csv (bucket, name), images.csv (ids), submissions.csv (ids), members.csv and requests.csv (the columns
+# below). The one source is
 # the old project (read_old_project). When it is gone, the Privacy Recovery Ledger's replay (scripts/privacy-ledger,
 # run before this one) carries out the same departures and grants on its own (BACKUP-RECOVERY §7.6.1).
 #
@@ -105,6 +109,7 @@ end \$ro\$;
 \\copy (select id from public.households) to '$WORK/households.csv' csv
 \\copy (select bucket_id, name from storage.objects) to '$WORK/objects.csv' csv
 \\copy (select id from public.bottle_images) to '$WORK/images.csv' csv
+\\copy (select id from public.bottle_photo_submissions) to '$WORK/submissions.csv' csv
 \\copy (select rack_id, user_id, status, role, joined_at from private.shared_rack_members) to '$WORK/members.csv' csv
 \\copy (select id, user_id, rack_id, kind, status, received_at, opened_by, identity_verified_at, verified_by, extended_to, extension_reason, due_at, decided_at, decided_by, closed_at, closed_by from private.shared_rack_privacy_requests) to '$WORK/requests.csv' csv
 rollback;
@@ -127,6 +132,7 @@ create temp table old_users (id uuid primary key);
 create temp table old_households (id uuid primary key);
 create temp table old_objects (bucket_id text, name text, primary key (bucket_id, name));
 create temp table old_images (id uuid primary key);
+create temp table old_submissions (id uuid primary key);
 create temp table old_members (rack_id uuid, user_id uuid, status text, role text, joined_at timestamptz);
 create temp table old_requests (id uuid primary key, user_id uuid, rack_id uuid, kind text, status text,
   received_at timestamptz, opened_by uuid, identity_verified_at timestamptz, verified_by uuid, extended_to timestamptz,
@@ -136,14 +142,15 @@ create temp table old_requests (id uuid primary key, user_id uuid, rack_id uuid,
 \\copy old_households from '$WORK/households.csv' csv
 \\copy old_objects from '$WORK/objects.csv' csv
 \\copy old_images from '$WORK/images.csv' csv
+\\copy old_submissions from '$WORK/submissions.csv' csv
 \\copy old_members from '$WORK/members.csv' csv
 \\copy old_requests from '$WORK/requests.csv' csv
 
 create temp table plan (step text primary key, n bigint not null);
 create function pg_temp.plan() returns void language plpgsql as \$f\$
 begin
-  drop table if exists plan_accounts, plan_households, plan_objects, plan_images, plan_pictures, plan_requests,
-    plan_departures, plan_rejoins;
+  drop table if exists plan_accounts, plan_households, plan_objects, plan_images, plan_pictures, plan_submissions,
+    plan_requests, plan_departures, plan_rejoins;
   create temp table plan_accounts as
     select u.id from auth.users u where not exists (select 1 from old_users o where o.id = u.id);
   -- a household goes with the account when everyone in it is an account that goes, and the old project no longer has it
@@ -174,6 +181,12 @@ begin
     select 'profile', p.id from public.profiles p
      where p.avatar_path is not null and p.id not in (select id from plan_accounts)
        and not exists (select 1 from old_objects x where x.bucket_id = 'user-avatars' and x.name = p.avatar_path);
+  -- a photo contribution the old project no longer has, of a person who stays: withdrawn (the account deletion of 1a
+  -- takes a deleted person's own with it)
+  create temp table plan_submissions as
+    select s.id from public.bottle_photo_submissions s
+     where not exists (select 1 from old_submissions x where x.id = s.id)
+       and s.user_id not in (select id from plan_accounts);
   -- a request the old project took further than the restored one has it (or registered after the restore point), of
   -- a person who is in the restored project and stays
   -- (one registered after the restore point is here under a new id: it is found by person, right, rack and receipt)
@@ -207,7 +220,8 @@ begin
     ('3b left and joined again after the restore point', (select count(*) from plan_rejoins)),
     ('4a stored files (rows) the old project no longer has', (select count(*) from plan_objects)),
     ('4b bottle photos (rows) the old project no longer has', (select count(*) from plan_images)),
-    ('4c pictures that name a file the old project no longer has', (select count(*) from plan_pictures));
+    ('4c pictures that name a file the old project no longer has', (select count(*) from plan_pictures)),
+    ('4d photo contributions (rows) the old project no longer has', (select count(*) from plan_submissions));
 end \$f\$;
 
 do \$plan\$ begin perform pg_temp.plan(); end \$plan\$;
@@ -265,6 +279,11 @@ update public.bottle_images i
                            then i.texture_path end
  where i.id in (select id from plan_pictures where kind = 'image');
 update public.profiles p set avatar_path = null where p.id in (select id from plan_pictures where kind = 'profile');
+-- 4d. a withdrawn photo contribution, as public.withdraw_bottle_photos deletes it: the points it earned, then the row
+--     (its photo rows go with it; its files' rows are 4a)
+delete from public.account_points a
+ where a.submission_id in (select id from plan_submissions) and a.reason = 'bottle_photo';
+delete from public.bottle_photo_submissions where id in (select id from plan_submissions);
 -- 2. the requests, through the register's own functions, in the order they were received
 create temp table replay_manual (id uuid);
 do $f$

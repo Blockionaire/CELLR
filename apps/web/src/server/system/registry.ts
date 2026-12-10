@@ -3317,6 +3317,27 @@ const edges: SystemEdge[] = [
     ev("scripts/restore-privacy-replay.sh", "perform private.shared_rack_request_decide("),
   ),
   edge(
+    "backup-tooling",
+    "data-media",
+    "data-write",
+    "Shared Racks' replay after a restore deletes again the stored files' rows, bottle photos and withdrawn photo contributions the old project no longer has, before the Storage restore",
+    ev(
+      "scripts/restore-privacy-replay.sh",
+      "delete from public.bottle_images where id in (select id from plan_images);",
+    ),
+    ev(
+      "scripts/restore-privacy-replay.sh",
+      "delete from public.bottle_photo_submissions where id in (select id from plan_submissions);",
+    ),
+  ),
+  edge(
+    "backup-tooling",
+    "data-social",
+    "data-write",
+    "Shared Racks' replay after a restore takes back the points a withdrawn photo contribution earned, as the withdrawal does",
+    ev("scripts/restore-privacy-replay.sh", "delete from public.account_points a"),
+  ),
+  edge(
     "svc-privacy-ledger",
     "data-shared-racks",
     "data-write",
@@ -3957,7 +3978,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.0",
+  version: "1.25.1",
   reviewedOn: "2026-12-10",
   repository: "Blockionaire/CELLR",
   components,

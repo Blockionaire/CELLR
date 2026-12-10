@@ -761,17 +761,18 @@ old project no longer has, while no byte of them is in the new project yet, and 
    runs as a hosted project's database owner (`postgres`, not a superuser there), and deletes the stored files' rows
    with `storage.allow_delete_query`, the setting Storage's own delete guard reads, for its transaction only.
 
-   | Step   | What it replays in the restored project                                                                                                                                                                                                                                                       |
-   | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | 0      | one run of the shared-rack retention FIRST: what is past its age goes, as the old project's hourly runs took it, before a replayed request could hold it again                                                                                                                                |
-   | 1a, 1b | accounts the old project no longer has: deleted again as the app deletes one (the household they were alone in, then the sign-in, whose foreign keys and triggers take the rest; their stored files are 4a)                                                                                   |
-   | 2      | privacy requests that the old project took further (or registered after the restore point): registered, verified, extended, decided and closed again through the register's own functions, in the order received. What the register will not take again is left for the operator (below)      |
-   | 3a     | a (rack, person) active in the restored project and not in the old one: removed again (`private.shared_rack_remove_person`, the rack no longer names them, as a departure)                                                                                                                    |
-   | 3b     | a person who left and joined again after the restore point: removed (so the stay they left forgets them) and made a member again as the old project has them                                                                                                                                  |
-   | 4a     | every stored file's row (`storage.objects`) the old project no longer has, by bucket and name: a photo, label picture or avatar deleted by the person, or a file of a deleted account. Deleted before §7 step 4c (Storage), which then does not bring the file back (`--only-rows-at-target`) |
-   | 4b     | every bottle photo row (`public.bottle_images`) the old project no longer has; a bottle that still shows one in the restored project shows none (only its `front_image_id` / `back_image_id` is cleared, nothing else of the bottle)                                                          |
-   | 4c     | a photo that stays, or a profile, whose picture names a file the old project no longer has (a replaced label picture, a removed avatar): that picture is cleared, as the app clears it (`bottle_images.web_path` / `texture_path`, `profiles.avatar_path`)                                    |
-   | 5      | one more run of the retention, which sweeps what the steps left due                                                                                                                                                                                                                           |
+   | Step   | What it replays in the restored project                                                                                                                                                                                                                                                                                                                          |
+   | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | 0      | one run of the shared-rack retention FIRST: what is past its age goes, as the old project's hourly runs took it, before a replayed request could hold it again                                                                                                                                                                                                   |
+   | 1a, 1b | accounts the old project no longer has: deleted again as the app deletes one (the household they were alone in, then the sign-in, whose foreign keys and triggers take the rest; their stored files are 4a)                                                                                                                                                      |
+   | 2      | privacy requests that the old project took further (or registered after the restore point): registered, verified, extended, decided and closed again through the register's own functions, in the order received. What the register will not take again is left for the operator (below)                                                                         |
+   | 3a     | a (rack, person) active in the restored project and not in the old one: removed again (`private.shared_rack_remove_person`, the rack no longer names them, as a departure)                                                                                                                                                                                       |
+   | 3b     | a person who left and joined again after the restore point: removed (so the stay they left forgets them) and made a member again as the old project has them                                                                                                                                                                                                     |
+   | 4a     | every stored file's row (`storage.objects`) the old project no longer has, by bucket and name: a photo, label picture or avatar deleted by the person, or a file of a deleted account. Deleted before §7 step 4c (Storage), which then does not bring the file back (`--only-rows-at-target`)                                                                    |
+   | 4b     | every bottle photo row (`public.bottle_images`) the old project no longer has; a bottle that still shows one in the restored project shows none (only its `front_image_id` / `back_image_id` is cleared, nothing else of the bottle)                                                                                                                             |
+   | 4c     | a photo that stays, or a profile, whose picture names a file the old project no longer has (a replaced label picture, a removed avatar): that picture is cleared, as the app clears it (`bottle_images.web_path` / `texture_path`, `profiles.avatar_path`)                                                                                                       |
+   | 4d     | a photo contribution to the bottle library (`public.bottle_photo_submissions`) of a person who stays that the old project no longer has: the person withdrew it (their consent), the only way such a row goes while the account stays. Deleted again as the withdrawal deletes it: the points it earned, then the row (its photo rows with it; its files are 4a) |
+   | 5      | one more run of the retention, which sweeps what the steps left due                                                                                                                                                                                                                                                                                              |
 
    Not replayed: every other change after the restore point (a bottle moved or deleted, a name changed, a photo
    uploaded). Those are **back as they were at the restore point**: a bottle deleted since is there again, an old
@@ -802,10 +803,10 @@ Tested by `scripts/db-restore-privacy-replay.sh` (`pnpm db:test:restore-replay`,
 restore") on two throwaway databases of one throwaway cluster: a dump is the restore point; after it the old database
 deletes an account, sees one member leave, one removed, one leave and come back, an erasure granted and closed, an
 access request registered and one extended whose date then passes, a bottle photo deleted (with its label picture),
-an avatar removed and a label picture replaced; the dump is restored into the second database. The test proves the
-restore brings that back, that the dry run prints the eight counts and no id, address or name and changes nothing,
-and that after `--apply` every line, membership, invitation, account, household, stored file's row and photo the
-restored database has is in the old one and says no more there (so `--only-rows-at-target` brings back no deleted
+an avatar removed, a label picture replaced and a photo contribution withdrawn; the dump is restored into the second database. The test proves the
+restore brings that back, that the dry run prints the nine counts and no id, address or name and changes nothing,
+and that after `--apply` every line, membership, invitation, account, household, stored file's row, photo and photo
+contribution the restored database has is in the old one and says no more there (so `--only-rows-at-target` brings back no deleted
 file), no picture names a file that is gone, the bottle stays without its deleted photo, nothing past its age is
 left (lines past 36 months, memberships past 12), the person who came back is a member again, the late extension is
 left for the operator and not forced, a second dry run finds nothing else to do, and a connection error to a fake
@@ -823,11 +824,12 @@ in `scripts/storage-backup/test/verify-restore.test.ts`.
   replay, then list the objects that have no row (the restore report's "objects at the target that are not in this
   backup" and a Storage listing against `storage.objects`) and delete them through the Storage API. With the ledger
   on, `certify` refuses such an order (§7.6, "The order is enforced").
-- **Pictures in other tables are not cleared.** A photo sent for the bottle library (`bottle_photo_submissions`), a
-  published bottle picture (`wine_bottle_art`) or a catalog label that was deleted after the restore point keeps its
-  row, which then names a file that does not come back: no data returns, the app shows no picture there. These are
-  catalog records an admin handles, not something a person deleted to be forgotten; the account deletion of 1a takes
-  a deleted person's own ones with it.
+- **Pictures in other tables are not cleared.** A published bottle picture (`wine_bottle_art`) or a catalog label
+  that was deleted after the restore point keeps its row, which then names a file that does not come back: no data
+  returns, the app shows no picture there. These are catalog records an admin handles, not something a person deleted
+  to be forgotten; the account deletion of 1a takes a deleted person's own ones with it. (A photo contribution the
+  person withdrew is not among them: step 4d deletes its row again, and the ledger's replay does the same for kind
+  `submission`.)
 - **What the incident itself deleted** looks like what people deleted. The large-plan guard (step 2) is the only
   check; the operator decides.
 
