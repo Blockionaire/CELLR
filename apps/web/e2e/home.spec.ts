@@ -85,7 +85,8 @@ test.describe("home", () => {
 
     await page.goto("/");
     // 3 Chablis + 1 Pavillon Rouge left = 4 bottles, 2 wines; worth 3 × 24.50 + 1 × 90.00 = €163,50 → €164.
-    await expect(page.getByTestId("home-summary")).toHaveText(/^4 bottles · 2 wines · €164$/);
+    // The amount says what it is: what was paid (phase 2c).
+    await expect(page.getByTestId("home-summary")).toHaveText(/^4 bottles · 2 wines · €164 paid$/);
 
     const added1 = page.getByRole("region", { name: "Recently added" });
     await expect(added1.getByRole("link", { name: "Pavillon Rouge" })).toBeVisible();

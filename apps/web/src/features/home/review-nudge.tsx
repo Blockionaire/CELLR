@@ -19,7 +19,7 @@ export function ReviewNudge({ entry, when }: { entry: OpenedEntry; when: string 
   const vintage = formatVintage(entry.year);
   return (
     <section
-      className="reveal mt-5 flex items-start gap-4 rounded-card bg-surface p-3 pr-4 shadow-raised ring-1 ring-hairline"
+      className="reveal mt-5 flex items-center gap-3 border-y border-hairline py-3"
       aria-labelledby="rate-nudge"
       data-testid="rate-nudge"
     >
@@ -32,22 +32,23 @@ export function ReviewNudge({ entry, when }: { entry: OpenedEntry; when: string 
           year: entry.year,
           image: null,
         }}
-        className="h-[6.5rem] w-[4.75rem] shrink-0 rounded-[16px]"
+        className="h-16 w-12 shrink-0 rounded-[10px]"
+        bottleClassName="h-[84%]"
       />
       <div className="min-w-0 flex-1">
         <p className="text-caption font-medium uppercase tracking-[0.14em] text-bronze">
           {t("nudgeWhen", { when })}
         </p>
-        <h2 id="rate-nudge" className="font-display text-title text-ink text-balance">
+        <h2 id="rate-nudge" className="font-display text-title leading-snug text-ink text-balance">
           {t("nudge", { wine: entry.wineName })}
         </h2>
         <p className="truncate text-small text-ink-2">
           {entry.producer} · <span className="tnum">{vintage}</span>
         </p>
-        <Button size="sm" className="mt-2.5" onClick={() => setOpen(true)}>
-          {t("nudgeReview")}
-        </Button>
       </div>
+      <Button size="sm" className="shrink-0" onClick={() => setOpen(true)}>
+        {t("nudgeReview")}
+      </Button>
       {open && (
         <RateSheet
           key={entry.bottleId}

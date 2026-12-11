@@ -99,7 +99,15 @@
     "nudgeWhen": "Opened {when}",
     "nudgeReview": "Review wine",
     "heroPhotoSlot": "Add bottle photos of {wine}",
-    "heroPhotoSlotShort": "Add photo"
+    "heroPhotoSlotShort": "Add photo",
+    "figures": "{bottles, plural, one {<n>#</n> bottle} other {<n>#</n> bottles}} · {wines, plural, one {<n>#</n> wine} other {<n>#</n> wines}}",
+    "figuresPaid": "<n>{money}</n> paid",
+    "pickView": "View bottle",
+    "pickOther": "Something else",
+    "pickOtherLabel": "Show another bottle for tonight",
+    "pickLast": "Your last bottle.",
+    "pickCount": "You have {count}.",
+    "pairingHint": "with your meal"
   },
   "cellar": {
     "title": "Cellar",
