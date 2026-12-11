@@ -89,6 +89,9 @@ transition to nothing, and it covers all of the above.
   the maturity names stay reserved for maturity.
 - `scrim` (behind a sheet) and `focus` (the focus ring) give two existing values a name.
 - `chart-1`, `chart-2`, `chart-3`, `chart-muted`, `chart-grid`: see "Charts".
+- `bottle-halo`, `bottle-rim` (phase 2c): the light behind a bottle that stands on the page itself and its lit
+  edge, so dark glass keeps its outline in Noir. Both are transparent in Maison. Opt-in: `lit` on
+  `BottlePortrait`; a bottle on a stage does not need it (`PHASE-2C.md` §4).
 
 ## Primitives
 

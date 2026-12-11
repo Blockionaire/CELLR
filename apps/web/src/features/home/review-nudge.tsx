@@ -19,7 +19,7 @@ export function ReviewNudge({ entry, when }: { entry: OpenedEntry; when: string 
   const vintage = formatVintage(entry.year);
   return (
     <section
-      className="reveal mt-5 flex items-center gap-3 border-y border-hairline py-3"
+      className="reveal mt-3 flex items-center gap-3 border-b border-hairline py-3"
       aria-labelledby="rate-nudge"
       data-testid="rate-nudge"
     >

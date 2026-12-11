@@ -189,7 +189,11 @@ export async function HomeScreen({
         <Link
           href="/ratings"
           data-testid="home-ratings"
-          className="group mt-5 flex min-h-14 items-center gap-3 border-y border-hairline py-2.5 transition-colors duration-150 hover:bg-raised/60"
+          // one hairline under each line: two lines in a row read as a list, not as two boxes
+          className={cn(
+            "group flex min-h-14 items-center gap-3 border-b border-hairline py-2.5 transition-colors duration-150 hover:bg-raised/60",
+            standing ? "mt-6 border-t" : "mt-1",
+          )}
         >
           <StarIcon size={18} fill="currentColor" className="shrink-0 text-accent-fg" />
           {(home.myRatings?.wines ?? 0) > 0 ? (
