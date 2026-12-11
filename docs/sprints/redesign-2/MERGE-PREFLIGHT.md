@@ -42,19 +42,20 @@ What the owner must know before saying go:
 One more failure in that run is **not explained**: `e2e/insights.spec.ts:113` (desktop) reported a page without a
 `<title>` during its accessibility audit, twice in one CI job. The same test passed on `main` in the two runs
 before, passes on the phone project, and passed here in 9 of 10 local runs on the stack (the tenth, run four at a time, failed on a text that had not arrived yet, not on the title). The stack touches no
-file of that page. It is watched in the run of §4; if it fails again it is looked into before any merge.
+file of that page. In the run of §4 it passed at the first attempt on desktop and on the phone. The cause was not
+found; it stays recorded as not reproduced (risk R28), and is looked into if it returns on `main`.
 
 ## 4. Checks on the repaired stack
 
-| Check                                                                            | Result                                                                                                         |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`                  | passes: 2,745 unit tests in the web app, 3 of them new (the stylesheet wiring)                                 |
-| Architecture: inventory regenerated, `vitest run src/server/system`, impact read | inventory unchanged; 27 passed; the impact shows only what phase 1 added; register 1.23.3, reviewed 2026-12-11 |
-| Production build                                                                 | builds                                                                                                         |
-| Design suite (pictures, accessibility, behaviour of the prototypes)              | 156 passed, 14 skipped by design. No picture changed through the stylesheet split                              |
-| The end-to-end specs that had failed, locally against the local stack            | 70 passed, 2 skipped (`smoke`, `admin-system`, `insights`; phone and desktop)                                  |
-| The whole end-to-end suite in CI on the top of the stack (by hand, 14 shards)    | PENDING_E2E_CI                                                                                                 |
-| Pull-request checks on the four heads                                            | PENDING_PR_CI                                                                                                  |
+| Check                                                                            | Result                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`                  | passes: 2,745 unit tests in the web app, 3 of them new (the stylesheet wiring)                                                                                                                    |
+| Architecture: inventory regenerated, `vitest run src/server/system`, impact read | inventory unchanged; 27 passed; the impact shows only what phase 1 added; register 1.23.3, reviewed 2026-12-11                                                                                    |
+| Production build                                                                 | builds                                                                                                                                                                                            |
+| Design suite (pictures, accessibility, behaviour of the prototypes)              | 156 passed, 14 skipped by design. No picture changed through the stylesheet split                                                                                                                 |
+| The end-to-end specs that had failed, locally against the local stack            | 70 passed, 2 skipped (`smoke`, `admin-system`, `insights`; phone and desktop)                                                                                                                     |
+| The whole end-to-end suite in CI on the top of the stack (by hand, 14 shards)    | passes on `174e12b`: all 14 shards green; 1,514 passed, 223 skipped, 0 failed, 1 flaky (`e2e/cellar3d.spec.ts:298` on the phone project, a 3D spec the stack does not touch, passed on its retry) |
+| Pull-request checks on the four heads                                            | green on `3127c37` (#205), `6547710` (#206), `5c1eef2` (#207) and `174e12b` (#209); the commit after `174e12b` changes documents only                                                             |
 
 ## 5. What production routes get from the stack
 
@@ -122,9 +123,11 @@ still has its ancestor on `main` (risk R26).
 6. After the last: the nightly run, and the register on `/admin/system` shows 1.23.3.
 
 Files the stack shares with other open pull requests, which will need `main` merged into them afterwards:
-`server/system/registry.ts` and `inventory.generated.json` (#94, #126, #131, #132, #143, #148, #198, #204, #208),
-`server/env.ts` (#131, #132, #148, #198, #208), `.github/workflows/ci.yml` (#131, #132, #198, #208),
-`docs/SETUP.md` (#131, #148, #204), `apps/web/package.json` (#208).
+`server/system/registry.ts` (#94, #97, #106, #126, #131, #132, #143, #148, #198, #204, #208) and
+`inventory.generated.json` (the same without #126 and #204, and #100, #104), `server/env.ts` (#131, #132, #148,
+#198, #208), `.github/workflows/ci.yml` (#131, #132, #198, #208), `docs/SETUP.md` (#131, #148, #204),
+`apps/web/package.json` (#208), `.gitignore` (#106). None of the 15 touches `app/layout.tsx`, the stylesheets or
+`e2e/smoke.spec.ts`.
 
 ## 9. Hosted configuration, and what is not verified
 
