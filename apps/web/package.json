@@ -11,6 +11,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
+    "design:visual": "playwright test -c playwright.design.config.ts",
+    "design:visual:update": "playwright test -c playwright.design.config.ts --update-snapshots",
     "e2e:beta": "playwright test --project=phone --workers=1 acceptance smoke flows cellar.spec detail scan.spec tastings account households friends stats language cleanup home ratings taste sommelier scan-camera feedback",
     "ocr-assets": "node scripts/ocr-assets.mjs"
   },

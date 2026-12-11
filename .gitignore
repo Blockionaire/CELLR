@@ -10,6 +10,7 @@ next-env.d.ts
 !.env.example
 .vercel
 playwright-report
+playwright-report-design
 test-results
 .DS_Store
 .cache

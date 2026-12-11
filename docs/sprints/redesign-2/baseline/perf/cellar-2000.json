@@ -1,0 +1,185 @@
+{
+  "note": "milliseconds unless named otherwise; the wines are generated (e2e/redesign-fixtures.ts)",
+  "bottles": 2000,
+  "cpuSlowdown": 4,
+  "runs": 3,
+  "load": {
+    "cardsInGrid": 160,
+    "rowsInList": 160,
+    "domNodes": 6788,
+    "htmlEncodedBytes": 93876,
+    "htmlDecodedBytes": 923574,
+    "heapMb": {
+      "median": 19.6,
+      "min": 16.8,
+      "max": 19.6,
+      "runs": [16.8, 19.6, 19.6]
+    },
+    "ttfb": {
+      "median": 20.5,
+      "min": 17.4,
+      "max": 22.6,
+      "runs": [22.6, 20.5, 17.4]
+    },
+    "fcp": {
+      "median": 828,
+      "min": 556,
+      "max": 1064,
+      "runs": [828, 556, 1064]
+    },
+    "firstCard": {
+      "median": 378.7,
+      "min": 335.5,
+      "max": 431,
+      "runs": [378.7, 431, 335.5]
+    },
+    "lcp": {
+      "median": 1320,
+      "min": 1064,
+      "max": 1476,
+      "runs": [1476, 1320, 1064]
+    },
+    "tbt": {
+      "median": 234,
+      "min": 136,
+      "max": 450,
+      "runs": [450, 234, 136]
+    },
+    "longestTask": {
+      "median": 190,
+      "min": 165,
+      "max": 408,
+      "runs": [408, 190, 165]
+    }
+  },
+  "scrollGrid": {
+    "scrolledTo": [12000, 12000, 12000],
+    "frames": {
+      "median": 299,
+      "min": 294,
+      "max": 300,
+      "runs": [300, 299, 294]
+    },
+    "medianGapMs": {
+      "median": 16.7,
+      "min": 16.7,
+      "max": 16.7,
+      "runs": [16.7, 16.7, 16.7]
+    },
+    "p95GapMs": {
+      "median": 16.8,
+      "min": 16.7,
+      "max": 16.8,
+      "runs": [16.7, 16.8, 16.8]
+    },
+    "longestGapMs": {
+      "median": 50,
+      "min": 33.4,
+      "max": 66.6,
+      "runs": [50, 33.4, 66.6]
+    },
+    "missedFrames": {
+      "median": 1,
+      "min": 1,
+      "max": 2,
+      "runs": [1, 1, 2]
+    },
+    "gapsOver50ms": {
+      "median": 0,
+      "min": 0,
+      "max": 1,
+      "runs": [0, 0, 1]
+    },
+    "blockingMs": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "runs": [0, 0, 0]
+    }
+  },
+  "gridToList": {
+    "eventMs": {
+      "median": 832,
+      "min": 728,
+      "max": 848,
+      "runs": [848, 728, 832]
+    },
+    "blockingMs": {
+      "median": 722,
+      "min": 620,
+      "max": 729,
+      "runs": [722, 620, 729]
+    },
+    "wallMs": {
+      "median": 1079,
+      "min": 890,
+      "max": 1164,
+      "runs": [1164, 890, 1079]
+    }
+  },
+  "scrollList": {
+    "scrolledTo": [12000, 12000, 12000],
+    "frames": {
+      "median": 282,
+      "min": 276,
+      "max": 289,
+      "runs": [289, 282, 276]
+    },
+    "medianGapMs": {
+      "median": 16.7,
+      "min": 16.7,
+      "max": 16.7,
+      "runs": [16.7, 16.7, 16.7]
+    },
+    "p95GapMs": {
+      "median": 33.2,
+      "min": 16.8,
+      "max": 33.3,
+      "runs": [16.8, 33.2, 33.3]
+    },
+    "longestGapMs": {
+      "median": 66.6,
+      "min": 50.1,
+      "max": 99.9,
+      "runs": [50.1, 66.6, 99.9]
+    },
+    "missedFrames": {
+      "median": 7,
+      "min": 4,
+      "max": 7,
+      "runs": [4, 7, 7]
+    },
+    "gapsOver50ms": {
+      "median": 3,
+      "min": 1,
+      "max": 5,
+      "runs": [1, 5, 3]
+    },
+    "blockingMs": {
+      "median": 10,
+      "min": 0,
+      "max": 15,
+      "runs": [0, 10, 15]
+    }
+  },
+  "typingInSearch": {
+    "eventMs": {
+      "median": 208,
+      "min": 184,
+      "max": 232,
+      "runs": [232, 184, 208]
+    },
+    "blockingMs": {
+      "median": 190,
+      "min": 166,
+      "max": 245,
+      "runs": [245, 166, 190]
+    },
+    "wallMs": {
+      "median": 1539,
+      "min": 1506,
+      "max": 1584,
+      "runs": [1584, 1506, 1539]
+    }
+  }
+}
