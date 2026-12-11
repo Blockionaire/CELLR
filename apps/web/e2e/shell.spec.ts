@@ -32,6 +32,8 @@ test("the five tab labels stand on one line", async ({ page, request }) => {
   test.skip(!onPhone(), "the tab bar is the phone's navigation");
   await seedRedesignCellar(page, request);
   await page.goto("/cellar");
+  // The frame is streamed in and shown a moment after the page has loaded: measure it once it is on screen.
+  await expect(nav(page)).toBeVisible();
   const bottoms = await nav(page)
     .locator("a > span:last-child")
     .evaluateAll((labels) =>
