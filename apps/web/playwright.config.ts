@@ -16,7 +16,8 @@ const FEATURES_PORT = 3101;
 // A third copy of the same build that declares itself a Vercel PREVIEW deployment. The Smart Cellar template gallery
 // (/design/cellar-3d) is open only in `next dev` and on a Vercel preview that asked for it; a production build
 // that carries no Vercel marker stays closed whatever flags are set (src/lib/cellar-gallery-gate.ts), and the two
-// servers above are exactly that. So the gallery's specs point here (`test.use({ baseURL: PREVIEW_URL })`), and
+// servers above are exactly that. The design-system page (/design) follows the same rule since Redesign 2.0 phase
+// 2a. So the galleries' specs point here (`test.use({ baseURL: PREVIEW_URL })`), and
 // the default server is what proves that an unrecognised production build shows no gallery. Vercel's variables are
 // not put on the other servers: Next itself reads VERCEL_ENV (it changes the manifest link), and no other spec
 // should run under it.

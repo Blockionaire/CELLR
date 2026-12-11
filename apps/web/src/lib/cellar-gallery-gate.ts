@@ -1,7 +1,8 @@
 /**
- * Where the Smart Cellar template gallery (/design/cellar-3d) may be seen. It has its OWN gate, stricter than the
- * design-system page's (`isDesignGalleryEnabled`, which DESIGN_GALLERY=1 opens anywhere, production included):
- * the gallery shows work that is not released, so a flag alone must never open it on a production deployment.
+ * Where the Smart Cellar template gallery (/design/cellar-3d) may be seen, and with it the Redesign 2.0 prototypes
+ * (/design/prototypes) and, since Redesign 2.0 phase 2a, the design-system page itself (/design). They show work
+ * that is not released, so a flag alone must never open them on a production deployment. (Before phase 2a
+ * DESIGN_GALLERY=1 opened /design anywhere, production included.)
  *
  * FAIL CLOSED. Open in exactly two places; everything else is closed, and above all an environment the app
  * cannot recognise:

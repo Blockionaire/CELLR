@@ -550,8 +550,16 @@ test.describe("where the gallery is closed", () => {
     }
   });
 
-  test("the design-system page on that same server is open, as it always was", async ({ page }) => {
+  test("the design-system page on that same server is closed too (Redesign 2.0 phase 2a)", async ({
+    page,
+  }) => {
     await page.goto(APP_URL + "/design");
+    await expect(page.getByRole("heading", { name: "We couldn't find that page." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Design system", level: 1 })).toHaveCount(0);
+  });
+
+  test("the preview server shows the design-system page", async ({ page }) => {
+    await page.goto("/design");
     await expect(page.getByRole("heading", { name: "Design system", level: 1 })).toBeVisible();
   });
 
