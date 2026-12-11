@@ -2821,15 +2821,11 @@ const edges: SystemEdge[] = [
     ev(".github/workflows/ci.yml", "pnpm architecture:inventory --check"),
     ev(".github/workflows/ci.yml", "vitest run src/server/system"),
   ),
-  edge(
-    "github-actions",
-    "web-foundation",
-    "verifies",
-    "the design system gallery and every variant of the screen prototypes look as they did (both themes, phone and desktop) on every pull request; the prototypes also pass the automated accessibility rules and do not scroll sideways on a phone. The test server says it is a Vercel preview, the only place outside development where the prototypes open (lib/cellar-gallery-gate.ts)",
-    ev(".github/workflows/ci.yml", "design:visual"),
-    ev("apps/web/playwright.design.config.ts", 'DESIGN_GALLERY: "1"'),
-    ev("apps/web/playwright.design.config.ts", 'VERCEL_ENV: "preview"'),
-  ),
+  // No edge from github-actions to web-foundation for the visual regression of /design, on purpose: it is named in
+  // the github-actions component above, like the end-to-end run of the whole app. Drawn as an edge it joins CI to
+  // everything the foundation reaches (web-foundation → app-pwa → composition-root → every service), so the trace of
+  // any component that leads to CI (scans → … → health-monitor → github-actions) lit up almost the whole map, and
+  // it stopped telling a person what a component depends on (e2e/admin-system.spec.ts expects otherwise, rightly).
   edge(
     "backup-tooling",
     "supabase-postgres",
@@ -3358,7 +3354,7 @@ const flows: SystemFlow[] = [
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
   version: "1.23.3",
-  reviewedOn: "2026-12-10",
+  reviewedOn: "2026-12-11",
   repository: "Blockionaire/CELLR",
   components,
   edges,

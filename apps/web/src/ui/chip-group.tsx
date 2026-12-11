@@ -96,7 +96,7 @@ export function ChipGroup<T extends string>({
           {o.leading}
           {o.label}
           {o.count !== undefined && (
-            <span className="text-caption opacity-70 tnum" aria-hidden="true">
+            <span className="text-caption font-normal tnum" aria-hidden="true">
               {o.count}
             </span>
           )}
