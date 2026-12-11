@@ -170,18 +170,22 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
 3. _Project → Environment Variables_ (a separate menu item from _Settings → Environments_, which is
    something else), from _Supabase → Project Settings → API Keys_ and _Data API_:
 
-   | Name                                   | Value                            | Environments       | Notes                                                                                                           |
-   | -------------------------------------- | -------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
-   | `NEXT_PUBLIC_SUPABASE_URL`             | `https://<ref>.supabase.co`      | Production+Preview | public; no trailing slash                                                                                       |
-   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…`               | Production+Preview | public by design; protected by row-level security                                                               |
-   | `SUPABASE_SERVICE_ROLE_KEY`            | the **secret** key `sb_secret_…` | Production+Preview | **mark as Sensitive.** Bypasses all security; only the server uses it                                           |
-   | `DESIGN_GALLERY`                       | `1`                              | **Preview only**   | Enables `/design`; on Preview also `/design/cellar-3d` and `/design/prototypes` (those two never in Production) |
+   | Name                                   | Value                            | Environments       | Notes                                                                                                      |
+   | -------------------------------------- | -------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------- |
+   | `NEXT_PUBLIC_SUPABASE_URL`             | `https://<ref>.supabase.co`      | Production+Preview | public; no trailing slash                                                                                  |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…`               | Production+Preview | public by design; protected by row-level security                                                          |
+   | `SUPABASE_SERVICE_ROLE_KEY`            | the **secret** key `sb_secret_…` | Production+Preview | **mark as Sensitive.** Bypasses all security; only the server uses it                                      |
+   | `DESIGN_GALLERY`                       | `1`                              | **Preview only**   | Opens `/design`, `/design/cellar-3d` and `/design/prototypes` on a Preview; on Production it opens nothing |
 
    Set these _before_ the build you care about (`NEXT_PUBLIC_*` values are compiled in).
 
 4. _Settings → Build and Deployment → Node.js Version_: **22.x** (the version the project is tested on).
-5. _Settings → Deployment Protection_: switch **Vercel Authentication off**, otherwise your phone (and your
-   guests) meet a Vercel login page instead of CELLR. Access is controlled by the sign-up allow-list.
+5. _Settings → Deployment Protection_: **leave Vercel Authentication on for Preview deployments**, and leave the
+   production domain outside it, so guests reach CELLR without a Vercel account (access there is controlled by
+   the sign-up allow-list). A Preview shows work that is not released, and with the table above it talks to the
+   same database as Production; the Vercel sign-in page in front of it is what keeps strangers out. To look at a
+   Preview on your phone, sign in to Vercel there. Do not sign in to CELLR on a Preview unless that branch has a
+   database of its own.
 6. Push to the branch (or merge to `main`). Preview builds appear under _Deployments_; open the URL.
 
 ## 6. First run — and installing it on your phone
@@ -331,7 +335,7 @@ checklist: `docs/sprints/smart-cellar-3d/SPRINT-6-ACCEPTANCE.md`.
 | `permission denied for table …` in logs                 | A migration didn't run, or ran out of order — re-check step 2                    |
 | Root Directory picker on Vercel shows no folders        | The app isn't on `main` yet: set `apps/web` in _Settings → Build and Deployment_ |
 | Build fails: "Missing or invalid environment variables" | Step 5.3 — set them for the right environment, then redeploy                     |
-| Preview shows a Vercel login page                       | Turn off _Deployment Protection → Vercel Authentication_ (step 5.5)              |
+| Preview shows a Vercel login page                       | As intended (step 5.5): sign in to Vercel on that device                         |
 | Sign-in works, then you bounce back to the sign-in page | `NEXT_PUBLIC_SUPABASE_URL` doesn't match the project the keys belong to          |
 | Codes say "invalid or expired" immediately              | The email template doesn't contain `{{ .Token }}` (step 3.3)                     |
 
