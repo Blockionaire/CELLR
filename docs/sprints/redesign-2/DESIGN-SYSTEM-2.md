@@ -211,7 +211,7 @@ their one meaning and appear in charts only where the chart is about maturity (d
 | Banner, ConfirmSheet, Progress, Timeline                 | built                                                                                                                                   |
 | Chart kit                                                | built: seven forms and a frame                                                                                                          |
 | Tooltip and Menu                                         | built on the Popover API (reasons above)                                                                                                |
-| Route-specific skeletons                                 | built as presets; each route's `loading.tsx` adopts its own in that route's phase (changing them now would change production routes)    |
+| Route-specific skeletons                                 | built as presets; adopted in phase 2b: every page under the app's frame has a `loading.tsx` of its own shape (`PHASE-2B.md` §2)         |
 | Improvements to existing primitives                      | built as opt-in props and variants                                                                                                      |
 | Sheet snap points                                        | deferred: no screen in the prototypes needs a half-open sheet; a fixed footer solved the case that was asked for                        |
 | Indeterminate progress bar                               | not built, on purpose (honest UI)                                                                                                       |

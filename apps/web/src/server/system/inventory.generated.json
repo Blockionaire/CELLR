@@ -599,7 +599,6 @@
     { "area": "server/wishlist/", "table": "wishlist_items" }
   ],
   "imports": [
-    { "from": "app/(app)/", "to": "app/error.tsx" },
     { "from": "app/(app)/", "to": "features/account/" },
     { "from": "app/(app)/", "to": "features/cellar/" },
     { "from": "app/(app)/", "to": "features/friends/" },
@@ -620,8 +619,12 @@
     { "from": "app/(app)/", "to": "server/me.ts" },
     { "from": "app/(app)/", "to": "server/services.ts" },
     { "from": "app/(app)/", "to": "ui/app-shell/" },
+    { "from": "app/(app)/", "to": "ui/button.tsx" },
+    { "from": "app/(app)/", "to": "ui/empty-state.tsx" },
+    { "from": "app/(app)/", "to": "ui/icons.tsx" },
     { "from": "app/(app)/", "to": "ui/page-header.tsx" },
     { "from": "app/(app)/", "to": "ui/skeleton.tsx" },
+    { "from": "app/(app)/", "to": "ui/skeletons.tsx" },
     { "from": "app/(app)/", "to": "ui/theme-cookie.ts" },
     { "from": "app/(onboarding)/", "to": "features/account/" },
     { "from": "app/(onboarding)/", "to": "server/me.ts" },

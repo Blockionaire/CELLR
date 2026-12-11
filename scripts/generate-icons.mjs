@@ -79,25 +79,38 @@ for (let y = Math.floor(all.top + all.height * 0.6); y < all.top + all.height; y
 if (split < 0) throw new Error("Could not find the gap between the glass and the lettering");
 const mark = bounds(0, split);
 
-/** Burgundy (or another colour) RGBA, transparent paper, for a region, as a PNG buffer. */
-function ink_png(box, colour = ink) {
+/**
+ * Burgundy (or another colour) RGBA, transparent paper, for a region, as a PNG buffer.
+ *
+ * `levels` is for the two files the app loads on every page as a CSS mask (ui/logo.tsx): only their coverage is
+ * used, and a quarter of their pixels are a soft edge, so 248 different coverages cost 97 KB for the lockup. With
+ * 16 steps of coverage it is a 16-colour indexed PNG of about 12 KB; drawn at the largest size the app uses (120 CSS
+ * px high on a 3x screen) no pixel differs by more than 8 in 255 (Redesign 2.0 phase 2b, performance register P5).
+ * The icons below are made from the full-precision mark, as before.
+ */
+function ink_png(box, colour = ink, levels = 0) {
   const out = Buffer.alloc(box.width * box.height * 4);
+  const step = levels ? 255 / (levels - 1) : 1;
   for (let y = 0; y < box.height; y++) {
     for (let x = 0; x < box.width; x++) {
       const o = (y * box.width + x) * 4;
       out[o] = colour[0];
       out[o + 1] = colour[1];
       out[o + 2] = colour[2];
-      out[o + 3] = Math.round(coverage[(box.top + y) * W + box.left + x] * 255);
+      const alpha = Math.round(coverage[(box.top + y) * W + box.left + x] * 255);
+      out[o + 3] = levels ? Math.round(Math.round(alpha / step) * step) : alpha;
     }
   }
-  return sharp(out, { raw: { width: box.width, height: box.height, channels: 4 } }).png({
-    compressionLevel: 9,
-  });
+  return sharp(out, { raw: { width: box.width, height: box.height, channels: 4 } }).png(
+    levels
+      ? { palette: true, colours: levels, dither: 0, effort: 10, compressionLevel: 9 }
+      : { compressionLevel: 9 },
+  );
 }
 
-await ink_png(all).toFile(path.join(brandOut, "logo-lockup.png"));
-await ink_png(mark).toFile(path.join(brandOut, "logo-mark.png"));
+const MASK_LEVELS = 16;
+await ink_png(all, ink, MASK_LEVELS).toFile(path.join(brandOut, "logo-lockup.png"));
+await ink_png(mark, ink, MASK_LEVELS).toFile(path.join(brandOut, "logo-mark.png"));
 console.log(
   `ink rgb(${ink}) · lockup ${all.width}×${all.height} · mark ${mark.width}×${mark.height}`,
 );

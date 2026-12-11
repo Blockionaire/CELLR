@@ -1,0 +1,1655 @@
+{
+  "note": "bytes; encoded = as sent over the wire (gzip, response headers included), decoded = after unpacking",
+  "shared": {
+    "n": 14,
+    "encoded": 302740,
+    "decoded": 950693,
+    "files": [
+      "/_next/static/chunks/2cr1vjjtbgnqh.js",
+      "/_next/static/chunks/0ffu5a6ssnrwt.js",
+      "/_next/static/chunks/32gb2lizpox9y.js",
+      "/_next/static/chunks/turbopack-2u1d16houkiyo.js",
+      "/_next/static/chunks/2x7l-f5ih98xb.js",
+      "/_next/static/chunks/1icjhhm8l_n5b.js",
+      "/_next/static/chunks/1a1yyts-_4sm8.js",
+      "/_next/static/chunks/065ocslvj073h.js",
+      "/_next/static/chunks/2e5dwtg1ovqmz.js",
+      "/_next/static/chunks/0oc00h94lq9lu.js",
+      "/_next/static/chunks/439t8yfdy0d7j.js",
+      "/_next/static/chunks/33ppl8-ppp5s7.js",
+      "/_next/static/chunks/3rict_rtg5j7r.js",
+      "/_next/static/chunks/1e63_x5ehwz4q.js"
+    ]
+  },
+  "routes": {
+    "home": {
+      "document": {
+        "n": 1,
+        "encoded": 77743,
+        "decoded": 324344
+      },
+      "scriptNamedInHtml": {
+        "n": 17,
+        "encoded": 331787,
+        "decoded": 1029794
+      },
+      "scriptLater": {
+        "n": 17,
+        "encoded": 181425,
+        "decoded": 541854
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 2,
+        "encoded": 33470,
+        "decoded": 32466
+      },
+      "data": {
+        "n": 22,
+        "encoded": 47447,
+        "decoded": 74253
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 3,
+        "encoded": 29047,
+        "decoded": 79101
+      },
+      "total": {
+        "n": 62,
+        "encoded": 749528,
+        "decoded": 2202099
+      },
+      "domNodes": 752,
+      "largest": [
+        {
+          "file": "/",
+          "kind": "Document",
+          "encoded": 77743
+        },
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "cellar": {
+      "document": {
+        "n": 1,
+        "encoded": 69364,
+        "decoded": 290363
+      },
+      "scriptNamedInHtml": {
+        "n": 19,
+        "encoded": 351136,
+        "decoded": 1088994
+      },
+      "scriptLater": {
+        "n": 15,
+        "encoded": 162076,
+        "decoded": 482654
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 5,
+        "encoded": 100007,
+        "decoded": 97386
+      },
+      "data": {
+        "n": 18,
+        "encoded": 61000,
+        "decoded": 120400
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 5,
+        "encoded": 48396,
+        "decoded": 138301
+      },
+      "total": {
+        "n": 61,
+        "encoded": 821239,
+        "decoded": 2279185
+      },
+      "domNodes": 813,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/cellar",
+          "kind": "Document",
+          "encoded": 69364
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "wine-detail": {
+      "document": {
+        "n": 1,
+        "encoded": 68870,
+        "decoded": 264932
+      },
+      "scriptNamedInHtml": {
+        "n": 20,
+        "encoded": 378198,
+        "decoded": 1177346
+      },
+      "scriptLater": {
+        "n": 17,
+        "encoded": 188286,
+        "decoded": 560428
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 3,
+        "encoded": 74012,
+        "decoded": 72560
+      },
+      "image": {
+        "n": 2,
+        "encoded": 33492,
+        "decoded": 32488
+      },
+      "data": {
+        "n": 18,
+        "encoded": 49800,
+        "decoded": 97719
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 6,
+        "encoded": 75458,
+        "decoded": 226653
+      },
+      "total": {
+        "n": 62,
+        "encoded": 818914,
+        "decoded": 2354429
+      },
+      "domNodes": 766,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/cellar/25b0a056-8432-4068-a27e-bc9d0f37a2be",
+          "kind": "Document",
+          "encoded": 68870
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "sommelier": {
+      "document": {
+        "n": 1,
+        "encoded": 62250,
+        "decoded": 217123
+      },
+      "scriptNamedInHtml": {
+        "n": 18,
+        "encoded": 344487,
+        "decoded": 1075355
+      },
+      "scriptLater": {
+        "n": 16,
+        "encoded": 168725,
+        "decoded": 496293
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 12,
+        "encoded": 48024,
+        "decoded": 101107
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 41747,
+        "decoded": 124662
+      },
+      "total": {
+        "n": 51,
+        "encoded": 712276,
+        "decoded": 2099935
+      },
+      "domNodes": 226,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/sommelier",
+          "kind": "Document",
+          "encoded": 62250
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "insights": {
+      "document": {
+        "n": 1,
+        "encoded": 78200,
+        "decoded": 375268
+      },
+      "scriptNamedInHtml": {
+        "n": 16,
+        "encoded": 316448,
+        "decoded": 985199
+      },
+      "scriptLater": {
+        "n": 19,
+        "encoded": 201054,
+        "decoded": 595793
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 13,
+        "encoded": 50408,
+        "decoded": 105398
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 2,
+        "encoded": 13708,
+        "decoded": 34506
+      },
+      "total": {
+        "n": 53,
+        "encoded": 734900,
+        "decoded": 2271715
+      },
+      "domNodes": 955,
+      "largest": [
+        {
+          "file": "/insights",
+          "kind": "Document",
+          "encoded": 78200
+        },
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "scan": {
+      "document": {
+        "n": 1,
+        "encoded": 63353,
+        "decoded": 222952
+      },
+      "scriptNamedInHtml": {
+        "n": 20,
+        "encoded": 393251,
+        "decoded": 1226104
+      },
+      "scriptLater": {
+        "n": 15,
+        "encoded": 126709,
+        "decoded": 360487
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 11,
+        "encoded": 41614,
+        "decoded": 89292
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 6,
+        "encoded": 90511,
+        "decoded": 275411
+      },
+      "total": {
+        "n": 51,
+        "encoded": 713717,
+        "decoded": 2108892
+      },
+      "domNodes": 287,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/scan",
+          "kind": "Document",
+          "encoded": 63353
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "tonight": {
+      "document": {
+        "n": 1,
+        "encoded": 61776,
+        "decoded": 214414
+      },
+      "scriptNamedInHtml": {
+        "n": 18,
+        "encoded": 343594,
+        "decoded": 1071197
+      },
+      "scriptLater": {
+        "n": 17,
+        "encoded": 170669,
+        "decoded": 500971
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 12,
+        "encoded": 48241,
+        "decoded": 101886
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 40854,
+        "decoded": 120504
+      },
+      "total": {
+        "n": 52,
+        "encoded": 713070,
+        "decoded": 2098525
+      },
+      "domNodes": 202,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/tonight",
+          "kind": "Document",
+          "encoded": 61776
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "wishlist": {
+      "document": {
+        "n": 1,
+        "encoded": 62282,
+        "decoded": 214245
+      },
+      "scriptNamedInHtml": {
+        "n": 18,
+        "encoded": 327355,
+        "decoded": 1014919
+      },
+      "scriptLater": {
+        "n": 19,
+        "encoded": 201054,
+        "decoded": 595793
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 15,
+        "encoded": 53323,
+        "decoded": 107172
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 24615,
+        "decoded": 64226
+      },
+      "total": {
+        "n": 57,
+        "encoded": 732804,
+        "decoded": 2142186
+      },
+      "domNodes": 223,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/wishlist",
+          "kind": "Document",
+          "encoded": 62282
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "ratings": {
+      "document": {
+        "n": 1,
+        "encoded": 64490,
+        "decoded": 241879
+      },
+      "scriptNamedInHtml": {
+        "n": 16,
+        "encoded": 317742,
+        "decoded": 992358
+      },
+      "scriptLater": {
+        "n": 20,
+        "encoded": 210472,
+        "decoded": 620955
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 17,
+        "encoded": 56752,
+        "decoded": 114017
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 2,
+        "encoded": 15002,
+        "decoded": 41665
+      },
+      "total": {
+        "n": 58,
+        "encoded": 738246,
+        "decoded": 2179266
+      },
+      "domNodes": 502,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/ratings",
+          "kind": "Document",
+          "encoded": 64490
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "taste-profile": {
+      "document": {
+        "n": 1,
+        "encoded": 62453,
+        "decoded": 218059
+      },
+      "scriptNamedInHtml": {
+        "n": 17,
+        "encoded": 327535,
+        "decoded": 1020167
+      },
+      "scriptLater": {
+        "n": 19,
+        "encoded": 201054,
+        "decoded": 595793
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 11,
+        "encoded": 44619,
+        "decoded": 96320
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 3,
+        "encoded": 24795,
+        "decoded": 69474
+      },
+      "total": {
+        "n": 52,
+        "encoded": 724451,
+        "decoded": 2140396
+      },
+      "domNodes": 264,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/taste-profile",
+          "kind": "Document",
+          "encoded": 62453
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "friends": {
+      "document": {
+        "n": 1,
+        "encoded": 62096,
+        "decoded": 216470
+      },
+      "scriptNamedInHtml": {
+        "n": 17,
+        "encoded": 329251,
+        "decoded": 1028084
+      },
+      "scriptLater": {
+        "n": 19,
+        "encoded": 201054,
+        "decoded": 595793
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 10,
+        "encoded": 43801,
+        "decoded": 95288
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 3,
+        "encoded": 26511,
+        "decoded": 77391
+      },
+      "total": {
+        "n": 51,
+        "encoded": 724992,
+        "decoded": 2145692
+      },
+      "domNodes": 251,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/friends",
+          "kind": "Document",
+          "encoded": 62096
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "profile": {
+      "document": {
+        "n": 1,
+        "encoded": 63745,
+        "decoded": 237480
+      },
+      "scriptNamedInHtml": {
+        "n": 18,
+        "encoded": 328806,
+        "decoded": 1024301
+      },
+      "scriptLater": {
+        "n": 17,
+        "encoded": 186373,
+        "decoded": 552049
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 21,
+        "encoded": 56390,
+        "decoded": 107373
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 26066,
+        "decoded": 73608
+      },
+      "total": {
+        "n": 61,
+        "encoded": 724104,
+        "decoded": 2131260
+      },
+      "domNodes": 452,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/profile",
+          "kind": "Document",
+          "encoded": 63745
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "cellar-add": {
+      "document": {
+        "n": 1,
+        "encoded": 60563,
+        "decoded": 211628
+      },
+      "scriptNamedInHtml": {
+        "n": 20,
+        "encoded": 358300,
+        "decoded": 1108535
+      },
+      "scriptLater": {
+        "n": 16,
+        "encoded": 176669,
+        "decoded": 527861
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 12,
+        "encoded": 47698,
+        "decoded": 103783
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 6,
+        "encoded": 55560,
+        "decoded": 157842
+      },
+      "total": {
+        "n": 53,
+        "encoded": 732020,
+        "decoded": 2161864
+      },
+      "domNodes": 438,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/cellar/add",
+          "kind": "Document",
+          "encoded": 60563
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "cellar-history": {
+      "document": {
+        "n": 1,
+        "encoded": 62604,
+        "decoded": 222066
+      },
+      "scriptNamedInHtml": {
+        "n": 17,
+        "encoded": 323730,
+        "decoded": 1007401
+      },
+      "scriptLater": {
+        "n": 18,
+        "encoded": 198654,
+        "decoded": 589061
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 13,
+        "encoded": 51135,
+        "decoded": 107726
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 3,
+        "encoded": 20990,
+        "decoded": 56708
+      },
+      "total": {
+        "n": 53,
+        "encoded": 724913,
+        "decoded": 2136311
+      },
+      "domNodes": 239,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/cellar/history",
+          "kind": "Document",
+          "encoded": 62604
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1r3bvuyfpzu8s.js",
+          "kind": "Script",
+          "encoded": 36790
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        }
+      ]
+    },
+    "sign-in": {
+      "document": {
+        "n": 1,
+        "encoded": 55353,
+        "decoded": 194994
+      },
+      "scriptNamedInHtml": {
+        "n": 15,
+        "encoded": 306909,
+        "decoded": 958262
+      },
+      "scriptLater": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 2,
+        "encoded": 51400,
+        "decoded": 50432
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 2,
+        "encoded": 12313,
+        "decoded": 28727
+      },
+      "total": {
+        "n": 20,
+        "encoded": 451052,
+        "decoded": 1363313
+      },
+      "domNodes": 133,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/sign-in",
+          "kind": "Document",
+          "encoded": 55353
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        },
+        {
+          "file": "/_next/static/chunks/09z6fh9atzqng.css",
+          "kind": "Stylesheet",
+          "encoded": 26256
+        }
+      ]
+    },
+    "design": {
+      "document": {
+        "n": 1,
+        "encoded": 71387,
+        "decoded": 333216
+      },
+      "scriptNamedInHtml": {
+        "n": 17,
+        "encoded": 331915,
+        "decoded": 1039766
+      },
+      "scriptLater": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "stylesheet": {
+        "n": 1,
+        "encoded": 26256,
+        "decoded": 148956
+      },
+      "font": {
+        "n": 3,
+        "encoded": 74012,
+        "decoded": 72560
+      },
+      "image": {
+        "n": 1,
+        "encoded": 11134,
+        "decoded": 10669
+      },
+      "data": {
+        "n": 2,
+        "encoded": 3824,
+        "decoded": 5005
+      },
+      "other": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "scriptOwn": {
+        "n": 4,
+        "encoded": 37319,
+        "decoded": 110231
+      },
+      "total": {
+        "n": 25,
+        "encoded": 518528,
+        "decoded": 1610172
+      },
+      "domNodes": 1765,
+      "largest": [
+        {
+          "file": "/_next/static/chunks/439t8yfdy0d7j.js",
+          "kind": "Script",
+          "encoded": 72463
+        },
+        {
+          "file": "/design",
+          "kind": "Document",
+          "encoded": 71387
+        },
+        {
+          "file": "/_next/static/chunks/32gb2lizpox9y.js",
+          "kind": "Script",
+          "encoded": 44896
+        },
+        {
+          "file": "/_next/static/chunks/3rict_rtg5j7r.js",
+          "kind": "Script",
+          "encoded": 44666
+        },
+        {
+          "file": "/_next/static/chunks/1e63_x5ehwz4q.js",
+          "kind": "Script",
+          "encoded": 36256
+        },
+        {
+          "file": "/_next/static/chunks/0oc00h94lq9lu.js",
+          "kind": "Script",
+          "encoded": 33031
+        },
+        {
+          "file": "/_next/static/media/geist-latin-wght-normal.20f3xrkj613ah.woff2",
+          "kind": "Font",
+          "encoded": 29884
+        },
+        {
+          "file": "/_next/static/chunks/09z6fh9atzqng.css",
+          "kind": "Stylesheet",
+          "encoded": 26256
+        }
+      ]
+    }
+  },
+  "translations": {
+    "namespaces": 69,
+    "testable": 60,
+    "foundInHomeHtml": 60,
+    "missingFromHomeHtml": [],
+    "enJsonBytes": 166061,
+    "nlJsonBytes": 173669
+  },
+  "disk": {
+    "js": {
+      "files": 104,
+      "raw": 4327915,
+      "gzip": 1335545,
+      "largest": [
+        {
+          "file": "chunks/01gau5bw1wc-f.js",
+          "raw": 951421,
+          "gzip": 251802
+        },
+        {
+          "file": "chunks/439t8yfdy0d7j.js",
+          "raw": 229404,
+          "gzip": 71833
+        },
+        {
+          "file": "chunks/3wm6lqhxejlu7.js",
+          "raw": 179467,
+          "gzip": 45947
+        },
+        {
+          "file": "chunks/32gb2lizpox9y.js",
+          "raw": 159929,
+          "gzip": 44290
+        },
+        {
+          "file": "chunks/3rict_rtg5j7r.js",
+          "raw": 130117,
+          "gzip": 44060
+        },
+        {
+          "file": "chunks/0cz1d0mv5g_q7.js",
+          "raw": 112594,
+          "gzip": 39627
+        },
+        {
+          "file": "chunks/1r3bvuyfpzu8s.js",
+          "raw": 124881,
+          "gzip": 36185
+        },
+        {
+          "file": "chunks/1e63_x5ehwz4q.js",
+          "raw": 108250,
+          "gzip": 35651
+        },
+        {
+          "file": "chunks/0oc00h94lq9lu.js",
+          "raw": 114597,
+          "gzip": 32433
+        },
+        {
+          "file": "chunks/2heitz3wfzmpl.js",
+          "raw": 79067,
+          "gzip": 23820
+        },
+        {
+          "file": "chunks/067lgy_25qnws.js",
+          "raw": 56183,
+          "gzip": 19292
+        },
+        {
+          "file": "chunks/105v_35l-_hyv.js",
+          "raw": 65697,
+          "gzip": 19272
+        },
+        {
+          "file": "chunks/454-_3rps9u1p.js",
+          "raw": 54219,
+          "gzip": 18599
+        },
+        {
+          "file": "chunks/1i0c_2rr-ibby.js",
+          "raw": 64156,
+          "gzip": 18564
+        },
+        {
+          "file": "chunks/2a_5lk9874xvh.js",
+          "raw": 50828,
+          "gzip": 18058
+        }
+      ]
+    },
+    "css": {
+      "files": 2,
+      "raw": 307625,
+      "gzip": 48919,
+      "largest": [
+        {
+          "file": "chunks/09z6fh9atzqng.css",
+          "raw": 148956,
+          "gzip": 25673
+        },
+        {
+          "file": "chunks/0or-oup8uwmhc.css",
+          "raw": 158669,
+          "gzip": 23246
+        }
+      ]
+    }
+  }
+}

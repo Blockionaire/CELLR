@@ -126,6 +126,15 @@
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --nav-height: 64px;
 }
+
+/* No connection, on a phone: the tab bar carries a 28px line that says so (ui/app-shell/connection-notice.tsx), and
+   the bar's height is what every fixed bar, the toasts and the page's own bottom margin stand on. Below the lg
+   breakpoint only: beside the rail nothing stands on the bar. */
+@media (width < 64rem) {
+  html[data-offline] {
+    --nav-height: 92px;
+  }
+}
 /* Admin › Architecture Control Center: one hue per map layer and per edge kind, in both skins. Decorative: every
    layer and kind is also named in words (labels, legend), never told by colour alone. Lines ≥ 3:1 on the canvas. */
 :root {
