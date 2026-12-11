@@ -3096,8 +3096,8 @@ const edges: SystemEdge[] = [
     "web-foundation",
     "app-pwa",
     "request",
-    "the empty state reuses the wine card's stage",
-    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-card"'),
+    "the empty state reuses the wine's stage colours",
+    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-visuals"'),
   ),
   edge(
     "admin-portal",
