@@ -21,7 +21,9 @@ export async function AppShell({ children }: { children: ReactNode }) {
       <Rail />
       <main
         id="main"
-        className="mx-auto w-full max-w-[1200px] px-5 pt-safe pb-[calc(var(--nav-height)+env(safe-area-inset-bottom)+32px)] md:px-8 lg:pb-16"
+        // A phone on its side has the notch or the camera on the left or the right: the column keeps its own margin
+        // and never less than the device asks for (upright, and on a desktop, the insets are 0 and nothing changes).
+        className="mx-auto w-full max-w-[1200px] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] pt-safe pb-[calc(var(--nav-height)+env(safe-area-inset-bottom)+32px)] md:pl-[max(2rem,env(safe-area-inset-left))] md:pr-[max(2rem,env(safe-area-inset-right))] lg:pb-16"
       >
         {children}
       </main>
