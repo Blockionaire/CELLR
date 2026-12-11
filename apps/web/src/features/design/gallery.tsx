@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { BottleGlyph, type BottleShape, type WineTint } from "@/ui/bottle-glyph";
 import { BottomNav } from "@/ui/app-shell/bottom-nav";
@@ -64,6 +65,14 @@ export function Gallery({ initialTheme }: { initialTheme: ThemePreference }) {
       <h1 className="mt-10 font-display text-display">Design system</h1>
       <p className="mt-3 max-w-prose text-body text-ink-2">
         Warm, tactile, editorial. The bottle is the hero; colour, glow and numbers support it.
+      </p>
+      <p className="mt-3 text-small">
+        <Link
+          href="/design/prototypes"
+          className="font-medium text-accent-fg underline underline-offset-4"
+        >
+          Redesign 2.0: six screen prototypes
+        </Link>
       </p>
 
       <Block

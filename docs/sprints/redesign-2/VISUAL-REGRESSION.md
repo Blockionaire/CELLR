@@ -6,14 +6,14 @@ with the old picture, the new one and the difference side by side. Nothing chang
 
 ## What is covered, and what is not
 
-|                |                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------- |
-| Page           | `/design` only: every section of the gallery, and the open sheet                                   |
-| Themes         | Maison (light) and Noir (dark)                                                                     |
-| Screens        | phone 390 × 844 and desktop 1280 × 800, one device pixel per CSS pixel                             |
-| Pictures       | `apps/web/e2e-design/__screenshots__/<phone or desktop>/<section>-<theme>.png`                     |
-| Not covered    | product pages. They need an account and data, so they stay in the end-to-end suite (main, nightly) |
-| Product routes | photographed by hand with `e2e/redesign-baseline.spec.ts` before and after a phase (BASELINE.md)   |
+|                |                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Page           | `/design`: every section of the gallery, and the open sheet; `/design/prototypes`: each of the six screens as it opens |
+| Themes         | Maison (light) and Noir (dark)                                                                                         |
+| Screens        | phone 390 × 844 and desktop 1280 × 800, one device pixel per CSS pixel                                                 |
+| Pictures       | `apps/web/e2e-design/__screenshots__/<phone or desktop>/<section>-<theme>.png`                                         |
+| Not covered    | product pages. They need an account and data, so they stay in the end-to-end suite (main, nightly)                     |
+| Product routes | photographed by hand with `e2e/redesign-baseline.spec.ts` before and after a phase (BASELINE.md)                       |
 
 The gallery is the right place for this check because every primitive of the design system is shown there, with
 made-up content, without a database. A primitive that is not in the gallery is not protected: add it to the gallery
@@ -66,15 +66,19 @@ Animations are stopped and reduced motion is on, so a picture never catches a tr
 
 ## What the pictures are
 
-| Added in | Sections                                                             | Pictures |
-| -------- | -------------------------------------------------------------------- | -------- |
-| 1a       | The nine sections the gallery had, and the open sheet                | 40       |
-| 1b       | The 16 sections of Design System 2.0 (tokens, primitives, chart kit) | 64       |
+| Added in | Sections                                                                                       | Pictures |
+| -------- | ---------------------------------------------------------------------------------------------- | -------- |
+| 1a       | The nine sections the gallery had, and the open sheet                                          | 40       |
+| 1b       | The 16 sections of Design System 2.0 (tokens, primitives, chart kit)                           | 64       |
+| 1c       | The six screen prototypes (`prototypes.spec.ts`, which also runs axe and the behaviour checks) | 24       |
 
 Phase 1b retook none of the 40: they passed as they were, which is the proof that the new tokens and primitives
-changed nothing that existed.
+changed nothing that existed. Phase 1c retook two of the 64 on purpose (the phone pictures of the Charts section:
+the legend of the segmented bar takes one column on a narrow chart) and none of the others.
 
 The first pictures were taken in the development container with Chromium's headless shell, build 1243; CI
 downloads the build the pinned Playwright version names (1248 for Playwright 1.64.0). Locally the full Chromium and
-the headless shell draw the gallery identically. If a Playwright upgrade changes how text is drawn, the upgrade's
+the headless shell draw the gallery identically. What did differ between the two machines was the text: Chromium on
+Linux takes hinting and sub-pixel settings from the machine's fontconfig. The design config switches both off
+(`--font-render-hinting=none`, `--disable-lcd-text`), after which CI passed on the pictures as committed. If a Playwright upgrade changes how text is drawn, the upgrade's
 pull request updates the pictures, and says so.
