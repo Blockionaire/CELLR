@@ -6,6 +6,7 @@ import { PrototypeShell } from "@/features/design/prototypes/shell";
 import { ProtoStoreProvider } from "@/features/design/prototypes/store";
 import { isPrototypeGalleryEnabled } from "@/server/env";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
+import "@/features/design/prototypes/prototypes.css";
 
 /**
  * The screen prototypes of Redesign 2.0. Open in local development and on a Vercel preview deployment that asked for
