@@ -7,35 +7,41 @@ record of the first overhaul and is superseded.
 
 ## Status
 
-| Phase | Scope                                                                      | State                                   |
-| ----- | -------------------------------------------------------------------------- | --------------------------------------- |
-| 0     | Read-only audit, library research, plan                                    | done, approved 2026-12-10               |
-| 1a    | Baseline (pictures, measurements), visual regression harness               | in review (this folder, `BASELINE.md`)  |
-| 1b    | Design System 2.0: tokens and primitives, opt-in                           | in review (`DESIGN-SYSTEM-2.md`)        |
-| 1c    | Six interactive screen prototypes in `/design`                             | in review (`PROTOTYPES.md`)             |
-| 2     | Shell, navigation, system states, Home                                     | not started; needs the owner's approval |
-| 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                             |
-| 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                             |
-| 5     | Insights, taste profile, journal, ratings, catalogue record, friends       | not started                             |
-| 6     | Account, onboarding, sign-in, import, admin (tokens only), remaining pages | not started                             |
-| 7     | Consistency sweep, budgets, full accessibility and end-to-end run, report  | not started                             |
+| Phase | Scope                                                                      | State                                                       |
+| ----- | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 0     | Read-only audit, library research, plan                                    | done, approved 2026-12-10                                   |
+| 1a    | Baseline (pictures, measurements), visual regression harness               | approved; merge preflight done, waiting for the go to merge |
+| 1b    | Design System 2.0: tokens and primitives, opt-in                           | approved; as 1a                                             |
+| 1c    | Six interactive screen prototypes in `/design`                             | approved; as 1a                                             |
+| 1d    | Visual excellence: several directions per screen, reference register       | approved 2026-12-11 with decisions (`DECISIONS.md`); as 1a  |
+| 2     | Shell, navigation, system states, Home (2a, 2b, 2c: `DECISIONS.md` §3)     | not started; after the merges and the owner's final go      |
+| 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                                                 |
+| 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                                                 |
+| 5     | Insights, taste profile, journal, ratings, catalogue record, friends       | not started                                                 |
+| 6     | Account, onboarding, sign-in, import, admin (tokens only), remaining pages | not started                                                 |
+| 7     | Consistency sweep, budgets, full accessibility and end-to-end run, report  | not started                                                 |
 
 Every phase starts only after the owner has approved the one before it. Phase 1 changes no production route: new
 tokens and primitives are opt-in, and a screen moves to them in its own phase.
 
 ## Documents
 
-| File                                         | What it is                                                                             |
-| -------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [BASELINE.md](BASELINE.md)                   | Pictures and lab measurements before any change; budgets; problems that exist today    |
-| [VISUAL-REGRESSION.md](VISUAL-REGRESSION.md) | The `/design` snapshot check: what it covers, how to run it, when a picture may change |
-| [ROUTE-REGISTER.md](ROUTE-REGISTER.md)       | Every route: state today, proposed change, phase, status. This is the sprint's scope   |
-| [RISK-REGISTER.md](RISK-REGISTER.md)         | Risks, measures and their state                                                        |
-| [DESIGN-SYSTEM-2.md](DESIGN-SYSTEM-2.md)     | Tokens and primitives 2.0, the chart kit, what was deferred and why, admin reuse       |
-| [PROVENANCE.md](PROVENANCE.md)               | Where new interface code comes from and under which licence                            |
-| [PROTOTYPES.md](PROTOTYPES.md)               | The six screen prototypes: how to view them, what they show, how they are checked      |
-| `baseline/screens/`                          | The fold of the six core screens before the redesign (Dutch, both themes)              |
-| `baseline/perf/`                             | Raw results of the measurements, every run                                             |
+| File                                               | What it is                                                                                                                  |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [BASELINE.md](BASELINE.md)                         | Pictures and lab measurements before any change; budgets; problems that exist today                                         |
+| [VISUAL-REGRESSION.md](VISUAL-REGRESSION.md)       | The `/design` snapshot check: what it covers, how to run it, when a picture may change                                      |
+| [ROUTE-REGISTER.md](ROUTE-REGISTER.md)             | Every route: state today, proposed change, phase, status. This is the sprint's scope                                        |
+| [RISK-REGISTER.md](RISK-REGISTER.md)               | Risks, measures and their state                                                                                             |
+| [DECISIONS.md](DECISIONS.md)                       | The owner's decisions after phase 1d: the direction per screen, phase 2's scope, what every changed route must show         |
+| [MERGE-PREFLIGHT.md](MERGE-PREFLIGHT.md)           | The preflight before phase 1 is merged: what was found and repaired, deployment behaviour, rollback, the merge step by step |
+| [PERFORMANCE-REGISTER.md](PERFORMANCE-REGISTER.md) | The performance problems that exist today: phase, owner and acceptance criterion per line                                   |
+| [DESIGN-SYSTEM-2.md](DESIGN-SYSTEM-2.md)           | Tokens and primitives 2.0, the chart kit, what was deferred and why, admin reuse                                            |
+| [PROVENANCE.md](PROVENANCE.md)                     | Where new interface code comes from and under which licence                                                                 |
+| [PROTOTYPES.md](PROTOTYPES.md)                     | The six screen prototypes: how to view them, what they show, how they are checked                                           |
+| [PHASE-1D.md](PHASE-1D.md)                         | Phase 1d: the variants and their verdicts, what is kept, the gate, `ink-3`, the checks                                      |
+| [REFERENCE-REGISTER.md](REFERENCE-REGISTER.md)     | External interface references: what was looked at, licence, what was done with it                                           |
+| `baseline/screens/`                                | The fold of the six core screens before the redesign (Dutch, both themes)                                                   |
+| `baseline/perf/`                                   | Raw results of the measurements, every run                                                                                  |
 
 The Phase 0 report (audit, library comparison, design direction) was delivered to the owner as a document outside
 the repository; what later phases need from it is in the files above.

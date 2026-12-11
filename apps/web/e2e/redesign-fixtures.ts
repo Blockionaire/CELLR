@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { aiWindow, apiClient, arrive, bearer, sql } from "./helpers";
+import { RACKS, WINES } from "../src/features/design/prototypes/data";
 
 /**
  * The synthetic cellar of Redesign 2.0's baseline, screenshots and measurements (docs/sprints/redesign-2/). Real-
@@ -275,6 +276,111 @@ export async function seedRedesignCellar(page: Page, request: APIRequestContext)
     photo: vintages["Château Musar Rouge"]!.vintage,
     plain: vintages["Tignanello"]!.vintage,
   };
+}
+
+const COUNTRY_CODE: Record<string, string> = {
+  Frankrijk: "FR",
+  Italië: "IT",
+  Spanje: "ES",
+  Duitsland: "DE",
+  Argentinië: "AR",
+  Nederland: "NL",
+  Portugal: "PT",
+};
+
+/**
+ * The made-up cellar of the screen prototypes (src/features/design/prototypes/data.ts), put into a real household
+ * of the local stack: the same twelve wines, counts, prices, racks and rack places, and each wine's drinking window.
+ * So a picture of a production page and a picture of a prototype show the same cellar (phase 1d's comparison).
+ * What production derives itself (the drink stage of today, the choice for tonight) is production's own; the
+ * prototype's ratings and favourites are not copied, because a rating needs an opened bottle and would change the
+ * counts.
+ */
+export async function seedPrototypeCellar(page: Page, request: APIRequestContext): Promise<Seeded> {
+  const { email, householdId } = await arrive(page, "redesign-proto");
+  // the name the prototypes greet
+  await sql(
+    "update public.profiles set display_name = 'Sam' where id = (select id from auth.users where email = $1)",
+    [email],
+  );
+  const { call, token } = await apiClient(request, email);
+  const racks: Record<string, string> = {};
+  for (const rack of RACKS) {
+    const kind = rack.name === "Wijnklimaatkast" ? "fridge" : "rack";
+    const made = await call<{ id: string }>(
+      "post",
+      "/storage",
+      { label: rack.name, kind, rows: rack.rows, cols: rack.cols },
+      201,
+    );
+    racks[rack.name] = made.body.id;
+  }
+  const vintages: Record<string, string> = {};
+  for (const w of WINES) {
+    const code = COUNTRY_CODE[w.country];
+    if (!code) throw new Error(`no country code for ${w.country}`);
+    const wine = (
+      await call<{ id: string }>(
+        "post",
+        "/wines",
+        { producer: w.producer, name: w.name, type: w.type, countryCode: code, region: w.region },
+        201,
+      )
+    ).body;
+    // Bottle by bottle, each on the exact place the prototype draws it: a wine's bottles lie side by side from its
+    // first place, row after row (as `slotsOf` lays them out).
+    const rack = w.place ? RACKS.find((r) => r.name === w.place!.rack)! : null;
+    const start = w.place && rack ? (w.place.row - 1) * rack.cols + (w.place.col - 1) : 0;
+    const bottleIds: string[] = [];
+    for (let k = 0; k < (rack ? w.bottles : 1); k++) {
+      const at = start + k;
+      const one = await call<{ bottleIds: string[] }>(
+        "post",
+        "/bottles",
+        {
+          wineId: wine.id,
+          year: w.year,
+          quantity: rack ? 1 : w.bottles,
+          priceCents: w.price * 100,
+          ...(rack && w.place
+            ? {
+                locationId: racks[w.place.rack],
+                slot: { row: Math.floor(at / rack.cols) + 1, col: (at % rack.cols) + 1 },
+              }
+            : {}),
+        },
+        201,
+      );
+      bottleIds.push(...one.body.bottleIds);
+    }
+    const added = { bottleIds };
+    const [v] = await sql<{ vintage_id: string }>(
+      "select vintage_id from public.bottles where id = $1",
+      [added.bottleIds[0]],
+    );
+    vintages[w.id] = v!.vintage_id;
+    await aiWindow(householdId, w.name, w.window.ready, w.window.end);
+  }
+  // the one wine the prototype shows with a label print gets a drawn test label here
+  const first = WINES[0]!;
+  const photo = await labelPhoto(
+    page,
+    ["#efe6d2", "#2b1b14", "HAUTES PIERRES"],
+    String(first.year),
+  );
+  const res = await request.post("/api/v1/images", {
+    headers: bearer(token),
+    multipart: {
+      photo: { name: "photo.jpg", mimeType: "image/jpeg", buffer: photo },
+      thumb: { name: "thumb.jpg", mimeType: "image/jpeg", buffer: photo },
+      side: "front",
+      blurColor: "#efe6d2",
+    },
+  });
+  expect(res.status()).toBe(201);
+  const stored = (await res.json()) as { id: string };
+  await call("put", `/cellar/${vintages[first.id]}/photo`, { imageId: stored.id }, 200);
+  return { email, photo: vintages[first.id]!, plain: vintages[WINES[1]!.id]! };
 }
 
 /**
