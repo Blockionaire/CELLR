@@ -28,7 +28,8 @@ pnpm --filter @cellr/web design:visual            # compare
 pnpm --filter @cellr/web design:visual:update     # take the pictures anew
 ```
 
-It starts one copy of the production build on port 3110 with `DESIGN_GALLERY=1`. No database, no local stack, no
+It starts one copy of the production build on port 3110 that declares itself a Vercel preview with
+`DESIGN_GALLERY=1` (the only kind of production build on which `/design` opens). No database, no local stack, no
 account, no secret, no production data, no paid service. The environment names a backend address because the build
 wants one; a signed-out visit to `/design` never calls it.
 

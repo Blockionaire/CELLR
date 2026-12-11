@@ -111,15 +111,17 @@ describe("/design/cellar-3d", () => {
   });
 });
 
-describe("the design-system page keeps its own gate", () => {
+describe("the design-system page follows the same gate (Redesign 2.0 phase 2a)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("/design is still opened by DESIGN_GALLERY=1 alone, as before this sprint", async () => {
+  it("/design is no longer opened by DESIGN_GALLERY=1 alone", async () => {
     const { isDesignGalleryEnabled } = await import("@/server/env");
     environment({ DESIGN_GALLERY: "1" });
-    expect(isDesignGalleryEnabled()).toBe(true);
-    environment({});
     expect(isDesignGalleryEnabled()).toBe(false);
+    environment({ ...VERCEL_PRODUCTION, DESIGN_GALLERY: "1" });
+    expect(isDesignGalleryEnabled()).toBe(false);
+    environment({ ...VERCEL_PREVIEW, DESIGN_GALLERY: "1" });
+    expect(isDesignGalleryEnabled()).toBe(true);
     environment({ NODE_ENV: "development" });
     expect(isDesignGalleryEnabled()).toBe(true);
   });

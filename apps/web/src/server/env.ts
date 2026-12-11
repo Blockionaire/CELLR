@@ -18,7 +18,7 @@ import { smartCellarAccessIn, type SmartCellarAccess } from "@/lib/smart-cellar-
 import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
 import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
-import { getPublicEnv, isDevelopment, type PublicEnv } from "@/lib/public-env";
+import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
 import { logWarn } from "./log";
 
 /** Server-side view of the environment. Validated lazily, so `next build` works without secrets. */
@@ -28,20 +28,24 @@ export function getServerEnv(): ServerEnv {
   return getPublicEnv();
 }
 
-/** The /design gallery is for development and for Vercel *preview* deployments (set DESIGN_GALLERY=1 there). */
 /** The exact origins the local demonstration's server also accepts for changes (see lib/demo-origins.ts). */
 export function getTrustedDemoOrigins(): ReadonlySet<string> {
   return demoOriginsIn(process.env);
 }
 
+/**
+ * The design-system page (/design) follows the same fail-closed rule as the galleries below
+ * (lib/cellar-gallery-gate.ts): local development, or a Vercel preview deployment that asked for it with
+ * DESIGN_GALLERY=1; never a production deployment, whatever is set there. Until Redesign 2.0 phase 2a the flag alone
+ * opened it anywhere, production included.
+ */
 export function isDesignGalleryEnabled(): boolean {
-  return isDevelopment() || process.env.DESIGN_GALLERY === "1";
+  return cellarGalleryOpenIn(process.env);
 }
 
 /**
- * The Smart Cellar template gallery (/design/cellar-3d) has a stricter gate of its own: local development, a Vercel
- * preview deployment that asked for it, never a production deployment whatever is set. The rule and its reasons:
- * lib/cellar-gallery-gate.ts. `isDesignGalleryEnabled` above is unchanged and still decides /design.
+ * The Smart Cellar template gallery (/design/cellar-3d): local development, a Vercel preview deployment that asked
+ * for it, never a production deployment whatever is set. The rule and its reasons: lib/cellar-gallery-gate.ts.
  */
 export function isCellarGalleryEnabled(): boolean {
   return cellarGalleryOpenIn(process.env);

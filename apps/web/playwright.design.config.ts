@@ -3,8 +3,9 @@ import { defineConfig } from "@playwright/test";
 /**
  * Visual regression of the design system gallery (/design), and nothing else. A config of its own, beside
  * playwright.config.ts, because it needs so little: one copy of the production build and a browser. No database, no
- * local stack, no account, no secrets: /design is a static page of components and made-up bottles, open only where
- * DESIGN_GALLERY=1 is set (never in production).
+ * local stack, no account, no secrets: /design is a static page of components and made-up bottles, open only in
+ * development and on a Vercel preview that set DESIGN_GALLERY=1 (never in production; this server declares itself
+ * such a preview).
  *
  *   pnpm --filter @cellr/web design:visual            compare with the pictures in e2e-design/__screenshots__
  *   pnpm --filter @cellr/web design:visual:update     take them anew (review every changed picture before committing)

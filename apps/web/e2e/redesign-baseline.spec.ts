@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { test, type BrowserContext, type Page } from "@playwright/test";
 import { APP_URL, INTERACTIVE_URL, MILESTONE1_URL, signIn, sql, uniqueEmail } from "./helpers";
 import { CELLAR_VIEW_COOKIE } from "../src/features/cellar/view-mode";
@@ -18,6 +19,10 @@ import { seedPrototypeCellar, seedRedesignCellar, type Seeded } from "./redesign
  *
  * REDESIGN_DATASET=prototype fills the household with the made-up cellar of the screen prototypes instead, so a
  * production page and a prototype can be compared on the same wines (phase 1d).
+ *
+ * REDESIGN_AXE=1 also runs the automated accessibility rules (WCAG 2.1 A and AA) on every page as it is
+ * photographed, in that language, theme and size, and writes what it finds to SHOTS_DIR/axe.json. It reports and
+ * never fails: the photographer is not a test (phase 2a).
  */
 test.skip(!process.env.REDESIGN_BASELINE, "only when asked for (REDESIGN_BASELINE=1)");
 
@@ -159,9 +164,38 @@ async function photograph(
       quality: 72,
       fullPage: true,
     });
+    if (AXE) {
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      AXE.push({
+        page: shot.name,
+        view: suffix,
+        violations: violations.map((v) => ({
+          rule: v.id,
+          help: v.help,
+          nodes: v.nodes.map((n) => ({
+            target: n.target.join(" "),
+            html: n.html.slice(0, 200),
+            why: (n.any[0]?.message ?? n.failureSummary ?? "").slice(0, 300),
+          })),
+        })),
+      });
+    }
   }
   await page.close();
 }
+
+type Finding = {
+  page: string;
+  view: string;
+  violations: {
+    rule: string;
+    help: string;
+    nodes: { target: string; html: string; why: string }[];
+  }[];
+};
+const AXE: Finding[] | null = process.env.REDESIGN_AXE ? [] : null;
 
 test("photograph every page: en and nl, Maison and Noir, phone and desktop", async ({
   page,
@@ -235,4 +269,5 @@ test("photograph every page: en and nl, Maison and Noir, phone and desktop", asy
       }
     }
   }
+  if (AXE) fs.writeFileSync(path.join(OUT, "axe.json"), JSON.stringify(AXE, null, 2));
 });
