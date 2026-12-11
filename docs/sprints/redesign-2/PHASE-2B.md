@@ -167,6 +167,13 @@ Two tests needed their second try. Neither is touched by this pull request, and 
   high, as before). The remedy is for the test to wait until the review has come to rest; it belongs to the
   scanner's specs and is proposed, not done here (risk R28: a test that fails now and then).
 
+**Corrected after the run: one test of this spec read too early.** "The five tab labels stand on one line" read
+the labels right after the page's load event. The frame is streamed in and shown a moment later, so on some runs
+there were no labels to read yet (0 found where 5 were expected). It passed in the run above by timing, and failed
+twice in the first whole-suite run on the phase 2c branch (4 of 6 tries locally on that build). The test now waits
+until the navigation is on screen before it measures: 12 of 12 locally, and green in the whole-suite run on the 2c
+branch that contains it (`PHASE-2C.md` §8). Nothing in the app changed.
+
 Structural changes (`pnpm architecture:impact`): the app's pages import `ui/button`, `ui/empty-state`, `ui/icons`
 and `ui/skeletons` directly; `app/(app)/` no longer re-exports `app/error.tsx`; the edge from the foundation to
 the app for the empty state now rests on `wine-visuals`.
