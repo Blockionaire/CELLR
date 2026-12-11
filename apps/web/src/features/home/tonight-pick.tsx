@@ -51,7 +51,7 @@ export function TonightPick({ picks }: { picks: CellarItem[] }) {
 
         {/* said again by a screen reader when "Something else" changes it */}
         <div aria-live="polite" className="relative pr-[7.5rem] md:pr-[13rem]">
-          <div key={pick.vintageId} className="pick-in">
+          <div key={pick.vintageId} className="ds-panel-in">
             <p className="text-caption font-medium uppercase tracking-[0.18em] text-hero-gold">
               {t("heroEyebrow")}
             </p>

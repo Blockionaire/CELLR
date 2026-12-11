@@ -453,19 +453,17 @@ dialog[open]::backdrop {
   animation: hero-art-in 220ms ease-out both;
 }
 
-/* Home's bottle for tonight makes way for another ("Something else"): the words rise in, the bottle is set down. */
+/* Home's bottle for tonight makes way for another ("Something else"): the words arrive as any panel does
+   (.ds-panel-in), the bottle is set down on its foot. */
 @keyframes pick-bottle-in {
   from {
     opacity: 0;
     transform: translateY(-10px) rotate(-2deg);
   }
 }
-.pick-in {
-  animation: rise-in 320ms var(--ease-out) both;
-}
 .pick-bottle-in {
   transform-origin: 50% 100%;
-  animation: pick-bottle-in 420ms var(--ease-spring) both;
+  animation: pick-bottle-in var(--dur-slow) var(--ease-spring) both;
 }
 
 /* A wine's picture travels from its card into its page (and back). */
