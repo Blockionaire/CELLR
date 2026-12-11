@@ -123,7 +123,14 @@ pictures were retaken on purpose rather than left to drift.
 | Design suite (pictures, accessibility, behaviour of the prototypes) | 156 passed, 14 skipped by design, before and after the pictures were retaken         |
 | End-to-end, locally: `smoke`, `friends`, `flows`, the gallery gate  | 90 passed on phone and desktop; the Smart Cellar gallery's gate specs pass with them |
 | The new sweep, `a11y-themes`: every page in both themes             | 4 passed (phone and desktop: a filled household, then the empty states and sign-in)  |
-| The whole end-to-end suite in CI on this branch (by hand)           | PENDING_E2E_CI                                                                       |
+| The whole end-to-end suite in CI on this branch (by hand)           | green on `a299d48`: 1,522 passed, 223 skipped by design, 1 passed on its second try  |
+
+The one test that needed its second try is `storage-gallery.spec.ts`, "a glass door does not get in the way of
+choosing a bottle", on the phone project: it ran into its 30 second limit (30.9 s), then passed in 26.8 s. It draws
+a 3D scene with software WebGL; on `main` the same test took 19 to 21 seconds in the two runs before this one. This
+pull request changes neither that test nor the scene it draws (the two edits to that file are the gate tests for
+`/design`). It is recorded here because a test with that little room will fail a run one day: the remedy is a
+longer limit for the 3D specs on the phone project, which belongs to the Smart Cellar work, not to this phase.
 
 ## 6. Repeating the comparison
 
