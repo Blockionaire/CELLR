@@ -15,7 +15,7 @@ record of the first overhaul and is superseded.
 | 1c    | Six interactive screen prototypes in `/design`                              | merged 2026-12-11 (#207)                                  |
 | 1d    | Visual excellence: several directions per screen, reference register        | merged 2026-12-11 (#209), with decisions (`DECISIONS.md`) |
 | 2a    | Foundation and accessibility: `ink-3` in Noir, the strict gate on `/design` | built, in review (`PHASE-2A.md`); not merged              |
-| 2b    | App shell, navigation and system states (`DECISIONS.md` §3)                 | not started                                               |
+| 2b    | App shell, navigation and system states (`DECISIONS.md` §3)                 | built, in review (`PHASE-2B.md`); not merged              |
 | 2c    | Home, the Editorial direction on the real data (`DECISIONS.md` §3)          | not started                                               |
 | 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D               | not started                                               |
 | 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check                | not started                                               |
@@ -43,6 +43,7 @@ pull requests (2a, 2b, 2c); none of it is merged or deployed without a new appro
 | [PROTOTYPES.md](PROTOTYPES.md)                     | The six screen prototypes: how to view them, what they show, how they are checked                                           |
 | [PHASE-1D.md](PHASE-1D.md)                         | Phase 1d: the variants and their verdicts, what is kept, the gate, `ink-3`, the checks                                      |
 | [PHASE-2A.md](PHASE-2A.md)                         | Phase 2a: the third ink in Noir, the gate on `/design`, the contrast of every text token, before and after of every page    |
+| [PHASE-2B.md](PHASE-2B.md)                         | Phase 2b: loading states per page, the connection notice, the offline page, the logo and shared script, what was kept       |
 | [REFERENCE-REGISTER.md](REFERENCE-REGISTER.md)     | External interface references: what was looked at, licence, what was done with it                                           |
 | `baseline/screens/`                                | The fold of the six core screens before the redesign (Dutch, both themes)                                                   |
 | `baseline/perf/`                                   | Raw results of the measurements, every run                                                                                  |
