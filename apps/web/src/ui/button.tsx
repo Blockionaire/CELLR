@@ -17,11 +17,16 @@ export const buttonStyles = cva(
         secondary: "bg-raised text-ink hover:brightness-[1.04] dark:hover:brightness-110",
         ghost: "text-ink-2 hover:bg-raised hover:text-ink",
         danger: "text-danger hover:bg-raised",
+        // Design System 2.0: an action that matters but is not THE action of the screen
+        tonal: "bg-accent/10 text-accent-fg hover:bg-accent/15",
       },
       size: {
         sm: "h-9 rounded-full px-4 text-small",
         md: "h-12 rounded-full px-6 text-body",
         lg: "h-14 rounded-full px-7 text-body",
+        // Design System 2.0: a round button that holds one icon (give it an aria-label); 44 px and 36 px
+        icon: "size-11 rounded-full p-0",
+        "icon-sm": "size-9 rounded-full p-0",
       },
       block: { true: "w-full", false: "" },
     },

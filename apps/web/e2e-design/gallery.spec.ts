@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -37,6 +38,20 @@ for (const [theme, scheme] of THEMES) {
       );
       for (const [i, title] of titles.entries())
         await expect.soft(sections.nth(i), title).toHaveScreenshot(`${slug(title)}-${theme}.png`);
+    });
+
+    // The same rules as the end-to-end suite's audit of this page (e2e/smoke.spec.ts, e2e/helpers.ts). That suite
+    // does not run on pull requests, and this one does: a primitive that fails them is caught before a merge.
+    test("the gallery passes the automated accessibility rules", async ({ page }) => {
+      await open(page, "/design");
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect(
+        results.violations.map(
+          (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`,
+        ),
+      ).toEqual([]);
     });
 
     test("the sheet looks as it did", async ({ page }) => {
