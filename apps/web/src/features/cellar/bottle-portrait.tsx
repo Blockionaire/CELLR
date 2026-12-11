@@ -31,11 +31,17 @@ export function BottlePortrait({
   wine,
   className,
   printAlt,
+  lit = false,
 }: {
   wine: PortraitWine;
   /** Size it with a height and a width; the bottle fills the height. */
   className?: string;
   printAlt?: string;
+  /**
+   * For a bottle that stands on the page itself, not on a stage: on noir it gets light behind it and a thin lit
+   * edge, so dark glass keeps its outline against a dark page (globals.css, `--bottle-halo`). No effect on paper.
+   */
+  lit?: boolean;
 }) {
   const art = wine.art ?? null;
   const textured = !art && wine.image?.texture === true;
@@ -54,6 +60,14 @@ export function BottlePortrait({
           background: `radial-gradient(closest-side, var(--stage-${wine.type}), transparent)`,
         }}
       />
+      {lit && (
+        <span
+          aria-hidden="true"
+          data-testid="bottle-halo"
+          className="absolute inset-x-[-12%] bottom-0 top-[4%] -z-10 rounded-[50%]"
+          style={{ background: "radial-gradient(closest-side, var(--bottle-halo), transparent)" }}
+        />
+      )}
       {art ? (
         // eslint-disable-next-line @next/next/no-img-element -- a private, same-origin picture: the optimiser cannot fetch it
         <img
@@ -63,7 +77,12 @@ export function BottlePortrait({
           height={art.height}
           decoding="async"
           draggable={false}
-          className="relative h-full w-auto max-w-[140%] object-contain drop-shadow-[0_10px_16px_rgb(0_0_0/0.22)]"
+          className={cn(
+            "relative h-full w-auto max-w-[140%] object-contain",
+            lit
+              ? "[filter:drop-shadow(0_0_1px_var(--bottle-rim))_drop-shadow(0_10px_16px_rgb(0_0_0/0.22))]"
+              : "drop-shadow-[0_10px_16px_rgb(0_0_0/0.22)]",
+          )}
         />
       ) : (
         <BottleGlyph
@@ -72,7 +91,11 @@ export function BottlePortrait({
           mark={labelMark(wine.producer, wine.wineName)}
           year={formatVintage(wine.year)}
           labelUrl={textured ? imageUrl(wine.image!.id, "texture") : undefined}
-          className={cn("relative h-full w-auto", print && "-translate-x-[30%]")}
+          className={cn(
+            "relative h-full w-auto",
+            print && "-translate-x-[30%]",
+            lit && "[filter:drop-shadow(0_0_1px_var(--bottle-rim))]",
+          )}
         />
       )}
       {print && (

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { InsightsEntry } from "@/features/stats/insights-entry";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   formatStars,
@@ -13,6 +12,7 @@ import {
   reminderWhen,
 } from "@cellr/domain";
 import { Greeting } from "@/features/account/greeting";
+import { BottlePortrait } from "@/features/cellar/bottle-portrait";
 import { DrinkLabel } from "@/features/cellar/drink-bits";
 import { WinePicture } from "@/features/cellar/wine-picture";
 import { FriendRequestsBanner } from "@/features/friends/entry";
@@ -25,6 +25,13 @@ import { BottlePhotoInviteCard } from "./bottle-photo-invite";
 import { HeroArt } from "./hero-art";
 import { HeroPhotoSlot } from "./hero-photo-slot";
 import { ReviewNudge } from "./review-nudge";
+import { Today } from "./today";
+import { TonightPick } from "./tonight-pick";
+
+/** A figure in the line about the cellar: the number in the ink of the page, its word quieter beside it. */
+const figure = (chunks: ReactNode) => (
+  <span className="text-[1.0625rem] font-medium text-ink tnum">{chunks}</span>
+);
 
 /** "yesterday", "3 days ago", in the viewer's language. */
 function whenOpened(iso: string, locale: string, now: number): string {
@@ -40,9 +47,11 @@ function whenOpened(iso: string, locale: string, now: number): string {
 }
 
 /**
- * Home, in four parts: tonight (the reason to open the app), the bottles at their best, what just arrived, and
- * one personal note (what was opened lately). Anything that needs an answer now (rate last night's bottle, a
- * friend request, a bottle kept for a day that is coming) appears above, and only then.
+ * Home, as a page rather than a stack of cards (Redesign 2.0 phase 2c, docs/sprints/redesign-2/PHASE-2C.md): the day
+ * and the greeting, the cellar in one line of figures, tonight (one bottle of the cellar with its reason, or the
+ * question when the cellar has nothing to put forward), the bottles at their best standing on the page, what just
+ * arrived, and what was opened lately. Anything that needs an answer now (rate last night's bottle, a friend
+ * request, a bottle kept for a day that is coming) appears as a line under tonight, and only then.
  */
 export async function HomeScreen({
   home,
@@ -58,6 +67,7 @@ export async function HomeScreen({
   reminders?: readonly Reminder[];
 }) {
   const t = await getTranslations("home");
+  const tInsights = await getTranslations("insightsEntry");
   const locale = await getLocale();
   const empty = home.bottleCount === 0;
   const now = Date.parse(home.generatedAt);
@@ -71,10 +81,16 @@ export async function HomeScreen({
     ...home.drinkSoon,
     ...home.atPeak.filter((p) => !home.drinkSoon.some((s) => s.vintageId === p.vintageId)),
   ].slice(0, 8);
+  // Tonight's bottle is the first of them, and "Something else" walks through the first three: the same wines, in
+  // the same order, that the shelf below lists. With none, Home asks the question instead.
+  const picks = empty ? [] : best.slice(0, 3);
+  // The bottles to open stand on the page when there are several: one alone is already tonight's bottle.
+  const standing = !empty && best.length > 1;
   // The hero shows the cellar's own 2D bottle pictures only (never a photo), chosen by the server: see heroArtWines.
   const heroArt = empty ? [] : (home.heroArt ?? []);
   // No picture yet, but a wine to picture: the hero keeps an empty place for it (and the card below steps aside).
-  const heroInvite = !empty && heroArt.length === 0 ? photoInvite : null;
+  // With a bottle for tonight the hero is that bottle's: the invitation is the card below.
+  const heroInvite = !empty && picks.length === 0 && heroArt.length === 0 ? photoInvite : null;
   const money =
     home.valueCents === null
       ? null
@@ -92,72 +108,112 @@ export async function HomeScreen({
 
   return (
     <div className="pt-8 lg:pt-14">
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <h1 className="font-display text-[2.1rem] leading-[2.4rem] text-ink">
+      <header>
+        <p className="text-caption font-medium uppercase tracking-[0.14em] text-bronze">
+          <Today />
+        </p>
+        <h1 className="mt-1 font-display text-[2.1rem] leading-[2.4rem] text-ink lg:text-[2.75rem] lg:leading-[3rem]">
           <Greeting name={name} />
         </h1>
+        {/* The cellar in one line of type, under the greeting: the way into Insights. */}
+        {!empty && (
+          <Link
+            href="/insights"
+            data-testid="insights-entry"
+            className="group -mx-1 mt-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control px-1 text-small text-ink-2 transition-colors duration-150 hover:bg-raised"
+          >
+            <span data-testid="home-summary" className="min-w-0">
+              {t.rich("figures", {
+                bottles: home.bottleCount,
+                wines: home.wineCount,
+                n: figure,
+              })}
+              {money && <> · {t.rich("figuresPaid", { money, n: figure })}</>}
+            </span>
+            <span className="sr-only">{tInsights("cta")}</span>
+            <ChevronRightIcon
+              size={16}
+              className="shrink-0 transition-transform duration-200 ease-spring group-hover:translate-x-0.5"
+            />
+          </Link>
+        )}
       </header>
 
-      <TonightHero
-        eyebrow={t("heroEyebrow")}
-        title={t("heroTitle")}
-        body={empty ? t("heroEmpty") : t("heroFilled")}
-        cta={t("heroCta")}
-        art={heroArt}
-        slot={heroInvite ? <HeroPhotoSlot invite={heroInvite} /> : null}
-      />
-
-      {/* The collection in one line, under Tonight: the way into Insights (it used to sit beside the greeting). */}
-      {!empty && (
-        <InsightsEntry
-          subtle
-          className="mt-3"
-          testId="home-summary"
-          summary={
-            <>
-              {t("summary", { bottles: home.bottleCount, wines: home.wineCount })}
-              {money && <span> · {money}</span>}
-            </>
-          }
-        />
-      )}
-
-      {toRate && <ReviewNudge entry={toRate} when={whenOpened(toRate.openedAt, locale, now)} />}
+      {/* Tonight and, beside it on a wide screen, the bottles to open. What needs an answer now comes straight
+          after tonight on a phone, and under both on a wide screen. */}
+      <div
+        className={cn(
+          standing &&
+            "lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-x-10",
+        )}
+      >
+        {picks.length > 0 ? (
+          <TonightPick picks={picks} />
+        ) : (
+          <TonightHero
+            eyebrow={t("heroEyebrow")}
+            title={t("heroTitle")}
+            body={empty ? t("heroEmpty") : t("heroFilled")}
+            cta={t("heroCta")}
+            art={heroArt}
+            slot={heroInvite ? <HeroPhotoSlot invite={heroInvite} /> : null}
+          />
+        )}
+        {toRate && (
+          <div className="lg:order-last lg:col-span-2">
+            <ReviewNudge entry={toRate} when={whenOpened(toRate.openedAt, locale, now)} />
+          </div>
+        )}
+        {/* The bottles to open, standing on the page. One alone is already tonight's bottle, above. */}
+        {standing && (
+          <section className="mt-8 lg:mt-16" aria-labelledby="best">
+            <SectionHeader id="best" title={t("atPeak")} />
+            <ul
+              data-testid="best-shelf"
+              // a row that scrolls sideways until the screen is wide enough for a grid (up to six bottles)
+              className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-2 overflow-x-auto px-5 pb-2 pt-1 scrollbar-none md:-mx-8 md:scroll-px-8 md:gap-6 md:px-8 lg:mx-0 lg:grid lg:snap-none lg:grid-cols-3 lg:gap-x-2 lg:gap-y-6 lg:overflow-visible lg:px-0"
+            >
+              {best.map((item, i) => (
+                <StandingBottle key={item.vintageId} item={item} index={i} />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
 
       <FriendRequestsBanner />
 
-      {/* The way to Ratings: what I have rated so far, one tap from Home (once there is something to rate). */}
-      {(home.myRatings?.wines ?? 0) > 0 ? (
+      {/* The way to Ratings: what I have rated so far, one tap from Home (once there is something to rate). A line
+          of the page, not a card. */}
+      {((home.myRatings?.wines ?? 0) > 0 || home.recentlyOpened.length > 0) && (
         <Link
           href="/ratings"
           data-testid="home-ratings"
-          className="mt-6 flex items-center gap-4 rounded-card bg-surface p-5 shadow-raised ring-1 ring-hairline transition-transform duration-150 ease-cellr active:scale-[0.99]"
+          // one hairline under each line: two lines in a row read as a list, not as two boxes
+          className={cn(
+            "group flex min-h-14 items-center gap-3 border-b border-hairline py-2.5 transition-colors duration-150 hover:bg-raised/60",
+            standing ? "mt-6 border-t" : "mt-1",
+          )}
         >
-          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-raised text-accent-fg">
-            <StarIcon size={22} fill="currentColor" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-display text-title text-ink">{t("ratingsTitle")}</span>
-            <span className="mt-0.5 block text-small text-ink-2 tnum">
-              {t("ratingsSummary", {
-                count: home.myRatings!.wines,
-                average: home.myRatings!.average?.toFixed(1) ?? "—",
-              })}
+          <StarIcon size={18} fill="currentColor" className="shrink-0 text-accent-fg" />
+          {(home.myRatings?.wines ?? 0) > 0 ? (
+            <span className="min-w-0 flex-1">
+              <span className="block text-body text-ink">{t("ratingsTitle")}</span>
+              <span className="block text-small text-ink-2 tnum">
+                {t("ratingsSummary", {
+                  count: home.myRatings!.wines,
+                  average: home.myRatings!.average?.toFixed(1) ?? "—",
+                })}
+              </span>
             </span>
-          </span>
-          <ChevronRightIcon size={20} className="shrink-0 text-ink-3" />
+          ) : (
+            <span className="min-w-0 flex-1 text-body text-ink">{t("ratingsStart")}</span>
+          )}
+          <ChevronRightIcon
+            size={18}
+            className="shrink-0 text-ink-3 transition-transform duration-200 ease-spring group-hover:translate-x-0.5"
+          />
         </Link>
-      ) : (
-        home.recentlyOpened.length > 0 && (
-          <Link
-            href="/ratings"
-            data-testid="home-ratings"
-            className="mt-6 flex items-center justify-between gap-3 rounded-card bg-surface px-5 py-4 ring-1 ring-hairline"
-          >
-            <span className="text-body text-ink">{t("ratingsStart")}</span>
-            <ChevronRightIcon size={20} className="shrink-0 text-ink-3" />
-          </Link>
-        )
       )}
 
       {reminders.length > 0 && (
@@ -219,14 +275,6 @@ export async function HomeScreen({
         />
       ) : (
         <>
-          {best.length > 0 && (
-            <Shelf id="best" title={t("atPeak")}>
-              {best.map((item, i) => (
-                <ShelfCard key={item.vintageId} item={item} index={i} status />
-              ))}
-            </Shelf>
-          )}
-
           <Shelf
             id="added"
             title={t("recentlyAdded")}
@@ -253,8 +301,6 @@ export async function HomeScreen({
         </>
       )}
 
-      {!empty && photoInvite && !heroInvite && <BottlePhotoInviteCard invite={photoInvite} />}
-
       {/* Also with every bottle drunk: what was opened lately (and still waiting for a word) stays in view. */}
       {home.recentlyOpened.length > 0 && (
         <section className="mt-10" aria-labelledby="opened">
@@ -275,6 +321,9 @@ export async function HomeScreen({
           </ul>
         </section>
       )}
+
+      {/* Secondary, below everything Home is for. */}
+      {!empty && photoInvite && !heroInvite && <BottlePhotoInviteCard invite={photoInvite} />}
     </div>
   );
 }
@@ -454,17 +503,43 @@ function Shelf({
   );
 }
 
+/**
+ * A wine to open, as its own bottle standing on the page: no card around it. The whole of it is the way to the
+ * wine's page; where it is in its window is said in words, never by colour alone.
+ */
+function StandingBottle({ item, index }: { item: CellarItem; index: number }) {
+  return (
+    <li
+      // in the grid of a wide screen a bottle is as wide as its column, so the last of a row stays inside the page
+      className="reveal w-[7rem] shrink-0 snap-start md:w-[8.5rem] lg:w-auto"
+      style={{ "--i": Math.min(index, 6) } as React.CSSProperties}
+    >
+      <article className="group/bottle relative flex flex-col items-center text-center">
+        <BottlePortrait
+          wine={item}
+          lit
+          className="h-32 w-full transition-transform duration-300 ease-spring group-hover/bottle:-translate-y-1 group-active/bottle:-translate-y-1.5 md:h-40"
+        />
+        <h3 className="mt-3 line-clamp-2 w-full font-display text-[1.0625rem] leading-[1.15] text-ink">
+          <Link href={`/cellar/${item.vintageId}`} className="after:absolute after:inset-0">
+            {item.wineName}
+          </Link>
+        </h3>
+        <p className="mt-1 text-caption text-ink-2 tnum">{formatVintage(item.year)}</p>
+        <DrinkLabel drink={item.drink} className="mt-0.5 shrink text-caption" />
+      </article>
+    </li>
+  );
+}
+
 /** A wine on a shelf: its picture is the card; the words sit quietly underneath. */
 function ShelfCard({
   item,
   index,
-  status = false,
   shared = false,
 }: {
   item: CellarItem;
   index: number;
-  /** Say how ready it is (only on the shelf about exactly that). */
-  status?: boolean;
   shared?: boolean;
 }) {
   return (
@@ -491,10 +566,7 @@ function ShelfCard({
             {item.wineName}
           </Link>
         </h3>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-small text-ink-2">
-          <span className="tnum">{formatVintage(item.year)}</span>
-          {status && <DrinkLabel drink={item.drink} className="text-caption" />}
-        </p>
+        <p className="mt-1 text-small text-ink-2 tnum">{formatVintage(item.year)}</p>
       </article>
     </li>
   );

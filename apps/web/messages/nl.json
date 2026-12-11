@@ -99,7 +99,15 @@
     "nudgeWhen": "Geopend {when}",
     "nudgeReview": "Beoordeel wijn",
     "heroPhotoSlot": "Voeg flesfoto's toe van {wine}",
-    "heroPhotoSlotShort": "Foto toevoegen"
+    "heroPhotoSlotShort": "Foto toevoegen",
+    "figures": "{bottles, plural, one {<n>#</n> fles} other {<n>#</n> flessen}} · {wines, plural, one {<n>#</n> wijn} other {<n>#</n> wijnen}}",
+    "figuresPaid": "<n>{money}</n> betaald",
+    "pickView": "Bekijk fles",
+    "pickOther": "Iets anders",
+    "pickOtherLabel": "Toon een andere fles voor vanavond",
+    "pickLast": "Je laatste fles.",
+    "pickCount": "Je hebt er {count}.",
+    "pairingHint": "bij wat je eet"
   },
   "cellar": {
     "title": "Kelder",

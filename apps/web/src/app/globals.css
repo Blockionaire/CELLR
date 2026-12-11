@@ -102,6 +102,10 @@
 
   /* bottle glass and capsule (lighter on noir so a dark bottle never vanishes into the page) */
   --glass-red: light-dark(#2a1b20, #3a262c);
+  /* A bottle that stands free on the page (Home's shelf): on noir, light behind it and a thin lit edge, so dark
+     glass keeps its outline. On paper the page is the light: both are off. */
+  --bottle-halo: light-dark(transparent, rgb(255 226 178 / 0.2));
+  --bottle-rim: light-dark(transparent, rgb(255 236 205 / 0.5));
   --glass-white: light-dark(#9db07a, #8fa574);
   --glass-rose: light-dark(#ddb9b0, #d3a79e);
   --glass-sparkling: light-dark(#2c3a25, #34462b);
@@ -447,6 +451,19 @@ dialog[open]::backdrop {
 }
 .hero-art-in {
   animation: hero-art-in 220ms ease-out both;
+}
+
+/* Home's bottle for tonight makes way for another ("Something else"): the words arrive as any panel does
+   (.ds-panel-in), the bottle is set down on its foot. */
+@keyframes pick-bottle-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) rotate(-2deg);
+  }
+}
+.pick-bottle-in {
+  transform-origin: 50% 100%;
+  animation: pick-bottle-in var(--dur-slow) var(--ease-spring) both;
 }
 
 /* A wine's picture travels from its card into its page (and back). */
