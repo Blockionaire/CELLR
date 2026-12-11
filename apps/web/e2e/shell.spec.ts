@@ -99,6 +99,12 @@ test("a wine that is not there: the page says so and the navigation stays", asyn
   await expect(page.getByRole("heading", { name: "We couldn't find that page." })).toBeVisible();
   await expect(nav(page).getByRole("link", { name: "Cellar" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
+  // it fits the frame it is shown in: until phase 2b it was a whole screen high inside the frame, and scrolled
+  const size = await page.evaluate(() => ({
+    page: document.documentElement.scrollHeight,
+    screen: window.innerHeight,
+  }));
+  expect(size.page).toBeLessThanOrEqual(size.screen);
 });
 
 test("on the way to Insights the page's own title and shape are there at once", async ({
