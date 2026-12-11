@@ -6,14 +6,15 @@ with the old picture, the new one and the difference side by side. Nothing chang
 
 ## What is covered, and what is not
 
-|                |                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Page           | `/design`: every section of the gallery, and the open sheet; `/design/prototypes`: every variant of every screen as it opens |
-| Themes         | Maison (light) and Noir (dark)                                                                                               |
-| Screens        | phone 390 × 844 and desktop 1280 × 800, one device pixel per CSS pixel                                                       |
-| Pictures       | `apps/web/e2e-design/__screenshots__/<phone or desktop>/<section>-<theme>.png`                                               |
-| Not covered    | product pages. They need an account and data, so they stay in the end-to-end suite (main, nightly)                           |
-| Product routes | photographed by hand with `e2e/redesign-baseline.spec.ts` before and after a phase (BASELINE.md)                             |
+|                |                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Page           | `/design`: every section of the gallery, and the open sheet; `/design/prototypes`: every variant of every screen as it opens    |
+| Themes         | Maison (light) and Noir (dark)                                                                                                  |
+| Accessibility  | the automated rules on `/design` (the same as the end-to-end audit, which does not run on pull requests) and on every prototype |
+| Screens        | phone 390 × 844 and desktop 1280 × 800, one device pixel per CSS pixel                                                          |
+| Pictures       | `apps/web/e2e-design/__screenshots__/<phone or desktop>/<section>-<theme>.png`                                                  |
+| Not covered    | product pages. They need an account and data, so they stay in the end-to-end suite (main, nightly)                              |
+| Product routes | photographed by hand with `e2e/redesign-baseline.spec.ts` before and after a phase (BASELINE.md)                                |
 
 The gallery is the right place for this check because every primitive of the design system is shown there, with
 made-up content, without a database. A primitive that is not in the gallery is not protected: add it to the gallery

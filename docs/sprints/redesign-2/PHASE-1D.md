@@ -315,5 +315,6 @@ the page, and two result headings that had lost their heading role to a status r
 - The prototypes are client components holding made-up data. Production keeps Server Components where they are;
   what becomes interactive is decided per screen in its phase.
 - The drawn furniture covers three rack types (see "Racks").
-- Performance budgets are measured on production routes (`BASELINE.md`); the prototypes add nothing to them
-  because no production route imports a prototype.
+- Performance budgets are measured on production routes (`BASELINE.md`). No production route imports a prototype,
+  but that was not the whole story: phase 1d did not measure again, and the merge preflight found the prototypes'
+  classes in every route's stylesheet, over budget. Repaired there (`MERGE-PREFLIGHT.md` §3, F5).

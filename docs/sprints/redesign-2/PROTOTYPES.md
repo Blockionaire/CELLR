@@ -83,9 +83,10 @@ Measured on the production build with `e2e/redesign-perf.spec.ts` (`PARTS=weight
 | Shared JavaScript      | 320,534       | 321,144  | 321,621  | +10 KB |
 | The stylesheet         | 24,442        | 26,019   | 26,730   | +4 KB  |
 
-The prototypes' own code loads only on `/design/prototypes`. Their utility classes do land in the one stylesheet
-every route loads (0.7 KB): that is the price of keeping them in the app instead of a separate tool, and it goes
-again when a prototype is removed after its screen is built.
+The prototypes' own code loads only on `/design/prototypes`. Their utility classes landed in the one stylesheet
+every route loads (0.7 KB after 1c, 3.3 KB after 1d, which put the stylesheet over its budget). The merge
+preflight took them out again: `app/root.css` is the stylesheet every route loads, without the prototypes'
+sources, and the prototypes bring the utilities layer themselves (`MERGE-PREFLIGHT.md` §3, F5).
 
 ## What is not in them
 
