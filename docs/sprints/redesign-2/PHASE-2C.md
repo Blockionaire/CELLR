@@ -203,16 +203,26 @@ longer holds the empty place for it. On a desktop the list moved from under the 
 
 ## 8. Checks
 
-| Check                                                               | Result                                                                                       |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`     | passes; 2,877 unit tests in the web app, 13 skipped by design; 0 lint errors                 |
-| Architecture: inventory, impact, `vitest run src/server/system`     | inventory regenerated; 27 register tests pass; register 1.23.6 (below)                       |
-| New `e2e/home-pick.spec.ts`, phone and desktop                      | 12 passed                                                                                    |
-| `home.spec`, `drink.spec` (Home), the nudge and ratings-entry specs | 31 passed, 1 skipped by design, on the final build (with the new spec)                       |
-| Before and after, every user-facing page (289 pictures each)        | only Home and the empty Home differ, plus the three screens that differ between any two runs |
-| Automated accessibility rules, the photographer's 240 page views    | no violation; Home again after the last change (16 views): no violation                      |
-| Weight and loading                                                  | §7                                                                                           |
-| Pull request checks and the whole end-to-end suite in CI            | CI_RESULT                                                                                    |
+| Check                                                               | Result                                                                                                                                           |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`     | passes; 2,877 unit tests in the web app, 13 skipped by design; 0 lint errors                                                                     |
+| Architecture: inventory, impact, `vitest run src/server/system`     | inventory regenerated; 27 register tests pass; register 1.23.6 (below)                                                                           |
+| New `e2e/home-pick.spec.ts`, phone and desktop                      | 12 passed                                                                                                                                        |
+| `home.spec`, `drink.spec` (Home), the nudge and ratings-entry specs | 31 passed, 1 skipped by design, on the final build (with the new spec)                                                                           |
+| Before and after, every user-facing page (289 pictures each)        | only Home and the empty Home differ, plus the three screens that differ between any two runs                                                     |
+| Automated accessibility rules, the photographer's 240 page views    | no violation; Home again after the last change (16 views): no violation                                                                          |
+| Weight and loading                                                  | §7                                                                                                                                               |
+| Pull request checks and the whole end-to-end suite in CI            | green on `077f6e2`: the design suite 156 passed, 14 skipped by design; the whole suite 1,546 passed, 224 skipped by design, none retried (below) |
+
+**The whole suite in CI, by hand, twice.** The first run (48859033623, on `1ce346f`) was red in one of its 14
+groups: `shell.spec.ts`, "the five tab labels stand on one line", a test of phase 2b, failed on both tries with 0
+labels found where 5 were expected. The cause was in the test, not in the page: it read the labels right after the
+load event, and the frame is streamed in and shown a moment later. On the 2c build it lost that race 4 times in 6
+locally; with a wait until the navigation is on screen it passes 12 of 12. The correction was made on the 2b
+branch, where the test lives, and merged up (`PHASE-2B.md` §7). The second run (48864197956, on `077f6e2`) is
+green in all 14 groups: 1,546 passed, 224 skipped by design, no test needed a second try. That is 2b's 1,532 and its 2 retried
+tests, plus the 12 of the new spec. Why the race is lost
+more often on this build was not traced; the cellar's own first paint did not get slower (§7).
 
 **What the new spec holds the page to.** The most pressing wine is tonight's, with its phase, its window and how
 many are left; "View bottle" opens that wine. The list names the same wines in the same order and never one with
