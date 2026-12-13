@@ -38,8 +38,10 @@ export default async function CellarPage() {
         "insightsEntry",
         "placement",
         "quickAdd",
+        "sharedRacks",
         "showcase",
         "smart3d",
+        "storageTemplates",
       ]}
     >
       <SharedRacksGate open={sharedRacks}>

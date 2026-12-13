@@ -12,7 +12,7 @@ export default async function AddWishPage() {
   const me = await getPageMe();
   const currency = me?.households.find((h) => h.id === me.activeHouseholdId)?.currency ?? "EUR";
   return (
-    <ClientMessages namespaces={["wineSearch", "wishlist"]}>
+    <ClientMessages namespaces={["sharedRacks.inRack", "wineSearch", "wishlist"]}>
       <AddWishFlow currency={currency} />
     </ClientMessages>
   );

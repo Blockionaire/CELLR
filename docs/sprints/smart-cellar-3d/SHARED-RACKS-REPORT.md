@@ -232,8 +232,12 @@ the same keys). The screens add nothing to the contract of §3 and no function t
 - **In the cellar's 3D view** (`features/cellar/smart-cellar-3d.tsx`, mounted where the Smart Cellar renderer gate
   is open). The page passes one more server-decided boolean, `sharedRacks` (`getSharedRacksAccess(ctx.userId).open`, for the signed-in person), through
   `CellarScreen`. Shared racks therefore need both gates: `CELLR_SMART_CELLAR_3D` and `CELLR_SHARED_RACKS`.
-- **`features/shared-racks/lazy.tsx`** is the only file other screens import: `next/dynamic` stubs, no logic, no
-  words. The real code is a chunk of its own, fetched when a stub is rendered, and a stub is rendered only where
+- **`features/shared-racks/lazy.tsx` and `lazy-cellar.tsx`** are the only files other screens import: `next/dynamic`
+  stubs, no logic, no words. `lazy.tsx` (the gate and where a bottle stands) is imported by screens on many pages
+  and reaches only `in-shared-rack.tsx`; `lazy-cellar.tsx` (the chips, the rack's screen, the sheets, the note under
+  the racks) only by the cellar's own screens. Kept apart since the merge with Redesign 2.0's P3 (only the
+  translations a page needs go to the browser), so that a wine card does not bring the rack's 3D stage and its
+  sentences to every page that shows one. The real code is a chunk of its own, fetched when a stub is rendered, and a stub is rendered only where
   `sharedRacks` is true. Gate closed: nothing rendered, no request, no chunk (browser test, §9.4).
 - **Additions in files outside `features/shared-racks`** (insertions only; no existing line changed, except where a
   one-line JSX call had to become multi-line to take a prop):
@@ -295,7 +299,7 @@ the same keys). The screens add nothing to the contract of §3 and no function t
 - **The chips in the row of places are 44 px high**, like the place chips they sit next to (the place strip of the
   3D polish). Every other control of these screens is at least 44 px too (browser test at 375 × 667).
 - **The invitation badge is on the 3D view only.** Someone who never opens the 3D view does not see an invitation.
-- **The lazy stubs** (`lazy.tsx`, about forty lines of `dynamic()` calls) are part of the 3D cellar's chunk. They
+- **The lazy stubs** (`lazy.tsx` and `lazy-cellar.tsx`, about forty lines of `dynamic()` calls) are part of the 3D cellar's chunk. They
   contain no logic and no text of the feature.
 - **No push notice** for an invitation or a taken-out bottle; no undo for a move (a second move does it, and the
   history keeps both).

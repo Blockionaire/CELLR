@@ -20,7 +20,7 @@ export default async function SommelierPage() {
     services.sommelierChat.current().catch(() => undefined),
   ]);
   return (
-    <ClientMessages namespaces={["reserved", "sommelier"]}>
+    <ClientMessages namespaces={["reserved", "sharedRacks.inRack", "sommelier"]}>
       <SommelierScreen
         hasBottles={(home?.bottleCount ?? 0) > 0}
         conversation={conversation}

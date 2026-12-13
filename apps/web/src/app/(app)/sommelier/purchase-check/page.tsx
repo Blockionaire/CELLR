@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function PurchaseCheckPage() {
   const features = getFeatures();
   return (
-    <ClientMessages namespaces={["wineSearch"]}>
+    <ClientMessages namespaces={["sharedRacks.inRack", "wineSearch"]}>
       <PurchaseCheckScreen
         catalogSearch={features.wine_search}
         sourcesPanel={features.sources_panel}
