@@ -4,6 +4,7 @@ import { SommelierScreen } from "@/features/sommelier/sommelier-screen";
 import { getPageContext } from "@/server/context";
 import { getFeatures } from "@/server/env";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("sommelier"))("title") };
@@ -19,11 +20,13 @@ export default async function SommelierPage() {
     services.sommelierChat.current().catch(() => undefined),
   ]);
   return (
-    <SommelierScreen
-      hasBottles={(home?.bottleCount ?? 0) > 0}
-      conversation={conversation}
-      // Sommelier Interactive UX: off unless the deployment names the switch.
-      interactive={getFeatures().sommelier_interactive}
-    />
+    <ClientMessages namespaces={["reserved", "sommelier"]}>
+      <SommelierScreen
+        hasBottles={(home?.bottleCount ?? 0) > 0}
+        conversation={conversation}
+        // Sommelier Interactive UX: off unless the deployment names the switch.
+        interactive={getFeatures().sommelier_interactive}
+      />
+    </ClientMessages>
   );
 }

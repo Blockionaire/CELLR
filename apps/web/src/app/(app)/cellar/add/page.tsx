@@ -7,6 +7,7 @@ import { getPageContext } from "@/server/context";
 import { getFeatures } from "@/server/env";
 import { getPageMe } from "@/server/me";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("addBottle"))("eyebrow") };
@@ -60,17 +61,19 @@ export default async function AddBottlePage({ searchParams }: Props) {
       : null;
 
   return (
-    <AddBottleFlow
-      currency={currency}
-      initialWine={initialWine}
-      initialYear={initialYear}
-      wishId={wishId.success ? wishId.data : undefined}
-      initialSpot={initialSpot}
-      initialRecord={record ?? undefined}
-      catalogRatings={getFeatures().catalog_ratings}
-      // only with a spot that is one of this household's own: otherwise there is nothing to go back to
-      origin={initialSpot ? originFromParams(params) : undefined}
-      catalogSearch={getFeatures().wine_search}
-    />
+    <ClientMessages namespaces={["quickAdd", "wineSearch", "wishlist"]}>
+      <AddBottleFlow
+        currency={currency}
+        initialWine={initialWine}
+        initialYear={initialYear}
+        wishId={wishId.success ? wishId.data : undefined}
+        initialSpot={initialSpot}
+        initialRecord={record ?? undefined}
+        catalogRatings={getFeatures().catalog_ratings}
+        // only with a spot that is one of this household's own: otherwise there is nothing to go back to
+        origin={initialSpot ? originFromParams(params) : undefined}
+        catalogSearch={getFeatures().wine_search}
+      />
+    </ClientMessages>
   );
 }

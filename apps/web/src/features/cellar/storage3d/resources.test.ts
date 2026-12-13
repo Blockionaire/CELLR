@@ -13,15 +13,23 @@ vi.mock("../three/materials", () => {
   };
 });
 
+import { BOTTLE_LENGTH, SHAPES, lathePoints } from "../three/layout";
 import { fixtureBottles, fixturePlace } from "./fixtures";
 import { QUALITY, buildModel, placeBottles, type Quality } from "./model";
-import { MATERIAL_ROLES } from "./palette";
+import { MATERIAL_ROLES, PREMIUM_TONES, TONES, shade } from "./palette";
 import { BOTTLE_L, BOTTLE_R } from "./parts";
 import {
   Owned,
   bottleGroups,
+  GHOST_OPACITY,
   buildBottleKit,
+  buildGhostBottle,
+  buildGhostMaterial,
+  ghostRadial,
   buildStructure,
+  RING,
+  buildKeylineRing,
+  buildRingPaint,
   markerMatrix,
   poseMatrix,
   type BottleKit,
@@ -54,6 +62,8 @@ function everything(
     ...Object.values(kit.cap),
     ...[kit.shadow, kit.token, kit.dot, kit.ring],
     ...[kit.glass, kit.paper, kit.foil, kit.shade, kit.counter, kit.marker, kit.target],
+    // the rings with a keyline (sprint 10)
+    ...[kit.targetRing, kit.markerRing, kit.ringPaint],
     // the shadow a bottle throws on a wall (sprint 2B.2): there where shadows are drawn
     ...(kit.wallShadow && kit.wallShade ? [kit.wallShadow, kit.wallShade] : []),
   ];
@@ -314,5 +324,150 @@ describe("picking: a tap chooses the bottle under it and no other", () => {
       }
       owned.dispose();
     }
+  });
+});
+
+describe("the placeholder bottle of a free spot (3D Quick Add, sprint 7.2)", () => {
+  // a bottle lying towards the viewer, at the origin
+  const posed = (g: THREE.BufferGeometry, lie: "z" | "x") => {
+    const p = g.clone().applyMatrix4(poseMatrix({ position: [0, 0, 0], lie } as never));
+    p.computeBoundingBox();
+    return p.boundingBox!;
+  };
+  // the body of the real bottle at the same level of roundness: what a placeholder must be, and nothing more
+  const bottleBody = (radial: number) =>
+    new THREE.LatheGeometry(
+      thinned(lathePoints("bordeaux")).map(([r, y]) => new THREE.Vector2(r, y)),
+      radial,
+    );
+  const thinned = (points: Array<[number, number]>) =>
+    points.filter((_, i) => i === 0 || i === points.length - 1 || i % 3 === 0 || i < 6);
+
+  it("is the outline of a bottle and nothing else: no plus, no icon, no second part", () => {
+    for (const radial of [16, 12, 10]) {
+      const g = buildGhostBottle(radial);
+      const body = bottleBody(radial);
+      // exactly the lathe of a bottle: the same vertices and triangles, no boxes merged in front of it
+      expect(g.getAttribute("position").count).toBe(body.getAttribute("position").count);
+      expect(g.getIndex()!.count).toBe(body.getIndex()!.count);
+      // one look for the whole placeholder: no per-vertex colours (the plus was painted that way), no groups
+      expect(g.getAttribute("color")).toBeUndefined();
+      expect(g.groups).toHaveLength(0);
+      // lit like glass (normals kept); no textures (no uvs)
+      expect(g.getAttribute("normal")).toBeDefined();
+      expect(g.getAttribute("uv")).toBeUndefined();
+      // nothing past its neck or beside its body
+      g.computeBoundingBox();
+      expect(g.boundingBox!.max.y).toBeLessThanOrEqual(BOTTLE_LENGTH + 1e-6);
+      expect(g.boundingBox!.min.y).toBeGreaterThanOrEqual(-1e-6);
+      expect(Math.max(g.boundingBox!.max.x, -g.boundingBox!.min.x)).toBeLessThanOrEqual(
+        SHAPES.bordeaux.radius + 0.02,
+      );
+      g.dispose();
+      body.dispose();
+    }
+  });
+
+  it("takes a bottle's place exactly, lying towards the viewer and along a wall", () => {
+    const g = buildGhostBottle();
+    const z = posed(g, "z");
+    expect(z.max.z).toBeCloseTo(BOTTLE_L / 2, 2);
+    expect(z.min.z).toBeCloseTo(-BOTTLE_L / 2, 1);
+    expect(Math.max(z.max.x, -z.min.x)).toBeLessThanOrEqual(BOTTLE_R);
+    const x = posed(g, "x");
+    expect(x.max.x - x.min.x).toBeCloseTo(BOTTLE_L, 1);
+    expect(x.max.z).toBeLessThanOrEqual(BOTTLE_R);
+    g.dispose();
+  });
+
+  it("is plainer when hundreds are on offer, and never more than a few hundred triangles", () => {
+    expect(ghostRadial(12)).toBe(16);
+    expect(ghostRadial(200)).toBe(12);
+    expect(ghostRadial(450)).toBe(10);
+    const tris = (n: number) => {
+      const g = buildGhostBottle(ghostRadial(n));
+      const t = g.getIndex()!.count / 3;
+      g.dispose();
+      return t;
+    };
+    expect(tris(40)).toBeLessThan(400);
+    expect(tris(450)).toBeLessThan(tris(40) * 0.7);
+  });
+
+  it("is see-through glass that never hides what is behind it, toned per placeholder", () => {
+    const m = buildGhostMaterial();
+    expect(m.transparent).toBe(true);
+    expect(m.opacity).toBe(GHOST_OPACITY);
+    expect(m.opacity).toBeLessThan(0.5);
+    expect(m.depthWrite).toBe(false);
+    expect(m.map).toBeNull();
+    // white: the tone (resting, warmer under a mouse, gold when chosen) is each instance's colour
+    expect(m.color.getHexString()).toBe("ffffff");
+    m.dispose();
+  });
+});
+
+describe("the rings that mark a spot are seen on every finish (sprint 10)", () => {
+  /** WCAG relative luminance and contrast ratio. */
+  const luminance = (hex: string) => {
+    const c = new THREE.Color(hex);
+    // THREE.Color holds linear values once read from a hex string under colour management: exactly what WCAG wants
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  };
+  // every tone a place can have, in both looks, also as it is seen deep in a compartment (the vertex shading darkens
+  // the back), and the two studios behind a place
+  const surfaces = [
+    ...new Set([
+      ...Object.values(TONES),
+      ...Object.values(PREMIUM_TONES),
+      ...Object.values(PREMIUM_TONES).map((t) => shade(t, 0.5)),
+      "#121010",
+      "#f3efe7",
+    ]),
+  ];
+
+  it("the core alone was not: on dark wood a wine-red ring all but vanished, on white lacquer a gold one did", () => {
+    const weak = (core: string) => surfaces.filter((s) => contrast(core, s) < 3).length;
+    expect(weak(RING.target.core)).toBeGreaterThan(0);
+    expect(weak(RING.marker.core)).toBeGreaterThan(0);
+  });
+
+  it("with its keyline, each ring stands out at 3:1 or more against every one of them", () => {
+    for (const ring of [RING.target, RING.marker])
+      for (const s of surfaces)
+        expect(
+          Math.max(contrast(ring.core, s), contrast(ring.keyline, s)),
+          `${ring.core} on ${s}`,
+        ).toBeGreaterThanOrEqual(3);
+  });
+
+  it("the two rings differ in light and dark, not only in hue: pale round dark, and dark round light", () => {
+    expect(luminance(RING.target.keyline)).toBeGreaterThan(luminance(RING.target.core) * 3);
+    expect(luminance(RING.marker.core)).toBeGreaterThan(luminance(RING.marker.keyline) * 3);
+  });
+
+  it("is one geometry, keyline first and core over it, painted per vertex, one material that writes no depth", () => {
+    const g = buildKeylineRing(RING.target);
+    expect(Object.keys(g.attributes).sort()).toEqual(["color", "normal", "position"]);
+    const plain = new THREE.TorusGeometry(BOTTLE_R + 0.07, 0.035, 8, 40);
+    const half = plain.index!.count;
+    expect(g.index!.count).toBe(half * 2);
+    // the last half of the triangles (drawn last) is the core, in the core's colour
+    const colours = g.getAttribute("color");
+    const at = (i: number) => new THREE.Color(colours.getX(i), colours.getY(i), colours.getZ(i));
+    const n = colours.count;
+    expect(at(0).getHexString()).toBe(new THREE.Color(RING.target.keyline).getHexString());
+    expect(at(n - 1).getHexString()).toBe(new THREE.Color(RING.target.core).getHexString());
+    // the same circle as the ring always was, a little wider
+    g.computeBoundingBox();
+    expect(g.boundingBox!.max.x).toBeCloseTo(BOTTLE_R + 0.07 + 0.062, 6);
+    const paint = buildRingPaint();
+    expect(paint.vertexColors).toBe(true);
+    expect(paint.depthWrite).toBe(false);
+    expect(paint.toneMapped).toBe(false);
   });
 });

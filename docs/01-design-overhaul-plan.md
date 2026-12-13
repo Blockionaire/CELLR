@@ -1,5 +1,17 @@
 # CELLR — design overhaul plan
 
+> **Superseded by Redesign 2.0** (`docs/sprints/redesign-2/README.md`), 2026-12-10. This plan is kept as the record
+> of the first overhaul (D0–D11, built). It is no longer the plan of record and is not updated.
+>
+> Two things in it are out of date, and the text below was left as written:
+>
+> - **Built since, although the table still says "no" or "remaining":** View Transitions (the page cross-fade and
+>   the wine card that becomes the wine page) and the swipe on a wine row that marks a favourite.
+> - **Never built, and not finished by this plan being superseded:** the four-level elevation scale, sheet snap
+>   points, collapsing headers, grouping the cellar, the desktop master and detail layout, the segmented wine page,
+>   charts that respond to touch, and the Dutch overflow sweep on a real phone. Redesign 2.0 takes these up (or
+>   drops them, with a reason) phase by phase; none of them counts as done.
+
 > Status: **built (D0–D11), D12 polish ongoing.** Direction chosen: **A + B** — one token system with two skins, light
 > "Maison" (paper, burgundy) and dark "Noir" (near-black wine, brass, soft glow), following the system theme. The mockups
 > were reviewed and approved before the build. Goal (from the brief): the best-looking, smoothest wine app on the market,

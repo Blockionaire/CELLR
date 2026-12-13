@@ -248,7 +248,7 @@ const components = [
     inputs: ["Household scope", "Storage config"],
     outputs: [
       "Storage unit views",
-      "Layout writes (save_storage_layout)",
+      "Layout writes (save_storage_layout; save_storage_layout_v2 compare-and-swap where 0065 is present)",
       "Bottle moves (one conditional update) and swaps (swap_bottles_v2)",
       "Placement advice (read-only, recomputed per request, never stored)",
     ],
@@ -1031,10 +1031,18 @@ const components = [
     status: "implemented",
     summary: "Design system, app shell, translations, small pure helpers",
     responsibility:
-      "Plumbing every screen shares: UI primitives and the app shell, theming, translations (next-intl), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
+      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
     inputs: ["Props", "Messages", "Public configuration"],
     outputs: ["Rendered UI", "Formatted values"],
-    sources: [W + "ui/", W + "i18n/", W + "lib/", W + "test/"],
+    sources: [
+      W + "ui/",
+      W + "i18n/",
+      W + "lib/",
+      W + "test/",
+      W + "app/globals.css",
+      W + "app/design-system-2.css",
+      W + "app/root.css",
+    ],
     packages: [
       "next",
       "react",
@@ -1472,6 +1480,13 @@ const components = [
         detail:
           "Environment variables, protection, regions and the cron's real runs live in Vercel. Sprint 2 added a deployment-status check (it needs a Vercel read token) and the external heartbeat (it needs its secrets).",
       },
+      {
+        id: "R-GOV-1",
+        severity: "high",
+        title: "A production change can be made without a recorded human decision",
+        detail:
+          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
+      },
     ],
   },
   {
@@ -1481,7 +1496,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1596,6 +1611,13 @@ const components = [
         title: "Checks measure aspects, not features",
         detail:
           "Infrastructure, jobs and AI traffic are measured; whether a person can complete a flow (sign in, scan, save a bottle) is not. Each check states what it does not prove.",
+      },
+      {
+        id: "R-MON-3",
+        severity: "medium",
+        title: "Route latency and errors are not watched without a session (App Store readiness)",
+        detail:
+          "The 72-hour watch of milestone 1 (docs/sprints/ratings/ACTIVATION.md, Phase D outcome) ran as scheduled checks in a Claude session against runtime logs kept for one hour; when the session restarted, nine hours went unchecked. App Store readiness item: structural production monitoring and alerting that does not depend on a session (route latency, cold starts, error rates, the stop rules). To investigate later: reuse of this monitor, the external uptime monitor and the admin portal, with cost control. Not built yet.",
       },
     ],
   },
@@ -1941,8 +1963,15 @@ const edges: SystemEdge[] = [
     "svc-smart-cellar",
     "data-cellar",
     "data-write",
-    "layout and zones",
-    web("server/smart-cellar/repository.ts", '.rpc("save_storage_layout"'),
+    "layout and zones (save_storage_layout_v2 compare-and-swap where 0065 is there, else 0045's save)",
+    web("server/smart-cellar/repository.ts", '.rpc("save_storage_layout_v2"'),
+  ),
+  edge(
+    "api-v1",
+    "svc-smart-cellar",
+    "control",
+    "the layout save's If-Match revision, passed on unchanged",
+    web("app/api/v1/smart-cellar/storage/[id]/layout/route.ts", "@/server/smart-cellar/revision"),
   ),
   edge(
     "svc-smart-cellar",
@@ -2835,6 +2864,11 @@ const edges: SystemEdge[] = [
     ev(".github/workflows/ci.yml", "pnpm architecture:inventory --check"),
     ev(".github/workflows/ci.yml", "vitest run src/server/system"),
   ),
+  // No edge from github-actions to web-foundation for the visual regression of /design, on purpose: it is named in
+  // the github-actions component above, like the end-to-end run of the whole app. Drawn as an edge it joins CI to
+  // everything the foundation reaches (web-foundation → app-pwa → composition-root → every service), so the trace of
+  // any component that leads to CI (scans → … → health-monitor → github-actions) lit up almost the whole map, and
+  // it stopped telling a person what a component depends on (e2e/admin-system.spec.ts expects otherwise, rightly).
   edge(
     "backup-tooling",
     "supabase-postgres",
@@ -3104,8 +3138,8 @@ const edges: SystemEdge[] = [
     "web-foundation",
     "app-pwa",
     "request",
-    "the empty state reuses the wine card's stage",
-    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-card"'),
+    "the empty state reuses the wine's stage colours",
+    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-visuals"'),
   ),
   edge(
     "admin-portal",
@@ -3362,8 +3396,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.0",
-  reviewedOn: "2026-12-05",
+  version: "1.24.0",
+  reviewedOn: "2026-12-13",
   repository: "Blockionaire/CELLR",
   components,
   edges,

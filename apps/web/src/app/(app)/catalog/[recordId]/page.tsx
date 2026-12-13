@@ -7,6 +7,7 @@ import { RecordScreen } from "@/features/wine-ratings/record-screen";
 import { getPageContext } from "@/server/context";
 import { getFeatures } from "@/server/env";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 type Props = { params: Promise<{ recordId: string }> };
 
@@ -34,5 +35,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function CatalogRecordPage({ params }: Props) {
   const record = await load((await params).recordId);
-  return <RecordScreen record={record} community={getFeatures().community_reviews} />;
+  return (
+    <ClientMessages namespaces={["catalogRecord"]}>
+      <RecordScreen record={record} community={getFeatures().community_reviews} />
+    </ClientMessages>
+  );
 }

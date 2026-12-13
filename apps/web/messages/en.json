@@ -91,7 +91,8 @@
       "tomorrow": "Tomorrow",
       "days": "In {days} days"
     },
-    "atPeak": "At their best now",
+    "toOpen": "Time to open",
+    "pastNote": "Past its best is an estimate. Such a bottle can still surprise: open it soon.",
     "summary": "{bottles, plural, one {# bottle} other {# bottles}} · {wines, plural, one {# wine} other {# wines}}",
     "ratingsTitle": "Your ratings",
     "ratingsSummary": "{count, plural, one {# wine rated} other {# wines rated}} · average {average} ★",
@@ -99,7 +100,15 @@
     "nudgeWhen": "Opened {when}",
     "nudgeReview": "Review wine",
     "heroPhotoSlot": "Add bottle photos of {wine}",
-    "heroPhotoSlotShort": "Add photo"
+    "heroPhotoSlotShort": "Add photo",
+    "figures": "{bottles, plural, one {<n>#</n> bottle} other {<n>#</n> bottles}} · {wines, plural, one {<n>#</n> wine} other {<n>#</n> wines}}",
+    "figuresPaid": "<n>{money}</n> paid",
+    "pickView": "View bottle",
+    "pickOther": "Something else",
+    "pickOtherLabel": "Show another bottle for tonight",
+    "pickLast": "Your last bottle.",
+    "pickCount": "You have {count}.",
+    "pairingHint": "with your meal"
   },
   "cellar": {
     "title": "Cellar",
@@ -1084,7 +1093,8 @@
   "offline": {
     "title": "You're offline",
     "body": "CELLR needs a connection for this. Your bottles are safe — reconnect and pick up where you left off.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "notice": "You're offline. What you see may be out of date."
   },
   "notFound": {
     "title": "We couldn't find that page.",
@@ -2876,6 +2886,21 @@
     "partialName": "The design was saved, but the new name was not: {reason}",
     "retryName": "Try the name again",
     "stale": "Someone changed this place since you opened it. Nothing was saved.",
+    "conflict": {
+      "keepMine": "Keep my changes on the latest version",
+      "rebased": "Your changes now stand on the latest version. Nothing is saved yet: check them, then save.",
+      "theirs": "Changed by someone else: {list}.",
+      "mine": "Your changes: {list}.",
+      "both": "Changed by both of you, yours kept: {list}.",
+      "kinds": {
+        "name": "name",
+        "template": "kind",
+        "size": "size",
+        "cellCapacity": "bottles per spot",
+        "look": "look",
+        "zones": "temperature zones"
+      }
+    },
     "loadLatest": "Load the latest version",
     "reloadFailed": "The latest version couldn't be loaded: {reason} Your changes are still here.",
     "saveFailed": "Nothing was saved: {reason}",
@@ -3151,20 +3176,23 @@
   },
   "quickAdd": {
     "add": "Add bottle",
-    "placingTitle": "Tap a free spot",
-    "placingBody": "{count, plural, =0 {There's no free spot in {unit}.} one {# free spot in {unit} is marked.} other {# free spots in {unit} are marked.}}",
+    "placingTitle": "Tap an empty spot to add a bottle.",
+    "placingShort": "Tap an empty spot",
+    "aimAgain": "Zoomed in. Tap the spot again to choose it.",
+    "placingBody": "{count, plural, =0 {There's no empty spot in {unit}} one {# empty spot in {unit}} other {# empty spots in {unit}}}",
     "showList": "Choose from a list",
     "hideList": "Hide the list",
-    "listOnly": "This place can't be pointed at in 3D. Choose a spot from the list.",
-    "listLabel": "Free spots in {unit}",
-    "close": "Done",
+    "listOnly": "This place can't be pointed at in 3D. Choose an empty spot from the list.",
+    "listLabel": "Empty spots in {unit}",
+    "close": "Cancel",
     "sheetTitle": "Add a bottle here",
-    "unplaced": "A bottle without a place",
-    "unplacedCount": "{count, plural, =0 {none waiting} one {# waiting} other {# waiting}}",
-    "move": "A bottle from another spot",
+    "unplaced": "Choose a bottle without a place",
+    "unplacedCount": "{count, plural, =0 {No bottles without a place} one {# bottle is waiting for a place} other {# bottles are waiting for a place}}",
+    "move": "Move an existing bottle",
     "scan": "Scan a new bottle",
-    "manual": "Add a new bottle by hand",
+    "manual": "Add a new bottle manually",
     "otherSpot": "Choose another spot",
+    "cancel": "Cancel",
     "whichPlaced": "Which bottle goes here?",
     "search": "Search by wine, producer or vintage",
     "searchLabel": "Search bottles",

@@ -7,6 +7,7 @@ import { getPageContext } from "@/server/context";
 import { getFeatures, getScanGate } from "@/server/env";
 import { getPageMe } from "@/server/me";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("scan"))("title") };
@@ -37,16 +38,29 @@ export default async function ScanPage({ searchParams }: Props) {
           .scanSessions.access()
           .catch(() => scanAccessUnknown("premium"));
   return (
-    <ScanScreen
-      currency={currency}
-      // whose batch this device keeps: another account or household on the same phone never sees it
-      scope={`${me?.userId ?? "none"}:${me?.activeHouseholdId ?? "none"}`}
-      access={access}
-      initialSpot={initialSpot}
-      // only with a spot that is one of this household's own: otherwise there is nothing to go back to
-      origin={initialSpot ? originFromParams(params) : undefined}
-      catalogSearch={getFeatures().wine_search}
-      catalogRatings={getFeatures().catalog_ratings}
-    />
+    <ClientMessages
+      namespaces={[
+        "bulkProfiles",
+        "profile.catalog",
+        "quickAdd",
+        "scan",
+        "scanAccess",
+        "scanPhotoInvite",
+        "wineSearch",
+        "wishlist",
+      ]}
+    >
+      <ScanScreen
+        currency={currency}
+        // whose batch this device keeps: another account or household on the same phone never sees it
+        scope={`${me?.userId ?? "none"}:${me?.activeHouseholdId ?? "none"}`}
+        access={access}
+        initialSpot={initialSpot}
+        // only with a spot that is one of this household's own: otherwise there is nothing to go back to
+        origin={initialSpot ? originFromParams(params) : undefined}
+        catalogSearch={getFeatures().wine_search}
+        catalogRatings={getFeatures().catalog_ratings}
+      />
+    </ClientMessages>
   );
 }

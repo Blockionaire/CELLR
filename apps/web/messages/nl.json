@@ -91,7 +91,8 @@
       "tomorrow": "Morgen",
       "days": "Over {days} dagen"
     },
-    "atPeak": "Nu op hun best",
+    "toOpen": "Tijd om te openen",
+    "pastNote": "Over zijn hoogtepunt is een schatting. Zo'n fles kan nog verrassen: open hem snel.",
     "summary": "{bottles, plural, one {# fles} other {# flessen}} · {wines, plural, one {# wijn} other {# wijnen}}",
     "ratingsTitle": "Je beoordelingen",
     "ratingsSummary": "{count, plural, one {# wijn beoordeeld} other {# wijnen beoordeeld}} · gemiddeld {average} ★",
@@ -99,7 +100,15 @@
     "nudgeWhen": "Geopend {when}",
     "nudgeReview": "Beoordeel wijn",
     "heroPhotoSlot": "Voeg flesfoto's toe van {wine}",
-    "heroPhotoSlotShort": "Foto toevoegen"
+    "heroPhotoSlotShort": "Foto toevoegen",
+    "figures": "{bottles, plural, one {<n>#</n> fles} other {<n>#</n> flessen}} · {wines, plural, one {<n>#</n> wijn} other {<n>#</n> wijnen}}",
+    "figuresPaid": "<n>{money}</n> betaald",
+    "pickView": "Bekijk fles",
+    "pickOther": "Iets anders",
+    "pickOtherLabel": "Toon een andere fles voor vanavond",
+    "pickLast": "Je laatste fles.",
+    "pickCount": "Je hebt er {count}.",
+    "pairingHint": "bij wat je eet"
   },
   "cellar": {
     "title": "Kelder",
@@ -1084,7 +1093,8 @@
   "offline": {
     "title": "Je bent offline",
     "body": "CELLR heeft hiervoor een verbinding nodig. Je flessen zijn veilig: maak weer verbinding en ga verder waar je was.",
-    "retry": "Probeer opnieuw"
+    "retry": "Probeer opnieuw",
+    "notice": "Je bent offline. Wat je ziet kan verouderd zijn."
   },
   "notFound": {
     "title": "We konden die pagina niet vinden.",
@@ -2876,6 +2886,21 @@
     "partialName": "Het ontwerp is opgeslagen, maar de nieuwe naam niet: {reason}",
     "retryName": "Probeer de naam opnieuw",
     "stale": "Iemand heeft deze plek gewijzigd sinds je hem opende. Er is niets opgeslagen.",
+    "conflict": {
+      "keepMine": "Behoud mijn wijzigingen op de nieuwste versie",
+      "rebased": "Je wijzigingen staan nu op de nieuwste versie. Er is nog niets opgeslagen: controleer ze en sla dan op.",
+      "theirs": "Gewijzigd door iemand anders: {list}.",
+      "mine": "Jouw wijzigingen: {list}.",
+      "both": "Door jullie allebei gewijzigd, de jouwe behouden: {list}.",
+      "kinds": {
+        "name": "naam",
+        "template": "soort",
+        "size": "afmetingen",
+        "cellCapacity": "flessen per plek",
+        "look": "uitstraling",
+        "zones": "temperatuurzones"
+      }
+    },
     "loadLatest": "Laad de nieuwste versie",
     "reloadFailed": "De nieuwste versie kon niet worden geladen: {reason} Je wijzigingen staan er nog.",
     "saveFailed": "Er is niets opgeslagen: {reason}",
@@ -3151,20 +3176,23 @@
   },
   "quickAdd": {
     "add": "Fles toevoegen",
-    "placingTitle": "Tik op een vrije plek",
-    "placingBody": "{count, plural, =0 {Er is geen vrije plek in {unit}.} one {# vrije plek in {unit} is gemarkeerd.} other {# vrije plekken in {unit} zijn gemarkeerd.}}",
+    "placingTitle": "Tik op een lege plek om een fles toe te voegen.",
+    "placingShort": "Tik op een lege plek",
+    "aimAgain": "Ingezoomd. Tik nog eens op de plek om die te kiezen.",
+    "placingBody": "{count, plural, =0 {Er is geen lege plek in {unit}} one {# lege plek in {unit}} other {# lege plekken in {unit}}}",
     "showList": "Kies uit een lijst",
     "hideList": "Lijst verbergen",
-    "listOnly": "Deze plek kan in 3D niet worden aangewezen. Kies een plek uit de lijst.",
-    "listLabel": "Vrije plekken in {unit}",
-    "close": "Klaar",
+    "listOnly": "Deze plek kan niet in 3D worden aangewezen. Kies een lege plek uit de lijst.",
+    "listLabel": "Lege plekken in {unit}",
+    "close": "Annuleren",
     "sheetTitle": "Hier een fles toevoegen",
-    "unplaced": "Een fles zonder plek",
-    "unplacedCount": "{count, plural, =0 {geen wachtend} one {# wachtend} other {# wachtend}}",
-    "move": "Een fles van een andere plek",
-    "scan": "Een nieuwe fles scannen",
-    "manual": "Een nieuwe fles met de hand toevoegen",
+    "unplaced": "Kies een fles zonder plek",
+    "unplacedCount": "{count, plural, =0 {Er zijn geen flessen zonder plek} one {# fles wacht op een plek} other {# flessen wachten op een plek}}",
+    "move": "Verplaats een bestaande fles",
+    "scan": "Scan een nieuwe fles",
+    "manual": "Voeg handmatig een nieuwe fles toe",
     "otherSpot": "Kies een andere plek",
+    "cancel": "Annuleren",
     "whichPlaced": "Welke fles komt hier?",
     "search": "Zoek op wijn, producent of jaargang",
     "searchLabel": "Flessen zoeken",

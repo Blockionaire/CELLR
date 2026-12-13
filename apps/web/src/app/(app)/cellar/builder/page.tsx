@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { RackBuilder } from "@/features/cellar/builder/rack-builder";
 import { getPageContext } from "@/server/context";
 import { getBuilderAccess } from "@/server/env";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 /** Where the builder is closed, not even its name is in the answer. */
 export async function generateMetadata(): Promise<Metadata> {
@@ -20,5 +21,18 @@ export default async function NewPlaceBuilderPage() {
   if (!access.open) notFound();
   const ctx = await getPageContext();
   if (!ctx) return null; // the (app) layout has already redirected signed-out visitors
-  return <RackBuilder placeId={null} access={access} />;
+  return (
+    <ClientMessages
+      namespaces={[
+        "builder",
+        "cellar3d",
+        "quickAdd",
+        "showcase",
+        "storageLook",
+        "storageTemplates",
+      ]}
+    >
+      <RackBuilder placeId={null} access={access} />
+    </ClientMessages>
+  );
 }

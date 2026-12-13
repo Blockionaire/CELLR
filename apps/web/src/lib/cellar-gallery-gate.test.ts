@@ -65,7 +65,7 @@ describe("a Vercel production deployment", () => {
     expect(open(vercel("production"))).toBe(false);
   });
 
-  it("is closed with DESIGN_GALLERY=1: the flag that opens /design does not open this", () => {
+  it("is closed with DESIGN_GALLERY=1: the flag alone opens nothing on production", () => {
     expect(open(vercel("production", { DESIGN_GALLERY: "1" }))).toBe(false);
   });
 

@@ -1,0 +1,8 @@
+/* Loaded by /design/prototypes only (app/design/prototypes/layout.tsx), after the app's stylesheet (app/root.css),
+   which leaves the prototypes' classes out. This sheet is the whole utilities layer again, prototypes included,
+   and nothing else: tokens, base styles and fonts are read from globals.css for reference and not written twice.
+   The whole layer, not just the classes that are missing: utilities are sorted within one sheet, so a part of
+   them in a second sheet would overrule variants in the first. As a superset that comes last, it decides every
+   utility exactly as one sheet would. */
+@reference "../../../app/globals.css";
+@import "tailwindcss/utilities.css" layer(utilities);

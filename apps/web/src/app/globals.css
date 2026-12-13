@@ -2,6 +2,8 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource/instrument-serif/400.css";
 @import "@fontsource/instrument-serif/400-italic.css";
+/* Design System 2.0: additive tokens and utilities; nothing in this file is changed by them */
+@import "./design-system-2.css";
 
 /* Instrument Serif's "1" reads as an "l" ("1er Cru" → "ler Cru"). Display text takes its figures from Geist,
    set light so they sit with the serif's thin strokes; letters stay serif. */
@@ -22,7 +24,7 @@
      light = "Maison": warm paper, white cards, burgundy actions
      dark  = "Noir":   near-black wine, glass cards, brass actions, soft spotlight glow
    Contrast ratios were computed, not eyeballed (WCAG AA everywhere, most ≥ 5:1):
-     ink ≥ 14:1 · ink-2 ≥ 6.2:1 · ink-3 ≥ 4.4:1 on every surface · accent-ink on accent ≥ 9.8:1
+     ink ≥ 14:1 · ink-2 ≥ 6.2:1 · ink-3 ≥ 4.7:1 on every surface · accent-ink on accent ≥ 9.8:1
      maturity pills ≥ 5.5:1 · accent-fg (thin lines, links, focus) ≥ 8.8:1
    ===================================================================================== */
 :root {
@@ -35,7 +37,9 @@
 
   --ink: light-dark(#1f1417, #f4ece6);
   --ink-2: light-dark(#5e4f52, #b5a8a3);
-  --ink-3: light-dark(#6f6064, #8f827e);
+  /* Noir was #8f827e: 4.43:1 on raised, under AA for small text. Now 6.38 · 5.91 · 5.30 on canvas · surface ·
+     raised (Redesign 2.0 phase 2a). Maison: 5.29 · 5.94 · 4.76. */
+  --ink-3: light-dark(#6f6064, #9c908c);
 
   /* primary action: burgundy fill on paper, brass fill on noir */
   --accent: light-dark(#6e1f32, #d9b873);
@@ -98,6 +102,10 @@
 
   /* bottle glass and capsule (lighter on noir so a dark bottle never vanishes into the page) */
   --glass-red: light-dark(#2a1b20, #3a262c);
+  /* A bottle that stands free on the page (Home's shelf): on noir, light behind it and a thin lit edge, so dark
+     glass keeps its outline. On paper the page is the light: both are off. */
+  --bottle-halo: light-dark(transparent, rgb(255 226 178 / 0.2));
+  --bottle-rim: light-dark(transparent, rgb(255 236 205 / 0.5));
   --glass-white: light-dark(#9db07a, #8fa574);
   --glass-rose: light-dark(#ddb9b0, #d3a79e);
   --glass-sparkling: light-dark(#2c3a25, #34462b);
@@ -121,6 +129,15 @@
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --nav-height: 64px;
+}
+
+/* No connection, on a phone: the tab bar carries a 28px line that says so (ui/app-shell/connection-notice.tsx), and
+   the bar's height is what every fixed bar, the toasts and the page's own bottom margin stand on. Below the lg
+   breakpoint only: beside the rail nothing stands on the bar. */
+@media (width < 64rem) {
+  html[data-offline] {
+    --nav-height: 92px;
+  }
 }
 /* Admin › Architecture Control Center: one hue per map layer and per edge kind, in both skins. Decorative: every
    layer and kind is also named in words (labels, legend), never told by colour alone. Lines ≥ 3:1 on the canvas. */
@@ -434,6 +451,19 @@ dialog[open]::backdrop {
 }
 .hero-art-in {
   animation: hero-art-in 220ms ease-out both;
+}
+
+/* Home's bottle for tonight makes way for another ("Something else"): the words arrive as any panel does
+   (.ds-panel-in), the bottle is set down on its foot. */
+@keyframes pick-bottle-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) rotate(-2deg);
+  }
+}
+.pick-bottle-in {
+  transform-origin: 50% 100%;
+  animation: pick-bottle-in var(--dur-slow) var(--ease-spring) both;
 }
 
 /* A wine's picture travels from its card into its page (and back). */

@@ -1,9 +1,9 @@
 # Sommelier Interactive UX 1.0 — release record
 
-Status: **code on `main`, switch off.** Every part of the interactive answer is behind `sommelier_interactive`, a
-named-only switch (`all` does not turn it on). With the switch off, the Sommelier answers and draws exactly as before.
-Turning it on for the Private Beta is a separate decision by the owner (see "Activation" below). Design and decisions:
-[UX_BLUEPRINT.md](UX_BLUEPRINT.md).
+Status: **on in production since 2026-12-04 15:39 UTC.** That activation was not shown to have been authorised
+beforehand; the owner accepted it afterwards on **2026-12-10** ("Activation record" below). Every part of the
+interactive answer is behind `sommelier_interactive`, a named-only switch (`all` does not turn it on). With the switch
+off, the Sommelier answers and draws exactly as before. Design and decisions: [UX_BLUEPRINT.md](UX_BLUEPRINT.md).
 
 ## Pull requests
 
@@ -30,6 +30,51 @@ No migration, no database or RLS change, no prompt or model change, no paid eval
    `CELLR_SOMMELIER`; nothing else is needed and nothing else is switched on.
 2. Rollback: remove the name again. Kept answers keep a harmless `interactive` part, which is ignored while the switch
    is off and stripped if it ever stops being valid.
+
+## Activation record
+
+### The activation of 2026-12-04: a configuration change not shown to be authorised beforehand
+
+- **What happened.** On 2026-12-04 at 15:39 UTC `sommelier_interactive` was added to production's `CELLR_FEATURES` and
+  production was redeployed with the unchanged commit of #197. Both were done through an external AI tool with write
+  access to the hosting account, under the owner's account. No decision to activate was recorded beforehand, and the
+  owner could not explain the change. The switch's comment in the hosting configuration was not updated.
+- **How it was found.** At the close of the X-Wines Phase D watch (2026-12-07), from the hosting account's event log
+  (initiator, time, deployment source). The value was read once, with the owner's explicit permission for this one
+  variable only.
+- **Before and after.** Before: `catalog_ratings,sources_panel,wine_search` (set for C4 of `docs/sprints/ratings/
+ACTIVATION.md` on 2026-12-04 at 10:21 UTC). After, and still at the close:
+  `catalog_ratings,sources_panel,wine_search,sommelier_interactive`. The hosting configuration keeps no history of
+  values; the "before" value is the one recorded for C4. There was no other change to production's environment during
+  the watch.
+
+### Impact analysis (2026-12-07, read-only, aggregates only)
+
+| Question                                   | Finding                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is it really active?                       | Yes. Every production deployment since 15:39 UTC was built with the new value, and it is visible in the data: of the 13 Sommelier answers kept since then (from 3 people), 8 carry the interactive part.                                                                                                                                 |
+| Was anything else turned on, even briefly? | No. Production's switches changed once during the watch (this change). The switch turns no Sommelier part on and needs no other switch. The X-Wines scope, the community gate and `verify-api-closed.sql` (22/23, by design) were unchanged; every scan stayed on the existing path and no catalogue record was proposed by the scanner. |
+| Access by someone not entitled             | No sign of it. The part shows the asker's own household's counted facts; no database, RLS or rights change. Request-level logs of those days no longer exist (one hour retention), so individual requests cannot be reviewed.                                                                                                            |
+| Changed data                               | The switch writes nothing. The 8 kept answers carry the part; it is harmless and ignored if the switch is turned off.                                                                                                                                                                                                                    |
+| Extra AI cost                              | Negligible. The switch makes no model call. 14 Sommelier model calls after the activation, about $0.003 in total (about $0.0002 per call against $0.00018 before). No AI usage at all from 2026-12-05 to the close.                                                                                                                      |
+
+**What stays uncertain.** Who or what gave the instruction, and whether this switch was the intent. Whether the serving
+card was shown: it needs `annotate` in `CELLR_SOMMELIER`, which was not read (outside the permission given).
+
+### The owner's decision (2026-12-10)
+
+**Keep it on** (option A), on condition that the release criteria are met. Checked on 2026-12-10:
+
+- **Technical: met.** #187 and #191 were merged with every check on their pull request green (32 passed, 3 skipped);
+  `main` is green on the production commit and in the nightly runs up to 2026-12-09, end to end tests included. No
+  migration, no database or RLS change, no prompt or model change (this record).
+- **Functional: met as written.** The behaviour is as specified (the register: neither action writes anything; the
+  question to the model is the same with the switch on or off), and the screenshot set below was reviewed. This record
+  asks for no separate phone acceptance, and none was recorded with the switch on in production.
+
+The rollback stays as under "Activation". The improvement this calls for (limiting external tools' write access,
+explicit human authorisation, traceability, a periodic check of approved against active configuration, an audit
+trail) is register risk R-GOV-1, for a future infrastructure sprint.
 
 ## Screenshots
 
