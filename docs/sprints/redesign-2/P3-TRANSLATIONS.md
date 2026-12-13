@@ -198,7 +198,16 @@ with a literal namespace, the root translator used with literal keys, and the ro
 | A trial build with one list broken on purpose                                       | the unit test and the walk both failed, as they should (§6)                                                                                                                                                             |
 | `language`, `feedback`, `shell`, `tonight` and the walk, phone and desktop, locally | 37 passed, 3 skipped by design                                                                                                                                                                                          |
 | Weight, moves and loading against the control build                                 | §3 to §5                                                                                                                                                                                                                |
-| The whole end-to-end suite in CI, by hand                                           | started on this branch when the pull request was opened; the result is written here once the run has been read                                                                                                          |
+| The whole end-to-end suite in CI, by hand                                           | green on `e2eaa5f` (run 49102658318): 1,553 passed, 229 skipped by design, one of them on its second attempt (below); the design suite 156 passed, 14 skipped by design                                                 |
+
+**The whole suite in CI.** Two tests more passed than in the run of phase 2c (1,551): the two of the new walk,
+`client-messages.spec.ts`, which run on the desktop project. No test in any of the fourteen shards met a missing
+translation: every test that signs in now fails on one (§6), and none did. `feedback.spec.ts`, "in Dutch, on a small
+phone", passed at once on both projects with the wait described below. One test needed its second attempt: the 3D
+test `storage-gallery.spec.ts`, "a glass door does not get in the way of choosing a bottle", on the phone project. It
+ran into its limit of 30 s and passed in 24 s on the second attempt. That is the unsteady test recorded as R29 in the
+risk register, with the same cause as before (software WebGL in CI); this pull request does not touch the 3D pages or
+that test, and it is repaired in phase 3.
 
 **One existing test was corrected, not weakened.** `feedback.spec.ts`, "in Dutch, on a small phone", set the
 profile to Dutch, opened the profile page and tapped at once, while the page (English on that browser) was about
