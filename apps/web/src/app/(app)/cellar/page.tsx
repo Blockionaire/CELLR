@@ -11,6 +11,7 @@ import {
   isSmartCellarRendererEnabled,
 } from "@/server/env";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("cellar"))("title") };
@@ -23,15 +24,30 @@ export default async function CellarPage() {
   const view = parseViewMode(store.get(CELLAR_VIEW_COOKIE)?.value);
   // Whether the 3D view may use the new storage renderer: the server's decision, never the browser's.
   return (
-    <CellarScreen
-      initial={initial}
-      initialView={view}
-      smart3d={isSmartCellarRendererEnabled()}
-      builder={getBuilderAccess().open}
-      placement={{
-        ...(({ open, canWrite }) => ({ open, canWrite }))(getPlacementAccess()),
-        advice: isAdviceOpen(),
-      }}
-    />
+    <ClientMessages
+      namespaces={[
+        "advice",
+        "builder.entryEdit",
+        "builder.entryNew",
+        "cellar3d",
+        "cellarFilters",
+        "insightsEntry",
+        "placement",
+        "quickAdd",
+        "showcase",
+        "smart3d",
+      ]}
+    >
+      <CellarScreen
+        initial={initial}
+        initialView={view}
+        smart3d={isSmartCellarRendererEnabled()}
+        builder={getBuilderAccess().open}
+        placement={{
+          ...(({ open, canWrite }) => ({ open, canWrite }))(getPlacementAccess()),
+          advice: isAdviceOpen(),
+        }}
+      />
+    </ClientMessages>
   );
 }
