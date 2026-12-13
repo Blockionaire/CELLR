@@ -154,7 +154,8 @@ its link is in PR #191. The gallery's index:
 
 The technical criteria are met (owner's decision of 2026-12-10, above). What is open is acceptance by people: the
 owner and the four other Private Beta test users, on their own phones, with the switch on in production. How, and
-what counts as accepted: [ACCEPTANCE-PROTOCOL.md](ACCEPTANCE-PROTOCOL.md). When it is done, record here the date, the
+what counts as accepted: [ACCEPTANCE-PROTOCOL.md](ACCEPTANCE-PROTOCOL.md); the Dutch version for the testers, with their
+recording form, is [ACCEPTATIETEST.md](ACCEPTATIETEST.md). When it is done, record here the date, the
 number of testers (no names), the P1 results, every content-reliability failure and the owner's verdict.
 
 ## Since the merge (checked 2026-12-13 against `main` at `1dcd283`)
