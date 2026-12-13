@@ -1054,7 +1054,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed. Preview isolation: only a Vercel production deployment may have the production database; a preview, a custom environment or an unmarked build configured with its address fails to build (next.config.ts) and a deployment that says it is not production refuses to serve (lib/public-env.ts); a hosted database that is not production is labelled Staging on every page (lib/database-isolation.ts, docs/review-environment/PREVIEW-ISOLATION.md).",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1469,6 +1469,13 @@ const components = [
           "Environment variables, protection, regions and the cron's real runs live in Vercel. Sprint 2 added a deployment-status check (it needs a Vercel read token) and the external heartbeat (it needs its secrets).",
       },
       {
+        id: "R-HOST-2",
+        severity: "high",
+        title: "The separation of Preview and Production rests on hosted variables",
+        detail:
+          "Production's database address, keys and model key must be defined for the Production environment only, and Preview must be given the staging project's (docs/review-environment/PREVIEW-ISOLATION.md, section 3). That is set by hand in Vercel and cannot be read from here. The code makes one mistake loud: a deployment that is not production and has the production database ADDRESS fails to build and refuses to serve. It cannot see which project a secret key belongs to, a branch can remove the check from its own code, and a deployment keeps the variables it was built with. Whether the variables are separated, whether Git Fork Protection is on and whether older preview deployments were removed is the owner's check (section 5 and 6).",
+      },
+      {
         id: "R-GOV-1",
         severity: "high",
         title: "A production change can be made without a recorded human decision",
@@ -1484,7 +1491,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment or without markers and configured with the production database address must stop while loading its configuration: apps/web/scripts/preview-isolation-check.mjs, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -3354,7 +3361,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.7",
+  version: "1.24.0",
   reviewedOn: "2026-12-13",
   repository: "Blockionaire/CELLR",
   components,

@@ -1,8 +1,9 @@
 /**
  * WHICH DATABASE A SMART CELLAR LAYOUT MAY BE WRITTEN TO (Smart Cellar 3D, sprint 3). The API's write switch
  * (smart-cellar-gate.ts) asks the DEPLOYMENT whether it is a test one: `next dev`, or a Vercel preview. That is not
- * enough. A Vercel preview is normally given the same Supabase project as production (docs/SETUP.md §5), so "this is
- * a preview" says nothing about whose data a write would change. This file asks the second question: is the
+ * enough. A Vercel preview was long given the same Supabase project as production, and can be again by a mistake in
+ * the hosted variables (lib/database-isolation.ts now refuses such a build), so "this is a preview" says nothing
+ * about whose data a write would change. This file asks the second question: is the
  * database the server actually connects to one that is known NOT to be production?
  *
  * Writes may be open only when the database host is:

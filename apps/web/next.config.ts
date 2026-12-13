@@ -1,6 +1,11 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { assertBuildIsolation } from "./src/lib/database-isolation";
+
+// Preview isolation: only a Vercel production deployment may be built with the production database. Anything else
+// stops here, before a deployment exists (lib/database-isolation.ts, docs/review-environment/PREVIEW-ISOLATION.md).
+assertBuildIsolation(process.env);
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },

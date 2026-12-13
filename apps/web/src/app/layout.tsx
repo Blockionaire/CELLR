@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
+import { getEnvironmentLabel } from "@/server/env";
+import { EnvironmentBadge } from "@/ui/environment-badge";
 import { Providers } from "@/ui/providers";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
 import { SPLASH_SCREENS } from "./splash-screens";
@@ -50,6 +52,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <NextIntlClientProvider>
           <Providers>{children}</Providers>
         </NextIntlClientProvider>
+        {getEnvironmentLabel() === "staging" && <EnvironmentBadge />}
       </body>
     </html>
   );

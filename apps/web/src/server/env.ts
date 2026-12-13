@@ -17,6 +17,7 @@ import { cellarGalleryOpenIn } from "@/lib/cellar-gallery-gate";
 import { smartCellarAccessIn, type SmartCellarAccess } from "@/lib/smart-cellar-gate";
 import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
 import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
+import { environmentLabelIn } from "@/lib/database-isolation";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
 import { logWarn } from "./log";
@@ -26,6 +27,14 @@ export type ServerEnv = PublicEnv;
 
 export function getServerEnv(): ServerEnv {
   return getPublicEnv();
+}
+
+/**
+ * The label every page shows on a deployment that is not the real CELLR: "staging" on a hosted database that is not
+ * production, nothing on production and on the local stack (lib/database-isolation.ts).
+ */
+export function getEnvironmentLabel(): "staging" | null {
+  return environmentLabelIn(process.env);
 }
 
 /** The exact origins the local demonstration's server also accepts for changes (see lib/demo-origins.ts). */

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertRuntimeIsolation } from "./database-isolation";
 
 /**
  * Environment values that are safe to be public (they ship in the browser bundle anyway).
@@ -29,7 +30,11 @@ export function parsePublicEnv(source: Record<string, string | undefined>): Publ
 
 let cached: PublicEnv | undefined;
 export function getPublicEnv(): PublicEnv {
-  return (cached ??= parsePublicEnv(process.env));
+  if (cached) return cached;
+  // Preview isolation: a deployment that says it is not production never serves the production database. This is
+  // the one place the address is read, so the proxy and every server path stop here (lib/database-isolation.ts).
+  assertRuntimeIsolation(process.env);
+  return (cached = parsePublicEnv(process.env));
 }
 
 /** True under `next dev`. (NODE_ENV is not configuration, but it is read here so no other file touches process.env.) */

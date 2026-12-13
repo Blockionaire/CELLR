@@ -170,22 +170,28 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
 3. _Project → Environment Variables_ (a separate menu item from _Settings → Environments_, which is
    something else), from _Supabase → Project Settings → API Keys_ and _Data API_:
 
-   | Name                                   | Value                            | Environments       | Notes                                                                                                      |
-   | -------------------------------------- | -------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-   | `NEXT_PUBLIC_SUPABASE_URL`             | `https://<ref>.supabase.co`      | Production+Preview | public; no trailing slash                                                                                  |
-   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…`               | Production+Preview | public by design; protected by row-level security                                                          |
-   | `SUPABASE_SERVICE_ROLE_KEY`            | the **secret** key `sb_secret_…` | Production+Preview | **mark as Sensitive.** Bypasses all security; only the server uses it                                      |
-   | `DESIGN_GALLERY`                       | `1`                              | **Preview only**   | Opens `/design`, `/design/cellar-3d` and `/design/prototypes` on a Preview; on Production it opens nothing |
+   | Name                                   | Value                            | Environments        | Notes                                                                                                      |
+   | -------------------------------------- | -------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
+   | `NEXT_PUBLIC_SUPABASE_URL`             | `https://<ref>.supabase.co`      | **per environment** | public; no trailing slash                                                                                  |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…`               | **per environment** | public by design; protected by row-level security                                                          |
+   | `SUPABASE_SERVICE_ROLE_KEY`            | the **secret** key `sb_secret_…` | **per environment** | **mark as Sensitive.** Bypasses all security; only the server uses it                                      |
+   | `DESIGN_GALLERY`                       | `1`                              | **Preview only**    | Opens `/design`, `/design/cellar-3d` and `/design/prototypes` on a Preview; on Production it opens nothing |
 
    Set these _before_ the build you care about (`NEXT_PUBLIC_*` values are compiled in).
+
+   **Per environment** means two entries, never one entry ticked for both: Production gets the production
+   project's values, Preview gets the values of a separate **staging** project. A preview given the production
+   address refuses to build. Every variable, and which environment it belongs to:
+   `docs/review-environment/PREVIEW-ISOLATION.md`. With one project and no staging yet, enter the three for
+   Production only; previews then fail to build until staging exists, which is the safe direction.
 
 4. _Settings → Build and Deployment → Node.js Version_: **22.x** (the version the project is tested on).
 5. _Settings → Deployment Protection_: **leave Vercel Authentication on for Preview deployments**, and leave the
    production domain outside it, so guests reach CELLR without a Vercel account (access there is controlled by
-   the sign-up allow-list). A Preview shows work that is not released, and with the table above it talks to the
-   same database as Production; the Vercel sign-in page in front of it is what keeps strangers out. To look at a
-   Preview on your phone, sign in to Vercel there. Do not sign in to CELLR on a Preview unless that branch has a
-   database of its own.
+   the sign-up allow-list). A Preview shows work that is not released; the Vercel sign-in page in front of it is
+   what keeps strangers out. To look at a Preview on your phone, sign in to Vercel there, then sign in to CELLR
+   with your **staging** account: a Preview runs on staging and says so with a "Staging" pill on every page
+   (`docs/review-environment/PREVIEW-ISOLATION.md` §7). In _Settings → Git_, keep **Git Fork Protection** on.
 6. Push to the branch (or merge to `main`). Preview builds appear under _Deployments_; open the URL.
 
 ## 6. First run — and installing it on your phone
@@ -230,7 +236,7 @@ value; nothing is set for you.
 | `CELLR_SMART_CELLAR_BUILDER`             | `1`: the Rack Builder (`/cellar/builder`). **Internal previews, or the authorized production release**: `next dev` and Vercel Preview; closed on Production unless it is the authorized release (`CELLR_SMART_CELLAR_PRODUCTION_DATABASE`). Needs `CELLR_SMART_CELLAR` = `read` (look only) or `write` (also save). Opening it opens no writes.                                                                                                                                                                                                                                                                                                                            |
 | `CELLR_SMART_CELLAR_PLACEMENT`           | `1`: placing, moving and swapping bottles in the new 3D cellar, and its zone legend (sprint 4). **Internal previews, or the authorized production release**: `next dev` and Vercel Preview; closed on Production unless it is the authorized release (`CELLR_SMART_CELLAR_PRODUCTION_DATABASE`). Needs `CELLR_SMART_CELLAR` = `read` (look only) or `write` (also move). Its writes need the same verified non-production database as every Smart Cellar write (`CELLR_SMART_CELLAR_WRITE_DATABASE` or loopback); a preview on the production database stays read-only. Depth (index > 1) stays refused whatever is set.                                                   |
 | `CELLR_SMART_CELLAR_ADVICE`              | `1`: placement advice ("where it fits best") in the placement panel (sprint 5). **Internal previews, or the authorized production release**: `next dev` and Vercel Preview; closed on Production unless it is the authorized release (`CELLR_SMART_CELLAR_PRODUCTION_DATABASE`). Needs `CELLR_SMART_CELLAR_PLACEMENT` open. Read-only: it grants no write; acting on advice is the placement move, with its own gate and write target. Calls no model.                                                                                                                                                                                                                     |
-| `CELLR_SMART_CELLAR_WRITE_DATABASE`      | The **exact host** of an isolated test database (e.g. `abcdefghijklmnopqrst.supabase.co`) that a preview may save layouts to. Without it, `write` saves only to the local stack (localhost). The production database can never be named here: it is listed in code (`lib/smart-cellar-write-target.ts`). Previews share Production's database by default, so leave this unset unless Preview points at a test database.                                                                                                                                                                                                                                                    |
+| `CELLR_SMART_CELLAR_WRITE_DATABASE`      | The **exact host** of an isolated test database (e.g. `abcdefghijklmnopqrst.supabase.co`) that a preview may save layouts to. Without it, `write` saves only to the local stack (localhost). The production database can never be named here: it is listed in code (`lib/smart-cellar-write-target.ts`). Previews run on the staging project (`docs/review-environment/PREVIEW-ISOLATION.md`): for Preview, name staging's host here.                                                                                                                                                                                                                                      |
 | `CELLR_SMART_CELLAR_PRODUCTION_DATABASE` | **Authorizes the production release of Smart Cellar 3D** (owner decision 2026-11-21). Read on a Vercel **Production** deployment only, and only when it names _exactly_ the database host the server connects to (the bare host of Production's `NEXT_PUBLIC_SUPABASE_URL`, also listed in code in `PRODUCTION_DATABASE_HOSTS`): then the five Smart Cellar settings above may open their features for every signed-in user, and `CELLR_SMART_CELLAR=write` may write. Ignored on Preview: a preview never gets production writes. **Kill switch:** `CELLR_SMART_CELLAR=off` closes all of Smart Cellar at once. See `docs/sprints/smart-cellar-3d/PRODUCTION-RELEASE.md`. | unset (production stays closed) | Production only: the exact host of the production database (Supabase → Project Settings → API; the host in `NEXT_PUBLIC_SUPABASE_URL`, no scheme or slash) |
 
 To record what every AI call costs (tokens, time, outcome) the server also needs `SUPABASE_SERVICE_ROLE_KEY`;
