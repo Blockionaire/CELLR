@@ -1,0 +1,199 @@
+/* =====================================================================================
+   CELLR Design System 2.0: tokens  (docs/sprints/redesign-2/DESIGN-SYSTEM-2.md)
+
+   ADDITIVE. Nothing here changes what an existing class or variable means, so no screen
+   looks different because this file exists: a screen moves to these tokens in its own
+   phase of Redesign 2.0. Maison (light) and Noir (dark) are chosen by light-dark(), as in
+   globals.css.
+   ===================================================================================== */
+:root {
+  /* Elevation. Four levels: flat (a hairline, no shadow), raised (--shadow-raised, as today), floating (a card
+     you can pick up, a menu) and overlay (a sheet, a dialog). On noir a shadow is invisible, so depth is a
+     hairline of light and a deeper drop. */
+  --shadow-floating:
+    0 1px 0 light-dark(rgb(60 36 20 / 0.06), transparent),
+    0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.07)),
+    0 18px 36px -18px light-dark(rgb(60 30 30 / 0.38), rgb(0 0 0 / 0.8)),
+    0 4px 10px -6px light-dark(rgb(60 30 30 / 0.18), transparent);
+  --shadow-overlay:
+    0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.09)),
+    0 30px 60px -24px light-dark(rgb(40 20 20 / 0.45), rgb(0 0 0 / 0.9)),
+    0 8px 18px -10px light-dark(rgb(40 20 20 / 0.22), transparent);
+
+  /* What lies behind a sheet or a menu, and the focus ring's colour under one name. */
+  --scrim: light-dark(rgb(31 20 23 / 0.45), rgb(0 0 0 / 0.6));
+  --focus: var(--accent-fg);
+
+  /* Meaning, apart from a wine's maturity: the same computed pairs (ink on bg ≥ 5.5:1), named for what they say. */
+  --tone-info-bg: var(--young-bg);
+  --tone-info-ink: var(--young-ink);
+  --tone-success-bg: var(--ready-bg);
+  --tone-success-ink: var(--ready-ink);
+  --tone-warning-bg: var(--peak-bg);
+  --tone-warning-ink: var(--peak-ink);
+  --tone-danger-bg: var(--fading-bg);
+  --tone-danger-ink: var(--fading-ink);
+
+  /* Charts. Three series, in this order, never cycled: more than three become "Other" or small multiples.
+     Validated per theme against --surface and --canvas, every pair: lightness band, chroma floor, colour-blind
+     separation (protan, deutan, tritan), normal-vision floor, contrast ≥ 3:1 (DESIGN-SYSTEM-2.md, "Charts").
+     The --wine-* tints are NOT a chart palette (white, sparkling and dessert are one colour to most eyes): they
+     stay decoration beside a word. */
+  --chart-1: light-dark(#9a3049, #bf943a);
+  --chart-2: light-dark(#a87824, #d9607f);
+  --chart-3: light-dark(#0f809f, #3fa4c0);
+  /* a mark that is not the one being looked at, and the empty part of a track */
+  --chart-muted: light-dark(#dcd2c6, #3b3034);
+  --chart-grid: var(--hairline);
+
+  /* Space with a meaning: the page's side gutter, the gap between sections of a page, the padding of a card. */
+  --gutter: 1.25rem;
+  --section-gap: 2.5rem;
+
+  /* Motion: three durations, named alike here and in ui/motion.ts. */
+  --dur-quick: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+}
+@media (min-width: 48rem) {
+  :root {
+    --gutter: 2rem;
+    --section-gap: 3.5rem;
+  }
+}
+
+@theme inline {
+  /* 8 chips in a row, tags · 12 inputs · 16 tiles inside a card · 22 cards · 28 sheets · full for pills */
+  --radius-chip: 8px;
+  --radius-tile: 16px;
+
+  --shadow-floating: var(--shadow-floating);
+  --shadow-overlay: var(--shadow-overlay);
+
+  --color-scrim: var(--scrim);
+  --color-focus: var(--focus);
+  --color-tone-info-bg: var(--tone-info-bg);
+  --color-tone-info-ink: var(--tone-info-ink);
+  --color-tone-success-bg: var(--tone-success-bg);
+  --color-tone-success-ink: var(--tone-success-ink);
+  --color-tone-warning-bg: var(--tone-warning-bg);
+  --color-tone-warning-ink: var(--tone-warning-ink);
+  --color-tone-danger-bg: var(--tone-danger-bg);
+  --color-tone-danger-ink: var(--tone-danger-ink);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-muted: var(--chart-muted);
+  --color-chart-grid: var(--chart-grid);
+
+  /* the smallest text that is still text: an axis tick, a badge. Never a sentence. */
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 0.875rem;
+
+  --spacing-gutter: var(--gutter);
+  --spacing-section: var(--section-gap);
+  --spacing-card-sm: 1rem;
+  --spacing-card: 1.25rem;
+  --spacing-card-lg: 1.5rem;
+}
+
+@utility duration-quick {
+  transition-duration: var(--dur-quick);
+}
+@utility duration-base {
+  transition-duration: var(--dur-base);
+}
+@utility duration-slow {
+  transition-duration: var(--dur-slow);
+}
+/* The small bronze line above a title ("TONIGHT", "INSIGHTS"): one recipe instead of the same five classes. */
+@utility eyebrow {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bronze);
+}
+/* A figure that leads a card: the sans, proportional digits, tight. Tabular digits are for columns only. */
+@utility figure {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-variant-numeric: proportional-nums;
+}
+
+/* ---- Design System 2.0 motion --------------------------------------------------------------
+   Five meanings, no others: arrive (.reveal, as today), respond (press), same object (view
+   transitions), move (a panel that slides) and count (a number that changed). Reduced motion:
+   the global rule in globals.css takes every duration to nothing. */
+@keyframes ds-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.ds-panel-in {
+  animation: ds-panel-in var(--dur-base) var(--ease-out) both;
+}
+@keyframes ds-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+/* The browser's popover: ours to place (ui/popover-position.ts), so its default centring is taken off. */
+.ds-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+.ds-popover:popover-open {
+  animation: ds-menu-in var(--dur-quick) var(--ease-out) both;
+  transform-origin: var(--ds-origin, top right);
+}
+/* A success that deserves a moment (a label read, a bottle added): a ring that opens once and is gone. */
+@keyframes ds-ring-out {
+  from {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+.ds-ring-out {
+  animation: ds-ring-out 620ms var(--ease-out) both;
+}
+/* A check that draws itself: the stroke's length is set by the element (--len). */
+@keyframes ds-draw {
+  from {
+    stroke-dashoffset: var(--len, 24);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.ds-draw {
+  stroke-dasharray: var(--len, 24);
+  animation: ds-draw 360ms var(--ease-out) 120ms both;
+}
+/* Busy, with no idea how far: a line of light that passes over what is being read (--ds-sweep: how far it travels).
+   It loops only while something is really being waited for, and it never stands for a percentage. */
+@keyframes ds-sweep {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--ds-sweep, 12rem));
+  }
+}
+.ds-sweep {
+  animation: ds-sweep 1.6s ease-in-out infinite alternate;
+}

@@ -25,6 +25,11 @@ interface SheetProps {
    * close button floats in the corner, so the content can start right under the handle.
    */
   bare?: boolean;
+  /**
+   * Design System 2.0, opt-in: actions that stay in view under content that scrolls (Save, Add 3 bottles). Without
+   * it the sheet is drawn exactly as before.
+   */
+  footer?: ReactNode;
 }
 
 const prefersReducedMotion = () =>
@@ -44,6 +49,7 @@ export function Sheet({
   children,
   closeLabel,
   bare = false,
+  footer,
 }: SheetProps) {
   const tc = useTranslations("common");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -178,6 +184,7 @@ export function Sheet({
           </button>
         </div>
         <div className={cn("overflow-y-auto px-5 pb-2", bare && "pt-2 md:pt-6")}>{children}</div>
+        {footer && <div className="shrink-0 border-t border-hairline px-5 pt-3">{footer}</div>}
       </div>
     </dialog>
   );

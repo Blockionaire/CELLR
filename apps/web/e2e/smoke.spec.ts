@@ -199,8 +199,9 @@ test.describe("design gallery", () => {
     await expect(toast).toBeVisible();
     // It lives in the browser's top layer (opened after the modal), so it paints above the sheet.
     // (Hit-testing is meaningless here: a modal dialog makes everything outside it inert.)
+    // The toast's own host: the gallery also holds a menu and tooltips that are popovers (Design System 2.0).
     const inTopLayer = await page
-      .locator("[popover]")
+      .locator("[popover]", { hasText: "Copied" })
       .evaluate((el) => el.matches(":popover-open"));
     expect(inTopLayer).toBe(true);
     await page.screenshot({ path: shot(`toast-over-sheet-${test.info().project.name}`) });
