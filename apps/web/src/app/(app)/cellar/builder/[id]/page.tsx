@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { RackBuilder } from "@/features/cellar/builder/rack-builder";
 import { getPageContext } from "@/server/context";
 import { getBuilderAccess } from "@/server/env";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -31,11 +32,22 @@ export default async function PlaceBuilderPage({
   if (!ctx) return null;
   const query = await searchParams;
   return (
-    <RackBuilder
-      placeId={id.toLowerCase()}
-      access={access}
-      justSaved={query.saved === "1"}
-      section={query.section === "zones" ? "zones" : null}
-    />
+    <ClientMessages
+      namespaces={[
+        "builder",
+        "cellar3d",
+        "quickAdd",
+        "showcase",
+        "storageLook",
+        "storageTemplates",
+      ]}
+    >
+      <RackBuilder
+        placeId={id.toLowerCase()}
+        access={access}
+        justSaved={query.saved === "1"}
+        section={query.section === "zones" ? "zones" : null}
+      />
+    </ClientMessages>
   );
 }

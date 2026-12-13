@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { RatingsScreen } from "@/features/ratings/ratings-screen";
 import { getPageContext } from "@/server/context";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("ratings"))("title") };
@@ -15,5 +16,9 @@ export default async function RatingsPage() {
   if (!ctx) redirect("/sign-in");
   const services = servicesFor(ctx);
   const [journal, taste] = await Promise.all([services.cellar.journal(), services.taste.profile()]);
-  return <RatingsScreen initial={journal} taste={taste} />;
+  return (
+    <ClientMessages namespaces={["ratings"]}>
+      <RatingsScreen initial={journal} taste={taste} />
+    </ClientMessages>
+  );
 }
