@@ -234,12 +234,13 @@ export function GalleryTwo() {
               ["slow", "420 ms", "a number that counts, a bar that fills"],
             ] as const
           ).map(([name, ms, use]) => (
-            // ink-2, not ink-3: on a raised tile the third ink is 4.43:1 in Noir (it moves to 5.30:1 in phase 2a)
+            // the third ink on a raised tile: the pair that failed in Noir until phase 2a (4.43:1, now 5.30:1).
+            // The gallery's accessibility audit keeps it honest in both themes.
             <Card key={name} variant="tile" padding="sm">
               <p className="text-small font-medium">
                 {name} <span className="font-normal text-ink-2">{ms}</span>
               </p>
-              <p className="text-caption text-ink-2">{use}</p>
+              <p className="text-caption text-ink-3">{use}</p>
             </Card>
           ))}
         </div>

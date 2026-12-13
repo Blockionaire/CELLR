@@ -1201,7 +1201,7 @@ const components = [
     status: "implemented",
     summary: "Design system, app shell, translations, small pure helpers",
     responsibility:
-      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
+      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
     inputs: ["Props", "Messages", "Public configuration"],
     outputs: ["Rendered UI", "Formatted values"],
     sources: [
@@ -3735,8 +3735,8 @@ const edges: SystemEdge[] = [
     "web-foundation",
     "app-pwa",
     "request",
-    "the empty state reuses the wine card's stage",
-    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-card"'),
+    "the empty state reuses the wine's stage colours",
+    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-visuals"'),
   ),
   edge(
     "admin-portal",
@@ -4001,7 +4001,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.5",
+  version: "1.25.6",
   reviewedOn: "2026-12-13",
   repository: "Blockionaire/CELLR",
   components,

@@ -6,6 +6,7 @@ import { ProfileView } from "@/features/account/profile-view";
 import { getPageMe } from "@/server/me";
 import { PageHeader } from "@/ui/page-header";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("profile"))("title") };
@@ -18,9 +19,23 @@ export default async function ProfilePage() {
   const theme = readThemeCookie((await cookies()).get(THEME_COOKIE)?.value) ?? "system";
 
   return (
-    <>
-      <PageHeader title={t("title")} />
-      <ProfileView initialMe={me} initialTheme={theme} />
-    </>
+    <ClientMessages
+      namespaces={[
+        "avatar",
+        "feedback",
+        "onboarding",
+        "pin",
+        "profile",
+        "ratings.entryBody",
+        "ratings.title",
+        "taste.entryBody",
+        "taste.title",
+      ]}
+    >
+      <>
+        <PageHeader title={t("title")} />
+        <ProfileView initialMe={me} initialTheme={theme} />
+      </>
+    </ClientMessages>
   );
 }

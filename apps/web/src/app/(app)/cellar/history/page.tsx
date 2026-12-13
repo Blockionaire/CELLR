@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { HistoryScreen } from "@/features/history/history-screen";
 import { getPageContext } from "@/server/context";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("history"))("title") };
@@ -11,5 +12,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function HistoryPage() {
   const ctx = await getPageContext();
   if (!ctx) return null;
-  return <HistoryScreen initial={await servicesFor(ctx).cellar.history()} />;
+  return (
+    <ClientMessages namespaces={["history"]}>
+      <HistoryScreen initial={await servicesFor(ctx).cellar.history()} />
+    </ClientMessages>
+  );
 }

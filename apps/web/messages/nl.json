@@ -91,7 +91,8 @@
       "tomorrow": "Morgen",
       "days": "Over {days} dagen"
     },
-    "atPeak": "Nu op hun best",
+    "toOpen": "Tijd om te openen",
+    "pastNote": "Over zijn hoogtepunt is een schatting. Zo'n fles kan nog verrassen: open hem snel.",
     "summary": "{bottles, plural, one {# fles} other {# flessen}} · {wines, plural, one {# wijn} other {# wijnen}}",
     "ratingsTitle": "Je beoordelingen",
     "ratingsSummary": "{count, plural, one {# wijn beoordeeld} other {# wijnen beoordeeld}} · gemiddeld {average} ★",
@@ -99,7 +100,15 @@
     "nudgeWhen": "Geopend {when}",
     "nudgeReview": "Beoordeel wijn",
     "heroPhotoSlot": "Voeg flesfoto's toe van {wine}",
-    "heroPhotoSlotShort": "Foto toevoegen"
+    "heroPhotoSlotShort": "Foto toevoegen",
+    "figures": "{bottles, plural, one {<n>#</n> fles} other {<n>#</n> flessen}} · {wines, plural, one {<n>#</n> wijn} other {<n>#</n> wijnen}}",
+    "figuresPaid": "<n>{money}</n> betaald",
+    "pickView": "Bekijk fles",
+    "pickOther": "Iets anders",
+    "pickOtherLabel": "Toon een andere fles voor vanavond",
+    "pickLast": "Je laatste fles.",
+    "pickCount": "Je hebt er {count}.",
+    "pairingHint": "bij wat je eet"
   },
   "cellar": {
     "title": "Kelder",
@@ -1099,7 +1108,8 @@
   "offline": {
     "title": "Je bent offline",
     "body": "CELLR heeft hiervoor een verbinding nodig. Je flessen zijn veilig: maak weer verbinding en ga verder waar je was.",
-    "retry": "Probeer opnieuw"
+    "retry": "Probeer opnieuw",
+    "notice": "Je bent offline. Wat je ziet kan verouderd zijn."
   },
   "notFound": {
     "title": "We konden die pagina niet vinden.",
