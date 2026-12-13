@@ -48,7 +48,25 @@ export async function sql<T = Record<string, unknown>>(
 }
 
 /** Signs in through the real UI: email → code from the "inbox" → typed into the app. */
+/**
+ * A translation the browser was not handed fails the test it happens in. A page takes only the translations its
+ * own client components use (src/i18n/client-messages.ts); one that is missing shows its key instead of a sentence
+ * and next-intl reports MISSING_MESSAGE on the console. Every test that signs in watches for that, so the whole
+ * suite, with its sheets, dialogs and error messages, is the net. Thrown from the listener: Playwright fails the
+ * running test on an error nobody caught.
+ */
+const watchedForTranslations = new WeakSet<Page>();
+export function failOnMissingTranslation(page: Page) {
+  if (watchedForTranslations.has(page)) return;
+  watchedForTranslations.add(page);
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("MISSING_MESSAGE"))
+      throw new Error(`a translation is missing on ${page.url()}: ${message.text()}`);
+  });
+}
+
 export async function signIn(page: Page, email: string) {
+  failOnMissingTranslation(page);
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();

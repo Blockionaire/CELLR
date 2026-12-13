@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
-import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
+import { FrameMessages } from "@/i18n/client-messages-provider";
 import { getEnvironmentLabel } from "@/server/env";
 import { EnvironmentBadge } from "@/ui/environment-badge";
 import { Providers } from "@/ui/providers";
@@ -49,9 +49,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={locale} data-theme={theme}>
       <body>
-        <NextIntlClientProvider>
+        {/* the translations of the frame only: the app and its pages add their own (i18n/client-messages.ts) */}
+        <FrameMessages>
           <Providers>{children}</Providers>
-        </NextIntlClientProvider>
+        </FrameMessages>
         {getEnvironmentLabel() === "staging" && <EnvironmentBadge />}
       </body>
     </html>
