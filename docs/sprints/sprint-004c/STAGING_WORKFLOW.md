@@ -58,4 +58,9 @@ The workflow uses the existing tools unchanged (`import.ts`, `quality.ts`, `benc
   is pilot and the synthetic source is not shown, checks that the state is unchanged afterwards, and fails only when
   the measurement is not valid (a search failed or went unanswered, the concurrency not reached, too few searches, other load). The proposed release
   gate is reported, not enforced. Method, local results and the proposal: `docs/sprints/ratings/PERF-LADDER.md`.
+- **`review-seed`, `review-remove`, `review-check`:** the synthetic review cellars (five households for looking at
+  the app on a staging preview), behind the same guard. `review-seed` creates them or puts them back as defined (the
+  reset), `review-remove` deletes them, `review-check` is read-only. They touch only households of the review
+  namespace; the load set and the X-Wines records are compared before and after.
+  `docs/review-environment/REVIEW-DATASET.md`.
 - **`scan`:** a fictitious public source is created, a person finds it, X-Wines stays invisible, and R-27 keeps the origin and refuses X-Wines. All in one transaction that is rolled back.

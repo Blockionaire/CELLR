@@ -4,13 +4,15 @@
 # ref typed below, the reviewed `main`, the environment, the approved project list and what the database itself says it
 # is. Logs and artifacts carry counts only: no dataset record, no connection string, no key.
 # Setup and use: docs/sprints/sprint-004c/STAGING_WORKFLOW.md
+# Also from here, behind the same guard: the synthetic review cellars (modes review-seed, review-remove, review-check;
+# docs/review-environment/REVIEW-DATASET.md). They touch only the households of the review namespace.
 name: Staging catalogue (manual)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = read-only; migrate = schema onto the new project; import = X-Wines pilot import and validation; scan = scan chain with a fictitious public source (rolled back); ratings = X-Wines ratings aggregated and imported (pilot); ratings-verify = read-only check of the imported ratings (no file, no import); pool-check = read-only: how many connections the pooler gives at once; perf16 = 16 concurrent people's searches over a synthetic public source (fail-closed); perf16-cleanup = switch the synthetic source off and check; perf-ladder = read-only: pilot search at 1, 2, 4, 8 and 16 concurrent searches over the X-Wines records, for the proposed release gate (reported, not enforced)"
+        description: "check = read-only; migrate = schema onto the new project; import = X-Wines pilot import and validation; scan = scan chain with a fictitious public source (rolled back); ratings = X-Wines ratings aggregated and imported (pilot); ratings-verify = read-only check of the imported ratings (no file, no import); pool-check = read-only: how many connections the pooler gives at once; perf16 = 16 concurrent people's searches over a synthetic public source (fail-closed); perf16-cleanup = switch the synthetic source off and check; perf-ladder = read-only: pilot search at 1, 2, 4, 8 and 16 concurrent searches over the X-Wines records, for the proposed release gate (reported, not enforced); review-seed = the synthetic review cellars, created or put back as defined (also the reset); review-remove = the review cellars deleted, nothing else; review-check = read-only: are the review cellars there and as seeded"
         required: true
         type: choice
         options:
@@ -25,6 +27,9 @@ on:
             perf16,
             perf16-cleanup,
             perf-ladder,
+            review-seed,
+            review-remove,
+            review-check,
           ]
         default: check
       confirm_project_ref:
@@ -62,7 +67,7 @@ jobs:
           [ -n "$STAGING_PROJECT_REF" ] || { echo "no STAGING_PROJECT_REF variable in the cellr-staging environment"; exit 1; }
           [ "$CONFIRM_REF" = "$STAGING_PROJECT_REF" ] || { echo "the typed ref is not the configured staging project"; exit 1; }
           case "$STAGING_DB_URL$STAGING_PROJECT_REF" in *vvelgyhbjfmjvxkzekyz*) echo "production: refused"; exit 1;; esac
-          case "$MODE" in check|migrate|import|scan|ratings|ratings-verify|pool-check|perf16|perf16-cleanup|perf-ladder) ;; *) echo "unknown mode"; exit 1;; esac
+          case "$MODE" in check|migrate|import|scan|ratings|ratings-verify|pool-check|perf16|perf16-cleanup|perf-ladder|review-seed|review-remove|review-check) ;; *) echo "unknown mode"; exit 1;; esac
           # the password on its own is masked too, should a tool ever print it apart from the URL
           PW=$(node -e 'try{process.stdout.write(decodeURIComponent(new URL(process.env.STAGING_DB_URL).password))}catch{}')
           if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
@@ -99,6 +104,9 @@ jobs:
         timeout-minutes: 75
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+          # review-seed only, optional: who gets the review cellars. Empty: everyone on staging's sign-up allow-list
+          # with an account. Never printed (review-seed.ts logs counts).
+          REVIEW_MEMBER_EMAILS: ${{ inputs.mode == 'review-seed' && secrets.REVIEW_MEMBER_EMAILS || '' }}
         run: bash scripts/catalog-tools/staging-pilot.sh "$MODE" "$RUNNER_TEMP/out" "$RUNNER_TEMP/XWines_Full_100K_wines.csv" "$RUNNER_TEMP/XWines_Full_21M_ratings.csv"
       - name: perf16 cleanup, whatever happened (also after a cancel or a timeout)
         # the script's own trap may be cut off when the job is cancelled; this step runs anyway (always())

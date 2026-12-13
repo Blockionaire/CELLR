@@ -98,6 +98,9 @@ const SAFE = [
   // the read-only ratings check: check names, pass/fail and counts only (ratings-verify.ts names no record)
   /^ratings-verify\.json$/,
   /^(ratings-read|ratings-separation|ratings-refusal|ratings-verify)\.txt$/,
+  // the review cellars: counts per table and per scenario by construction (review-seed.ts names no person, no
+  // address and no row)
+  /^review-(seed|remove|check)\.json$/,
 ];
 
 /**

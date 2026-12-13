@@ -1484,7 +1484,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it; review-seed, review-remove and review-check write, delete and read the synthetic review cellars, five households of one fixed id namespace for looking at the app on a staging preview, and nothing outside that namespace, docs/review-environment/REVIEW-DATASET.md) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -2796,16 +2796,24 @@ const edges: SystemEdge[] = [
     "github-actions",
     "supabase-postgres",
     "verifies",
-    "migrations + permission suite on every PR",
+    "on every PR: migrations + permission suite; and the review cellars on throwaway databases built like staging (seed, reset and removal change nothing outside their namespace; row-level security shows them to reviewers only)",
     ev(".github/workflows/ci.yml", "bash scripts/db-test.sh"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-review-seed.sh"),
+    ev("scripts/db-review-seed.sh", "review-seed.ts --db"),
   ),
   edge(
     "github-actions",
     "supabase-postgres",
     "ops",
-    "production catalogue by hand, approved per run: the import, and the read-only acceptance before the source is public",
+    "by hand, approved per run. Production catalogue: the import, and the read-only acceptance before the source is public. Staging only: the synthetic review cellars written, reset or removed (the staging project and its environment's approval are hosted, unverified here)",
     ev(".github/workflows/production-catalog.yml", "bash scripts/catalog-tools/production-run.sh"),
     ev("scripts/catalog-tools/production-run.sh", 'ladder.ts run "${DB[@]}"'),
+    ev(".github/workflows/staging-catalog.yml", "review-seed,"),
+    ev("scripts/catalog-tools/staging-pilot.sh", 'review-seed.ts --mode "${MODE#review-}"'),
+    ev(
+      "scripts/catalog-tools/review-seed.ts",
+      "delete from public.households where id = any($1::uuid[])",
+    ),
   ),
   edge(
     "github-actions",
@@ -3354,7 +3362,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.7",
+  version: "1.24.0",
   reviewedOn: "2026-12-13",
   repository: "Blockionaire/CELLR",
   components,
