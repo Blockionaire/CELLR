@@ -829,6 +829,7 @@ describe("the home view", () => {
       recentlyAdded: [],
       recentlyOpened: [],
       heroArt: [],
+      tonight: [],
     });
   });
 
@@ -946,6 +947,32 @@ describe("when to drink it, on the cards and on Home", () => {
       [...home.drinkSoon.map((i) => i.drink.urgency)].sort((a, b) => a - b),
     );
     expect(home.drinkSoon.some((i) => i.wineName === "Peak")).toBe(false);
+  });
+
+  it("Home suggests for tonight what is at its best, then what is to drink soon: never a wine past its window", () => {
+    const ai = (from: number, until: number) => ({ aiWindow: { from, until } });
+    const rows = [
+      row({ vintageId: "past", wineId: "w1", year: 2005, wineName: "Past", ...ai(2008, 2016) }),
+      row({ vintageId: "ready", wineId: "w2", year: 2015, wineName: "Ready", ...ai(2016, 2027) }),
+      row({ vintageId: "peak", wineId: "w3", year: 2019, wineName: "Peak", ...ai(2022, 2034) }),
+      row({ vintageId: "open", wineId: "w4", year: 2022, wineName: "Opening", ...ai(2026, 2036) }),
+      row({ vintageId: "young", wineId: "w5", year: 2024, wineName: "Young", ...ai(2029, 2040) }),
+      // the rough table calls this one at its best: a guess about its style is no reason to suggest it
+      row({ vintageId: "rough", wineId: "w6", year: 2019, wineName: "Rough" }),
+    ];
+    const home = buildHome(rows, [], [], new Set(), NOW);
+    expect(home.tonight?.map((i) => [i.wineName, i.drink.phase])).toEqual([
+      ["Peak", "peak"],
+      ["Ready", "ready"],
+      ["Opening", "developing"],
+    ]);
+    // the list of urgency is what it was: the wine past its window leads it
+    expect(home.drinkSoon.map((i) => i.wineName)).toEqual(["Past", "Ready"]);
+    expect(home.atPeak.map((i) => i.wineName)).toEqual(["Peak"]);
+
+    const onlyPast = buildHome(rows.slice(0, 1), [], [], new Set(), NOW);
+    expect(onlyPast.tonight).toEqual([]);
+    expect(onlyPast.drinkSoon.map((i) => i.wineName)).toEqual(["Past"]);
   });
 });
 

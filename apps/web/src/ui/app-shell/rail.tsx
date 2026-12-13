@@ -9,6 +9,7 @@ import { buttonStyles } from "../button";
 import { cn } from "../cn";
 import { spring } from "../motion";
 import { Logo } from "../logo";
+import { ConnectionNotice, useOffline } from "./connection-notice";
 import { isActive, NAV_ITEMS } from "./nav-items";
 
 /** Desktop navigation: a quiet left rail; the primary action becomes a real button. */
@@ -19,6 +20,7 @@ export function Rail({ className }: { className?: string }) {
   // the tapped item lights up at once (see BottomNav)
   const [tapped, setTapped] = useState<{ href: string; from: string } | null>(null);
   const current = tapped && tapped.from === pathname ? tapped.href : pathname;
+  const offline = useOffline();
 
   return (
     <nav
@@ -70,6 +72,12 @@ export function Rail({ className }: { className?: string }) {
           );
         })}
       </ul>
+      <div className="mt-auto">
+        <ConnectionNotice
+          offline={offline}
+          className="min-h-9 rounded-full py-2 [&>span]:whitespace-normal"
+        />
+      </div>
     </nav>
   );
 }

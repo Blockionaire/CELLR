@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { PREVIEW_URL } from "./helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 
@@ -140,7 +141,14 @@ test.describe("sign-in screen", () => {
   }
 });
 
+/**
+ * The design-system page follows the fail-closed gate of the galleries under it (Redesign 2.0 phase 2a,
+ * src/lib/cellar-gallery-gate.ts): the ordinary test server is a production build that does not say where it runs,
+ * so /design is closed there. These specs run against the copy that declares itself a Vercel preview.
+ */
 test.describe("design gallery", () => {
+  test.use({ baseURL: PREVIEW_URL });
+
   for (const scheme of ["dark", "light"] as const) {
     test(`renders and passes the accessibility audit (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
@@ -232,6 +240,18 @@ test("the offline page is human, works with no JavaScript, and loads nothing els
   expect(requests).toEqual(["/offline.html"]);
   await page.screenshot({ path: shot(`offline-static-${test.info().project.name}`) });
   await context.close();
+});
+
+test("the design-system page is closed on a production build that does not say where it runs", async ({
+  page,
+}) => {
+  // the ordinary test server: DESIGN_GALLERY=1 and no Vercel marker. (The answer is the "not found" page; its
+  // status is 200 because the page streams, as for the galleries under it: e2e/storage-gallery.spec.ts.)
+  await page.goto("/design");
+  await expect(page.getByRole("heading", { name: "We couldn't find that page." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Design system", level: 1 })).toHaveCount(0);
+  expect(await page.title()).not.toContain("Design system");
+  await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
 });
 
 test("unknown pages get a kind 404", async ({ page }) => {
