@@ -105,10 +105,15 @@ describe("buildIsolationIn (strict)", () => {
     ).toEqual({ allowed: false, reason: "unmarked" });
   });
 
-  it("`next dev` on a developer's machine is not a deployment", () => {
+  it("`next dev` on a developer's machine may not either: there is no exception for development", () => {
     expect(
       buildIsolationIn({ NODE_ENV: "development", NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL }),
-    ).toEqual({ allowed: true });
+    ).toEqual({ allowed: false, reason: "unmarked" });
+    // and it works as ever on the local stack and on staging
+    for (const url of [STAGING_URL, LOCAL_URL])
+      expect(buildIsolationIn({ NODE_ENV: "development", NEXT_PUBLIC_SUPABASE_URL: url })).toEqual({
+        allowed: true,
+      });
   });
 
   it("any deployment may have a database that is not production", () => {

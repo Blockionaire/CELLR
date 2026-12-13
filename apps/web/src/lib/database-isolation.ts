@@ -21,11 +21,15 @@ import { PRODUCTION_DATABASE_HOSTS, hostOf } from "./smart-cellar-write-target";
  *   - AT BUILD (next.config.ts): strict. The production address needs positive proof of a Vercel production
  *     deployment (lib/smart-cellar-release.ts: VERCEL "1", VERCEL_ENV "production", and VERCEL_TARGET_ENV
  *     "production" or unset). No markers at all is refused too. A refusal here fails the build: the deployment is
- *     never created, and whatever was live before stays live. `next dev` on a developer's own machine is not a
- *     deployment and is left alone.
+ *     never created, and whatever was live before stays live. The same file is loaded by `next dev`, and the same
+ *     judgement holds there: a development machine is not a production deployment, so it works on the local stack
+ *     or on staging and never on production (there is no exception and no switch for it).
  *   - AT RUN TIME (lib/public-env.ts, the one place the address is read): only a deployment that SAYS it is not
- *     production is refused. Missing markers are not judged here, so a platform hiccup can never take production
- *     itself down; the build already required them.
+ *     production is refused. Missing markers are not judged here, on purpose. The two refusals do not cost the
+ *     same: a strict check at build costs a failed deployment while the previous one keeps serving; a strict check
+ *     while serving would cost production itself, for everyone, the moment a marker is absent where this code runs.
+ *     The build already demanded the markers, and a deployment runs with the variables it was built with, so the
+ *     strict check would add nothing on Vercel and could only ever take the real app down.
  *
  * The production address is a public identifier, not a secret (PRODUCTION_DATABASE_HOSTS). Messages name no value.
  */
@@ -57,13 +61,12 @@ function declaresNonProduction(env: IsolationEnv): boolean {
   return env.VERCEL_TARGET_ENV !== undefined && env.VERCEL_TARGET_ENV !== "production";
 }
 
-/** The strict judgement, for a build. */
+/** The strict judgement, for a build and for `next dev` (both load next.config.ts). */
 export function buildIsolationIn(env: IsolationEnv): IsolationVerdict {
   if (databaseKindIn(env) !== "production") return ALLOWED;
   if (vercelProductionIn(env)) return ALLOWED;
   if (declaresNonProduction(env)) return { allowed: false, reason: "preview" };
-  // `next dev`: a developer's own machine with their own credentials, not a deployment
-  if (env.NODE_ENV === "development") return ALLOWED;
+  // everything else, `next dev` on a developer's machine included: nothing says this is production
   return { allowed: false, reason: "unmarked" };
 }
 
@@ -80,9 +83,9 @@ const MESSAGES = {
     "(NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY): " +
     "docs/review-environment/PREVIEW-ISOLATION.md.",
   unmarked:
-    "Preview isolation: this build is configured with CELLR's production database, and nothing marks it as a " +
-    "Vercel production deployment (VERCEL, VERCEL_ENV). Refused. Build with the staging project or the local " +
-    "stack: docs/review-environment/PREVIEW-ISOLATION.md.",
+    "Preview isolation: this build or development server is configured with CELLR's production database, and " +
+    "nothing marks it as a Vercel production deployment (VERCEL, VERCEL_ENV). Refused. Use the local stack or " +
+    "the staging project: docs/review-environment/PREVIEW-ISOLATION.md.",
 } as const;
 
 export class PreviewIsolationError extends Error {
@@ -94,7 +97,7 @@ export class PreviewIsolationError extends Error {
   }
 }
 
-/** Throws where a build may not be given the production database (called by next.config.ts). */
+/** Throws where a build or a development server may not be given the production database (next.config.ts). */
 export function assertBuildIsolation(env: IsolationEnv): void {
   const verdict = buildIsolationIn(env);
   if (!verdict.allowed) throw new PreviewIsolationError(verdict.reason);

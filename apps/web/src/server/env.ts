@@ -17,9 +17,9 @@ import { cellarGalleryOpenIn } from "@/lib/cellar-gallery-gate";
 import { smartCellarAccessIn, type SmartCellarAccess } from "@/lib/smart-cellar-gate";
 import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
 import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
-import { environmentLabelIn } from "@/lib/database-isolation";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
+import { environmentLabelIn } from "@/lib/database-isolation";
 import { logWarn } from "./log";
 
 /** Server-side view of the environment. Validated lazily, so `next build` works without secrets. */

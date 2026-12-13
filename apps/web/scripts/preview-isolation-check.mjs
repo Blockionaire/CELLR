@@ -1,8 +1,9 @@
 // Preview isolation, checked on the real build (docs/review-environment/PREVIEW-ISOLATION.md). The unit tests prove
 // the rule (src/lib/database-isolation.test.ts); this proves the BUILD obeys it: `next build` is started the way
 // Vercel starts it, configured with the production database's address, once as a preview, once as a custom
-// environment and once with no markers at all. Each must stop while loading next.config.ts, with the isolation
-// message, before anything is compiled. A build that gets past that point fails this check and is stopped.
+// environment and once with no markers at all; and `next dev` is started the way a developer starts it. Each must
+// stop while loading next.config.ts, with the isolation message, before anything is compiled or served. One that
+// gets past that point fails this check and is stopped.
 //
 // It needs no secret and reaches nothing: the address is the public identifier already listed in code, the key is
 // a placeholder, and the build never gets far enough to use either.
@@ -23,32 +24,43 @@ const CASES = [
     reason: "preview",
   },
   { name: "a build without markers", env: {}, reason: "unmarked" },
+  // `next dev` announces itself before it reads its configuration, and never ends by itself when the check is
+  // gone: 30 s is ample for the refusal (it takes about a second). The port is never served when the check works.
+  {
+    name: "next dev",
+    command: ["dev", "--port", "3497"],
+    env: {},
+    reason: "unmarked",
+    limit: 30_000,
+  },
 ];
 
-function build(extra, host) {
+function start({ command = ["build"], env: extra, limit = LIMIT_MS }, host) {
   const env = { ...process.env };
   for (const name of MARKERS) delete env[name];
+  // `next build` and `next dev` each set their own NODE_ENV when none is given
+  delete env.NODE_ENV;
   Object.assign(env, extra, {
-    NODE_ENV: "production",
     NEXT_TELEMETRY_DISABLED: "1",
     NEXT_PUBLIC_SUPABASE_URL: `https://${host}`,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_isolation_check_0000",
   });
   return new Promise((resolve) => {
-    const child = spawn("pnpm", ["exec", "next", "build"], { cwd: WEB, env, detached: true });
+    const child = spawn("pnpm", ["exec", "next", ...command], { cwd: WEB, env, detached: true });
     let output = "";
     let timedOut = false;
-    const collect = (chunk) => (output += chunk);
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    const timer = setTimeout(() => {
+    const stop = () => {
       timedOut = true;
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {
         child.kill("SIGKILL");
       }
-    }, LIMIT_MS);
+    };
+    const collect = (chunk) => (output += chunk);
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    const timer = setTimeout(stop, limit);
     child.on("close", (code) => {
       clearTimeout(timer);
       resolve({ code, output, timedOut });
@@ -58,8 +70,9 @@ function build(extra, host) {
 
 const failures = [];
 for (const host of PRODUCTION_DATABASE_HOSTS) {
-  for (const { name, env, reason } of CASES) {
-    const { code, output, timedOut } = await build(env, host);
+  for (const one of CASES) {
+    const { name, reason } = one;
+    const { code, output, timedOut } = await start(one, host);
     const refused =
       !timedOut &&
       code !== 0 &&
@@ -74,7 +87,7 @@ for (const host of PRODUCTION_DATABASE_HOSTS) {
       failures.push(
         `${name}: ${
           timedOut
-            ? "the build was still running after 90 s (it got past the check)"
+            ? "it was still running after the time the refusal takes (it got past the check)"
             : !refused
               ? `expected a refusal while loading next.config.ts (${reason}), got exit code ${code}`
               : "the refusal printed the database address"

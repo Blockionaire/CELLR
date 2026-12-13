@@ -28,12 +28,51 @@ Around them: Vercel Authentication stays on for every Preview (`docs/SETUP.md` �
 (`PRODUCTION_DATABASE_HOSTS`, a list in code). They cannot see which project a secret key belongs to, and a branch can
 delete the check from its own code. Layer 1 is the separation; the rest makes mistakes loud.
 
+### 1.1 Why the build is strict and the server is not
+
+The two checks refuse at different prices, and each is as strict as its price allows.
+
+- **At build (layer 2), strict.** A refusal costs one failed deployment. Whatever was live before stays live, and the
+  red build says why. So the production address needs _positive proof_ of a Vercel production deployment, and
+  anything short of it is refused: a preview, a custom environment, half a marker, no marker.
+- **While serving (layer 3), only what declares itself non-production.** A refusal here costs every request of the
+  deployment it happens on. If this check also demanded positive proof, production itself would go dark for everyone
+  the moment a marker were absent where the code runs, and the only cure would be a rollback. The strict version
+  would buy nothing in return: a deployment runs with the variables it was built with, the build already demanded the
+  markers, and a deployment that declares itself a preview is refused in both places.
+
+What layer 3 therefore does not catch: a server started **outside Vercel** (`next start` on some machine, with no
+markers at all) that was built against another database and is then handed the production address and key. That
+needs a person who holds production's secret key on that machine. Layer 1 and §1.2 are what prevent it; a check in the
+app cannot, because whoever holds the key does not need the app.
+
+### 1.2 Development machines
+
+There is **no exception for `next dev`**. `next.config.ts` is loaded by the development server too, so a machine
+that is not a Vercel production deployment is refused the production address the same way a build is. Development
+runs on the local stack (`docs/SETUP.md` §7: no Docker, no account), and a hosted check runs on staging.
+
+What keeps production's credentials off a development machine in the first place:
+
+| Measure                                                                                                                                                                                   | Where                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Production's secret keys are entered as **Sensitive**: Vercel does not show or return a Sensitive value again, in the dashboard or through its API (which is what `vercel env pull` uses) | Vercel, set by the owner (§3.1, §3.6)    |
+| Vercel's **Development** environment (what `vercel env pull` and `vercel dev` read by default) holds no CELLR variable. Nobody runs `vercel env pull --environment=production`            | Vercel, checked in §5 (check 8); a habit |
+| `next dev` and `next build` refuse the production address                                                                                                                                 | layer 2                                  |
+| The local stack needs no hosted key at all; `.env.example` says so                                                                                                                        | `scripts/local-stack/`, `.env.example`   |
+| `.env*.local` is not committed, and every pull request is scanned for secrets                                                                                                             | `.gitignore`, CI job "Secret scan"       |
+| Tools that reach a hosted database directly refuse anything but the approved staging target                                                                                               | `scripts/catalog-tools/staging-guard.ts` |
+| An agent working on this repository is never given a production value: the owner enters values in the provider's dashboards himself                                                       | `CLAUDE.md`, §4                          |
+
+None of this stops a person who copies production's key out of the provider's own dashboard by hand. That is why the
+number of places the key exists is kept at two: the provider and Vercel's Production environment.
+
 **Checked automatically.** Every pull request runs:
 
 - `apps/web/src/lib/database-isolation.test.ts` and `public-env.test.ts`: the rule, case by case;
 - `node apps/web/scripts/preview-isolation-check.mjs` (CI job "Format · lint · types · unit tests"): the real
-  `next build`, started as a preview, as a custom environment and without markers, each configured with the production
-  address, must stop while loading its configuration. No secret, no network.
+  `next build`, started as a preview, as a custom environment and without markers, and `next dev`, each configured
+  with the production address, must stop while loading its configuration. No secret, no network.
 
 And every Preview build on Vercel checks itself (layer 2): a red Vercel deployment with "Preview isolation" in its
 build log means a Preview variable points at production. Fix the variable; never the check.
@@ -46,6 +85,7 @@ build log means a Preview variable points at production. Fix the variable; never
 | Preview of any branch                                 | staging                          | "Staging" |
 | Preview of a branch with its own branch-scoped values | what that branch names (staging) | "Staging" |
 | `next dev`, the end-to-end suites, the demo           | the local stack on this machine  | none      |
+| `next dev` or a build given the production address    | none: refused (§1.2)             | —         |
 
 Staging keeps production's migrations. A branch that adds a migration cannot be reviewed on a preview until that
 migration is on staging; it is tested on the local stack and in CI (`docs/MIGRATIONS.md`).
@@ -101,7 +141,8 @@ A feature that is being _tried_ before release gets its switch on one branch onl
 
 `AI_BASE_URL` and `CELLR_DEMO_ORIGINS` belong to the local stack and the local demo. `VERCEL`, `VERCEL_ENV` and
 `VERCEL_TARGET_ENV` are set by Vercel itself ("Automatically expose System Environment Variables" must stay on: the
-gates and layer 2 read them); `NODE_ENV` is set by Next.
+gates and layer 2 read them); `NODE_ENV` is set by Next. Switched off, that setting fails closed: the next Production
+build is refused as unmarked, and the deployment that was live stays live until the setting is back.
 
 ### 3.6 A new variable
 
@@ -109,22 +150,32 @@ Before adding one, decide which table it belongs to and add it there in the same
 entered per environment, marked Sensitive, and never ticked for Production and Preview together. If it reaches
 production data, production spend or real people, it belongs in §3.2 or gets a staging counterpart in §3.1.
 
+### 3.7 Spending on a preview has two limits, and only one of them is a guarantee
+
+| Limit                                          | What it does                                                                                                                                                                                                                                                   | What it does not do                                                                                          |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `AI_BUDGET_DAILY_USD`, `AI_BUDGET_MONTHLY_USD` | Before a model call, its (deliberately high) estimate is held against the day and the month in the database; a call that would cross a limit is not made (`server/ai/budget.ts`, `server/privileged/ai-budget.ts`)                                             | It is an estimate, and the five long-standing tasks go ahead when the budget is unset or cannot be checked   |
+| A **hard** spend limit at the model provider   | The provider refuses requests of the test project (or of the Preview key) once its spend reaches the limit. It is set on the provider's side, on a project that is separate from production's, so staging's spend is billed and capped apart from production's | It is an alert only until "enforce a hard limit" is switched on, and recorded spend can end slightly over it |
+
+Both are set for Preview. The provider's hard limit is the guarantee; the application budget is the first, finer line.
+
 ## 4. What the owner sets by hand (once)
 
 The agent changes no hosted setting and never sees a secret. Values go from the provider's dashboard straight into
 Vercel, never into a chat, a file or a log. Changes apply to **new** deployments only.
 
-| #   | Step                                                                                                                                                                                                              | Check                                                                             |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| 1   | Read-only first: list the variables per environment (names only; never `vercel env pull`)                                                                                                                         | You know which entries are ticked for Production and Preview together             |
-| 2   | For every such shared entry of §3.1: edit it and untick **Preview**. The value and Production are untouched. If Vercel asks for the value of a Sensitive entry again, have it at hand before you start, or cancel | The entry shows Production only. Production keeps running: nothing was redeployed |
-| 3   | Add the Preview entries of §3.1 with staging's values (Supabase → the **staging** project → Project Settings → API Keys). Where a Preview-only entry already exists, replace its value                            | Each §3.1 name has one Production entry and one Preview entry                     |
-| 4   | Add §3.3 and the Preview copies of §3.4                                                                                                                                                                           | The Preview list has every §3.4 name that Production has                          |
-| 5   | Leave branch-scoped entries of existing staging branches as they are                                                                                                                                              | Those branches keep their own values                                              |
-| 6   | Project → Settings → Git: **Git Fork Protection on**. The repository is public; a pull request from a fork must not get a deployment with any key without your authorization                                      | The setting reads "enabled"                                                       |
-| 7   | Staging's sign-up allow-list holds the reviewers only (`private.allowed_signups`), and its Auth providers are e-mail only                                                                                         | `STAGING_PREVIEW.md` B2 and B3                                                    |
-| 8   | Prove it: §5                                                                                                                                                                                                      | —                                                                                 |
-| 9   | Then, not before: the deployments and credentials of §6                                                                                                                                                           | —                                                                                 |
+| #   | Step                                                                                                                                                                                                              | Check                                                                                           |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1   | Read-only first: list the variables per environment (names only; never `vercel env pull`). The **Development** environment holds none of them                                                                     | You know which entries are ticked for Production and Preview together, and Development is empty |
+| 2   | For every such shared entry of §3.1: edit it and untick **Preview**. The value and Production are untouched. If Vercel asks for the value of a Sensitive entry again, have it at hand before you start, or cancel | The entry shows Production only. Production keeps running: nothing was redeployed               |
+| 3   | Add the Preview entries of §3.1 with staging's values (Supabase → the **staging** project → Project Settings → API Keys). Where a Preview-only entry already exists, replace its value                            | Each §3.1 name has one Production entry and one Preview entry                                   |
+| 3a  | At the model provider: the test project (or the Preview key) has a spend limit **with "enforce a hard limit" on**; without that switch the limit only sends an alert (§3.7)                                       | The provider shows the limit as enforced                                                        |
+| 4   | Add §3.3 and the Preview copies of §3.4                                                                                                                                                                           | The Preview list has every §3.4 name that Production has                                        |
+| 5   | Leave branch-scoped entries of existing staging branches as they are                                                                                                                                              | Those branches keep their own values                                                            |
+| 6   | Project → Settings → Git: **Git Fork Protection on**. The repository is public; a pull request from a fork must not get a deployment with any key without your authorization                                      | The setting reads "enabled"                                                                     |
+| 7   | Staging's sign-up allow-list holds the reviewers only (`private.allowed_signups`), and its Auth providers are e-mail only                                                                                         | `STAGING_PREVIEW.md` B2 and B3                                                                  |
+| 8   | Prove it: §5                                                                                                                                                                                                      | —                                                                                               |
+| 9   | Then, not before: the deployments and credentials of §6                                                                                                                                                           | —                                                                                               |
 
 Between step 2 and step 3 a new Preview build fails ("Missing or invalid environment variables"). That is the safe
 direction; nothing in production changes at any step.
@@ -133,15 +184,18 @@ direction; nothing in production changes at any step.
 
 Once after §4, and again whenever a §3.1 variable was touched.
 
-| #   | Check                                                                  | Expected                                                                                                          |
-| --- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 1   | The variable list, per environment (names and environments only)       | No §3.1 or §3.2 credential is ticked for Preview with a production value; §3.2 names have no Preview entry        |
-| 2   | Push any commit to a pull request and open its new Preview             | The build is green and every page shows the "Staging" pill                                                        |
-| 3   | Sign in on that Preview with an allow-listed staging address           | Staging's `select count(*) from auth.users` or sign-in time changes; production's does not                        |
-| 4   | In the browser's network panel on the Preview                          | Requests to Supabase, where there are any (pictures), go to the staging project's host; none goes to production's |
-| 5   | Add a bottle on the Preview                                            | The row is in staging; production has no new row at that time                                                     |
-| 6   | The CI step "Only a production build may have the production database" | Green on the pull request                                                                                         |
-| 7   | Production itself, after the next release                              | No pill; sign-in and the cellar work as before                                                                    |
+| #   | Check                                                                                                                  | Expected                                                                                                          |
+| --- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1   | The variable list, per environment (names and environments only)                                                       | No §3.1 or §3.2 credential is ticked for Preview with a production value; §3.2 names have no Preview entry        |
+| 2   | Push any commit to a pull request and open its new Preview                                                             | The build is green and every page shows the "Staging" pill                                                        |
+| 3   | Sign in on that Preview with an allow-listed staging address                                                           | Staging's `select count(*) from auth.users` or sign-in time changes; production's does not                        |
+| 4   | In the browser's network panel on the Preview                                                                          | Requests to Supabase, where there are any (pictures), go to the staging project's host; none goes to production's |
+| 5   | Add a bottle on the Preview                                                                                            | The row is in staging; production has no new row at that time                                                     |
+| 6   | The CI step "Only a production build may have the production database"                                                 | Green on the pull request                                                                                         |
+| 7   | Production itself, after the next release                                                                              | No pill; sign-in and the cellar work as before                                                                    |
+| 8   | The Development environment's variable list, and the Sensitive mark on production's secret keys (names and marks only) | Development holds no CELLR variable; production's secret keys are Sensitive                                       |
+| 9   | The build log of the new Preview and of the next Production build                                                      | Neither was refused as "unmarked": Vercel's system variables reach the build                                      |
+| 10  | A model call on the Preview (one label scan), then the provider's usage page                                           | The usage is on the test project, not on production's; the application budget counted it in staging               |
 
 Checks 3 and 5 are read-only counts on production; nobody writes there to prove anything.
 
@@ -158,6 +212,21 @@ already exist.
   was the same key as Production's, rotate at a calm moment: create the new key, enter it for Production, redeploy,
   check sign-in and one AI feature, then revoke the old one. Whether and when is the owner's decision; no rotation
   happens without it.
+- **Which kind of database key it is decides what a rotation costs.**
+
+  | Kind                                                    | How it is replaced                                                                                                         | What users notice                                                        |
+  | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+  | Secret key (`sb_secret_…`), what `.env.example` expects | Create a second key, enter it, redeploy, check, then delete the old one. Each key is named and deleted on its own          | Nothing. Deleting a key cannot be undone                                 |
+  | Publishable key (`sb_publishable_…`)                    | Public by design; no rotation follows from a preview having had it                                                         | —                                                                        |
+  | Legacy `service_role` and `anon` keys (long-lived JWTs) | They change only together, by rotating the project's JWT secret. Prefer: make sure nothing uses them, then deactivate them | A JWT-secret rotation signs every user out at once and can mean downtime |
+
+  So first establish which kind each environment actually used, and whether the legacy keys are still active on the
+  project although nothing needs them. A legacy key that was never given to a preview but is still active is a
+  separate, standing exposure; deactivating it is its own decision.
+
+- **What a log can and cannot show.** A preview that used production's keys looks like production in the provider's
+  logs: same key, same platform. Logs are kept for days, not for the weeks a preview may have existed. Finding nothing
+  is therefore not proof that nothing happened; it is recorded as "no indication found in what was still available".
 
 ## 7. Reviewing a version, on a desk or on a phone
 
