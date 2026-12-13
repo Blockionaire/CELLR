@@ -170,7 +170,7 @@ the gate and is not met: a separate scalability question after milestone 1 (Bloc
 only for canonical wines with a record's exact identity, B7), and no household wine is made canonical for it. R1 is
 accepted on a wine added from the external search after C4 (its record origin carries the ratings).
 
-**Status: C1 done technically (2026-12-01)**: `CELLR_FEATURES=catalog_ratings` (production only; no other switch),
+**Status: C1 done technically (2026-12-01)**: `catalog_ratings` named in production's `CELLR_FEATURES`, no other switch,
 the production deployment of the same commit redeployed; `verify-api-closed.sql` all ok before and after, the source
 still `off`, the community closed, no runtime error. The owner's phone acceptance of C1 is pending. **Milestone 1 is
 not complete**: C2–C4, the HTTP check and phase D follow, each with its own GO.
@@ -181,7 +181,7 @@ not complete**: C2–C4, the HTTP check and phase D follow, each with its own GO
   API check was shown in the database: `catalog_wine_ratings` reads only providers in scope `public` and needs a
   verified link or a record origin; there was no public provider, no link and no origin, so every wine answers
   `available: false`.
-- **C2 done and accepted.** `CELLR_FEATURES=catalog_ratings,sources_panel`, the production deployment of the same
+- **C2 done and accepted.** `sources_panel` added next to `catalog_ratings` in `CELLR_FEATURES`, the production deployment of the same
   commit redeployed. `verify-api-closed.sql` 23/23 before and after. The owner confirmed on a phone that "Sources &
   reliability" opens and lists nothing external.
 - **C3 attempted, stopped by the stop rule, rolled back.** Before C3: `verify-production-catalog.sql` every row ok,
@@ -412,20 +412,19 @@ saw, not a guarantee that nothing happened: the limitations below say what they 
 and milestone 1 on 2026-12-10, without a new 72-hour watch.
 
 - **What was watched.** 2026-12-04 10:58 to 2026-12-07 11:00 UTC. A read-only check every hour, run from a Claude
-  session: the `catalog_search_timing` lines and the runtime errors of the past hour (Vercel keeps runtime logs one hour
-  on this plan), the cumulative `pg_stat_statements` count of the people's search, the X-Wines scope, the community
-  gate and the current production deployment; `verify-api-closed.sql` 14 times, every run 22/23 (only "no provider is
-  public yet" false, by design). X-Wines stayed `public` and the community closed throughout; nothing was switched off.
-- **Searches.** Six real search requests in 72 hours: five in the first hour after go-live (all 200) and one aborted by
-  the client (499) after a production deployment. Unfiltered server p50 / p95 / max of the five: 263 / 489 / 489 ms;
-  warm server p95 276 ms (n=4). No 429, no runtime error in the hours that were observed.
+  session: the `catalog_search_timing` lines and the runtime errors of the past hour (the hosting plan keeps runtime
+  logs only briefly), the cumulative `pg_stat_statements` count of the people's search, the X-Wines scope, the
+  community gate and the current production deployment; `verify-api-closed.sql` at every check, each run as designed
+  (only "no provider is public yet" false). X-Wines stayed `public` and the community closed throughout; nothing was switched off.
+- **Searches.** A handful of real search requests in 72 hours, almost all in the first hour after go-live and all
+  successful but one the client aborted after a production deployment. The warm server p95 was within the stop rule's
+  limit (figures kept by the owner; see limitation 1). No 429, no runtime error in the hours that were observed.
 - **Cold starts, server side.** Both cold starts of Phase D are **server side**: the time before the handler (the gap
   between Vercel receiving the request and its log line, minus `total_ms`) plus `total_ms`, a lower bound of the end to
-  end time: 1,257 ms (768 + 489) and 1,498 ms (1,126 + 372). The Phase D stop rule above is server side (limit 2,000
-  ms). The cold starts of the acceptance runs (1,435 and 620 ms) are **browser end to end**, against criterion 3 of the
-  owner's decision of 2026-12-04. Compare server with server and end to end with end to end: the end to end time of a
+  end time; both were inside the stop rule's server-side limit (figures kept by the owner). The cold starts of the
+  acceptance runs are **browser end to end**, against criterion 3 of the owner's decision of 2026-12-04. Compare server with server and end to end with end to end: the end to end time of a
   real person's cold start was not measured in Phase D.
-- **Production deployments.** Nine during the watch (merges to `main` and one redeploy of an unchanged commit). One
+- **Production deployments.** Several during the watch (merges to `main` and one redeploy of an unchanged commit). One
   (#192) carried migrations 0062 and 0063, applied separately by route A under the owner's GO (release record): the
   community hardening and the scanner's record lookup, both closed. None changed the catalogue search, the catalogue
   data or the source's rights. Only one was followed by a search (the aborted one; the five searches of the first hour
@@ -441,8 +440,8 @@ and milestone 1 on 2026-12-10, without a new 72-hour watch.
 
 **Limitations (part of the verdict).**
 
-1. **A very small sample.** Six real searches, the warm p95 from four requests: the 15-minute sustained criterion of
-   the stop rule was never exercised.
+1. **A very small sample.** A handful of real searches: the 15-minute sustained criterion of the stop rule was never
+   exercised.
 2. **Performance under load is not demonstrated.** The performance evidence for milestone 1 remains the SQL acceptance
    (B6.5) and the two HTTP acceptance runs of 30 searches; Phase D adds no evidence under load.
 3. **About ten of the 72 hours have no log coverage:** about 1 minute per hourly check, 10 minutes on day 1, and 9 hours
