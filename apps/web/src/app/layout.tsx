@@ -5,7 +5,7 @@ import { getLocale } from "next-intl/server";
 import { Providers } from "@/ui/providers";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
 import { SPLASH_SCREENS } from "./splash-screens";
-import "./globals.css";
+import "./root.css";
 
 export const metadata: Metadata = {
   title: { default: "CELLR", template: "%s · CELLR" },

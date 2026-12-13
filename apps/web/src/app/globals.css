@@ -2,6 +2,8 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource/instrument-serif/400.css";
 @import "@fontsource/instrument-serif/400-italic.css";
+/* Design System 2.0: additive tokens and utilities; nothing in this file is changed by them */
+@import "./design-system-2.css";
 
 /* Instrument Serif's "1" reads as an "l" ("1er Cru" → "ler Cru"). Display text takes its figures from Geist,
    set light so they sit with the serif's thin strokes; letters stay serif. */
