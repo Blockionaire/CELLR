@@ -489,6 +489,13 @@ test("mixed sizes, nothing free and a reserved bottle of unknown size; the timel
   await expect(sentence).toHaveText(`${THIS_YEAR}: within the indicative window`);
   await expect(year).toHaveValue(String(THIS_YEAR));
   await expect(timeline.getByTestId("interactive-window-now-label")).toHaveText("now");
+  // On this year the handle stands on the "now" tick, and the tick still shows above and below it (Polish Sprint
+  // item 8: it lay wholly under the 28 px handle). The handle is the slider's native thumb, 28 px, centred.
+  const tick = (await timeline.getByTestId("interactive-window-now").boundingBox())!;
+  const bar = (await year.boundingBox())!;
+  const middle = bar.y + bar.height / 2;
+  expect(tick.y, "tick above the handle").toBeLessThanOrEqual(middle - 14 - 4);
+  expect(tick.y + tick.height, "tick below the handle").toBeGreaterThanOrEqual(middle + 14 + 4);
   // On the reader's own year the slider's value says so.
   await expect(year).toHaveAttribute(
     "aria-valuetext",

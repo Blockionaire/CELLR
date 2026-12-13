@@ -453,6 +453,24 @@ test("the sweep: axe collapsed, open and with the planner; light and dark; no si
       await expect(cards.nth(0).getByTestId("interactive-planner")).toBeVisible();
       await audit(page);
       await expectNoSidewaysScroll(page);
+      // The people slider has a track wide enough to aim at, at every size (Polish Sprint item 1: 76 px at 320 before):
+      // at least 140 px, its −, + and field still 44 px; and the keyboard moves it a person at a time.
+      const planner = cards.nth(0).getByTestId("interactive-planner");
+      const people = planner.getByRole("group", { name: "Personen", exact: true });
+      const track = people.getByRole("slider");
+      const trackBox = (await track.boundingBox())!;
+      expect(trackBox.width, `${name}: the people slider's track`).toBeGreaterThanOrEqual(140);
+      for (const control of [
+        ...(await people.getByRole("button").all()),
+        people.getByRole("textbox"),
+      ])
+        expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const before = Number(await track.inputValue());
+      await track.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(track).toHaveValue(String(before + 1));
+      await page.keyboard.press("ArrowLeft");
+      await expect(track).toHaveValue(String(before));
       // Every control of the card is at least 44 px high, and its actions wrap instead of scrolling.
       const actions = cards.nth(0).getByTestId("interactive-actions");
       for (const button of await actions.getByRole("button").all())
@@ -463,6 +481,7 @@ test("the sweep: axe collapsed, open and with the planner; light and dark; no si
         name: Math.round(
           (await cards.nth(0).getByTestId("interactive-summary").boundingBox())!.width,
         ),
+        peopleTrack: Math.round(trackBox.width),
       };
       await enough.click();
       for (const card of [cards.nth(0), cards.nth(1)]) await header(card).click();

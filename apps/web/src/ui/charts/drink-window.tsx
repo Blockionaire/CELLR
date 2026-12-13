@@ -70,10 +70,13 @@ export function DrinkWindow({
             />
           ))}
         </div>
+        {/* Taller than the handle (36 px against 24): with the handle on this year, 6 px of the marker still show
+            above and below it. */}
         {now >= from && now <= to && (
           <span
             aria-hidden="true"
-            className="absolute top-1/2 h-5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink"
+            data-testid="drink-window-now"
+            className="absolute top-1/2 h-9 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink"
             style={{ left: at(now) }}
           />
         )}

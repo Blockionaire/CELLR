@@ -29,6 +29,12 @@ are a cellar-wide data question and leave this sprint.
   existing planner e2e passes.
 - **Priority** P2. **Regression risk** low: `Range` has one caller (`quantity-planner.tsx:308, 329`).
   **Influence** none outside the planner.
+- **Status: built in PR 2 (branch `claude/sommelier-polish-2`), not merged.** One deviation from the fix above, on
+  purpose: the switch is on the control's own width (a container query, two rows below 20rem), not on a 360 px
+  viewport. At 360 px one row would leave 116 px, under this item's own 140 px floor. Two rows put the number field
+  on the label row; the tab order stays −, slider, +, field. Measured track: 148 px at 320, 188 px at 360, 146 px at
+  390 (one row again), 468 px on desktop; −, + and the field stay 44 px high. The e2e sweep asserts ≥ 140 px and the
+  arrow keys at every size.
 
 ### 2. The stock answer's lines are large
 
@@ -141,6 +147,10 @@ are a cellar-wide data question and leave this sprint.
   dark; the `/design` visual regression updated on purpose.
 - **Priority** P2. **Regression risk** low. **Influence** touches a Design System 2.0 picture: coordinate with the
   Redesign 2.0 workstream.
+- **Status: built in PR 2 (branch `claude/sommelier-polish-2`), not merged.** The Sommelier tick is 40 px against
+  the 28 px handle, the chart kit's marker 36 px against its 24 px handle: 6 px shows above and below in both. The
+  planner e2e asserts ≥ 4 px on each side. Eight `/design` reference pictures were updated on purpose (`wine-charts-*`
+  on phone and desktop, `prototype-wine-*` on desktop); each differs only in the marker band.
 
 ## The sprint
 

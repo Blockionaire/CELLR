@@ -195,7 +195,7 @@ Seven reproduce as measured; item 6 is split. The plan, with measurements, cause
 
 | UX item                                                      | Reproduced on `1dcd283`                              | Where it goes                                   |
 | ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
-| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | Polish Sprint PR 2 (P2)                         |
+| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | Polish Sprint PR 2 (P2): built, not merged      |
 | 2. Stock answer lines in display type                        | yes: 13 lines take 364 px, 55 % of a phone screen    | Polish Sprint PR 1 (P1)                         |
 | 3. One unsound wine drops every card's part                  | yes: 0 of 3 cards interactive                        | Polish Sprint PR 1 (P2)                         |
 | 4. Desktop question field moves when a card opens            | yes: 48 px on desktop, 0 px on a phone               | Redesign 2.0 phase 4 (composer of `/sommelier`) |
@@ -203,7 +203,7 @@ Seven reproduce as measured; item 6 is split. The plan, with measurements, cause
 | 6a. "2.5" next to "2,5" in one answer                        | yes                                                  | Polish Sprint PR 1 (P1)                         |
 | 6b. English region names from stored data                    | yes: "Tuscany, Italië", used in 22 places in the app | catalogue and localisation backlog              |
 | 7. "Waarom deze wijn?" gone after an error or a stock answer | yes: 3 → 0 after an error, back to 3 after a reload  | Polish Sprint PR 1 (P3)                         |
-| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | Polish Sprint PR 2 (P2)                         |
+| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | Polish Sprint PR 2 (P2): built, not merged      |
 
 | Other item                                                                      | Status                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
