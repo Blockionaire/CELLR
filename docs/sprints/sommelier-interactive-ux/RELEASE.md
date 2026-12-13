@@ -1,9 +1,15 @@
 # Sommelier Interactive UX 1.0 — release record
 
-Status: **on in production since 2026-12-04 15:39 UTC.** That activation was not shown to have been authorised
-beforehand; the owner accepted it afterwards on **2026-12-10** ("Activation record" below). Every part of the
-interactive answer is behind `sommelier_interactive`, a named-only switch (`all` does not turn it on). With the switch
-off, the Sommelier answers and draws exactly as before. Design and decisions: [UX_BLUEPRINT.md](UX_BLUEPRINT.md).
+Status (2026-12-13): **technically activated; user acceptance open.**
+
+- **Technically activated.** On in production since 2026-12-04 15:39 UTC. The owner stated on 2026-12-13 that the
+  activation followed the owner's explicit GO of 2026-12-04, given outside this repository ("Activation record"). The
+  owner confirmed production's configuration on 2026-12-13 (below). Production runs `main` at `1dcd283`.
+- **User acceptance open.** No acceptance by the Private Beta's test users is recorded yet ("User acceptance").
+
+Every part of the interactive answer is behind `sommelier_interactive`, a named-only switch (`all` does not turn it
+on). With the switch off, the Sommelier answers and draws exactly as before. Design and decisions:
+[UX_BLUEPRINT.md](UX_BLUEPRINT.md).
 
 ## Pull requests
 
@@ -26,10 +32,14 @@ No migration, no database or RLS change, no prompt or model change, no paid eval
 
 ## Activation (owner only)
 
-1. Add `sommelier_interactive` to `CELLR_FEATURES` for the deployment. The serving card shows only with `annotate` in
-   `CELLR_SOMMELIER`; nothing else is needed and nothing else is switched on.
-2. Rollback: remove the name again. Kept answers keep a harmless `interactive` part, which is ignored while the switch
-   is off and stripped if it ever stops being valid.
+1. Add `sommelier_interactive` to `CELLR_FEATURES` for the deployment, then redeploy: a deployment keeps the settings
+   it was built with. The serving card shows only with `annotate` in `CELLR_SOMMELIER`; nothing else is needed and
+   nothing else is switched on.
+2. Rollback, the switch only: remove the name again and redeploy the current commit. Kept answers keep a harmless
+   `interactive` part, which is ignored while the switch is off and stripped if it ever stops being valid.
+3. Not a way to switch it off: promoting an older production deployment. One built before 2026-12-04 15:39 UTC has
+   the switch off, but also brings back the code of that day, without everything merged since (Release 1 of the Smart
+   Cellar, Redesign 2.0).
 
 ## Activation record
 
@@ -47,6 +57,21 @@ ACTIVATION.md` on 2026-12-04 at 10:21 UTC). After, and still at the close:
   `catalog_ratings,sources_panel,wine_search,sommelier_interactive`. The hosting configuration keeps no history of
   values; the "before" value is the one recorded for C4. There was no other change to production's environment during
   the watch.
+
+### The owner's statement (2026-12-13)
+
+The owner stated that the activation was carried out by an external AI tool (ChatGPT) **after the owner's explicit
+GO on 2026-12-04**, and that the redeployment completed. That GO was given outside this repository and is not
+recorded here; it was given after this sprint's final report, which ended "no activation until the owner's separate
+GO". This statement takes the place of "the owner could not explain the change" above. What it does not change: the
+decision was not recorded where it could be checked beforehand, and the switch's comment in the hosting
+configuration still names only the earlier change. Both are what register risk R-GOV-1 is about.
+
+**Configuration confirmed by the owner on 2026-12-13.** `sommelier_interactive` is named in production's
+`CELLR_FEATURES`, next to the three milestone 1 switches recorded above and nothing else. In `CELLR_SOMMELIER`,
+`annotate` and `quantities` are on; `check`, `menu` and `fallback` are off. The hosting configuration's own dates
+agree: neither variable has been changed since (`CELLR_FEATURES` last on 2026-12-04 15:39 UTC, `CELLR_SOMMELIER` last
+on 2026-12-01). No variable was changed, and no deployment was started, for this record.
 
 ### Impact analysis (2026-12-07, read-only, aggregates only)
 
@@ -113,15 +138,49 @@ its link is in PR #191. The gallery's index:
 | 28  | Switch OFF: the same kept answer drawn as today (BottleCard), for comparison, light, NL                          | desktop, phone |
 | 29  | Switch OFF: full page as today, light, NL                                                                        | desktop, phone |
 
+## User acceptance (open)
+
+The technical criteria are met (owner's decision of 2026-12-10, above). What is open is acceptance by people: the
+Private Beta's test users, on their own phones, with the switch on in production. When it is done, record here the
+date, the number of people (no names), what was tried, what went wrong and the owner's verdict.
+
+What to try, at least:
+
+- The owner's own scenario: a specific wine from the cellar and six people. "Heb ik genoeg?" starts the planner at
+  six, says "Begonnen bij 6 personen", and its verdict matches the stock.
+- A pairing question: cards open in place; timeline, serving card (`annotate`) and the place link are right for the
+  wine.
+- A reserved bottle: the card says how many are kept, and for which occasion and date.
+- "Waarom deze wijn?" asks one ordinary question; nothing else asks the model.
+- Reload, and an earlier conversation: the answers come back the same.
+- A small phone, dark mode, English.
+
+## Since the merge (checked 2026-12-13 against `main` at `1dcd283`)
+
+- No commit since #191 has touched `features/sommelier/`, the shared `Disclosure` and `Range`, `ReservedNote` or the
+  Sommelier's message keys. The interactive answer in production is the merged code.
+- #213 (Redesign 2.0 P3) sends each page only the translations its client components use. The Sommelier page names
+  `reserved` and `sommelier`; the cards' wine types and the error sentences come with the signed-in app's shared layer.
+  `client-messages.test.ts` holds this against the code, and the end-to-end server with only this switch on is part
+  of `main`'s green CI on `1dcd283`.
+
 ## Backlog (not blocking)
 
-- The planner's people slider is tight at 320 px (−/+ and typing work).
-- A more compact type size for the stock lines.
-- Validate the interactive part per wine, so one unsound wine drops only its own card's part, not the whole answer's.
-- On desktop the sticky question field docks when a card opens (0 px shift on a phone).
-- Unused props on `Disclosure` (`open`, `onOpenChange`, `aside`, `id`) and `Range` (`inputLabel`, `disabled`).
-- Localisation: one decimal separator for stock and planner lines (`stock.possiblyShort` and `stock.more` print
-  "2.5" where the planner prints "2,5"); region names from stored data can be English ("Tuscany, Italië").
-- "Waarom deze wijn?" is not offered when the newest answer is an error or a stock answer.
-- The timeline's handle covers the "nu" tick in the current year (the label stays visible).
-- Two intermittent 3D end-to-end tests, unrelated to this sprint: issue #195.
+Status on 2026-12-13. None of the eight UX items was taken up by another workstream; the code they are about is
+unchanged since the merge.
+
+| Item                                                                                                                                                                                      | Status                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The planner's people slider is tight at 320 px (−/+ and typing work)                                                                                                                      | open                                                                                                                                                                                                       |
+| A more compact type size for the stock lines                                                                                                                                              | open                                                                                                                                                                                                       |
+| Validate the interactive part per wine, so one unsound wine drops only its own card's part, not the whole answer's                                                                        | open                                                                                                                                                                                                       |
+| On desktop the sticky question field docks when a card opens (0 px shift on a phone)                                                                                                      | open; the app shell was rebuilt in Redesign 2.0 phase 2b, so measure again before fixing                                                                                                                   |
+| Unused props on `Disclosure` (`open`, `onOpenChange`, `aside`, `id`) and `Range` (`inputLabel`, `disabled`)                                                                               | open                                                                                                                                                                                                       |
+| Localisation: one decimal separator (`stock.possiblyShort` and `stock.more` print "2.5" where the planner prints "2,5"); region names from stored data can be English ("Tuscany, Italië") | open                                                                                                                                                                                                       |
+| "Waarom deze wijn?" is not offered when the newest answer is an error or a stock answer                                                                                                   | open                                                                                                                                                                                                       |
+| The timeline's handle covers the "nu" tick in the current year (the label stays visible)                                                                                                  | open                                                                                                                                                                                                       |
+| Two intermittent 3D end-to-end tests, unrelated to this sprint (issue #195)                                                                                                               | fixed by Smart Cellar 3D Sprint 10 (#200: the stage waits with the first picture's budget, the bottle must be back in its slot); every `main` run since 2026-12-07 green at the first try; #195 still open |
+| One run of `insights.spec.ts:113` (desktop) on `19b36ab`: axe "document-title" on a wine's page                                                                                           | not seen again in any `main` run since; each route now has its own loading state (Redesign 2.0 phase 2b). Cause not proven                                                                                 |
+| The manual CI mode "features: on" fails about 14 default-behaviour tests (Tonight, the Sommelier without AI, reservations, closed-gate tests); last seen on 2026-12-10                    | open, owned by Wine Intelligence. Not this release's configuration: that server also turns on `check`, `menu`, `fallback` and the Smart Cellar gates, all off in production. Cause per test not proven     |
+| A test server with exactly production's combination (the milestone 1 switches, this switch, `annotate,quantities`)                                                                        | open, small: today two servers cover the two halves                                                                                                                                                        |
+| The switch's comment in the hosting configuration names only the earlier change                                                                                                           | open, owner (hosting configuration)                                                                                                                                                                        |
