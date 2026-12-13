@@ -71,11 +71,10 @@ authorised" or that the owner "could not explain" it, read them with the paragra
 - **How it was found.** At the close of the X-Wines Phase D watch (2026-12-07), from the hosting account's event log
   (initiator, time, deployment source). The value was read once, with the owner's explicit permission for this one
   variable only.
-- **Before and after.** Before: `catalog_ratings,sources_panel,wine_search` (set for C4 of `docs/sprints/ratings/
-ACTIVATION.md` on 2026-12-04 at 10:21 UTC). After, and still at the close:
-  `catalog_ratings,sources_panel,wine_search,sommelier_interactive`. The hosting configuration keeps no history of
-  values; the "before" value is the one recorded for C4. There was no other change to production's environment during
-  the watch.
+- **Before and after.** Before: the three milestone 1 switches, as set for C4 of `docs/sprints/ratings/ACTIVATION.md`
+  on 2026-12-04 at 10:21 UTC. After, and still at the close: the same three plus `sommelier_interactive`. The hosting
+  configuration keeps no history of values; the "before" state is the one recorded for C4. There was no other change
+  to production's environment during the watch.
 
 ### Configuration confirmed by the owner (2026-12-13)
 
@@ -88,11 +87,11 @@ activation. No variable was changed, and no deployment was started, for this rec
 
 | Question                                   | Finding                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is it really active?                       | Yes. Every production deployment since 15:39 UTC was built with the new value, and it is visible in the data: of the 13 Sommelier answers kept since then (from 3 people), 8 carry the interactive part.                                                                                                                                 |
+| Is it really active?                       | Yes. Every production deployment since 15:39 UTC was built with the new value, and it is visible in the data: Sommelier answers kept since then carry the interactive part (aggregate counts kept by the owner).                                                                                                                         |
 | Was anything else turned on, even briefly? | No. Production's switches changed once during the watch (this change). The switch turns no Sommelier part on and needs no other switch. The X-Wines scope, the community gate and `verify-api-closed.sql` (22/23, by design) were unchanged; every scan stayed on the existing path and no catalogue record was proposed by the scanner. |
-| Access by someone not entitled             | No sign of it. The part shows the asker's own household's counted facts; no database, RLS or rights change. Request-level logs of those days no longer exist (one hour retention), so individual requests cannot be reviewed.                                                                                                            |
-| Changed data                               | The switch writes nothing. The 8 kept answers carry the part; it is harmless and ignored if the switch is turned off.                                                                                                                                                                                                                    |
-| Extra AI cost                              | Negligible. The switch makes no model call. 14 Sommelier model calls after the activation, about $0.003 in total (about $0.0002 per call against $0.00018 before). No AI usage at all from 2026-12-05 to the close.                                                                                                                      |
+| Access by someone not entitled             | No sign of it. The part shows the asker's own household's counted facts; no database, RLS or rights change. Request-level logs of those days were no longer available, so individual requests cannot be reviewed.                                                                                                                        |
+| Changed data                               | The switch writes nothing. The kept answers that carry the part keep it; it is harmless and ignored if the switch is turned off.                                                                                                                                                                                                         |
+| Extra AI cost                              | Negligible. The switch makes no model call, and the cost per Sommelier call after the activation was of the same order as before (figures kept by the owner).                                                                                                                                                                            |
 
 **What stayed uncertain on 2026-12-07.** Who or what gave the instruction, and whether this switch was the intent:
 answered by the owner on 2026-12-13 (above). Whether the serving card was shown: the owner confirmed on 2026-12-13
