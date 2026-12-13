@@ -386,20 +386,30 @@ was not measured again: nothing that is painted first changed. The raw result is
 
 ### 10.6 Checks after the review
 
-| Check                                                                                    | Result                                                                                                          |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`                          | passes; 2,878 unit tests in the web app (13 skipped by design), 2,491 in the domain; 0 lint errors              |
-| Architecture: inventory, impact, `vitest run src/server/system`                          | inventory regenerated without a change; 27 register tests pass; no edge, owner or risk changed; register 1.23.7 |
-| `e2e/home-pick.spec.ts`, phone and desktop                                               | 17 passed, 1 skipped by design (the notch is a phone's)                                                         |
-| `home.spec`, `home-hero.spec`, `drink.spec`, `tonight.spec`, the nudge and ratings specs | 53 passed, 6 skipped by design, 1 failed once (below)                                                           |
-| Weight                                                                                   | §10.5                                                                                                           |
-| Pull request checks and the whole end-to-end suite in CI                                 | CI_REVIEW_RESULT                                                                                                |
+| Check                                                                                    | Result                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`                          | passes; 2,878 unit tests in the web app (13 skipped by design), 2,491 in the domain; 0 lint errors                                                                    |
+| Architecture: inventory, impact, `vitest run src/server/system`                          | inventory regenerated without a change; 27 register tests pass; no edge, owner or risk changed; register 1.23.7                                                       |
+| `e2e/home-pick.spec.ts`, phone and desktop                                               | 17 passed, 1 skipped by design (the notch is a phone's)                                                                                                               |
+| `home.spec`, `home-hero.spec`, `drink.spec`, `tonight.spec`, the nudge and ratings specs | 53 passed, 6 skipped by design, 1 failed once (below)                                                                                                                 |
+| Weight                                                                                   | §10.5                                                                                                                                                                 |
+| Pull request checks and the whole end-to-end suite in CI                                 | green on `7c908d9`: the design suite 156 passed, 14 skipped by design; the whole suite 1,551 passed, 225 skipped by design, one of them on its second attempt (below) |
 
 **One test failed once, and it is not a test of Home.** `drink.spec.ts`, "filter by what can be opened, and sort by
 what to open first", on the desktop project: after the filter sheet was applied the cellar listed all five wines
 where one was expected. It passed on the phone project in the same run, and 6 of 6 times when repeated alone on the
 same build. This change does not touch the cellar page or its filter. The cause was not found, so it is not called
 solved: it is watched in the full run in CI.
+
+**The whole suite in CI.** Run 49096004092 on `7c908d9`, by hand, all 14 shards green. The cellar-filter test
+above passed on both projects, and so did the two tests risk R29 names (the glass door of the 3D gallery, the new
+wine on the scanner's review). One test needed a second attempt: `feedback.spec.ts`, "in Dutch, on a small phone",
+on the desktop project. The cause is in the test, not in the app: it sets the profile to Dutch, opens the profile
+page and taps "Give feedback" at once, while the page (still English on this browser) is about to reload itself in
+Dutch (`features/account/locale-sync.tsx`). When the tap lands before the reload, the sheet it opened is gone and
+the Dutch one is never found. Nothing in this pull request touches that page or that test; the test gets its wait
+for the Dutch page in the pull request that follows (P3, which is about translations and runs the whole suite
+again).
 
 **Tests changed on purpose.** `home-pick.spec.ts`: tonight's first bottle is the wine at its best, "Something else"
 goes round two suggestions and the wine past its window is not among them, the shelf is "Time to open" with its
