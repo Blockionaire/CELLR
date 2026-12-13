@@ -1473,7 +1473,7 @@ const components = [
         severity: "high",
         title: "A production change can be made without a recorded human decision",
         detail:
-          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
+          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). On 2026-12-13 the owner recorded that it followed the owner's explicit GO of 2026-12-04, given in an AI tool's project conversation: the change was authorised beforehand, but the authorisation was not recorded anywhere central and traceable, which is what this risk is about. Open until central governance measures are in place. Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
       },
     ],
   },
@@ -3354,7 +3354,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.8",
+  version: "1.23.9",
   reviewedOn: "2026-12-13",
   repository: "Blockionaire/CELLR",
   components,
