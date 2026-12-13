@@ -152,19 +152,9 @@ its link is in PR #191. The gallery's index:
 ## User acceptance (open)
 
 The technical criteria are met (owner's decision of 2026-12-10, above). What is open is acceptance by people: the
-Private Beta's test users, on their own phones, with the switch on in production. When it is done, record here the
-date, the number of people (no names), what was tried, what went wrong and the owner's verdict.
-
-What to try, at least:
-
-- The owner's own scenario: a specific wine from the cellar and six people. "Heb ik genoeg?" starts the planner at
-  six, says "Begonnen bij 6 personen", and its verdict matches the stock.
-- A pairing question: cards open in place; timeline, serving card (`annotate`) and the place link are right for the
-  wine.
-- A reserved bottle: the card says how many are kept, and for which occasion and date.
-- "Waarom deze wijn?" asks one ordinary question; nothing else asks the model.
-- Reload, and an earlier conversation: the answers come back the same.
-- A small phone, dark mode, English.
+owner and the four other Private Beta test users, on their own phones, with the switch on in production. How, and
+what counts as accepted: [ACCEPTANCE-PROTOCOL.md](ACCEPTANCE-PROTOCOL.md). When it is done, record here the date, the
+number of testers (no names), the P1 results, every content-reliability failure and the owner's verdict.
 
 ## Since the merge (checked 2026-12-13 against `main` at `1dcd283`)
 
@@ -175,23 +165,50 @@ What to try, at least:
   `client-messages.test.ts` holds this against the code, and the end-to-end server with only this switch on is part
   of `main`'s green CI on `1dcd283`.
 
+## Dependency on Wine Intelligence
+
+The by-hand CI mode "features: on" (`E2E_BASE_URL` pointed at the 3101 server) fails about 14 default-behaviour tests:
+Tonight's "nothing fits" and "Take this bottle", the reservation notes in Tonight and the Sommelier, the Sommelier's
+answers without AI, and two closed-gate tests. The same set failed before this sprint (`c3b5c14`). The last run, on
+2026-12-10, also failed one ratings test on desktop. They belong to the Wine Intelligence workstream; this sprint makes no fix
+for them, and no other session's branch is changed for them.
+
+That server is not production's configuration: on top of production's switches it turns on `all` (also
+`purchase_intel` and `scan_resolver`), the community, the Sommelier parts `check`, `menu` and `fallback`, and Smart
+Cellar gates. The closed-gate failures are expected there. For the others the cause per test is not proven. Until Wine
+Intelligence has explained or fixed them, these are **not shown to be safe to activate** in production:
+
+- the Sommelier parts `fallback` (the failing "without AI" answers are its path), `check` and `menu` (on the same
+  server, not isolated by these runs);
+- `purchase_intel` (Tonight's buy suggestions fail there), `scan_resolver` and the community switches;
+- `all`, and any Sommelier 3.0 switch (not part of these runs at all).
+
+Production's current combination is not affected: its switches are tested on the 3103 and 3104 servers, both green
+on `main`. A server with exactly that combination is proposed in [PROD-EQUIVALENT-CI.md](PROD-EQUIVALENT-CI.md).
+
 ## Backlog (not blocking)
 
-Status on 2026-12-13. None of the eight UX items was taken up by another workstream; the code they are about is
-unchanged since the merge.
+Status on 2026-12-13, checked against `main` at `1dcd283`. No other workstream took up any of the eight UX items.
+Seven reproduce as measured; item 6 is split. The plan, with measurements, causes, fixes and acceptance criteria, is
+[POLISH-SPRINT.md](POLISH-SPRINT.md) (not built; needs the owner's GO).
 
-| Item                                                                                                                                                                                      | Status                                                                                                                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The planner's people slider is tight at 320 px (−/+ and typing work)                                                                                                                      | open                                                                                                                                                                                                       |
-| A more compact type size for the stock lines                                                                                                                                              | open                                                                                                                                                                                                       |
-| Validate the interactive part per wine, so one unsound wine drops only its own card's part, not the whole answer's                                                                        | open                                                                                                                                                                                                       |
-| On desktop the sticky question field docks when a card opens (0 px shift on a phone)                                                                                                      | open; the app shell was rebuilt in Redesign 2.0 phase 2b, so measure again before fixing                                                                                                                   |
-| Unused props on `Disclosure` (`open`, `onOpenChange`, `aside`, `id`) and `Range` (`inputLabel`, `disabled`)                                                                               | open                                                                                                                                                                                                       |
-| Localisation: one decimal separator (`stock.possiblyShort` and `stock.more` print "2.5" where the planner prints "2,5"); region names from stored data can be English ("Tuscany, Italië") | open                                                                                                                                                                                                       |
-| "Waarom deze wijn?" is not offered when the newest answer is an error or a stock answer                                                                                                   | open                                                                                                                                                                                                       |
-| The timeline's handle covers the "nu" tick in the current year (the label stays visible)                                                                                                  | open                                                                                                                                                                                                       |
-| Two intermittent 3D end-to-end tests, unrelated to this sprint (issue #195)                                                                                                               | fixed by Smart Cellar 3D Sprint 10 (#200: the stage waits with the first picture's budget, the bottle must be back in its slot); every `main` run since 2026-12-07 green at the first try; #195 still open |
-| One run of `insights.spec.ts:113` (desktop) on `19b36ab`: axe "document-title" on a wine's page                                                                                           | not seen again in any `main` run since; each route now has its own loading state (Redesign 2.0 phase 2b). Cause not proven                                                                                 |
-| The manual CI mode "features: on" fails about 14 default-behaviour tests (Tonight, the Sommelier without AI, reservations, closed-gate tests); last seen on 2026-12-10                    | open, owned by Wine Intelligence. Not this release's configuration: that server also turns on `check`, `menu`, `fallback` and the Smart Cellar gates, all off in production. Cause per test not proven     |
-| A test server with exactly production's combination (the milestone 1 switches, this switch, `annotate,quantities`)                                                                        | open, small: today two servers cover the two halves                                                                                                                                                        |
-| The switch's comment in the hosting configuration names only the earlier change                                                                                                           | open, owner (hosting configuration)                                                                                                                                                                        |
+| UX item                                                      | Reproduced on `1dcd283`                              | Where it goes                                   |
+| ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
+| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | Polish Sprint PR 2 (P2)                         |
+| 2. Stock answer lines in display type                        | yes: 13 lines take 364 px, 55 % of a phone screen    | Polish Sprint PR 1 (P1)                         |
+| 3. One unsound wine drops every card's part                  | yes: 0 of 3 cards interactive                        | Polish Sprint PR 1 (P2)                         |
+| 4. Desktop question field moves when a card opens            | yes: 48 px on desktop, 0 px on a phone               | Redesign 2.0 phase 4 (composer of `/sommelier`) |
+| 5. Unused props on `Disclosure` and `Range`                  | yes (code): no caller passes them                    | Redesign 2.0 phase 4 (P3)                       |
+| 6a. "2.5" next to "2,5" in one answer                        | yes                                                  | Polish Sprint PR 1 (P1)                         |
+| 6b. English region names from stored data                    | yes: "Tuscany, Italië", used in 22 places in the app | catalogue and localisation backlog              |
+| 7. "Waarom deze wijn?" gone after an error or a stock answer | yes: 3 → 0 after an error, back to 3 after a reload  | Polish Sprint PR 1 (P3)                         |
+| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | Polish Sprint PR 2 (P2)                         |
+
+| Other item                                                                      | Status                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two intermittent 3D end-to-end tests (issue #195)                               | **Closed 2026-12-13.** Fixed by #200 and #134 (on `main` 2026-12-06). Over the 149 CI runs since then, on every branch, neither test failed, and neither was retried as flaky in the 270 end-to-end jobs of `main`'s 18 green runs. Evidence in the issue                                       |
+| `insights.spec.ts:113` (desktop): axe "document-title" on a wine's page         | **Not seen since 2026-12-11, not proven fixed.** Seen on `main` (`19b36ab`, 2026-12-04) and on a Redesign branch (2026-12-11). Not seen since phase 2b gave each route its own loading state and title (2026-12-13), but the cause was never shown. If it returns, investigate before rerunning |
+| The "features: on" failures                                                     | Open, owned by Wine Intelligence ("Dependency on Wine Intelligence")                                                                                                                                                                                                                            |
+| No test server with exactly production's combination                            | Proposal: [PROD-EQUIVALENT-CI.md](PROD-EQUIVALENT-CI.md), not built                                                                                                                                                                                                                             |
+| The switch's comment in the hosting configuration names only the earlier change | Open, owner (hosting configuration)                                                                                                                                                                                                                                                             |
+| R-GOV-1, production change governance                                           | Open until central governance measures exist (register)                                                                                                                                                                                                                                         |
