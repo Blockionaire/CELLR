@@ -392,6 +392,11 @@ export interface HomeView {
    * Never a photo: a wine without such a picture is not here.
    */
   heroArt?: CellarItem[];
+  /**
+   * The wines Home may put forward as tonight's bottle, the best suggestion first (at most three, see
+   * `tonightWines`). Never a wine past its window: those stay in `drinkSoon`, as something to look at.
+   */
+  tonight?: CellarItem[];
 }
 
 /** How many wines count as "recently added" for the hero (the same eight Home lists). */
@@ -420,6 +425,37 @@ export function heroArtWines(items: readonly CellarItem[], max = 2): CellarItem[
         (a.tier === 0 ? a.item.drink.urgency - b.item.drink.urgency : 0) ||
         a.index - b.index,
     )
+    .slice(0, max)
+    .map(({ item }) => item);
+}
+
+/**
+ * The wines Home may put forward as tonight's bottle, the best suggestion first. A suggestion is a positive one, so
+ * it is another list than the one of urgency (`drinkSoon`): a wine past its window is the most pressing to open, and
+ * for that very reason not the one to recommend. Only a window about this very wine counts (`drink.reliable`), as
+ * everywhere Home says when to drink.
+ *
+ *  1. at its best, the ones closest to the end of their best years first (the order of `atPeak`);
+ *  2. to drink soon and still inside its window, most pressing first (the order of `drinkSoon`);
+ *  3. inside its window and still opening up, the furthest along first.
+ *
+ * In each group that is the wine furthest along its stretch of the window: the same order `atPeak` has, and the one
+ * urgency gives the wines to drink soon. Not suggested: a wine past its window, one whose window has not opened
+ * yet, and one without a reliable window. With none left, Home asks its question instead. Ties keep the cellar's own
+ * order (newest first).
+ */
+export function tonightWines(items: readonly CellarItem[], max = 3): CellarItem[] {
+  const TIER: Partial<Record<CellarItem["drink"]["phase"], number>> = {
+    peak: 0,
+    ready: 1,
+    developing: 2,
+  };
+  return items
+    .flatMap((item) => {
+      const tier = item.drink.reliable ? TIER[item.drink.phase] : undefined;
+      return tier === undefined ? [] : [{ item, tier }];
+    })
+    .sort((a, b) => a.tier - b.tier || (b.item.drink.position ?? 0) - (a.item.drink.position ?? 0))
     .slice(0, max)
     .map(({ item }) => item);
 }

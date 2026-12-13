@@ -158,13 +158,27 @@ test.describe("when to drink it", () => {
     const { call } = await apiClient(request, email);
     await furnish(call, householdId);
     await page.goto("/");
-    const soon = page.getByRole("region", { name: "At their best now" });
+    // The one wine with a window of its own is past it: the most pressing to open, so it stands under "Time to
+    // open" with its phase said in words, and an honest line about what that means.
+    const soon = page.getByRole("region", { name: "Time to open" });
     await expect(soon.getByRole("link", { name: "Old Claret" })).toBeVisible();
-    await expect(soon.getByText("Past its best")).toBeVisible();
+    await expect(soon.getByText("Past its best", { exact: true })).toBeVisible();
+    await expect(soon.getByTestId("past-note")).toHaveText(
+      "Past its best is an estimate. Such a bottle can still surprise: open it soon.",
+    );
     // The rough rule alone never puts a wine here, however old (the Musar case).
     await expect(soon.getByRole("link", { name: "Rough Old" })).toHaveCount(0);
     // A wine in the middle of its window (by the rough rule only) is not put forward either.
     await expect(soon.getByRole("link", { name: "Prime Claret" })).toHaveCount(0);
+    // Pressing is not the same as recommended: a wine past its window is never tonight's suggestion, so Home asks
+    // its question, as it does for a cellar with nothing to suggest.
+    const hero = page.getByTestId("tonight-hero");
+    await expect(
+      hero.getByRole("heading", { name: "What should we drink tonight?" }),
+    ).toBeVisible();
+    await expect(hero.getByText("Old Claret")).toHaveCount(0);
+    await expect(hero.getByRole("link", { name: "View bottle" })).toHaveCount(0);
+    await expect(hero.getByRole("link", { name: "Help me choose" })).toBeVisible();
   });
 
   test("it is accessible in both themes", async ({ page, request }) => {

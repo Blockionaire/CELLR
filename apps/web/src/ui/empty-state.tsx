@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { BottleGlyph, type BottleShape } from "./bottle-glyph";
 import { cn } from "./cn";
-import { STAGE } from "@/features/cellar/wine-card";
+import { STAGE } from "@/features/cellar/wine-visuals";
 
 interface EmptyStateProps {
   title: string;

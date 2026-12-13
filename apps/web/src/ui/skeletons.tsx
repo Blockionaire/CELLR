@@ -4,12 +4,13 @@ import { Skeleton } from "./skeleton";
 
 /**
  * Design System 2.0: loading states shaped like the screen that is coming, so the page does not jump when it
- * arrives. Today every route under (app) shows the same three grey bars. Each preset below matches one kind of
- * screen; a route's `loading.tsx` picks its own when the route moves to Redesign 2.0.
+ * arrives. Until phase 2b every route under (app) showed the same title bar over six tall tiles: the cellar's grid,
+ * also on the way to Insights, the wishlist or a wine. Each preset below matches one kind of screen, and every
+ * route's `loading.tsx` picks its own (docs/sprints/redesign-2/PHASE-2B.md).
  *
  * The group is announced once ("Loading your cellar"); the bars themselves are hidden from screen readers.
  */
-function Loading({
+export function Loading({
   label,
   className,
   children,
@@ -89,13 +90,23 @@ export function WineDetailSkeleton({ label, className }: PresetProps) {
   );
 }
 
-/** Figures and a chart: Insights, the taste profile. */
-export function StatsSkeleton({ label, className }: PresetProps) {
+/** Figures and a chart: Insights, the journal of ratings, the taste profile. `tiles` is how many figures lead. */
+export function StatsSkeleton({
+  label,
+  className,
+  tiles = 2,
+}: PresetProps & { tiles?: 1 | 2 | 4 }) {
   return (
     <Loading label={label} className={className}>
-      <div className="grid grid-cols-2 gap-3">
-        <Skeleton className="h-28 rounded-card" />
-        <Skeleton className="h-28 rounded-card" />
+      <div
+        className={cn(
+          "grid gap-3",
+          tiles === 1 ? "grid-cols-1" : tiles === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2",
+        )}
+      >
+        {Array.from({ length: tiles }, (_, i) => (
+          <Skeleton key={i} className="h-28 rounded-card" />
+        ))}
       </div>
       <Skeleton className="mt-4 h-56 w-full rounded-card" />
     </Loading>
@@ -112,6 +123,38 @@ export function ChatSkeleton({ label, className }: PresetProps) {
         <Skeleton className="h-4 w-4/5" />
         <Skeleton className="mt-2 h-24 w-full rounded-card" />
       </div>
+    </Loading>
+  );
+}
+
+/** Where a page title will stand while the title is not known yet (Home's greeting, a wine's name). */
+export function TitleSkeleton({ className }: { className?: string }) {
+  return <Skeleton className={cn("h-10 w-3/5 max-w-xs rounded-full", className)} />;
+}
+
+/** Cards of text under each other: Profile, Friends, a form. */
+export function CardStackSkeleton({
+  label,
+  className,
+  heights = ["h-44", "h-20", "h-20", "h-20"],
+}: PresetProps & { heights?: readonly string[] }) {
+  return (
+    <Loading label={label} className={cn("flex flex-col gap-4", className)}>
+      {heights.map((h, i) => (
+        <Skeleton key={i} className={cn("w-full rounded-card", h)} />
+      ))}
+    </Loading>
+  );
+}
+
+/** A page nothing more specific is known about: a title, a sentence, one card. */
+export function PageSkeleton({ label, className }: PresetProps) {
+  return (
+    <Loading label={label} className={cn("mx-auto w-full max-w-2xl pt-8 lg:pt-14", className)}>
+      <TitleSkeleton />
+      <Skeleton className="mt-4 h-4 w-4/5 rounded-full" />
+      <Skeleton className="mt-2 h-4 w-3/5 rounded-full" />
+      <Skeleton className="mt-8 h-48 w-full rounded-card" />
     </Loading>
   );
 }

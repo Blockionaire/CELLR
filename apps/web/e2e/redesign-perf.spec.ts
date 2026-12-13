@@ -9,7 +9,14 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { apiClient, APP_URL, arrive, INTERACTIVE_URL, MILESTONE1_URL } from "./helpers";
+import {
+  apiClient,
+  APP_URL,
+  arrive,
+  INTERACTIVE_URL,
+  MILESTONE1_URL,
+  PREVIEW_URL,
+} from "./helpers";
 import { bigCellarBackup, seedRedesignCellar, type Seeded } from "./redesign-fixtures";
 
 /**
@@ -19,7 +26,7 @@ import { bigCellarBackup, seedRedesignCellar, type Seeded } from "./redesign-fix
  *
  *   REDESIGN_PERF=1 PERF_OUT=/some/dir pnpm exec playwright test redesign-perf --project=desktop --workers=1
  *
- * PARTS=weight,vitals,interactions,cellars,scanner picks parts; PERF_RUNS (default 5) sets the repeats.
+ * PARTS=weight,moves,vitals,interactions,cellars,scanner picks parts; PERF_RUNS (default 5) sets the repeats.
  *
  * These are LAB numbers from one machine: a slowed CPU and a shaped network stand in for a phone. They say whether
  * a change made the same build faster or slower here. They are not what people's phones measure in the field.
@@ -317,7 +324,8 @@ test("weight: what every route downloads on a first visit", async ({ page, reque
   const app = [...coreRoutes(seeded), ...otherRoutes];
   for (const route of app) routes[route.name] = await weigh(route.url, true);
   routes["sign-in"] = await weigh(APP_URL + "/sign-in", false);
-  routes["design"] = await weigh(APP_URL + "/design", false);
+  // /design is open only on a server that declares itself a Vercel preview (phase 2a): the same build, another port
+  routes["design"] = await weigh(PREVIEW_URL + "/design", false);
 
   // shared = the named scripts every signed-in page of the app asks for
   const shared = Object.keys(routes.home!.scripts).filter((file) =>
@@ -396,6 +404,78 @@ test("weight: what every route downloads on a first visit", async ({ page, reque
     disk: { js: onDisk(".js"), css: onDisk(".css") },
   });
   expect(Object.keys(routes).length).toBe(app.length + 2);
+});
+
+test("moves: what going from page to page downloads after the first one", async ({
+  page,
+  request,
+  browser,
+}) => {
+  test.skip(!wanted("moves"));
+  test.setTimeout(300_000);
+  const { seeded, state } = await seededHousehold(page, request);
+  // one server for the whole walk, the one with the feature switches production runs
+  const { context, page: p, cdp } = await phone(browser, state);
+  type Seen = { kind: string; encoded: number; decoded: number };
+  const seen = new Map<string, Seen>();
+  cdp.on("Network.responseReceived", (e) =>
+    seen.set(e.requestId, { kind: e.type, encoded: 0, decoded: 0 }),
+  );
+  cdp.on("Network.dataReceived", (e) => {
+    const r = seen.get(e.requestId);
+    if (r) r.decoded += e.dataLength;
+  });
+  cdp.on("Network.loadingFinished", (e) => {
+    const r = seen.get(e.requestId);
+    if (r) r.encoded = e.encodedDataLength;
+  });
+  /** What arrived since the last count: the page's own data and the pages fetched ahead, and everything else. */
+  const count = () => {
+    const sum = (rs: Seen[]) => ({
+      n: rs.length,
+      encoded: rs.reduce((s, r) => s + r.encoded, 0),
+      decoded: rs.reduce((s, r) => s + r.decoded, 0),
+    });
+    const all = [...seen.values()];
+    seen.clear();
+    return {
+      data: sum(all.filter((r) => r.kind === "Fetch" || r.kind === "XHR")),
+      rest: sum(all.filter((r) => r.kind !== "Fetch" && r.kind !== "XHR")),
+    };
+  };
+
+  await p.goto(MILESTONE1_URL + "/");
+  await settle(p);
+  const steps: Record<string, ReturnType<typeof count>> = { "first page: home": count() };
+  const walk: Array<[string, string]> = [
+    ["home to a wine", `/cellar/${seeded.photo}`],
+    ["wine to cellar (tab)", "/cellar"],
+    ["cellar to another wine", `/cellar/${seeded.plain}`],
+    ["wine to scan (tab)", "/scan"],
+    ["scan to sommelier (tab)", "/sommelier"],
+    ["sommelier to profile (tab)", "/profile"],
+    ["profile to wishlist", "/wishlist"],
+    ["wishlist to tonight", "/tonight"],
+    ["tonight to home (tab)", "/"],
+  ];
+  for (const [name, to] of walk) {
+    await p.evaluate(
+      (href) =>
+        (window as unknown as { next: { router: { push: (h: string) => void } } }).next.router.push(
+          href,
+        ),
+      to,
+    );
+    await p.waitForURL((url) => url.pathname === to);
+    await settle(p);
+    steps[name] = count();
+  }
+  await context.close();
+  save("moves", {
+    note: "bytes; data = what the app fetched itself (the page moved to, and pages fetched ahead), rest = pictures, scripts and styles; encoded = as sent, decoded = unpacked",
+    steps,
+  });
+  expect(Object.keys(steps).length).toBe(walk.length + 1);
 });
 
 test("vitals: first paint, largest paint and layout shift of the six core screens", async ({

@@ -13,6 +13,7 @@ import {
   isSmartCellarRendererEnabled,
 } from "@/server/env";
 import { servicesFor } from "@/server/services";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("cellar"))("title") };
@@ -27,18 +28,33 @@ export default async function CellarPage() {
   // Shared racks (ADR-010): the server's decision, for the screens deep inside that say where a bottle stands
   const sharedRacks = getSharedRacksAccess(ctx.userId).open;
   return (
-    <SharedRacksGate open={sharedRacks}>
-      <CellarScreen
-        initial={initial}
-        initialView={view}
-        smart3d={isSmartCellarRendererEnabled()}
-        builder={getBuilderAccess().open}
-        placement={{
-          ...(({ open, canWrite }) => ({ open, canWrite }))(getPlacementAccess()),
-          advice: isAdviceOpen(),
-        }}
-        sharedRacks={sharedRacks}
-      />
-    </SharedRacksGate>
+    <ClientMessages
+      namespaces={[
+        "advice",
+        "builder.entryEdit",
+        "builder.entryNew",
+        "cellar3d",
+        "cellarFilters",
+        "insightsEntry",
+        "placement",
+        "quickAdd",
+        "showcase",
+        "smart3d",
+      ]}
+    >
+      <SharedRacksGate open={sharedRacks}>
+        <CellarScreen
+          initial={initial}
+          initialView={view}
+          smart3d={isSmartCellarRendererEnabled()}
+          builder={getBuilderAccess().open}
+          placement={{
+            ...(({ open, canWrite }) => ({ open, canWrite }))(getPlacementAccess()),
+            advice: isAdviceOpen(),
+          }}
+          sharedRacks={sharedRacks}
+        />
+      </SharedRacksGate>
+    </ClientMessages>
   );
 }

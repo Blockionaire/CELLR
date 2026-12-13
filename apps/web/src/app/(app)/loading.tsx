@@ -1,19 +1,20 @@
+import { useTranslations } from "next-intl";
+import { Loading, TitleSkeleton } from "@/ui/skeletons";
 import { Skeleton } from "@/ui/skeleton";
 
 /**
- * Shown the instant a tab is tapped, while the next page is prepared on the server: the frame (title, cards)
- * is there at once and the content fills in. Also what makes the tabs prefetch: the shell is ready before the tap.
+ * Home while it is prepared on the server: the greeting, the "Tonight" hero and the line about the collection, in
+ * the places they will take. Every other route under (app) has a loading state of its own shape beside its page
+ * (Redesign 2.0 phase 2b); src/app/route-loading.test.ts fails when one is missing, so nothing falls back to this.
  */
-export default function Loading() {
+export default function LoadingHome() {
+  const t = useTranslations("common");
   return (
-    <div className="pt-10 lg:pt-14" role="status" aria-busy="true">
-      <Skeleton className="h-11 w-1/2 rounded-full" />
-      <Skeleton className="mt-3 h-4 w-2/3 rounded-full" />
-      <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {Array.from({ length: 6 }, (_, i) => (
-          <Skeleton key={i} className="h-60 rounded-card" />
-        ))}
-      </div>
-    </div>
+    <Loading label={t("loading")} className="pt-8 lg:pt-14">
+      <TitleSkeleton className="h-[2.4rem]" />
+      <Skeleton className="mt-5 h-60 w-full rounded-card lg:h-72" />
+      <Skeleton className="mt-3 h-12 w-full rounded-full" />
+      <Skeleton className="mt-6 h-[5.5rem] w-full rounded-card" />
+    </Loading>
   );
 }

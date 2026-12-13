@@ -1,8 +1,8 @@
 # Redesign 2.0 · merge preflight of phase 1 (#205, #206, #207, #209)
 
-Run on 2026-12-11 at the owner's request, before any merge. **Nothing was merged or deployed, and no hosted
-setting was changed.** The preflight ends with a request for the owner's separate go for the merges and the
-deployments they cause.
+Run on 2026-12-11 at the owner's request, before any merge. During the preflight nothing was merged or deployed,
+and no hosted setting was changed. It ended with a request for the owner's separate go for the merges and the
+deployments they cause. **That go was given the same day and the four pull requests are merged: §10.**
 
 ## 1. Outcome
 
@@ -150,3 +150,21 @@ Not verified:
 - `docs/SETUP.md` step 5.5 advises switching the sign-in wall off. That advice predates previews that show
   unreleased work on production's database. It is left as it is here and proposed for correction in phase 2a
   (risk R23).
+
+## 10. The merges (2026-12-11, after the owner's go)
+
+The owner chose "merge all four, one at a time". The runbook of §8 was followed as written.
+
+| Pull request | Merge commit on `main` | Before the next merge                                                           |
+| ------------ | ---------------------- | ------------------------------------------------------------------------------- |
+| #205 (1a)    | `d488dcc`              | the run on `main` green, end-to-end included; the deployment completed          |
+| #206 (1b)    | `a5d20c1`              | the same, and no runtime error reported by the host since the first merge       |
+| #207 (1c)    | `e4d4dcc`              | the same                                                                        |
+| #209 (1d)    | `09fefe1`              | the same; the tree of `main` is the tree of the top of the stack, byte for byte |
+
+- `main` was still `8e86d6d` before the first merge. Merge commits only.
+- After each merge the next pull request's base was set to `main` by hand and its diff against the new `main` was
+  compared with the diff between the two branch heads: identical each time (112, 49 and 121 files).
+- The state to roll back to, if ever needed, is the deployment of `8e86d6d`: the last one before the redesign
+  (§7). No deployment id or address is recorded here.
+- No hosted setting was changed. Phase 2 follows in separate pull requests, none merged without a new approval.

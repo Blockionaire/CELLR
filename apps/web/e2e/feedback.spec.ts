@@ -87,6 +87,9 @@ test.describe("beta feedback", () => {
     const { email } = await arrive(page, "feedbacknl");
     await api(page.request, await sessionToken(email), "patch", "/me", { locale: "nl" });
     await page.goto("/profile");
+    // this browser still shows English: the page reloads itself in the profile's language (locale-sync.tsx), and a
+    // tap before that opens a sheet the reload takes away again
+    await expect(page.locator("html")).toHaveAttribute("lang", "nl");
     await page.getByTestId("feedback-entry").click();
     const sheet = page.getByRole("dialog", { name: "Feedback geven" });
     await expect(sheet.getByRole("radio", { name: "Onduidelijk" })).toBeVisible();
