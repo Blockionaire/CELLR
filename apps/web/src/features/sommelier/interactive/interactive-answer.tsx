@@ -33,6 +33,11 @@ import { ServingCard } from "./serving-card";
 export interface InteractiveTurn {
   /** The latest turn of the conversation. */
   newest: boolean;
+  /**
+   * The answer that offers "Waarom deze wijn?": the latest of the model's answers with cards (`askableAnswer`), even
+   * when an error, a stock answer or an unanswered question came after it.
+   */
+  askable: boolean;
   /** Brought back from the kept conversation, or no longer the latest: it says when its numbers were counted. */
   older: boolean;
   /**
@@ -155,8 +160,8 @@ export function InteractiveCard({
         onEnough={startedOpen ? undefined : () => setPlannerOpen((open) => !open)}
         enoughControls={plannerId}
         enoughOpen={plannerOpen}
-        // "Why this wine?" is a question about the model's own choice, asked from the newest answer only.
-        onAsk={answer.source === "ai" && !stock && turn.newest ? turn.onAsk : undefined}
+        // "Why this wine?" is a question about the model's own choice, asked from the askable answer only.
+        onAsk={answer.source === "ai" && !stock && turn.askable ? turn.onAsk : undefined}
       />
       <QuantityPlanner
         id={plannerId}
@@ -237,5 +242,29 @@ export function InteractiveCounted({ part }: { part: InteractiveAnswer }) {
     <p className="px-1 text-caption text-ink-2" data-testid="interactive-counted">
       <time dateTime={part.countedAt}>{t("interactive.card.counted", { when })}</time>
     </p>
+  );
+}
+
+/**
+ * A stock answer drawn with its interactive part: its counted lines as compact facts, so the planner below (which
+ * says the same, and is the part a person uses) comes into view sooner (POLISH-SPRINT item 2). The first line, the
+ * wine and its bottles, stays the lead, in the planner's own size (16/24); the rest as the cards' secondary facts
+ * (14/20). Measured on a phone (390 px, the half-bottle case): 256 px, against 354 px with every line at 16/24 and
+ * 364 px as before. Style only: the words, and what is sent on as the chat so far, are the same. Drawn inside the
+ * answer's paragraph, which keeps its line breaks.
+ */
+export function StockWords({ text }: { text: string }) {
+  const [lead, ...rest] = text.split("\n");
+  return (
+    <>
+      <span className="block text-body font-semibold text-ink" data-testid="stock-lead">
+        {lead}
+      </span>
+      {rest.length > 0 && (
+        <span className="mt-1 block text-small text-ink-2" data-testid="stock-lines">
+          {rest.join("\n")}
+        </span>
+      )}
+    </>
   );
 }

@@ -20,6 +20,7 @@ import nl from "../../../../messages/nl.json";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 
 const { Answer } = await import("../sommelier-screen");
+const { plainSentence } = await import("../plain-sentence");
 const { countedWhen, interactivePart } = await import("./interactive-answer");
 const { whyQuestion, AnswerActions } = await import("./answer-actions");
 const { positionWords, windowWords, DrinkTimeline } = await import("./drink-timeline");
@@ -148,7 +149,7 @@ const STOCK: SommelierAnswer = {
   reason: null,
   stock: stockAdvice({ kind: "wine", item: TIGNANELLO, from: "conversation" }, need6),
 };
-const TURN = { newest: true, older: false, onAsk: () => {} };
+const TURN = { newest: true, askable: true, older: false, onAsk: () => {} };
 
 describe("which drawing an answer gets", () => {
   const part = partOf([TIGNANELLO, BAROLO], false);
@@ -283,11 +284,20 @@ describe("the plain drawing of an answer with cards", () => {
     }
   });
 
-  it("'why this wine?' only on the newest answer, only on the model's, and not while a question is on its way", () => {
+  it("'why this wine?' only on the askable answer, only on the model's, and not while a question is on its way", () => {
     const why = (node: ReactElement) => render(node).match(/data-testid="interactive-why"/g);
     expect(
-      why(<Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />),
+      why(
+        <Answer
+          answer={answer}
+          interactive={{ ...TURN, newest: false, askable: false, older: true }}
+        />,
+      ),
     ).toBeNull();
+    // Still offered when something came after it that is not a newer answer with cards (an error, a stock answer).
+    expect(
+      why(<Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />),
+    ).toHaveLength(2);
     expect(why(<Answer answer={answer} interactive={{ ...TURN, onAsk: undefined }} />)).toBeNull();
     expect(why(<Answer answer={{ ...answer, source: "basic" }} interactive={TURN} />)).toBeNull();
     // "Do I have enough?" is local: it stays on older answers too.
@@ -471,6 +481,28 @@ describe("the plain drawing of a stock answer", () => {
       ' hidden=""',
     );
     expect(html).not.toContain("interactive-verdict");
+  });
+
+  it("compact: the first line the lead in the planner's size, the rest as secondary facts; the switch off as before", () => {
+    const html = render(<Answer answer={answer} interactive={TURN} />);
+    const paragraph = /<p class="([^"]*)"><span class="sr-only">[\s\S]*?<\/p>/.exec(html)!;
+    // The paragraph itself no longer sets the display face: the lead is body text, the rest small.
+    expect(paragraph[1]).not.toContain("text-title");
+    const lead = /<span[^>]*data-testid="stock-lead"[^>]*>([\s\S]*?)<\/span>/.exec(paragraph[0])!;
+    expect(lead[0]).toContain("text-body font-semibold");
+    expect(lead[1]).toBe(
+      "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
+    );
+    const rest = /<span[^>]*data-testid="stock-lines"[^>]*>([\s\S]*?)<\/span>/.exec(paragraph[0])!;
+    expect(rest[0]).toContain("text-small");
+    expect(rest[0]).not.toContain("text-title");
+    // The same words, in the same order, as the plain sentence sent on as the chat so far.
+    expect(`${lead[1]}\n${rest[1]}`).toBe(plainSentence(answer, t.nl, { possibly: true }));
+    // The switch off, and a question asked back: the display face, as today.
+    expect(render(<Answer answer={answer} />)).toContain(
+      "whitespace-pre-wrap font-display text-title",
+    );
+    expect(render(<Answer answer={answer} />)).not.toContain("stock-lead");
   });
 
   it("a question asked back has no part and is drawn as before", () => {

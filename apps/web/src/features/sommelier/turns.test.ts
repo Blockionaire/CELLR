@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { SommelierAnswer } from "@cellr/domain";
 import { AskSommelierSchema } from "@cellr/domain";
-import { chatExpired, chatStateFrom, newQuestionId, ratingIn, spoken, withRating } from "./turns";
+import {
+  askableAnswer,
+  chatExpired,
+  chatStateFrom,
+  newQuestionId,
+  ratingIn,
+  spoken,
+  withRating,
+  type Turn,
+} from "./turns";
 
 const answer = (text: string | null): SommelierAnswer => ({
   source: text === null ? "basic" : "ai",
@@ -90,5 +99,72 @@ describe("the kept chat on screen", () => {
     expect(ids.size).toBe(50);
     for (const id of ids)
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+describe("the answer that offers 'Waarom deze wijn?'", () => {
+  const bottle = {
+    vintageId: "00000000-0000-4000-8000-000000000001",
+    producer: "Antinori",
+    wineName: "Tignanello",
+    year: 2018,
+  } as unknown as SommelierAnswer["bottles"][number];
+  const pairing = (text: string): Turn => ({
+    role: "sommelier",
+    answer: { source: "ai", text, basic: null, bottles: [bottle], reason: null },
+  });
+  const stock: Turn = {
+    role: "sommelier",
+    answer: {
+      source: "basic",
+      text: null,
+      basic: null,
+      bottles: [bottle],
+      reason: null,
+      stock: { wine: null, candidates: [], enough: null },
+    } as unknown as SommelierAnswer,
+  };
+  const noCards: Turn = {
+    role: "sommelier",
+    answer: { source: "ai", text: "Lamb likes tannin.", basic: null, bottles: [], reason: null },
+  };
+  const basic: Turn = {
+    role: "sommelier",
+    answer: { source: "basic", text: null, basic: null, bottles: [bottle], reason: null },
+  };
+  const question: Turn = { role: "user", text: "En nu?" };
+  const error: Turn = { role: "error", message: "Mislukt", retry: "En nu?" };
+
+  it("the newest pairing answer offers it", () => {
+    const first = pairing("Tignanello.");
+    expect(askableAnswer([question, first])).toBe(first);
+  });
+
+  it("an error, an unanswered question, a stock answer, a plain answer or one without cards after it keep it there", () => {
+    const first = pairing("Tignanello.");
+    for (const after of [
+      [question],
+      [question, error],
+      [question, stock],
+      [question, basic],
+      [question, noCards],
+    ])
+      expect(askableAnswer([question, first, ...after])).toBe(first);
+  });
+
+  it("the same after a reload, where the failed question is gone", () => {
+    const first = pairing("Tignanello.");
+    const live = [question, first, question, error];
+    const reloaded = live.filter((t) => t.role !== "error" && t !== live[2]);
+    expect(askableAnswer(live)).toBe(first);
+    expect(askableAnswer(reloaded)).toBe(first);
+  });
+
+  it("a newer pairing answer takes it; nothing before any: none", () => {
+    const first = pairing("Tignanello.");
+    const second = pairing("Chablis.");
+    expect(askableAnswer([question, first, question, second])).toBe(second);
+    expect(askableAnswer([question, stock, error])).toBeUndefined();
+    expect(askableAnswer([])).toBeUndefined();
   });
 });

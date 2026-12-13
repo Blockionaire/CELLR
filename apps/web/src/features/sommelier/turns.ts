@@ -61,6 +61,22 @@ export const spoken = (turn: Turn, basic: (a: SommelierAnswer) => string) =>
         }
       : null;
 
+/**
+ * The answer "Waarom deze wijn?" is offered on (Sommelier Interactive UX): the latest of the model's own answers with
+ * cards that is not a stock answer. What comes after it and is not such an answer (a question on its way or left
+ * unanswered, an error, a stock answer, an answer without cards) does not take the action away; a newer such answer
+ * does. So it is the same before and after a reload, where a failed question is no longer there. The question it
+ * asks names the wine in full (answer-actions.tsx), so it needs no other context.
+ */
+export const askableAnswer = (turns: readonly Turn[]): Turn | undefined =>
+  turns.findLast(
+    (t) =>
+      t.role === "sommelier" &&
+      t.answer.source === "ai" &&
+      !t.answer.stock &&
+      t.answer.bottles.length > 0,
+  );
+
 /** The person's rating of one answer, changed (null takes it back). */
 export const withRating = (
   state: ChatState,

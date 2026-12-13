@@ -39,6 +39,7 @@ import {
   InteractiveCard,
   InteractiveCounted,
   interactivePart,
+  StockWords,
   type InteractiveTurn,
 } from "./interactive/interactive-answer";
 import { servingNote } from "./annotation-lines";
@@ -62,6 +63,7 @@ import {
   chatExpired,
   EMPTY_CHAT,
   newQuestionId,
+  askableAnswer,
   shownCards,
   spoken,
   type ChatState,
@@ -225,6 +227,8 @@ export function SommelierChat({
   // question and the wait at the end; a new answer as well, unless it is taller than the screen, which is then
   // shown from its top (on a phone, a menu with its cards would otherwise open at its last line).
   const waiting = pending || turns.at(-1)?.role === "user";
+  // The one answer that offers "Waarom deze wijn?" (turns.ts): it survives an error, a stock answer and a reload.
+  const askable = askableAnswer(turns);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
     const answer = waiting ? null : newest.current;
@@ -522,6 +526,7 @@ export function SommelierChat({
                       interactive && mode === "chat"
                         ? {
                             newest: turn === turns.at(-1),
+                            askable: turn === askable,
                             // Brought back from the kept conversation, or no longer the latest: its numbers
                             // are those of when it was counted, and it says so.
                             older: turn !== turns.at(-1) || turn.restored === true,
@@ -811,13 +816,26 @@ export function Answer({
           </p>
         )}
         {answer.verdict && <VerdictBadge verdict={answer.verdict} />}
-        <p className="whitespace-pre-wrap font-display text-title text-ink">
+        <p
+          className={cn(
+            "whitespace-pre-wrap",
+            // A stock answer drawn with its planner: compact facts (StockWords). Any other answer as before.
+            !(part && answer.stock) && "font-display text-title",
+            "text-ink",
+          )}
+        >
           <span className="sr-only">{t("sommelier")}: </span>
-          {answer.check?.text === "replaced" || answer.text === null
-            ? // Drawn with the planner beside it: one wording for one verdict (what is sent on as the chat so far
-              // stays the plain sentence, `basicSentence`).
+          {answer.check?.text === "replaced" || answer.text === null ? (
+            // Drawn with the planner beside it: one wording for one verdict (what is sent on as the chat so far
+            // stays the plain sentence, `basicSentence`).
+            part && answer.stock ? (
+              <StockWords text={unworded(answer, t, { possibly: true })} />
+            ) : (
               unworded(answer, t, { possibly: part !== null })
-            : answer.text}
+            )
+          ) : (
+            answer.text
+          )}
         </p>
         {note && (
           <p className="mt-2 text-caption text-ink-3" data-testid="check-note">
