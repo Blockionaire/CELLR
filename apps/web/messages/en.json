@@ -91,7 +91,8 @@
       "tomorrow": "Tomorrow",
       "days": "In {days} days"
     },
-    "atPeak": "At their best now",
+    "toOpen": "Time to open",
+    "pastNote": "Past its best is an estimate. Such a bottle can still surprise: open it soon.",
     "summary": "{bottles, plural, one {# bottle} other {# bottles}} · {wines, plural, one {# wine} other {# wines}}",
     "ratingsTitle": "Your ratings",
     "ratingsSummary": "{count, plural, one {# wine rated} other {# wines rated}} · average {average} ★",

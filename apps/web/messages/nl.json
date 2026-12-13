@@ -91,7 +91,8 @@
       "tomorrow": "Morgen",
       "days": "Over {days} dagen"
     },
-    "atPeak": "Nu op hun best",
+    "toOpen": "Tijd om te openen",
+    "pastNote": "Over zijn hoogtepunt is een schatting. Zo'n fles kan nog verrassen: open hem snel.",
     "summary": "{bottles, plural, one {# fles} other {# flessen}} · {wines, plural, one {# wijn} other {# wijnen}}",
     "ratingsTitle": "Je beoordelingen",
     "ratingsSummary": "{count, plural, one {# wijn beoordeeld} other {# wijnen beoordeeld}} · gemiddeld {average} ★",

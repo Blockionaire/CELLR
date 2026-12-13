@@ -49,7 +49,7 @@ function whenOpened(iso: string, locale: string, now: number): string {
 /**
  * Home, as a page rather than a stack of cards (Redesign 2.0 phase 2c, docs/sprints/redesign-2/PHASE-2C.md): the day
  * and the greeting, the cellar in one line of figures, tonight (one bottle of the cellar with its reason, or the
- * question when the cellar has nothing to put forward), the bottles at their best standing on the page, what just
+ * question when the cellar has nothing to suggest), the bottles it is time to open standing on the page, what just
  * arrived, and what was opened lately. Anything that needs an answer now (rate last night's bottle, a friend
  * request, a bottle kept for a day that is coming) appears as a line under tonight, and only then.
  */
@@ -76,16 +76,22 @@ export async function HomeScreen({
   const toRate = home.recentlyOpened.find(
     (o) => !o.rated && now - Date.parse(o.openedAt) < 3 * 86_400_000,
   );
-  // What to open: the urgent ones first (their own window says so), then those at their best.
+  // What to open, in the order of urgency: the pressing ones first (their own window says so, and a wine past its
+  // window is the most pressing of all), then those at their best.
   const best = [
     ...home.drinkSoon,
     ...home.atPeak.filter((p) => !home.drinkSoon.some((s) => s.vintageId === p.vintageId)),
   ].slice(0, 8);
-  // Tonight's bottle is the first of them, and "Something else" walks through the first three: the same wines, in
-  // the same order, that the shelf below lists. With none, Home asks the question instead.
-  const picks = empty ? [] : best.slice(0, 3);
-  // The bottles to open stand on the page when there are several: one alone is already tonight's bottle.
-  const standing = !empty && best.length > 1;
+  // Tonight's bottle is a suggestion, so another question than urgency: the server lists the wines at their best
+  // first and never one past its window (tonightWines). "Something else" walks through them. With none, Home asks
+  // the question instead, and a wine past its window still stands below as something to look at.
+  const picks = empty ? [] : (home.tonight ?? []);
+  // The bottles to open stand on the page, unless the only one of them is already tonight's bottle.
+  const standing =
+    !empty &&
+    (best.length > 1 ||
+      (best.length === 1 && !picks.some((p) => p.vintageId === best[0]!.vintageId)));
+  const pastItsBest = standing && best.some((b) => b.drink.phase === "past");
   // The hero shows the cellar's own 2D bottle pictures only (never a photo), chosen by the server: see heroArtWines.
   const heroArt = empty ? [] : (home.heroArt ?? []);
   // No picture yet, but a wine to picture: the hero keeps an empty place for it (and the card below steps aside).
@@ -115,12 +121,13 @@ export async function HomeScreen({
         <h1 className="mt-1 font-display text-[2.1rem] leading-[2.4rem] text-ink lg:text-[2.75rem] lg:leading-[3rem]">
           <Greeting name={name} />
         </h1>
-        {/* The cellar in one line of type, under the greeting: the way into Insights. */}
+        {/* The cellar in one line of type, under the greeting: the way into Insights, and it says so (the word
+            steps down to a line of its own when the figures need the width). */}
         {!empty && (
           <Link
             href="/insights"
             data-testid="insights-entry"
-            className="group -mx-1 mt-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control px-1 text-small text-ink-2 transition-colors duration-150 hover:bg-raised"
+            className="group -mx-1 mt-1 inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-3 rounded-control px-1 py-1 text-small text-ink-2 transition-colors duration-150 hover:bg-raised"
           >
             <span data-testid="home-summary" className="min-w-0">
               {t.rich("figures", {
@@ -130,11 +137,13 @@ export async function HomeScreen({
               })}
               {money && <> · {t.rich("figuresPaid", { money, n: figure })}</>}
             </span>
-            <span className="sr-only">{tInsights("cta")}</span>
-            <ChevronRightIcon
-              size={16}
-              className="shrink-0 transition-transform duration-200 ease-spring group-hover:translate-x-0.5"
-            />
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-accent-fg">
+              {tInsights("title")}
+              <ChevronRightIcon
+                size={16}
+                className="shrink-0 transition-transform duration-200 ease-spring group-hover:translate-x-0.5"
+              />
+            </span>
           </Link>
         )}
       </header>
@@ -167,7 +176,7 @@ export async function HomeScreen({
         {/* The bottles to open, standing on the page. One alone is already tonight's bottle, above. */}
         {standing && (
           <section className="mt-8 lg:mt-16" aria-labelledby="best">
-            <SectionHeader id="best" title={t("atPeak")} />
+            <SectionHeader id="best" title={t("toOpen")} />
             <ul
               data-testid="best-shelf"
               // a row that scrolls sideways until the screen is wide enough for a grid (up to six bottles)
@@ -177,6 +186,12 @@ export async function HomeScreen({
                 <StandingBottle key={item.vintageId} item={item} index={i} />
               ))}
             </ul>
+            {/* A wine past its window is no suggestion, and no verdict either: said once, in words. */}
+            {pastItsBest && (
+              <p data-testid="past-note" className="mt-2 max-w-prose text-small text-ink-2">
+                {t("pastNote")}
+              </p>
+            )}
           </section>
         )}
       </div>

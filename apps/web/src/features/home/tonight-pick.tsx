@@ -15,23 +15,18 @@ import { HeroArt } from "./hero-art";
 /**
  * Tonight, with a bottle: the reason to open the app is one wine of the person's own cellar, standing taller than
  * the hero that holds it, with why it is put forward in the cellar's own words (where it is in its window, and how
- * many are left). The wines are the ones Home already lists as the ones to open, most pressing first; nothing is
- * chosen here. "Something else" walks through them. The way to choosing by what is on the table ("Help me choose")
- * stays inside the hero.
+ * many are left). The wines are the server's suggestions for tonight (`tonightWines` in the domain: at their best
+ * first, never one past its window); nothing is chosen here. "Something else" walks through them. The way to
+ * choosing by what is on the table ("Help me choose") stays inside the hero.
  *
  * When the cellar has nothing to put forward, Home shows the question instead (TonightHero in home-screen.tsx).
  */
 export function TonightPick({ picks }: { picks: CellarItem[] }) {
   const t = useTranslations("home");
-  const drink = useTranslations("drink");
   // counts every "Something else", so the bottle that comes back round is set down like any other
   const [turn, setTurn] = useState(0);
   const pick = picks[turn % picks.length]!;
   const vintage = formatVintage(pick.year);
-  const window =
-    pick.drink.from !== null && pick.drink.until !== null && !pick.drink.uncertain
-      ? drink("window", { from: pick.drink.from, until: pick.drink.until })
-      : null;
   const href = `/cellar/${pick.vintageId}`;
 
   return (
@@ -49,42 +44,18 @@ export function TonightPick({ picks }: { picks: CellarItem[] }) {
           className="pointer-events-none absolute inset-0 rounded-[28px] bg-[radial-gradient(60%_80%_at_85%_30%,rgb(255_214_170/0.22),transparent_70%)]"
         />
 
-        {/* said again by a screen reader when "Something else" changes it */}
-        <div aria-live="polite" className="relative pr-[7.5rem] md:pr-[13rem]">
-          <div key={pick.vintageId} className="ds-panel-in">
-            <p className="text-caption font-medium uppercase tracking-[0.18em] text-hero-gold">
-              {t("heroEyebrow")}
-            </p>
-            <p className="mt-2 truncate text-caption uppercase tracking-[0.12em] text-hero-ink/75">
-              {pick.producer}
-            </p>
-            <h2
-              id="tonight-title"
-              className="mt-1 line-clamp-3 font-display text-[2rem] leading-[1.04] text-balance md:text-[2.75rem]"
-            >
-              {pick.wineName}
-            </h2>
-            <p className="mt-1 font-display text-title text-hero-gold tnum">{vintage}</p>
-            <p
-              data-testid="tonight-why"
-              className="mt-3 text-small leading-snug text-hero-ink/85 text-balance"
-            >
-              {pick.drink.phase !== "unknown" && (
-                <span className="inline-flex items-center gap-1.5 font-medium text-hero-ink">
-                  <span
-                    aria-hidden="true"
-                    className="size-2 shrink-0 rounded-full ring-1 ring-hero-ink/40"
-                    style={{ background: PHASE_COLOUR[pick.drink.phase] }}
-                  />
-                  {drink(`phase.${pick.drink.phase}`)}
-                </span>
-              )}
-              <span className="block">
-                {window && <span className="tnum">{window} · </span>}
-                {pick.count === 1 ? t("pickLast") : t("pickCount", { count: pick.count })}
-              </span>
-            </p>
+        {/* The words of every suggestion lie in one place, only tonight's to be seen: the place is as tall as the
+            longest of them, so "Something else" changes the words and moves nothing under the finger. */}
+        <div className="relative grid pr-[7.5rem] md:pr-[13rem]">
+          {/* said again by a screen reader when "Something else" changes it */}
+          <div aria-live="polite" className="col-start-1 row-start-1 min-w-0">
+            <PickWords key={pick.vintageId} pick={pick} />
           </div>
+          {picks
+            .filter((other) => other.vintageId !== pick.vintageId)
+            .map((other) => (
+              <PickWords key={other.vintageId} pick={other} spacer />
+            ))}
         </div>
 
         {/* below the bottle's foot on a phone, so the row has the card's whole width */}
@@ -166,5 +137,67 @@ export function TonightPick({ picks }: { picks: CellarItem[] }) {
         </Link>
       </div>
     </section>
+  );
+}
+
+/** A part of a line that carries its separating dot in front of it, one letter wide. */
+const DOT = "before:inline-block before:w-[1em] before:text-center before:content-['·']";
+
+/**
+ * A suggestion in words: whose wine, which, its year, and why now (where it is in its own window, that window, how
+ * many are left). As a `spacer` it only takes up its room: not seen, not read out, not named.
+ */
+function PickWords({ pick, spacer = false }: { pick: CellarItem; spacer?: boolean }) {
+  const t = useTranslations("home");
+  const drink = useTranslations("drink");
+  const window =
+    pick.drink.from !== null && pick.drink.until !== null && !pick.drink.uncertain
+      ? drink("window", { from: pick.drink.from, until: pick.drink.until })
+      : null;
+  return (
+    <div
+      aria-hidden={spacer || undefined}
+      className={spacer ? "invisible col-start-1 row-start-1 min-w-0" : "ds-panel-in"}
+    >
+      <p className="text-caption font-medium uppercase tracking-[0.18em] text-hero-gold">
+        {t("heroEyebrow")}
+      </p>
+      <p className="mt-2 truncate text-caption uppercase tracking-[0.12em] text-hero-ink/75">
+        {pick.producer}
+      </p>
+      <h2
+        id={spacer ? undefined : "tonight-title"}
+        className="mt-1 line-clamp-3 font-display text-[2rem] leading-[1.04] text-balance [overflow-wrap:anywhere] md:text-[2.75rem]"
+      >
+        {pick.wineName}
+      </h2>
+      <p className="mt-1 font-display text-title text-hero-gold tnum">{formatVintage(pick.year)}</p>
+      <p
+        data-testid={spacer ? undefined : "tonight-why"}
+        className="mt-3 text-small leading-snug text-hero-ink/85 text-balance"
+      >
+        {pick.drink.phase !== "unknown" && (
+          <span className="inline-flex items-center gap-1.5 font-medium text-hero-ink">
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full ring-1 ring-hero-ink/40"
+              style={{ background: PHASE_COLOUR[pick.drink.phase] }}
+            />
+            {drink(`phase.${pick.drink.phase}`)}
+          </span>
+        )}
+        {/* The window and the count, a dot between them. Where they do not fit on one line the count goes to
+            the next, and the dot that would open that line falls outside the box (each part carries its dot in
+            front; the box is cut one dot's width to the left). */}
+        <span className="block overflow-hidden">
+          <span className="-ml-[1em] flex flex-wrap">
+            {window && <span className={cn(DOT, "tnum")}>{window}</span>}
+            <span className={DOT}>
+              {pick.count === 1 ? t("pickLast") : t("pickCount", { count: pick.count })}
+            </span>
+          </span>
+        </span>
+      </p>
+    </div>
   );
 }

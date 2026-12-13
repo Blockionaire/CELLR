@@ -20,9 +20,11 @@ frame stands around each part.
 | Dark glass is lit on noir                                              | `features/cellar/bottle-portrait.tsx`, `globals.css`      | A warm light behind a standing bottle and a thin lit edge, in Noir only               |
 | Rating last night's bottle and the way to Ratings are lines, not cards | `review-nudge.tsx`, `home-screen.tsx`                     | Less frame between tonight and the cellar; the same words and the same actions        |
 
-No business logic, data, API, flag, environment variable, dependency, hosted setting or migration changed. Which
-wines Home puts forward, and in which order, is decided where it was: `home()` in `server/cellar/service.ts`
-(`drinkSoon`, `atPeak`), untouched. Eight sentences were added to the translations (`home.figures`,
+No flag, environment variable, dependency, hosted setting or migration changed, and no AI call was added. As first
+built, this phase changed no logic either: tonight's bottle was the first of the list Home already had. After the
+owner's review of 2026-12-13 one product change was approved and made, and nothing beside it: which wine Home
+suggests for tonight (§10). The lists of urgency Home had (`drinkSoon`, `atPeak` in `server/cellar/service.ts`) are
+untouched. Eight sentences were added to the translations (`home.figures`,
 `figuresPaid`, `pickView`, `pickOther`, `pickOtherLabel`, `pickLast`, `pickCount`, `pairingHint`; English and
 Dutch).
 
@@ -37,7 +39,8 @@ fills "At their best now" names the wines to open, most pressing first, each wit
 Editorial direction leads with one bottle and its reason; that is exactly what this list supports, and nothing
 more.
 
-**What is there now.** When the list has at least one wine, the hero is the first of them: producer, name, year,
+**What is there now.** When the cellar has a wine to suggest for tonight (§10), the hero is the first of them:
+producer, name, year,
 where it is in its window in the words the cellar uses everywhere ("Drink soon", "At its best", "Past its best"),
 the window itself, and how many bottles are left ("Your last bottle.", "You have 3."). The bottle stands taller
 than the card that holds it: the wine's finished 2D picture when it has one, else the drawn bottle with its label.
@@ -47,14 +50,14 @@ holds "Help me choose".
 
 **What it never does.**
 
-- It chooses nothing. The wines, and their order, are the first three of the list Home already showed. A wine
-  with only a rough estimate of its window is never put forward: the server's rule, not this page's
+- It chooses nothing itself. The wines, and their order, come from the server (`tonightWines`, §10). A wine with
+  only a rough estimate of its window is never put forward: the server's rule, not this page's
   (`e2e/home-pick.spec.ts`, `e2e/drink.spec.ts`).
 - It invents nothing. Every word of the reason is a field of the wine: `drink.phase`, `drink.from`,
   `drink.until`, `count`. No score, no match percentage, no pairing, no trend.
-- It does not flatter. A wine past its window is put forward as "Past its best", because that is the most
-  pressing bottle of the cellar by the existing order. Whether a wine that is past should lead a page that says
-  "For tonight" is a product question (§9).
+- It does not flatter. As first built, a wine past its window led the hero as "Past its best", because it is the
+  most pressing bottle by the existing order. The owner decided that pressing and recommended are two things: such
+  a wine is no longer the suggestion, and stands under "Time to open" with what that means (§10).
 
 **When there is nothing to put forward.** A cellar without a wine that has a window of its own, and an empty
 cellar, keep the hero they had: the question, the button, the bottle pictures or the empty place for a photo.
@@ -78,7 +81,7 @@ Until Sprint 002 the figures stood beside the greeting; they went under the hero
 **What is there now.** A small line with the day (the visitor's own calendar, set after the page arrives so the
 server's time zone never shows), the greeting, and under it the cellar in one line: bottles, wines and what was
 paid, the numbers in the ink of the page and their words quieter. The line is in full at every width and is the
-way to Insights (its name for a screen reader is still "View insights"). The amount says what it is: "paid", the
+way to Insights, and says so in a word beside the figures ("Insights", §10). The amount says what it is: "paid", the
 word the wine's own page uses. Without a single price there is no amount, as before.
 
 The three figures stay three, and compact (`DECISIONS.md`, behaviour decision 1).
@@ -88,11 +91,11 @@ The three figures stay three, and compact (`DECISIONS.md`, behaviour decision 1)
 **What was there.** The same wines as cards on a coloured stage, scrolling sideways, under the Insights row, the
 question about last night's bottle, friend requests and the ratings card.
 
-**What is there now.** With two or more wines to open, they stand on the page under tonight as bottles, no card
+**What is there now.** The wines to open stand on the page under tonight as bottles, under "Time to open", no card
 around them: name, year, and where each is in its window in words and a dot (never colour alone). The whole of a
 bottle is the way to its wine and it lifts a little under the pointer or the finger. On a wide screen the list
-stands beside tonight in a second column, so both are in view without scrolling. With one wine to open there is
-no list: that wine is tonight's bottle already, and the page does not say it twice.
+stands beside tonight in a second column, so both are in view without scrolling. When the only wine to open is
+tonight's bottle already, there is no list: the page does not say it twice.
 
 **Dark glass in Noir.** A red or a port drawn in dark glass lost its outline on the noir page. A standing bottle
 now has a warm light behind it and a lit edge one pixel wide, from two new tokens (`--bottle-halo`,
@@ -122,7 +125,7 @@ that bottle's, so the invitation is the card at the end.
 - The question hero, its bottle pictures, its photo slot and their rules (`e2e/home-hero.spec.ts`), for every
   cellar without a wine to put forward.
 - The empty cellar's Home, apart from the line with the day.
-- The data: `HomeView` and `home()` are not touched, and no request was added.
+- The data: no request was added. `HomeView` gained one list, `tonight` (§10); every field it had is as it was.
 
 ## 7. Weight
 
@@ -252,17 +255,159 @@ today in a cellar of one wine).
 
 ## 9. Open after 2c
 
-1. **A wine past its window can lead "For tonight".** The existing order puts a wine that is past its best first,
-   because it is the most pressing. The hero says so plainly. Whether Home should rather lead with the first wine
-   that is still in its window, and leave the past ones to the list, is a product decision: it changes which wine
-   is put forward, so it was not taken here.
+1. **A wine past its window can lead "For tonight".** Decided by the owner on 2026-12-13 and built: §10.
 2. **Most cellars will still see the question.** A wine is put forward only when it has a window of its own (an AI
    profile or the household's own window). A cellar without those keeps the question hero; for it, 2c changes the
    head of the page and the two lines, not the hero.
-3. **P3** (the translation catalogue in every page) still waits for the owner's decision; 2c adds 0.4 KB per
-   language to it.
+3. **P3** (the translation catalogue in every page) is approved as its own pull request after this one
+   (`DECISIONS.md` §5); 2c adds 0.4 KB per language to it.
 4. **The sprint's final performance measurement** must build the baseline commit and the final commit in one
    container, one after the other (§7): today's container measures every screen slower than the baseline's run.
 5. **A real phone**: the installed app, the notch, and the feel of "Something else".
 6. From 2b, unchanged: pinning what differs between two runs of the photographer; a picture of the in-app error
    page.
+
+## 10. After the owner's review (2026-12-13)
+
+The owner approved the new Home and asked for a small set of changes before the merge (`DECISIONS.md` §5). This
+section is what was done about each, and what was found on the way. Sections 1 to 9 describe the phase as first
+built; where the review changed a statement there, the statement was corrected and points here.
+
+### 10.1 Tonight's wine is a suggestion, not the most pressing bottle
+
+**What was there.** The hero walked through the first three wines of the list of urgency. That list starts with a
+wine past its window, because nothing is more pressing; so a cellar with one such wine was greeted by it under
+"Tonight".
+
+**What is there now.** A pure function in the domain, `tonightWines` (`packages/domain/src/cellar.ts`), picks the
+suggestions from the cellar the server already has in hand, and `buildHome` passes them on as `HomeView.tonight`
+(at most three). No query, no request and no AI call was added.
+
+| Order | A wine is suggested when                                | Within the group                                   |
+| ----- | ------------------------------------------------------- | -------------------------------------------------- |
+| 1     | it is at its best                                       | the one closest to the end of its best years first |
+| 2     | it is to drink soon and still inside its window         | the most pressing first                            |
+| 3     | it is inside its window and still opening up            | the furthest along first                           |
+| never | it is past its window, or its window has not opened yet |                                                    |
+| never | its window is only the rough estimate by style          |                                                    |
+
+- **Only a reliable window counts**, as everywhere Home says when to drink: the AI's profile of this very wine or
+  the household's own window. That rule was there; it is now also the rule for group 3.
+- **"Another wine with a reliable window that suits"** (the owner's third group) was read as: inside its window and
+  still opening up. A wine whose window has not opened is not suggested for tonight. This reading is a choice
+  made here; it is one line of the function to change.
+- **The orders inside the groups are the existing ones**: group 1 has the order of `atPeak`, group 2 the order
+  urgency gives the wines to drink soon.
+- **With no wine in any group, Home asks its question**, as it does for a cellar without windows. A cellar whose
+  only wine with a window is past it therefore sees the question hero, and that wine under "Time to open".
+- **Nothing else moved.** `drinkSoon`, `atPeak`, `drinkUrgency`, the windows and their phases, the cellar's "Drink
+  first" order, the reminders and the food pairing are untouched. The field is new and optional in the response of
+  `GET /api/v1/home`; nothing was removed or renamed there.
+
+Held by `packages/domain/src/tonight-wines.test.ts` (8 tests: the order of the groups, never past, never before the
+window opens, the edge of the window, only reliable windows, the order within a group, at most three, the cellar's
+list left as it was) and by a test of `buildHome` with the lists of urgency beside it.
+
+### 10.2 "Time to open", and what "past its best" means
+
+The shelf's title was "At their best now" while a wine past its window could stand under it. It is "Time to open"
+("Tijd om te openen"): true of a wine at its best, of one to drink soon and of one past its window, each of which
+keeps its own phase in words and a dot under its name. The shelf keeps the order of urgency, so a wine past its
+window stands first.
+
+When such a wine stands there, one line under the shelf says what the phase is worth: "Past its best is an
+estimate. Such a bottle can still surprise: open it soon." It is the page's own wording of what the wine's page
+already says (`drink.explain.past`), and it is shown only then.
+
+The shelf is shown when it has something the hero does not already say: two wines or more, or one wine that is not
+tonight's bottle.
+
+### 10.3 What the owner asked to check
+
+| Asked                                     | Found                                                                                                                                                                                                                                                  | Done                                                                                                                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Long wine and producer names              | A name of 70 letters takes three lines and is then cut with an ellipsis; a producer of 70 letters takes one line. Neither runs under the bottle                                                                                                        | Held by a test at 320, 360, 390, 768 and 1280 px. A word longer than the column now breaks instead of running out                                                                                                                                    |
+| Dark and light bottle pictures            | A finished picture in dark glass and one in light glass both read on the hero: the hero is wine-dark in both themes and has its own candlelight                                                                                                        | In the same test, with pictures of both                                                                                                                                                                                                              |
+| Bottle shapes                             | A Burgundy shape, a flute and the drawn bottle of a wine without a picture (here a sparkling wine) all stand on the card's floor inside their frame                                                                                                    | In the same test; the frame fits a picture both ways and never stretches it                                                                                                                                                                          |
+| Widths from 320 px                        | Nothing is wider than the screen, the three actions are whole, at least 44 px high and clear of the bottle. One fault: where the window and the count did not fit on one line, the next line began with the separating dot                             | The dot now falls away at the start of a line                                                                                                                                                                                                        |
+| Safe area and notch                       | With a notch of 47 px and a home indicator of 34 px, upright, and with 47 px cut-outs at both sides on its side: the page starts under the status bar, the hero and its actions stay between the cut-outs, the end of the page is clear of the tab bar | New test with the cut-outs emulated in the browser. Nothing needed changing: the frame of phase 2b already keeps the margins                                                                                                                         |
+| Whether content moves on "Something else" | It did. The hero was as tall as the name it showed, so after a tap the buttons and everything under the hero moved up or down by a line or two                                                                                                         | The words of every suggestion now lie in one place, only tonight's to be seen: the hero is as tall as the longest of them and nothing moves (test: the hero, its actions, its bottle and the next heading stay where they are through a whole round) |
+| Food pairing in view and in reach         | "Help me choose" is whole at every width; only its hint gives way (at 320 px it is cut to "with…"). On a 390 × 664 screen the line ends at 545 px in the measured cellar, 55 px above the tab bar, without scrolling                                   | Held by the tests above. See the cost below                                                                                                                                                                                                          |
+| A way into Insights that is easy to see   | The figures were the link, with only a small arrow to say so                                                                                                                                                                                           | The line now ends in the word "Insights" in the accent colour, with the arrow; at a narrow width the word steps down a line                                                                                                                          |
+| Reduced motion                            | Nothing animates in the hero with reduced motion                                                                                                                                                                                                       | The existing test, unchanged                                                                                                                                                                                                                         |
+| Accessibility                             | No violation of the automated rules in either theme, also at 320 px with the long names                                                                                                                                                                | In the tests; one heading names tonight's wine, the words kept in reserve are hidden from a screen reader                                                                                                                                            |
+
+**What standing still costs.** The hero now keeps room for the longest of its suggestions. In the measured cellar
+(three suggestions, one of them with a name of three lines) the hero is 387 px high on a 390 px phone where it was
+353, and 402 px on a desktop where it was 357. "Time to open" starts at 602 px on that phone (569 before), which is
+just under what a 390 × 664 screen shows above the tab bar. With one suggestion, or names of equal length, nothing
+is added. The other way to keep the actions still is to allow a name two lines instead of three: 33 px less on a
+phone, and long names cut sooner. Three lines were kept; it is the owner's call.
+
+### 10.4 Cellars without a reliable window
+
+What such a cellar sees was looked at again, on a phone and a desktop:
+
+| The cellar has                                              | The question hero shows                                     |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| a wine with a finished 2D picture                           | that bottle (two on a wide screen), standing in candlelight |
+| no such picture, and a wine the server invites photos for   | an empty place for a bottle, which opens the photo sheet    |
+| neither (the invitation was declined, or nothing to invite) | the question and its button, and nothing beside them        |
+
+- The first two states are as good as the hero with a suggestion: the cellar's own bottle, or a clear next step.
+  Nothing in them was changed. The head of the page (the day, the greeting, the figures with their way into
+  Insights) and the lines under the hero are new for these cellars too.
+- **The third state is the plain one**: a wide wine-dark card with words on the left and nothing on the right. It
+  is the state of someone who said "Not now" to bottle photos and has no wine from the library of pictures: often
+  a new user.
+- Showing a wine there as tonight's suggestion would be an unproven recommendation: not done.
+
+**Proposal, not built.** In the third state the hero could show the drawn bottle of the newest wine of the cellar:
+the same drawing, by type, with the producer's mark and the year, that stands on that wine's card under "Recently
+added" two sections lower. It is the cellar's own bottle, it needs no data Home does not have, and it promises
+nothing about when to drink. It was not built because Sprint 002 decided on purpose that the hero shows finished
+pictures only, and a test holds that ("nothing otherwise", `e2e/home-hero.spec.ts`): changing it is a product
+decision of its own, small enough for one pull request.
+
+### 10.5 Weight after the review
+
+| What                                           | 2c as first built | 2c after the review | Change   |
+| ---------------------------------------------- | ----------------- | ------------------- | -------- |
+| Home, everything a first visit downloads       | 748,483 B         | 749,451 B           | +968 B   |
+| Home's own script                              | 30,484 B          | 30,677 B            | +193 B   |
+| Home's HTML as sent                            | 77,484 B          | 78,170 B            | +686 B   |
+| Home's HTML unpacked                           | 330,315 B         | 333,787 B           | +3,472 B |
+| Home, elements on the page (the seeded cellar) | 812               | 840                 | +28      |
+| Shared script, every signed-in route           | 302,740 B         | 302,740 B           | 0        |
+| The stylesheet, every route                    | 26,909 B          | 27,004 B            | +95 B    |
+
+The HTML grew by the words of the two suggestions kept in reserve and by the new list in the page's data. Loading
+was not measured again: nothing that is painted first changed. The raw result is `phase-2c/weight-review.json`.
+
+### 10.6 Checks after the review
+
+| Check                                                                                    | Result                                                                                                          |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`                          | passes; 2,878 unit tests in the web app (13 skipped by design), 2,491 in the domain; 0 lint errors              |
+| Architecture: inventory, impact, `vitest run src/server/system`                          | inventory regenerated without a change; 27 register tests pass; no edge, owner or risk changed; register 1.23.7 |
+| `e2e/home-pick.spec.ts`, phone and desktop                                               | 17 passed, 1 skipped by design (the notch is a phone's)                                                         |
+| `home.spec`, `home-hero.spec`, `drink.spec`, `tonight.spec`, the nudge and ratings specs | 53 passed, 6 skipped by design, 1 failed once (below)                                                           |
+| Weight                                                                                   | §10.5                                                                                                           |
+| Pull request checks and the whole end-to-end suite in CI                                 | CI_REVIEW_RESULT                                                                                                |
+
+**One test failed once, and it is not a test of Home.** `drink.spec.ts`, "filter by what can be opened, and sort by
+what to open first", on the desktop project: after the filter sheet was applied the cellar listed all five wines
+where one was expected. It passed on the phone project in the same run, and 6 of 6 times when repeated alone on the
+same build. This change does not touch the cellar page or its filter. The cause was not found, so it is not called
+solved: it is watched in the full run in CI.
+
+**Tests changed on purpose.** `home-pick.spec.ts`: tonight's first bottle is the wine at its best, "Something else"
+goes round two suggestions and the wine past its window is not among them, the shelf is "Time to open" with its
+line about wines past their best, the figures name Insights. `drink.spec.ts`: a cellar whose only wine with a
+window is past it sees that wine under "Time to open" with its explanation, and the question hero above it. That
+is what the test held before 2c, plus the hero. Four tests are new: long names, glass and shapes from 320 px;
+nothing moves on "Something else"; the notch and the home indicator; and the unit tests of `tonightWines`.
+
+**Not checked here.** A real phone. The cut-outs were emulated in the browser; how the bottle's overhang looks
+under a real notch, and how "Something else" feels under a thumb, is still to be looked at on a device. Previews
+share production's database, so that is not done by signing in on a preview.
