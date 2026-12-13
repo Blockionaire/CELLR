@@ -1067,7 +1067,8 @@
   "offline": {
     "title": "Je bent offline",
     "body": "CELLR heeft hiervoor een verbinding nodig. Je flessen zijn veilig: maak weer verbinding en ga verder waar je was.",
-    "retry": "Probeer opnieuw"
+    "retry": "Probeer opnieuw",
+    "notice": "Je bent offline. Wat je ziet kan verouderd zijn."
   },
   "notFound": {
     "title": "We konden die pagina niet vinden.",

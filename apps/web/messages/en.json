@@ -1067,7 +1067,8 @@
   "offline": {
     "title": "You're offline",
     "body": "CELLR needs a connection for this. Your bottles are safe — reconnect and pick up where you left off.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "notice": "You're offline. What you see may be out of date."
   },
   "notFound": {
     "title": "We couldn't find that page.",
