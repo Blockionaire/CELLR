@@ -9,7 +9,14 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { apiClient, APP_URL, arrive, INTERACTIVE_URL, MILESTONE1_URL } from "./helpers";
+import {
+  apiClient,
+  APP_URL,
+  arrive,
+  INTERACTIVE_URL,
+  MILESTONE1_URL,
+  PREVIEW_URL,
+} from "./helpers";
 import { bigCellarBackup, seedRedesignCellar, type Seeded } from "./redesign-fixtures";
 
 /**
@@ -317,7 +324,8 @@ test("weight: what every route downloads on a first visit", async ({ page, reque
   const app = [...coreRoutes(seeded), ...otherRoutes];
   for (const route of app) routes[route.name] = await weigh(route.url, true);
   routes["sign-in"] = await weigh(APP_URL + "/sign-in", false);
-  routes["design"] = await weigh(APP_URL + "/design", false);
+  // /design is open only on a server that declares itself a Vercel preview (phase 2a): the same build, another port
+  routes["design"] = await weigh(PREVIEW_URL + "/design", false);
 
   // shared = the named scripts every signed-in page of the app asks for
   const shared = Object.keys(routes.home!.scripts).filter((file) =>

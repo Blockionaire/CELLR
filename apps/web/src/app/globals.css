@@ -24,7 +24,7 @@
      light = "Maison": warm paper, white cards, burgundy actions
      dark  = "Noir":   near-black wine, glass cards, brass actions, soft spotlight glow
    Contrast ratios were computed, not eyeballed (WCAG AA everywhere, most ≥ 5:1):
-     ink ≥ 14:1 · ink-2 ≥ 6.2:1 · ink-3 ≥ 4.4:1 on every surface · accent-ink on accent ≥ 9.8:1
+     ink ≥ 14:1 · ink-2 ≥ 6.2:1 · ink-3 ≥ 4.7:1 on every surface · accent-ink on accent ≥ 9.8:1
      maturity pills ≥ 5.5:1 · accent-fg (thin lines, links, focus) ≥ 8.8:1
    ===================================================================================== */
 :root {
@@ -37,7 +37,9 @@
 
   --ink: light-dark(#1f1417, #f4ece6);
   --ink-2: light-dark(#5e4f52, #b5a8a3);
-  --ink-3: light-dark(#6f6064, #8f827e);
+  /* Noir was #8f827e: 4.43:1 on raised, under AA for small text. Now 6.38 · 5.91 · 5.30 on canvas · surface ·
+     raised (Redesign 2.0 phase 2a). Maison: 5.29 · 5.94 · 4.76. */
+  --ink-3: light-dark(#6f6064, #9c908c);
 
   /* primary action: burgundy fill on paper, brass fill on noir */
   --accent: light-dark(#6e1f32, #d9b873);

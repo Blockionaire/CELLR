@@ -1,8 +1,8 @@
 # Redesign 2.0 · Design System 2.0
 
 The tokens and primitives every later phase builds its screens from. Phase 1b adds them; it moves no screen to
-them. See them all, live, in both themes: `/design` (development, or a build started with `DESIGN_GALLERY=1`; never
-production), below the line "Design System 2.0".
+them. See them all, live, in both themes: `/design` (development, or a Vercel preview with `DESIGN_GALLERY=1`; never
+production, since phase 2a whatever is set), below the line "Design System 2.0".
 
 ## The rule of phase 1: additions only
 

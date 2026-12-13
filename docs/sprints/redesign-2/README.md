@@ -7,22 +7,25 @@ record of the first overhaul and is superseded.
 
 ## Status
 
-| Phase | Scope                                                                      | State                                                       |
-| ----- | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| 0     | Read-only audit, library research, plan                                    | done, approved 2026-12-10                                   |
-| 1a    | Baseline (pictures, measurements), visual regression harness               | approved; merge preflight done, waiting for the go to merge |
-| 1b    | Design System 2.0: tokens and primitives, opt-in                           | approved; as 1a                                             |
-| 1c    | Six interactive screen prototypes in `/design`                             | approved; as 1a                                             |
-| 1d    | Visual excellence: several directions per screen, reference register       | approved 2026-12-11 with decisions (`DECISIONS.md`); as 1a  |
-| 2     | Shell, navigation, system states, Home (2a, 2b, 2c: `DECISIONS.md` §3)     | not started; after the merges and the owner's final go      |
-| 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D              | not started                                                 |
-| 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check               | not started                                                 |
-| 5     | Insights, taste profile, journal, ratings, catalogue record, friends       | not started                                                 |
-| 6     | Account, onboarding, sign-in, import, admin (tokens only), remaining pages | not started                                                 |
-| 7     | Consistency sweep, budgets, full accessibility and end-to-end run, report  | not started                                                 |
+| Phase | Scope                                                                       | State                                                     |
+| ----- | --------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 0     | Read-only audit, library research, plan                                     | done, approved 2026-12-10                                 |
+| 1a    | Baseline (pictures, measurements), visual regression harness                | merged 2026-12-11 (#205)                                  |
+| 1b    | Design System 2.0: tokens and primitives, opt-in                            | merged 2026-12-11 (#206)                                  |
+| 1c    | Six interactive screen prototypes in `/design`                              | merged 2026-12-11 (#207)                                  |
+| 1d    | Visual excellence: several directions per screen, reference register        | merged 2026-12-11 (#209), with decisions (`DECISIONS.md`) |
+| 2a    | Foundation and accessibility: `ink-3` in Noir, the strict gate on `/design` | built, in review (`PHASE-2A.md`); not merged              |
+| 2b    | App shell, navigation and system states (`DECISIONS.md` §3)                 | not started                                               |
+| 2c    | Home, the Editorial direction on the real data (`DECISIONS.md` §3)          | not started                                               |
+| 3     | Cellar, wine page, wishlist, history, racks, chrome around 3D               | not started                                               |
+| 4     | Scanner, adding a bottle, Sommelier, Tonight, Purchase check                | not started                                               |
+| 5     | Insights, taste profile, journal, ratings, catalogue record, friends        | not started                                               |
+| 6     | Account, onboarding, sign-in, import, admin (tokens only), remaining pages  | not started                                               |
+| 7     | Consistency sweep, budgets, full accessibility and end-to-end run, report   | not started                                               |
 
 Every phase starts only after the owner has approved the one before it. Phase 1 changes no production route: new
-tokens and primitives are opt-in, and a screen moves to them in its own phase.
+tokens and primitives are opt-in, and a screen moves to them in its own phase. Phase 2 is built in separate
+pull requests (2a, 2b, 2c); none of it is merged or deployed without a new approval.
 
 ## Documents
 
@@ -39,6 +42,7 @@ tokens and primitives are opt-in, and a screen moves to them in its own phase.
 | [PROVENANCE.md](PROVENANCE.md)                     | Where new interface code comes from and under which licence                                                                 |
 | [PROTOTYPES.md](PROTOTYPES.md)                     | The six screen prototypes: how to view them, what they show, how they are checked                                           |
 | [PHASE-1D.md](PHASE-1D.md)                         | Phase 1d: the variants and their verdicts, what is kept, the gate, `ink-3`, the checks                                      |
+| [PHASE-2A.md](PHASE-2A.md)                         | Phase 2a: the third ink in Noir, the gate on `/design`, the contrast of every text token, before and after of every page    |
 | [REFERENCE-REGISTER.md](REFERENCE-REGISTER.md)     | External interface references: what was looked at, licence, what was done with it                                           |
 | `baseline/screens/`                                | The fold of the six core screens before the redesign (Dutch, both themes)                                                   |
 | `baseline/perf/`                                   | Raw results of the measurements, every run                                                                                  |
