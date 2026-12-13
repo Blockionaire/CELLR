@@ -8,6 +8,8 @@ import {
   AdminRecognitionPathsSchema,
   AdminSharedProfilesSchema,
   AdminCatalogSchema,
+  AdminRateLimitUsageSchema,
+  type AdminRateLimitUsage,
   AdminUserRowSchema,
   AdminUserSummarySchema,
   type AdminActivityDay,
@@ -49,7 +51,8 @@ async function call<T>(
     | "admin_recognition_cache"
     | "admin_recognition_paths"
     | "admin_shared_profiles"
-    | "admin_catalog",
+    | "admin_catalog"
+    | "admin_rate_limit_usage",
   args: Record<string, unknown>,
   parse: (data: unknown) => T,
 ): Read<T> {
@@ -180,5 +183,15 @@ export function readCatalog(session: AdminSession, from: Date, to: Date): Read<A
     "admin_catalog",
     { p_from: from.toISOString(), p_to: to.toISOString() },
     (d) => AdminCatalogSchema.parse(d),
+  );
+}
+
+/** "missing" here also means only the rate-limit step (20261214000064) is still to be taken. */
+export function readRateLimitUsage(
+  session: AdminSession,
+  windowSeconds: number,
+): Read<AdminRateLimitUsage> {
+  return call(session, "admin_rate_limit_usage", { p_window_seconds: windowSeconds }, (d) =>
+    AdminRateLimitUsageSchema.parse(d),
   );
 }

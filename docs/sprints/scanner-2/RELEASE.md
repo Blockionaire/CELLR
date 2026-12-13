@@ -6,12 +6,12 @@ change are in [`docs/MIGRATIONS.md`](../../MIGRATIONS.md); this runbook only ord
 
 ## 1. What is in the release
 
-| Part                 | What it needs                                                                                                   | Without it                                                                                  |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| The app              | Nothing: no new setting is required                                                                             | —                                                                                           |
-| Migration 0060       | `20261210000060_scan_sessions.sql`                                                                              | Batches run on the device only; adds are not keyed; nothing is recovered from the server    |
-| Migration 0061       | `20261211000061_bottle_photo_roles.sql`, after 0060                                                             | Bottle photos are sent and shown as before: no stored roles, no content hash, no withdrawal |
-| Settings (all unset) | `CELLR_BULK_SCAN`, `CELLR_BULK_SCAN_INTRO_BATCHES`, `CELLR_SCAN_ALLOWANCE_FREE`, `CELLR_SCAN_ALLOWANCE_PREMIUM` | Bulk Scan open to everyone, 40 readings an hour per person, as today                        |
+| Part                 | What it needs                                                                                                   | Without it                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| The app              | Nothing: no new setting is required                                                                             | —                                                                                                                                          |
+| Migration 0060       | `20261210000060_scan_sessions.sql`                                                                              | Batches run on the device only; adds are not keyed; nothing is recovered from the server                                                   |
+| Migration 0061       | `20261211000061_bottle_photo_roles.sql`, after 0060                                                             | Bottle photos are sent and shown as before: no stored roles, no content hash, no withdrawal                                                |
+| Settings (all unset) | `CELLR_BULK_SCAN`, `CELLR_BULK_SCAN_INTRO_BATCHES`, `CELLR_SCAN_ALLOWANCE_FREE`, `CELLR_SCAN_ALLOWANCE_PREMIUM` | Bulk Scan open to everyone, 40 readings an hour per person, as today (200 since the rate limit improvement, ENTITLEMENTS-AND-COSTS.md §13) |
 
 Both migrations are additive: no table or column that exists is changed or dropped, no row is rewritten except one
 backfill (0061 links earlier point rows to the contribution that earned them, where that is unambiguous).

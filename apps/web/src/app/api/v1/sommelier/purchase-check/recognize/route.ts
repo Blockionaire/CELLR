@@ -1,7 +1,7 @@
 import { DomainError, LABEL_TEXT_LIMITS } from "@cellr/domain";
 import { authed, readForm } from "@/server/http";
-import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
+import { getUploadLimit } from "@/server/env";
 
 export const maxDuration = 60;
 
@@ -15,7 +15,7 @@ export const POST = authed(async ({ request, ctx }) => {
   if (!(photo instanceof File)) throw new DomainError("VALIDATION");
   const labelText = form.get("labelText");
   const services = servicesFor(ctx);
-  await services.limiter.enforce(LIMITS.uploads);
+  await services.limiter.enforce(getUploadLimit());
   return services.purchaseCheck.recognize({
     photo: new Uint8Array(await photo.arrayBuffer()),
     labelText: typeof labelText === "string" ? labelText.slice(0, LABEL_TEXT_LIMITS.chars) : null,

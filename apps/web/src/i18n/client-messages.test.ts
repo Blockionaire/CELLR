@@ -23,7 +23,7 @@ import { mergeMessages } from "./merge-messages";
  *  - the frame is every layout, template, loading, error and not-found file of `app/`;
  *  - `useTranslations("ns")` needs the namespace, or only the paths it reads when every use is `t("literal")`;
  *  - `useTranslations()` needs the namespaces its literal keys start with, and "errors" when it feeds
- *    `errorMessage` or `checkMessage`.
+ *    `errorMessage`, `checkMessage` or `limitMessage`.
  *
  * What it cannot read it does not guess: such a call fails the test until the call is written plainly.
  */
@@ -105,9 +105,10 @@ function clientCodeOf(entry: string): Set<string> {
 
 /**
  * Functions that take the root translator and read only "errors" with it: `errorMessage` and `checkMessage`
- * (lib/api.ts), and `checkWineFields`, which hands it to `checkMessage` (features/cellar/new-wine-form.tsx).
+ * (lib/api.ts), `checkWineFields`, which hands it to `checkMessage` (features/cellar/new-wine-form.tsx), and
+ * `limitMessage` (lib/limit-message.ts), whose keys are typed to "errors.limit".
  */
-const TO_ERRORS = ["errorMessage", "checkMessage", "checkWineFields"];
+const TO_ERRORS = ["errorMessage", "checkMessage", "checkWineFields", "limitMessage"];
 
 const rel = (file: string) => path.relative(SRC, file);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -328,7 +328,7 @@ test.describe("reading a label", () => {
     const { token } = await apiClient(request, email);
     const [user] = await sql<{ id: string }>("select id from auth.users where email = $1", [email]);
     await sql(
-      "insert into private.rate_events (user_id, bucket) select $1, 'app:scans' from generate_series(1, 40)",
+      "insert into private.rate_events (user_id, bucket) select $1, 'app:scans' from generate_series(1, 200)",
       [user!.id],
     );
     const size = uniqueSize();

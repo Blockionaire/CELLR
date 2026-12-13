@@ -1,8 +1,8 @@
 import { DomainError, IMAGE_SIDES, LABEL_TEXT_LIMITS, type ImageSide } from "@cellr/domain";
 import { z } from "zod";
 import { authed, readForm } from "@/server/http";
-import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
+import { getUploadLimit } from "@/server/env";
 
 export const maxDuration = 60;
 
@@ -53,7 +53,7 @@ export const POST = authed(async ({ request, ctx }) => {
   const thumb = await bytesOf(form.get("thumb"));
   const services = servicesFor(ctx);
   return services.scanSessions.reading(sessionId ? { sessionId, item } : null, async (mark) => {
-    await services.limiter.enforce(LIMITS.uploads);
+    await services.limiter.enforce(getUploadLimit());
     return services.scans.scan({
       side: side as ImageSide,
       photo,

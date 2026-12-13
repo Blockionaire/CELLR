@@ -30,13 +30,22 @@ import {
   type MasterQuery,
   type PhotoStage,
   summarizeHealth,
+  summarizeRateLimits,
   type ComponentHealth,
   type HealthHistorySample,
   type HealthOverlay,
   type HealthOverview,
 } from "@cellr/domain";
 import { getPageContext } from "@/server/context";
-import { getAdminAllowlist, getAiBudgetEnv, getCronSecret, getHealthEnv } from "@/server/env";
+import {
+  getAdminAllowlist,
+  getAiBudgetEnv,
+  getCronSecret,
+  getHealthEnv,
+  getScanGate,
+  getUploadLimitSetting,
+} from "@/server/env";
+import { rateLimitSettings } from "@/server/ratelimit/service";
 import {
   readActivity,
   readAiCosts,
@@ -46,6 +55,7 @@ import {
   readRecognitionPaths,
   readSharedProfiles,
   readCatalog,
+  readRateLimitUsage,
   readUserDirectory,
   readUserSummary,
 } from "@/server/privileged/admin";
@@ -232,6 +242,33 @@ export async function adminAi(session: AdminSession, days: AdminRange, now = new
     catalog:
       typeof catalog === "object" && catalog ? { ...catalog, share: catalogShare(catalog) } : null,
     ready: range !== "missing",
+  };
+}
+
+/** The usage window of the limits overview: the last hour, the window of nearly every limit. */
+const LIMIT_USAGE_SECONDS = 3600;
+
+/**
+ * Admin › AI: every per-person limit (technical safety limits, the same for every plan, and the scan allowance per
+ * plan) with how much of it was used in the last hour. Never throws: without the database step or the service role
+ * the limits are still shown, without their use.
+ */
+export async function adminRateLimits(session: AdminSession) {
+  assertAdmin(session);
+  const usage = await readRateLimitUsage(session, LIMIT_USAGE_SECONDS).catch(() => null);
+  const settings = rateLimitSettings({
+    uploadLimit: getUploadLimitSetting(),
+    scanAllowances: getScanGate().allowances,
+  });
+  return {
+    windowSeconds: LIMIT_USAGE_SECONDS,
+    rows: summarizeRateLimits(
+      settings,
+      typeof usage === "object" ? usage : null,
+      LIMIT_USAGE_SECONDS,
+    ),
+    /** "missing" (database step not taken), null (no service role or a failed read), or "ok". */
+    usage: typeof usage === "object" && usage !== null ? ("ok" as const) : usage,
   };
 }
 

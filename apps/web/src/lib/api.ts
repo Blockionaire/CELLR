@@ -1,8 +1,17 @@
-import type { ErrorCode } from "@cellr/domain";
+import { parseRateLimitInfo, type ErrorCode, type RateLimitInfo } from "@cellr/domain";
 import { knownMessage, type KnownKey } from "./known-messages";
 
 /** The error keys a screen's translator must know: one per code, plus the known server sentences. */
-export type ErrorKey = `errors.${ErrorCode | "network"}` | `errors.known.${KnownKey}`;
+export type ErrorKey =
+  | `errors.${ErrorCode | "network"}`
+  | `errors.known.${KnownKey}`
+  | `errors.limit.short.${HourlyLimit}`;
+
+/** The hourly limits a person meets while digitising a cellar; each has its own short message (see limit-message). */
+const HOURLY_LIMITS = ["scans", "uploads", "insights"] as const;
+type HourlyLimit = (typeof HOURLY_LIMITS)[number];
+const isHourlyLimit = (name: string): name is HourlyLimit =>
+  (HOURLY_LIMITS as readonly string[]).includes(name);
 
 /** A failed API call, with a code the UI can translate. `NETWORK` means we never reached the server. */
 export class ApiError extends Error {
@@ -10,15 +19,27 @@ export class ApiError extends Error {
   readonly retryable: boolean;
   /** True when the server sent its own wording (custom text beyond the code's default). */
   readonly serverMessage: string | null;
+  /** RATE_LIMITED by a per-person limit: which one, and when the person can go on (null otherwise). */
+  readonly limit: RateLimitInfo | null;
 
-  constructor(code: ErrorCode | "NETWORK", message: string, retryable: boolean) {
+  constructor(
+    code: ErrorCode | "NETWORK",
+    message: string,
+    retryable: boolean,
+    limit: RateLimitInfo | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.retryable = retryable;
     this.serverMessage = message || null;
+    this.limit = code === "RATE_LIMITED" ? limit : null;
   }
 }
+
+/** The per-person limit an error was refused by, or null (any other error, or a server that does not say). */
+export const limitOf = (error: unknown): RateLimitInfo | null =>
+  error instanceof ApiError ? error.limit : null;
 
 async function request<T>(
   method: string,
@@ -51,12 +72,15 @@ async function request<T>(
   const json: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = (
-      json as { error?: { code?: ErrorCode; message?: string; retryable?: boolean } } | null
+      json as {
+        error?: { code?: ErrorCode; message?: string; retryable?: boolean; limit?: unknown };
+      } | null
     )?.error;
     throw new ApiError(
       error?.code ?? "INTERNAL",
       error?.message ?? "",
       error?.retryable ?? response.status >= 500,
+      parseRateLimitInfo(error?.limit),
     );
   }
   return json as T;
@@ -103,6 +127,10 @@ export function errorMessage(
 ): string {
   if (error instanceof ApiError) {
     if (error.code === "NETWORK") return t("errors.network");
+    // An hourly limit says which one, everywhere; the screens that know the locale also say at what time
+    // (lib/limit-message.ts).
+    if (error.limit && isHourlyLimit(error.limit.name))
+      return t(`errors.limit.short.${error.limit.name}`);
     const known = knownMessage(error.serverMessage);
     if (known) return t(`errors.known.${known}`);
     if (error.serverMessage && error.serverMessage !== stock[error.code])

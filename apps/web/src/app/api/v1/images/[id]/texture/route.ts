@@ -1,7 +1,7 @@
 import { DomainError } from "@cellr/domain";
 import { authed, readForm, uuidParam } from "@/server/http";
-import { LIMITS } from "@/server/ratelimit/service";
 import { servicesFor } from "@/server/services";
+import { getUploadLimit } from "@/server/env";
 
 type Params = { id: string };
 
@@ -14,7 +14,7 @@ export const PUT = authed<Params>(async ({ request, ctx, params }) => {
   const file = form.get("texture");
   if (!(file instanceof File)) throw new DomainError("VALIDATION");
   const services = servicesFor(ctx);
-  await services.limiter.enforce(LIMITS.uploads);
+  await services.limiter.enforce(getUploadLimit());
   return services.images.setTexture(uuidParam(params.id), new Uint8Array(await file.arrayBuffer()));
 });
 
