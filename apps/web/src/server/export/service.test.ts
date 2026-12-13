@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultAppearance, exportFileName, type SmartStorageUnitView } from "@cellr/domain";
-import { bottleV2, createExportService } from "./service";
+import { bottleV2, createExportService, type ExportDeps } from "./service";
 import type { ExportBottleRow } from "./types";
 
 const bottle = (over: Partial<ExportBottleRow> = {}): ExportBottleRow => ({
@@ -250,15 +250,17 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
   });
 
   it("a cellar from before templates: every place legacy, every placed bottle at index 1", async () => {
-    const data = await createExportService(
-      deps({
-        repo: repoWith([
-          bottle({ index: 1 }),
-          bottle({ status: "opened", place: null, row: null, col: null, index: 1 }),
-        ]),
-        smartPlaces: async () => [smartPlace()],
-      }),
-    ).everythingV2();
+    const data = (
+      await createExportService(
+        deps({
+          repo: repoWith([
+            bottle({ index: 1 }),
+            bottle({ status: "opened", place: null, row: null, col: null, index: 1 }),
+          ]),
+          smartPlaces: async () => [smartPlace()],
+        }),
+      ).everythingV2()
+    ).data;
     expect(data.version).toBe(2);
     expect(data.places).toEqual([
       {
@@ -291,42 +293,44 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
   });
 
   it("a mixed cellar: a templated cooler with zones (set, not measured), a legacy rack, an unknown template", async () => {
-    const data = await createExportService(
-      deps({
-        repo: repoWith([
-          bottle({ place: "Cooler", index: 1 }),
-          bottle({ place: "Rack", index: 1 }),
-          bottle({ place: "Newer", index: 1 }),
-        ]),
-        smartPlaces: async () => [
-          smartPlace({
-            label: "Cooler",
-            templateId: "cooler_dual",
-            layoutTemplateId: "cooler_dual",
-            slotSemantics: "depth",
-            rows: 8,
-            cols: 4,
-            capacity: 32,
-            legacy: false,
-            zones: [
-              { fromRow: 1, toRow: 4, purpose: "storage", targetTempC: 12 },
-              { fromRow: 5, toRow: 8, purpose: "serving", targetTempC: 7.5 },
-            ],
-          }),
-          smartPlace({ label: "Rack", kind: "rack", layoutTemplateId: "rack_classic" }),
-          smartPlace({
-            label: "Newer",
-            kind: "rack",
-            templateId: "hex_rack_2031",
-            layoutTemplateId: "rack_classic",
-            slotSemantics: "depth",
-            legacy: false,
-            arrangementKnown: false,
-            fallbacks: ["unknown_template"],
-          }),
-        ],
-      }),
-    ).everythingV2();
+    const data = (
+      await createExportService(
+        deps({
+          repo: repoWith([
+            bottle({ place: "Cooler", index: 1 }),
+            bottle({ place: "Rack", index: 1 }),
+            bottle({ place: "Newer", index: 1 }),
+          ]),
+          smartPlaces: async () => [
+            smartPlace({
+              label: "Cooler",
+              templateId: "cooler_dual",
+              layoutTemplateId: "cooler_dual",
+              slotSemantics: "depth",
+              rows: 8,
+              cols: 4,
+              capacity: 32,
+              legacy: false,
+              zones: [
+                { fromRow: 1, toRow: 4, purpose: "storage", targetTempC: 12 },
+                { fromRow: 5, toRow: 8, purpose: "serving", targetTempC: 7.5 },
+              ],
+            }),
+            smartPlace({ label: "Rack", kind: "rack", layoutTemplateId: "rack_classic" }),
+            smartPlace({
+              label: "Newer",
+              kind: "rack",
+              templateId: "hex_rack_2031",
+              layoutTemplateId: "rack_classic",
+              slotSemantics: "depth",
+              legacy: false,
+              arrangementKnown: false,
+              fallbacks: ["unknown_template"],
+            }),
+          ],
+        }),
+      ).everythingV2()
+    ).data;
     const [cooler, rack, newer] = data.places;
     expect(cooler).toMatchObject({
       template: "cooler_dual",
@@ -348,43 +352,45 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
   });
 
   it("a future cellar that holds bottles two deep: the index is kept, depth only where the arrangement is known", async () => {
-    const data = await createExportService(
-      deps({
-        repo: repoWith([
-          bottle({ place: "Deep rack", row: 1, col: 1, index: 1 }),
-          bottle({ place: "Deep rack", row: 1, col: 1, index: 2 }),
-          bottle({ place: "Bins", row: 1, col: 2, index: 7 }),
-          bottle({ place: "Unknown", row: 1, col: 1, index: 2 }),
-        ]),
-        smartPlaces: async () => [
-          smartPlace({
-            label: "Deep rack",
-            kind: "rack",
-            templateId: "rack_double_depth",
-            cellCapacity: 2,
-            indexMeaning: "depth",
-            legacy: false,
-          }),
-          smartPlace({
-            label: "Bins",
-            kind: "rack",
-            templateId: "diamond_bins",
-            cellCapacity: 8,
-            indexMeaning: "ordinal",
-            legacy: false,
-          }),
-          smartPlace({
-            label: "Unknown",
-            kind: "rack",
-            templateId: "hex_rack_2031",
-            cellCapacity: 2,
-            indexMeaning: "ordinal",
-            legacy: false,
-            arrangementKnown: false,
-          }),
-        ],
-      }),
-    ).everythingV2();
+    const data = (
+      await createExportService(
+        deps({
+          repo: repoWith([
+            bottle({ place: "Deep rack", row: 1, col: 1, index: 1 }),
+            bottle({ place: "Deep rack", row: 1, col: 1, index: 2 }),
+            bottle({ place: "Bins", row: 1, col: 2, index: 7 }),
+            bottle({ place: "Unknown", row: 1, col: 1, index: 2 }),
+          ]),
+          smartPlaces: async () => [
+            smartPlace({
+              label: "Deep rack",
+              kind: "rack",
+              templateId: "rack_double_depth",
+              cellCapacity: 2,
+              indexMeaning: "depth",
+              legacy: false,
+            }),
+            smartPlace({
+              label: "Bins",
+              kind: "rack",
+              templateId: "diamond_bins",
+              cellCapacity: 8,
+              indexMeaning: "ordinal",
+              legacy: false,
+            }),
+            smartPlace({
+              label: "Unknown",
+              kind: "rack",
+              templateId: "hex_rack_2031",
+              cellCapacity: 2,
+              indexMeaning: "ordinal",
+              legacy: false,
+              arrangementKnown: false,
+            }),
+          ],
+        }),
+      ).everythingV2()
+    ).data;
     expect(data.bottles.map((b) => [b.place, b.index])).toEqual([
       ["Deep rack", 1],
       ["Deep rack", 2],
@@ -416,5 +422,60 @@ describe("export version 2 (sprint 1C), next to an unchanged version 1", () => {
     );
     await expect(service.everythingV2()).rejects.toMatchObject({ code: "VALIDATION" });
     expect(read).toBe(false);
+  });
+
+  it("shared racks (ADR-010 §15): the person's own data where Shared Racks is open for them; absent elsewhere; never in version 1", async () => {
+    const head = {
+      memberships: [
+        {
+          rackId: "r1",
+          rack: "Office rack",
+          role: "member" as const,
+          status: "active" as const,
+          joinedAt: "2026-12-01T10:00:00Z",
+          endedAt: null,
+        },
+      ],
+      bottles: [],
+      requests: [],
+      invitations: [],
+    };
+    let asked = 0;
+    let read = 0;
+    const history = async function* () {
+      read += 1;
+      yield [];
+    };
+    const services = (sharedRacks: NonNullable<ExportDeps["sharedRacks"]> | null) =>
+      createExportService(
+        deps({
+          repo: repoWith([bottle({ index: 1 })]),
+          smartPlaces: async () => [smartPlace()],
+          sharedRacks,
+        }),
+      );
+    const open = services(async () => {
+      asked += 1;
+      return { head, history };
+    });
+    expect(open.streamsHistory).toBe(true);
+    const parts = await open.everythingV2();
+    // the document has the section with an empty history: the lines are written page by page into it, never read here
+    expect(parts.data.sharedRacks).toEqual({ ...head, history: [] });
+    expect(parts.history).toBe(history);
+    expect(read).toBe(0);
+    const v1 = await open.everything();
+    expect(v1).not.toHaveProperty("sharedRacks");
+    expect(asked).toBe(1);
+    // where it is closed for this person the file reads exactly as before: no key at all, nothing streamed
+    const closed = services(null);
+    expect(closed.streamsHistory).toBe(false);
+    const shut = await closed.everythingV2();
+    expect(shut.data).not.toHaveProperty("sharedRacks");
+    expect(shut.history).toBeNull();
+    // a database without shared racks (no head): the same
+    const none = await services(async () => null).everythingV2();
+    expect(none.data).not.toHaveProperty("sharedRacks");
+    expect(none.history).toBeNull();
   });
 });

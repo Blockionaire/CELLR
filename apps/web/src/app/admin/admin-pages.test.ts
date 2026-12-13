@@ -37,6 +37,15 @@ const reads = {
   adminHealthConfig: vi.fn(),
 };
 const health = { measureNow: vi.fn() };
+const requests = {
+  find: vi.fn(),
+  open: vi.fn(),
+  verify: vi.fn(),
+  extend: vi.fn(),
+  decide: vi.fn(),
+  close: vi.fn(),
+  removePerson: vi.fn(),
+};
 const sources = {
   overview: vi.fn(),
   links: vi.fn(),
@@ -54,9 +63,13 @@ vi.mock("@/server/admin/service", () => ({
   wineMaster: master,
   adminSources: sources,
   systemHealth: health,
+  sharedRackRequests: requests,
   LINK_STATES: ["suggested", "verified", "rejected"],
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }),
+}));
 
 const params = { params: Promise.resolve({ id: "0b6f2c1e-6a1d-4f7e-9a3b-2c4d5e6f7a8b" }) };
 const search = { searchParams: Promise.resolve({ page: "2", days: "7" }) };
@@ -80,6 +93,7 @@ describe("admin pages without an admin session", () => {
     ["external sources", () => import("./sources/page"), search],
     ["system architecture", () => import("./system/page"), {}],
     ["system health", () => import("./system/health/page"), search],
+    ["system privacy", () => import("./system/privacy/page"), search],
     [
       "correction",
       () => import("./catalog/corrections/[wineId]/page"),
@@ -90,6 +104,7 @@ describe("admin pages without an admin session", () => {
     await expect(Page(props)).rejects.toThrow("NEXT_NOT_FOUND");
     for (const read of Object.values(reads)) expect(read).not.toHaveBeenCalled();
     for (const read of Object.values(sources)) expect(read).not.toHaveBeenCalled();
+    for (const read of Object.values(requests)) expect(read).not.toHaveBeenCalled();
   });
 
   // Server Actions are reachable over HTTP by anyone who can build the request: without an admin session each
@@ -109,6 +124,31 @@ describe("admin pages without an admin session", () => {
     },
   );
 
+  it.each([
+    "lookUpPersonAction",
+    "forgetPersonAction",
+    "openRequestAction",
+    "verifyIdentityAction",
+    "extendRequestAction",
+    "decideRequestAction",
+    "closeRequestAction",
+    "removePersonAction",
+  ] as const)("system privacy · %s: not found, nothing done", async (name) => {
+    const actions = await import("./system/privacy/actions");
+    const form = new FormData();
+    form.set("person", "someone");
+    form.set("request", "0b6f2c1e-6a1d-4f7e-9a3b-2c4d5e6f7a8b");
+    form.set("kind", "erasure");
+    form.set("receivedOn", "2026-12-01");
+    form.set("reason", "complexity");
+    form.set("months", "1");
+    form.set("decision", "grant");
+    form.set("confirm", "remove");
+    const action = actions[name] as (f: FormData) => Promise<unknown>;
+    await expect(action(form)).rejects.toThrow("NEXT_NOT_FOUND");
+    for (const step of Object.values(requests)) expect(step).not.toHaveBeenCalled();
+  });
+
   it("system health · measureNowAction: not found, nothing measured", async () => {
     const actions = await import("./system/actions");
     await expect(actions.measureNowAction()).rejects.toThrow("NEXT_NOT_FOUND");
@@ -126,7 +166,7 @@ const files = (dir: string): string[] =>
 describe("the admin boundary", () => {
   it("every admin page checks the session itself", () => {
     const pages = files(path.join(SRC, "app/admin")).filter((f) => /(page|layout)\.tsx$/.test(f));
-    expect(pages.length).toBe(19);
+    expect(pages.length).toBe(20);
     for (const p of pages)
       expect(readFileSync(p, "utf8")).toMatch(
         /if \(!(session|\(await getAdminSession\(\)\))\) notFound\(\)/,
@@ -153,6 +193,7 @@ describe("the admin boundary", () => {
       "catalog/corrections",
       "sources",
       "system",
+      "system/privacy",
       "reviews",
     ].map((d) => path.join(SRC, `app/admin/${d}/actions.ts`));
     for (const f of files(path.join(SRC, "app/admin")))
@@ -167,6 +208,7 @@ describe("the admin boundary", () => {
     ["catalog/corrections", 1],
     ["sources", 2],
     ["system", 1],
+    ["system/privacy", 8],
     ["reviews", 1],
   ] as const)(
     "every %s action checks the admin session again before anything else",

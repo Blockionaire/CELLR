@@ -18,7 +18,9 @@ import {
   adminArchitecture,
   adminHealth,
   adminHealthConfig,
+  adminSharedRacksPrivacy,
   getAdminSession,
+  type AdminSharedRacksPrivacyView,
 } from "@/server/admin/service";
 import { cn } from "@/ui/cn";
 import { SubmitButton } from "@/features/admin/submit-button";
@@ -132,7 +134,11 @@ export default async function AdminSystemHealthPage({
     typeof params.show === "string" && (SHOWS as readonly string[]).includes(params.show)
       ? (params.show as Show)
       : "all";
-  const [view, config] = [await adminHealth(session), adminHealthConfig(session)];
+  const [view, privacy] = await Promise.all([
+    adminHealth(session),
+    adminSharedRacksPrivacy(session),
+  ]);
+  const config = adminHealthConfig(session);
   const names = new Map(adminArchitecture(session).registry.components.map((c) => [c.id, c.name]));
 
   return (
@@ -207,7 +213,136 @@ export default async function AdminSystemHealthPage({
           />
         </ul>
       </Section>
+
+      <SharedRacksPrivacy view={privacy} />
     </>
+  );
+}
+
+const PRIVACY_UNAVAILABLE = {
+  not_installed:
+    "Shared Racks (supabase/migrations/20261216000066_shared_racks.sql) is not applied to this database: there is nothing to retain.",
+  not_configured:
+    "SUPABASE_SERVICE_ROLE_KEY is not configured on this server, so the counts cannot be read.",
+  timeout: "The counts did not arrive within 4 seconds.",
+  error: "The counts could not be read.",
+} as const;
+
+const ATTENTION = {
+  requests_past_due: "A privacy request is past its one-month answer date.",
+  requests_granted_overdue:
+    "A granted privacy request was not closed within 32 days of its decision: close it in System › Privacy.",
+  retention_late: "The retention has not run in the last 3 hours (shared-racks-retention, hourly).",
+  retention_behind: "The retention left work older than its period: see Overdue.",
+} as const;
+
+/**
+ * Shared Racks privacy and retention (ADR-010 §15): counts only, never a name, an id or a rack's name. The runbook for
+ * requests is docs/sprints/smart-cellar-3d/SHARED-RACKS-PRIVACY-ASSESSMENT.md; requests are handled in System › Privacy.
+ */
+function SharedRacksPrivacy({ view }: { view: AdminSharedRacksPrivacyView }) {
+  return (
+    <Section
+      title="Shared Racks: privacy and retention"
+      id="shared-racks-privacy"
+      tag="Read-only"
+      note="Whether the hourly retention runs and keeps up, and whether privacy requests are answered within their month. No names, ids or rack names are read here."
+    >
+      {view.state === "unavailable" ? (
+        <p className="text-small text-ink-2" data-testid="shared-racks-privacy-unavailable">
+          {PRIVACY_UNAVAILABLE[view.reason]}
+        </p>
+      ) : (
+        <div data-testid="shared-racks-privacy" className="space-y-3 text-small">
+          {view.attention.length > 0 ? (
+            <ul className="space-y-1" data-testid="shared-racks-privacy-attention">
+              {view.attention.map((a) => (
+                <li key={a}>
+                  <Pill tone={a === "requests_past_due" ? "danger" : "warn"}>Attention</Pill>{" "}
+                  {ATTENTION[a]}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-ink-2">Nothing needs attention.</p>
+          )}
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Count
+              label="Last run"
+              value={
+                view.ops.lastRun ? view.ops.lastRun.ranAt.slice(0, 16).replace("T", " ") : "never"
+              }
+            />
+            <Count label="Runs (90 days)" value={view.ops.runs90d} />
+            <Count label="Open requests" value={view.ops.requests.open} />
+            <Count label="Past due" value={view.ops.requests.pastDue} />
+            <Count
+              label="Nearest due"
+              value={
+                view.ops.requests.nearestDue ? view.ops.requests.nearestDue.slice(0, 10) : "none"
+              }
+            />
+            <Count label="Objections in effect" value={view.ops.requests.objections} />
+            <Count label="Restrictions in effect" value={view.ops.requests.restrictions} />
+            <Count label="Legal holds in force" value={view.ops.requests.holds.active} />
+            <Count
+              label="Oldest hold"
+              value={
+                view.ops.requests.holds.oldestDays === null
+                  ? "none"
+                  : `${view.ops.requests.holds.oldestDays} days`
+              }
+            />
+            <Count
+              label="Held without a break, 60+ days"
+              value={view.ops.requests.holds.continuous.over60Days}
+            />
+            <Count
+              label="Longest unbroken hold"
+              value={
+                view.ops.requests.holds.continuous.longestDays === null
+                  ? "none"
+                  : `${view.ops.requests.holds.continuous.longestDays} days`
+              }
+            />
+            <Count
+              label="Granted, not closed (32+ days)"
+              value={view.ops.requests.grantedOverdue}
+            />
+            <Count
+              label="Archived 12+ months with bottles"
+              value={`${view.ops.archivedWithBottles.racks} (${view.ops.archivedWithBottles.bottles} bottles)`}
+            />
+          </dl>
+          {view.ops.lastRun && (
+            <p className="text-caption text-ink-2" data-testid="shared-racks-privacy-last-run">
+              Last run: {view.ops.lastRun.invitations} invitations, {view.ops.lastRun.memberships}{" "}
+              ended memberships and {view.ops.lastRun.racks} racks deleted;{" "}
+              {view.ops.lastRun.historyLines} history lines anonymised;{" "}
+              {view.ops.lastRun.racksSettled} racks settled; {view.ops.lastRun.requestsClosed}{" "}
+              granted requests closed as their hold expired; {view.ops.lastRun.requests} privacy
+              requests deleted.
+            </p>
+          )}
+          <p className="text-caption text-ink-2" data-testid="shared-racks-privacy-overdue">
+            Overdue (more than two days past their period): {view.ops.overdue.invitations}{" "}
+            invitations, {view.ops.overdue.memberships} ended memberships,{" "}
+            {view.ops.overdue.historyLines} history lines, {view.ops.overdue.racksUnsettled} empty
+            archived racks not settled, {view.ops.overdue.racks} racks, {view.ops.overdue.requests}{" "}
+            requests, {view.ops.overdue.departures} departures not yet cleared.
+          </p>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function Count({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded-[12px] bg-raised/70 px-3 py-2">
+      <dt className="text-caption text-ink-2">{label}</dt>
+      <dd className="font-semibold text-ink tnum">{value}</dd>
+    </div>
   );
 }
 

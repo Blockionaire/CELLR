@@ -42,6 +42,7 @@ export const ADMIN_NAV: ReadonlyArray<AdminNavGroup> = [
     items: [
       { href: "/admin/system", label: "Architecture" },
       { href: "/admin/system/health", label: "Health" },
+      { href: "/admin/system/privacy", label: "Privacy" },
     ],
   },
 ];

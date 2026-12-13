@@ -6,7 +6,7 @@ describe("the admin's structure (Mobile Admin Portal 2.0)", () => {
     expect(ADMIN_NAV.map((g) => g.tab)).toEqual(["overview", "wine", "insights", "system"]);
     const hrefs = ADMIN_NAV.flatMap((g) => g.items.map((i) => i.href));
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs).toHaveLength(12);
+    expect(hrefs).toHaveLength(13);
   });
 
   it("a page of the navigation: its own title and area, no back", () => {
@@ -24,6 +24,7 @@ describe("the admin's structure (Mobile Admin Portal 2.0)", () => {
       current: "/admin/catalog/corrections",
     });
     expect(pageInfo("/admin/system/health")).toMatchObject({ title: "Health", tab: "system" });
+    expect(pageInfo("/admin/system/privacy")).toMatchObject({ title: "Privacy", tab: "system" });
     expect(pageInfo("/admin/ai/")).toMatchObject({ title: "AI & costs", tab: "insights" });
   });
 

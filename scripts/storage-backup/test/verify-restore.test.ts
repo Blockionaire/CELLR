@@ -315,6 +315,51 @@ describe("restore", () => {
     });
   });
 
+  it("with --only-rows-at-target restores only the files whose row the target has, and creates nothing else", async () => {
+    // After a database restore and the privacy replay (BACKUP-RECOVERY §7.6): the target's database has a row for
+    // a.jpg (without its file) and for b c.jpg (identical already); the other files of the backup were deleted after
+    // the restore point, so their rows are gone there, and bottle-art is not at the target at all.
+    target.put("bottle-images", "household-1/a.jpg", bytes(1), { metadataOnly: true });
+    target.put("bottle-images", "household-1/sub/b c.jpg", bytes(2));
+    const plan = await restore({ onExisting: "fill-missing", onlyRowsAtTarget: true });
+    expect(plan.exitCode).toBe(0);
+    expect(
+      target.requests.filter((q) => q.method !== "GET" && !q.path.includes("/list/")),
+    ).toHaveLength(0);
+    const r = await restore({ execute: true, onExisting: "fill-missing", onlyRowsAtTarget: true });
+    expect(r.exitCode).toBe(0);
+    const outcome = (key: string) => r.items.find((i) => i.key === key)?.outcome;
+    expect(r.items.find((i) => i.key === "household-1/a.jpg")).toMatchObject({
+      outcome: "filled",
+      roundTrip: "verified",
+    });
+    expect(outcome("household-1/sub/b c.jpg")).toBe("already-identical");
+    expect(outcome("household-1")).toBe("skipped-no-row");
+    expect(outcome("wine-1/front.png")).toBe("skipped-no-row");
+    // nothing without a row was written, and no bucket was created
+    expect(target.get("bottle-images", "household-1")).toBeUndefined();
+    expect(target.get("bottle-art", "wine-1/front.png")).toBeUndefined();
+    expect(target.count()).toBe(2);
+    expect(
+      target.requests.filter((q) => q.method === "POST" && q.path.endsWith("/bucket")),
+    ).toHaveLength(0);
+    expect(r.notes.join("\n")).toMatch(
+      /2 object\(s\) of the backup have no row at the target and are not restored/,
+    );
+    expect(r.notes.join("\n")).toMatch(/bucket bottle-art is not at the target/);
+    const report = JSON.parse(
+      await readFile(path.join(r.reportDir, "restore-report.json"), "utf8"),
+    );
+    expect(report).toMatchObject({
+      onlyRowsAtTarget: true,
+      totals: { "skipped-no-row": 2, filled: 1 },
+    });
+    // without the option the same backup brings them back: the option is what keeps a deleted file away
+    const all = await restore({ execute: true, onExisting: "fill-missing" });
+    expect(all.items.filter((i) => i.outcome === "restored")).toHaveLength(2);
+    expect(target.get("bottle-art", "wine-1/front.png")).toBeDefined();
+  });
+
   it("reports rows at the target that neither have a file nor are in the backup", async () => {
     target.put("bottle-images", "household-7/ghost.jpg", bytes(7), { metadataOnly: true });
     const r = await restore({ execute: true });

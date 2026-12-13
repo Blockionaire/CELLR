@@ -24,6 +24,10 @@ point here for backups.
 >   is the owner's record. The daily physical backups remain the database backup.
 > - Since 0046 production has a second pg_cron job, `sommelier-conversations-purge`. `export-platform-objects.sql`
 >   exports every named job, so a logical dump taken now includes both (§6.4).
+> - Migration 0066 (Shared Racks, **not applied**) schedules one more job once it is applied: `shared-racks-retention`
+>   (hourly, at minute 29; `private.shared_rack_retention()`). The same export takes it; after a restore check that it is
+>   there and active, like the others. It only deletes and removes names by its periods (ADR-010 §15): restoring an older
+>   dump brings back data it had already removed, and its next run removes that again (and §7.6 replays the rest).
 
 ## 1. What has to survive, and what covers it
 
@@ -294,6 +298,13 @@ Existing objects at the target:
 | a row without a readable file (what a database restore leaves) | reported, exit 1                  | **file written**      | file written       |
 | different content                                              | reported, exit 1, **not touched** | not touched           | **replaced**       |
 
+**`--only-rows-at-target`** (a recovery, §7 step 4): an object of the backup is restored only when the target's database
+has its row. Nothing is uploaded without a row and no bucket is created; the objects without a row are counted in the
+plan and the report (`skipped-no-row`, not a problem). After a database restore and the privacy replay of §7.6, the
+target's rows are exactly the files that should exist: a file deleted after the restore point (by the person, or with
+their account) has no row there any more, so it does not come back. Without the option such a file **would** come back:
+the Storage backup still has it, and the restore uploads every object it has that the target lacks.
+
 **After a partial or failed restore**, run the same command again: identical objects are skipped, the rest is
 retried. Nothing has to be cleaned up first. If an object keeps failing, its error is in the report.
 
@@ -331,12 +342,12 @@ Write the time of the newest backup in the run log (§9): it is the database hal
 
 ### 6.3 What a database backup includes and excludes
 
-| Included                                                                                                                                                                                                                                                                                                   | Not included                                                                                                                                                |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every schema: `public`, `private`, `auth` (users, identities, hashed passwords, MFA factors), `storage` (buckets and object **rows**), `cron` (the jobs `catalog-scan-reads-purge` and, since 0046, `sommelier-conversations-purge`), `supabase_migrations` (the migration history), `extensions`, `vault` | Storage **files**                                                                                                                                           |
-| Roles and grants, RLS policies, functions, triggers (also on `auth.users`), the `ensure_rls` platform event trigger                                                                                                                                                                                        | Custom role passwords                                                                                                                                       |
-|                                                                                                                                                                                                                                                                                                            | Project settings: API keys, JWT secret / signing keys, Auth providers and redirect URLs, SMTP, custom domain, network restrictions                          |
-|                                                                                                                                                                                                                                                                                                            | Edge Functions, Vercel deployments and environment variables (`OPENAI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CELLR_ADMIN_USER_IDS`, `CELLR_FEATURES`, ...) |
+| Included                                                                                                                                                                                                                                                                                                                                                       | Not included                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every schema: `public`, `private`, `auth` (users, identities, hashed passwords, MFA factors), `storage` (buckets and object **rows**), `cron` (the jobs `catalog-scan-reads-purge` and, since 0046, `sommelier-conversations-purge`; once 0066 is applied also `shared-racks-retention`), `supabase_migrations` (the migration history), `extensions`, `vault` | Storage **files**                                                                                                                                           |
+| Roles and grants, RLS policies, functions, triggers (also on `auth.users`), the `ensure_rls` platform event trigger                                                                                                                                                                                                                                            | Custom role passwords                                                                                                                                       |
+|                                                                                                                                                                                                                                                                                                                                                                | Project settings: API keys, JWT secret / signing keys, Auth providers and redirect URLs, SMTP, custom domain, network restrictions                          |
+|                                                                                                                                                                                                                                                                                                                                                                | Edge Functions, Vercel deployments and environment variables (`OPENAI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CELLR_ADMIN_USER_IDS`, `CELLR_FEATURES`, ...) |
 
 ### 6.4 Optional: a supplementary logical dump
 
@@ -370,7 +381,8 @@ pnpm exec supabase db dump --db-url "$CELLR_DB_URL" -f data.sql --use-copy --dat
 A fourth file is needed for CELLR, because `supabase db dump` leaves out the Supabase-managed schemas and CELLR has
 objects inside them (found in the restore rehearsal, §6.6): the row-level security policies on `storage.objects`, the
 triggers on `auth.users` (profile creation, sign-up allowlist) and the pg_cron jobs (`catalog-scan-reads-purge`;
-since 0046 also `sommelier-conversations-purge`; the export takes every named job). Run
+since 0046 also `sommelier-conversations-purge`; once 0066 is applied also `shared-racks-retention`; the export takes
+every named job). Run
 `scripts/db-backup/export-platform-objects.sql` — read-only, catalogue tables only — in the SQL Editor (or with psql in
 a read-only session) and save its `statement` column as `platform-objects.sql`:
 
@@ -402,19 +414,24 @@ with `tar` + `age` as in §4.5. **All six files together** are the backup:
 - Without the two history files the restored project's `migration list` is empty while its schema is at 0046: a
   `db push` would then try 0001 again. With them, `migration list` shows exactly what production had.
 
+**Maximum age.** A logical dump holds personal data that people may since have had erased, or that the retention has
+since removed (Shared Racks: ADR-010 §15). Delete an encrypted dump (both copies) once it is older than **35 days**
+**[CONFIRM: owner]**, keeping at least the newest one. The Shared Racks privacy notice promises this period.
+
 ### 6.5 Parts that need special attention when restoring a database
 
-| Part                                    | Why                                                                                                                              | What to do                                                                                                                           |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Auth                                    | Users and hashed passwords are in `auth` and come back; sessions do not survive a move to a **new** project (different JWT keys) | People sign in again. Re-enter Auth settings (redirect URLs, SMTP, providers) in the new project                                     |
-| Roles                                   | `roles.sql` holds custom roles; platform roles exist already                                                                     | Errors on `supabase_admin` ownership or `cli_login_postgres` grants: follow the troubleshooting notes on the Supabase page above     |
-| `private` schema                        | Holds the sign-up allowlist and settings; not exposed through the API                                                            | Included in `schema.sql`/`data.sql`; verify with the fingerprint (`scripts/migration-audit`)                                         |
-| Storage metadata                        | Rows come back with the database, files do not                                                                                   | Restore the files afterwards (§7, `--fill-missing`)                                                                                  |
-| Migration history                       | In `supabase_migrations`, **not** in the three-file dump; production has 46 versions (0001–0046) since 2026-11-18                | `history_schema.sql` + `history_data.sql` (§6.4), run last; then `migration list` must equal the source. Never `db push` to catch up |
-| `pg_cron` jobs                          | `catalog-scan-reads-purge` and `sommelier-conversations-purge` (0046); **not** in the CLI dump                                   | Re-created by `platform-objects.sql`; check `select jobname, active from cron.job`: both, active                                     |
-| Storage policies, `auth.users` triggers | **Not** in the CLI dump (Supabase-managed schemas)                                                                               | `platform-objects.sql` (§6.4), run last                                                                                              |
-| Privileges                              | A new project's default privileges would widen them                                                                              | `pre-restore.sql` first, then the fingerprint comparison (§6.6)                                                                      |
-| Triggers during load                    | `data.sql` must load without firing triggers                                                                                     | The official restore sets `session_replication_role = replica` (below)                                                               |
+| Part                                    | Why                                                                                                                                                                                                                                                          | What to do                                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Auth                                    | Users and hashed passwords are in `auth` and come back; sessions do not survive a move to a **new** project (different JWT keys)                                                                                                                             | People sign in again. Re-enter Auth settings (redirect URLs, SMTP, providers) in the new project                                     |
+| Roles                                   | `roles.sql` holds custom roles; platform roles exist already                                                                                                                                                                                                 | Errors on `supabase_admin` ownership or `cli_login_postgres` grants: follow the troubleshooting notes on the Supabase page above     |
+| `private` schema                        | Holds the sign-up allowlist and settings; not exposed through the API                                                                                                                                                                                        | Included in `schema.sql`/`data.sql`; verify with the fingerprint (`scripts/migration-audit`)                                         |
+| Shared racks (0066, once applied)       | Seven `private` tables (with the privacy-requests register and the retention's run log); placements point at bottles of several households; history refuses update, delete and truncate except its own self-proving exceptions; job `shared-racks-retention` | Same dump and same moment as `bottles`: restore whole, into an empty database (data loads with triggers off); never alone            |
+| Storage metadata                        | Rows come back with the database, files do not                                                                                                                                                                                                               | Restore the files afterwards (§7, `--fill-missing`)                                                                                  |
+| Migration history                       | In `supabase_migrations`, **not** in the three-file dump; production has 46 versions (0001–0046) since 2026-11-18                                                                                                                                            | `history_schema.sql` + `history_data.sql` (§6.4), run last; then `migration list` must equal the source. Never `db push` to catch up |
+| `pg_cron` jobs                          | `catalog-scan-reads-purge` and `sommelier-conversations-purge` (0046); `shared-racks-retention` once 0066 is applied; **not** in the CLI dump                                                                                                                | Re-created by `platform-objects.sql`; check `select jobname, active from cron.job`: every one, active                                |
+| Storage policies, `auth.users` triggers | **Not** in the CLI dump (Supabase-managed schemas)                                                                                                                                                                                                           | `platform-objects.sql` (§6.4), run last                                                                                              |
+| Privileges                              | A new project's default privileges would widen them                                                                                                                                                                                                          | `pre-restore.sql` first, then the fingerprint comparison (§6.6)                                                                      |
+| Triggers during load                    | `data.sql` must load without firing triggers                                                                                                                                                                                                                 | The official restore sets `session_replication_role = replica` (below)                                                               |
 
 ### 6.6 Restoring a logical dump, and testing that it restores
 
@@ -478,15 +495,18 @@ Storage backup brings the bytes.
 4. **Storage**, into that same new project:
 
    ```bash
-   pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref>
+   pnpm storage-backup restore <backup> --url https://<new-ref>.supabase.co --project-ref <new-ref> --only-rows-at-target
    ```
 
-   Read the plan: after a database restore most objects show as _rows without a file_. Then the same with
-   `--execute --fill-missing`. The report must say VERIFIED: every object read back with the right SHA-256, every
+   **Only after the privacy replay of §7.6**, and always with `--only-rows-at-target`: then only the files whose row
+   the restored database still has come back, and a file deleted after the restore point does not. Read the plan:
+   after a database restore most objects show as _rows without a file_; the files deleted since show as _without a row
+   at the target (not restored)_. Then the same with `--execute --fill-missing --only-rows-at-target`. The report must say VERIFIED: every object read back with the right SHA-256, every
    metadata row consistent. Rows reported "without a file and not in this backup" are files the Storage backup never
    had (uploaded after it, or deleted before it): list them for the owner.
 
-5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED.
+5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED
+   and the privacy steps of §7.6 are done.
 6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost.
 
 **A partial restore** (stopped, network, quota) is resumed by running the same command again. A restore that fails on
@@ -499,13 +519,124 @@ production (for example a few photos deleted by mistake, with the rest of produc
 its own reviewed change: a separate pull request that adds a production-recovery path with an explicit key list,
 dry run, no overwrite, and review. Until then the safe route is §7 into a new project.
 
+### 7.6 Privacy after a restore
+
+A restored database is the database of the restore point: what was erased, removed or purged after it is back. That
+includes what people did to have their data removed: an account deleted, a shared rack left, a person removed from a
+rack, a privacy request decided or closed. The retention alone does not undo that (it only sees periods, not those
+steps), so the restored project must be told about them. **Do this after §7 step 3 (database) and before step 4
+(Storage) and step 5 (switching the app)**, while the old project still exists. Before step 4 matters: the replay
+deletes the rows of the stored files the old project no longer has, while no byte of them is in the new project yet,
+and step 4 (`--only-rows-at-target`) then restores the files of the rows that are left only. A Storage restore run
+before the replay, or without that option, brings deleted files back (see the residual risks below).
+
+1. **Dry run.** With the two connection strings in the environment (the database owner's connection of each
+   project, taken from the projects' settings, never written down anywhere else; unset them afterwards):
+
+   ```bash
+   REPLAY_OLD_DB_URL=… REPLAY_RESTORED_DB_URL=… bash scripts/restore-privacy-replay.sh
+   ```
+
+   It reads the OLD project only, in one session and one `begin transaction … read only` (the server refuses any
+   write in it; the script does not depend on connection options, which a pooler may drop), plans on the RESTORED
+   project in a transaction that is rolled back, and prints **counts only**, never an id, a name or an address (what
+   psql says passes through a mask: ids, addresses, connection strings, hosts, IP addresses, quoted names and values,
+   and the DETAIL of an error are masked, so a connection error names no host or project). It needs no superuser: it
+   runs as a hosted project's database owner (`postgres`, not a superuser there), and deletes the stored files' rows
+   with `storage.allow_delete_query`, the setting Storage's own delete guard reads, for its transaction only.
+
+   | Step   | What it replays in the restored project                                                                                                                                                                                                                                                  |
+   | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | 0      | one run of the shared-rack retention FIRST: what is past its age goes, as the old project's hourly runs took it, before a replayed request could hold it again                                                                                                                           |
+   | 1a, 1b | accounts the old project no longer has: deleted again as the app deletes one (the household they were alone in, then the sign-in, whose foreign keys and triggers take the rest; their stored files are 4a)                                                                              |
+   | 2      | privacy requests that the old project took further (or registered after the restore point): registered, verified, extended, decided and closed again through the register's own functions, in the order received. What the register will not take again is left for the operator (below) |
+   | 3a     | a (rack, person) active in the restored project and not in the old one: removed again (`private.shared_rack_remove_person`, the rack no longer names them, as a departure)                                                                                                               |
+   | 3b     | a person who left and joined again after the restore point: removed (so the stay they left forgets them) and made a member again as the old project has them                                                                                                                             |
+   | 4a     | every stored file's row (`storage.objects`) the old project no longer has, by bucket and name: a photo, label picture or avatar deleted by the person, or a file of a deleted account. Deleted before step 4 of §7, which then does not bring the file back (`--only-rows-at-target`)    |
+   | 4b     | every bottle photo row (`public.bottle_images`) the old project no longer has; a bottle that still shows one in the restored project shows none (only its `front_image_id` / `back_image_id` is cleared, nothing else of the bottle)                                                     |
+   | 4c     | a photo that stays, or a profile, whose picture names a file the old project no longer has (a replaced label picture, a removed avatar): that picture is cleared, as the app clears it (`bottle_images.web_path` / `texture_path`, `profiles.avatar_path`)                               |
+   | 5      | one more run of the retention, which sweeps what the steps left due                                                                                                                                                                                                                      |
+
+   Not replayed: every other change after the restore point (a bottle moved or deleted, a name changed, a photo
+   uploaded). Those are **back as they were at the restore point**: a bottle deleted since is there again, an old
+   display name is back. That is what a restore does, and the reason it is a decision (§7 step 1). Deleted files and
+   photos are the exception above (4a–4c): they do not come back.
+
+2. **Look at the plan.** A plan with more than 25 accounts, more than 250 departures, more than 2,500 stored files
+   or more than 1,000 photo rows is larger than the days between a backup and an incident should give, and usually means the incident itself removed them (a mass deletion,
+   a broken job): find out first. `--apply` refuses such a plan unless `--allow-large-plan` is given as well.
+3. **Apply**: the same command with `--apply`. It plans and applies in ONE transaction, then plans again: anything
+   left (but the requests below) means `REFUSED`, the whole transaction is rolled back and the script exits 1. A
+   second dry run afterwards must show zeros.
+4. **What is left by hand.** The script prints how many requests the register refused to take further: for example an
+   extension the old project recorded in time whose date has passed by now (the register answers `too_late`; the
+   deadline stays the receipt's, and the hold lapses with it), or a decision whose identity check is missing. Handle
+   those in System › Privacy from the request correspondence (kept outside the database and outside the repository),
+   never from memory.
+5. **Tell the people whose departure could not be replayed** (the old project could not be read, or the replay left
+   them): that it was undone by the restore and what they can do (leave again).
+6. Note in the incident notes the counts the script printed and what was done by hand, without names or ids in the
+   repository.
+
+Tested by `scripts/db-restore-privacy-replay.sh` (`pnpm db:test:restore-replay`, CI step "Privacy replay after a
+restore") on two throwaway databases of one throwaway cluster: a dump is the restore point; after it the old database
+deletes an account, sees one member leave, one removed, one leave and come back, an erasure granted and closed, an
+access request registered and one extended whose date then passes, a bottle photo deleted (with its label picture),
+an avatar removed and a label picture replaced; the dump is restored into the second database. The test proves the
+restore brings that back, that the dry run prints the eight counts and no id, address or name and changes nothing,
+and that after `--apply` every line, membership, invitation, account, household, stored file's row and photo the
+restored database has is in the old one and says no more there (so `--only-rows-at-target` brings back no deleted
+file), no picture names a file that is gone, the bottle stays without its deleted photo, nothing past its age is
+left (lines past 36 months, memberships past 12), the person who came back is a member again, the late extension is
+left for the operator and not forced, a second dry run finds nothing else to do, and a connection error to a fake
+host prints no host, project or password. The same test runs **on the real Supabase stack as `postgres`**
+(`REPLAY_TEST_MODE=supabase`, CI job _Database · real Supabase stack_): not a superuser there, as on a hosted
+project, and against Storage's own delete guard. The stack's database is then the restored project and a second
+database on the same server holds what the old project would. The Storage side (`--only-rows-at-target`) is tested
+in `scripts/storage-backup/test/verify-restore.test.ts`.
+
+**Residual risks of the replay** (owner of each: the project owner, who runs the recovery):
+
+- **The order and the option are procedure.** Nothing in the tools stops a Storage restore that runs before the
+  replay, or without `--only-rows-at-target`: then deleted files come back (for a file the replay later deletes the
+  row of, the bytes stay in Storage without a row, invisible to the app but present). If that happened: run the
+  replay, then list the objects that have no row (the restore report's "objects at the target that are not in this
+  backup" and a Storage listing against `storage.objects`) and delete them through the Storage API.
+- **Pictures in other tables are not cleared.** A photo sent for the bottle library (`bottle_photo_submissions`), a
+  published bottle picture (`wine_bottle_art`) or a catalog label that was deleted after the restore point keeps its
+  row, which then names a file that does not come back: no data returns, the app shows no picture there. These are
+  catalog records an admin handles, not something a person deleted to be forgotten; the account deletion of 1a takes
+  a deleted person's own ones with it.
+- **What the incident itself deleted** looks like what people deleted. The large-plan guard (step 2) is the only
+  check; the operator decides.
+
+**When the old project cannot be read at all** (it is gone, or the incident is that it cannot be reached), nothing
+records what people did after the restore point: the replay cannot run, and only the correspondence and the people
+themselves can say. **A central, app-wide Privacy Recovery Ledger for this case is approved and in design** (owner,
+2026-12-07; designed separately, not built here). Until it is built, this gap stands. The replay is ready for it: it
+plans only from what it read into six files of the run (accounts, households, stored files, photos, memberships,
+requests: `read_old_project` in the script), so a ledger can later be a second source next to the old project
+without changing the plan or the application. The earlier sketch of such a list, for the ledger's designers: a journal
+kept outside the database (for example a private storage bucket of its own) to which every deletion, departure and
+decided request appends a pseudonymous tombstone: a keyed hash of the account id (HMAC with a secret kept apart from
+the database and the backups), the kind of step and the day; kept as long as the oldest backup can be (35 days) plus
+a margin, then deleted. After a restore, it would be replayed against the restored project's accounts. Its privacy
+properties: it holds no name, no address, no rack and no history, so it cannot rebuild what was removed, only say
+"this account was deleted / left a rack / had a request decided on this day"; without the key it identifies no one,
+and with the key only someone who already has the account id; it is itself a register of who asked to be forgotten,
+which is why it must expire with the backups and why it is not built without the owner's decision **[CONFIRM: owner]**.
+
+There is no ledger table of privacy decisions inside the database: it would be restored with the database, and be a
+second register of exactly the identities these decisions remove.
+
 ## 8. Tests
 
-| What                                                                                                                                                                                                                                                                                                                   | Command                                          | Where it runs                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- |
-| 75 unit and integration tests against an in-process mock of the Storage API                                                                                                                                                                                                                                            | `pnpm --filter @cellr/storage-backup test`       | `pnpm test`, CI on every pull request             |
-| Storage round trip against two real local Supabase stacks: backup → verify (+ database count, live drift) → restore → independent read-back → conflict (exit 1, content kept) → conflict with the report name taken → `--overwrite` (content replaced) → row without a file → refusals → encrypted archive (19 checks) | `pnpm --filter @cellr/storage-backup real-stack` | CI job _Backup & recovery_, on every pull request |
-| Database logical dump → restore into an empty stack → fingerprint, row-count and migration-history equivalence → Storage files on top (7 checks)                                                                                                                                                                       | `bash scripts/db-backup/rehearse-restore.sh`     | Same CI job                                       |
+| What                                                                                                                                                                                                                                                                                                                        | Command                                          | Where it runs                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 76 unit and integration tests against an in-process mock of the Storage API                                                                                                                                                                                                                                                 | `pnpm --filter @cellr/storage-backup test`       | `pnpm test`, CI on every pull request                                                                                                       |
+| Storage round trip against two real local Supabase stacks: backup → verify (+ database count, live drift) → restore → independent read-back → conflict (exit 1, content kept) → conflict with the report name taken → `--overwrite` (content replaced) → row without a file → refusals → encrypted archive (19 checks)      | `pnpm --filter @cellr/storage-backup real-stack` | CI job _Backup & recovery_, on every pull request                                                                                           |
+| Database logical dump → restore into an empty stack → fingerprint, row-count and migration-history equivalence → Storage files on top (7 checks)                                                                                                                                                                            | `bash scripts/db-backup/rehearse-restore.sh`     | Same CI job                                                                                                                                 |
+| Privacy after a restore (§7.6): an older dump restored, the replay's dry run (counts only) and `--apply`; nothing deleted after the restore point comes back (files and photos included), nothing past its age is left, a late extension is left for the operator, errors are masked; again as `postgres` on the real stack | `bash scripts/db-restore-privacy-replay.sh`      | CI job _Database · migrations + permission suite_, on every pull request; `REPLAY_TEST_MODE=supabase`: job _Database · real Supabase stack_ |
 
 All with synthetic data only. The mock's behaviour (errors as HTTP 400 with the status in the body, `id: null`
 folders, MD5 ETags, `x-upsert`, the 500 for a row without a file) was taken from the real Storage server, not from
