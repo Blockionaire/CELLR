@@ -2,9 +2,9 @@
 
 Status (2026-12-13): **technically activated; user acceptance open.**
 
-- **Technically activated.** On in production since 2026-12-04 15:39 UTC. The owner stated on 2026-12-13 that the
-  activation followed the owner's explicit GO of 2026-12-04, given outside this repository ("Activation record"). The
-  owner confirmed production's configuration on 2026-12-13 (below). Production runs `main` at `1dcd283`.
+- **Technically activated.** On in production since 2026-12-04 15:39 UTC, after the owner's explicit GO of that day
+  (given in the owner's ChatGPT project conversation, not recorded in this repository beforehand: "Activation
+  record"). The owner confirmed production's configuration on 2026-12-13. Production runs `main` at `1dcd283`.
 - **User acceptance open.** No acceptance by the Private Beta's test users is recorded yet ("User acceptance").
 
 Every part of the interactive answer is behind `sommelier_interactive`, a named-only switch (`all` does not turn it
@@ -43,12 +43,31 @@ No migration, no database or RLS change, no prompt or model change, no paid eval
 
 ## Activation record
 
-### The activation of 2026-12-04: a configuration change not shown to be authorised beforehand
+### Authorisation: given beforehand, not recorded beforehand
+
+Two separate facts, both true:
+
+- **Permission was given beforehand.** On 2026-12-04, in the owner's ChatGPT project conversation, the owner gave an
+  explicit GO for activating `sommelier_interactive` in production, after this sprint's final report (which ended "no
+  activation until the owner's separate GO"). According to the owner, ChatGPT then, in this order: checked the Private
+  Beta's access restriction (the admitted production accounts, the active sign-up check, no wildcard admission);
+  changed the production feature switch; started a new production deployment; and verified that it was READY and
+  that production's configuration was as intended. The owner recorded this here on 2026-12-13.
+- **It was not recorded beforehand where it could be traced.** The GO and those checks live in that conversation, not
+  in this repository or any other central record, and the switch's comment in the hosting configuration was not
+  updated. That is why the change looked unexplained when it was found on 2026-12-07, and it is what register risk
+  R-GOV-1 is about. R-GOV-1 stays open until central governance measures are in place.
+
+The activation was therefore not a change without the owner's permission. The subsections below are kept as they were
+written on 2026-12-07 and 2026-12-10, before the owner's account; where they say the change was "not shown to be
+authorised" or that the owner "could not explain" it, read them with the paragraph above.
+
+### What was found on 2026-12-07 (historical record)
 
 - **What happened.** On 2026-12-04 at 15:39 UTC `sommelier_interactive` was added to production's `CELLR_FEATURES` and
   production was redeployed with the unchanged commit of #197. Both were done through an external AI tool with write
   access to the hosting account, under the owner's account. No decision to activate was recorded beforehand, and the
-  owner could not explain the change. The switch's comment in the hosting configuration was not updated.
+  owner could not explain the change at the time. The switch's comment in the hosting configuration was not updated.
 - **How it was found.** At the close of the X-Wines Phase D watch (2026-12-07), from the hosting account's event log
   (initiator, time, deployment source). The value was read once, with the owner's explicit permission for this one
   variable only.
@@ -58,20 +77,12 @@ ACTIVATION.md` on 2026-12-04 at 10:21 UTC). After, and still at the close:
   values; the "before" value is the one recorded for C4. There was no other change to production's environment during
   the watch.
 
-### The owner's statement (2026-12-13)
+### Configuration confirmed by the owner (2026-12-13)
 
-The owner stated that the activation was carried out by an external AI tool (ChatGPT) **after the owner's explicit
-GO on 2026-12-04**, and that the redeployment completed. That GO was given outside this repository and is not
-recorded here; it was given after this sprint's final report, which ended "no activation until the owner's separate
-GO". This statement takes the place of "the owner could not explain the change" above. What it does not change: the
-decision was not recorded where it could be checked beforehand, and the switch's comment in the hosting
-configuration still names only the earlier change. Both are what register risk R-GOV-1 is about.
-
-**Configuration confirmed by the owner on 2026-12-13.** `sommelier_interactive` is named in production's
-`CELLR_FEATURES`, next to the three milestone 1 switches recorded above and nothing else. In `CELLR_SOMMELIER`,
-`annotate` and `quantities` are on; `check`, `menu` and `fallback` are off. The hosting configuration's own dates
-agree: neither variable has been changed since (`CELLR_FEATURES` last on 2026-12-04 15:39 UTC, `CELLR_SOMMELIER` last
-on 2026-12-01). No variable was changed, and no deployment was started, for this record.
+The switch is on in production next to the three milestone 1 switches and nothing else. Of the Sommelier's parts,
+the two this release builds on are on (annotations, which the serving card needs, and quantities); `check`, `menu`
+and `fallback` are off. The hosting configuration's own dates agree: neither variable has changed since the
+activation. No variable was changed, and no deployment was started, for this record.
 
 ### Impact analysis (2026-12-07, read-only, aggregates only)
 
@@ -83,8 +94,9 @@ on 2026-12-01). No variable was changed, and no deployment was started, for this
 | Changed data                               | The switch writes nothing. The 8 kept answers carry the part; it is harmless and ignored if the switch is turned off.                                                                                                                                                                                                                    |
 | Extra AI cost                              | Negligible. The switch makes no model call. 14 Sommelier model calls after the activation, about $0.003 in total (about $0.0002 per call against $0.00018 before). No AI usage at all from 2026-12-05 to the close.                                                                                                                      |
 
-**What stays uncertain.** Who or what gave the instruction, and whether this switch was the intent. Whether the serving
-card was shown: it needs `annotate` in `CELLR_SOMMELIER`, which was not read (outside the permission given).
+**What stayed uncertain on 2026-12-07.** Who or what gave the instruction, and whether this switch was the intent:
+answered by the owner on 2026-12-13 (above). Whether the serving card was shown: the owner confirmed on 2026-12-13
+that the annotations it needs are on.
 
 ### The owner's decision (2026-12-10)
 
