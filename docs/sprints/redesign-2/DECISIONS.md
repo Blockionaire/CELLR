@@ -126,3 +126,42 @@ full functional parity; no regression nobody asked for.
 
 The rule above all others: an existing part is replaced only when the new part is demonstrably more beautiful,
 easier to use or functionally better.
+
+## 5. After the review of phase 2 (project owner, 2026-12-13)
+
+The new Home is approved: the Editorial direction, the bottle, the key figures, the desktop layout and dark glass
+in Noir.
+
+| Subject                                       | Decision                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Phase 2a (#210)                               | merge, with the usual preflight and the checks after it                                    |
+| Phase 2b (#211)                               | merge after 2a is merged and checked                                                       |
+| Phase 2c (#212)                               | approved in substance; first the changes below, then offered for review again              |
+| P3, the translation catalogue in every page   | approved as its own performance pull request after 2c; not merged without a separate go    |
+| The 3D and scanner tests known to be unsteady | recorded without weakening an assertion; repaired in their own phases (`RISK-REGISTER.md`) |
+| The final measurement of the whole redesign   | later, baseline and final version on one machine in one environment                        |
+| Phase 3                                       | not started without a new go                                                               |
+
+The go for a merge includes the production deployment that follows from it by itself, and no other deployment or
+change of configuration.
+
+**Home, the wine for tonight.** An approved product change to what Home puts forward, and to nothing else: the most
+pressing wine and the wine recommended for tonight are two things. Tonight's suggestion is, in this order, a wine
+at its best, then one to drink soon that is still inside its window, then another wine with a reliable window that
+suits. A wine past its window is not the main suggestion; it stays in view as something to look at, with an honest
+explanation. With no wine that suits, the question hero stays. The general order of urgency, the drinking-window
+calculations and the food pairing are unchanged; no new AI call. Built as a tested pure function
+(`tonightWines` in `packages/domain`, `PHASE-2C.md` §10).
+
+**Home, the shelf.** "At their best now" was not true of a wine past its window standing under it: the shelf gets a
+title that covers all of them ("Time to open"), and every wine keeps its exact phase.
+
+**Home, to check as well.** Long wine and producer names; dark and light bottle pictures; bottle shapes; widths from
+320 px; safe area and notch; whether content moves on "Something else"; food pairing in view and in reach; a way
+into Insights through the figures that is easy to recognise; reduced motion; accessibility. The taller hero is
+accepted for now. No new design phase.
+
+**Home, cellars without a reliable window.** Look into how the question hero stays as attractive as it can be for
+people with little wine information yet: keep what it does, show their own 2D bottles where there are any, no
+made-up windows, no extra AI call, no recommendation that cannot be backed. A further improvement, if any, is
+written down as a separate proposal.
