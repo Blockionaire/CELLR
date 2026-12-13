@@ -1,0 +1,207 @@
+{
+  "note": "eventMs = slowest input event of the action, from the tap to the next paint, as the browser reports it (8 ms steps, 0 = under 16 ms); blockingMs = long-task time beyond 50 ms; wallMs = until the result was on screen, as the test saw it",
+  "cpuSlowdown": 4,
+  "runs": 5,
+  "actions": {
+    "cellar: grid to list": {
+      "eventMs": {
+        "median": 208,
+        "min": 160,
+        "max": 240,
+        "runs": [160, 216, 208, 240, 168]
+      },
+      "blockingMs": {
+        "median": 133,
+        "min": 90,
+        "max": 160,
+        "runs": [90, 133, 133, 160, 93]
+      },
+      "wallMs": {
+        "median": 294,
+        "min": 217,
+        "max": 372,
+        "runs": [217, 294, 294, 372, 230]
+      }
+    },
+    "cellar: list to grid": {
+      "eventMs": {
+        "median": 128,
+        "min": 104,
+        "max": 184,
+        "runs": [104, 112, 136, 184, 128]
+      },
+      "blockingMs": {
+        "median": 54,
+        "min": 36,
+        "max": 114,
+        "runs": [36, 43, 65, 114, 54]
+      },
+      "wallMs": {
+        "median": 174,
+        "min": 148,
+        "max": 240,
+        "runs": [148, 165, 197, 240, 174]
+      }
+    },
+    "cellar: open the filter sheet": {
+      "eventMs": {
+        "median": 120,
+        "min": 104,
+        "max": 144,
+        "runs": [120, 120, 128, 144, 104]
+      },
+      "blockingMs": {
+        "median": 44,
+        "min": 34,
+        "max": 62,
+        "runs": [44, 39, 52, 62, 34]
+      },
+      "wallMs": {
+        "median": 182,
+        "min": 160,
+        "max": 199,
+        "runs": [182, 177, 185, 199, 160]
+      }
+    },
+    "filter: choose a chip": {
+      "eventMs": {
+        "median": 32,
+        "min": 32,
+        "max": 40,
+        "runs": [32, 40, 32, 40, 32]
+      },
+      "blockingMs": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "runs": [0, 0, 0, 0, 0]
+      },
+      "wallMs": {
+        "median": 69,
+        "min": 61,
+        "max": 79,
+        "runs": [61, 70, 69, 79, 62]
+      }
+    },
+    "filter: show the result": {
+      "eventMs": {
+        "median": 48,
+        "min": 48,
+        "max": 80,
+        "runs": [56, 80, 48, 48, 48]
+      },
+      "blockingMs": {
+        "median": 0,
+        "min": 0,
+        "max": 14,
+        "runs": [0, 14, 0, 0, 0]
+      },
+      "wallMs": {
+        "median": 87,
+        "min": 81,
+        "max": 127,
+        "runs": [92, 127, 86, 81, 87]
+      }
+    },
+    "cellar: card to wine page": {
+      "eventMs": {
+        "median": 24,
+        "min": 24,
+        "max": 64,
+        "runs": [24, 64, 24, 40, 24]
+      },
+      "blockingMs": {
+        "median": 15,
+        "min": 4,
+        "max": 24,
+        "runs": [15, 24, 20, 15, 4]
+      },
+      "wallMs": {
+        "median": 399,
+        "min": 350,
+        "max": 451,
+        "runs": [396, 451, 400, 399, 350]
+      }
+    },
+    "nav: wine page to Cellar": {
+      "eventMs": {
+        "median": 16,
+        "min": 16,
+        "max": 24,
+        "runs": [16, 24, 16, 16, 24]
+      },
+      "blockingMs": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "runs": [0, 0, 0, 0, 0]
+      },
+      "wallMs": {
+        "median": 305,
+        "min": 297,
+        "max": 369,
+        "runs": [369, 299, 305, 319, 297]
+      }
+    },
+    "nav: Cellar to Home": {
+      "eventMs": {
+        "median": 32,
+        "min": 32,
+        "max": 48,
+        "runs": [48, 40, 32, 32, 32]
+      },
+      "blockingMs": {
+        "median": 34,
+        "min": 22,
+        "max": 41,
+        "runs": [38, 41, 22, 29, 34]
+      },
+      "wallMs": {
+        "median": 185,
+        "min": 134,
+        "max": 242,
+        "runs": [242, 232, 134, 167, 185]
+      }
+    },
+    "nav: Home to Sommelier": {
+      "eventMs": {
+        "median": 32,
+        "min": 24,
+        "max": 64,
+        "runs": [32, 32, 24, 64, 40]
+      },
+      "blockingMs": {
+        "median": 15,
+        "min": 5,
+        "max": 63,
+        "runs": [15, 19, 5, 11, 63]
+      },
+      "wallMs": {
+        "median": 455,
+        "min": 388,
+        "max": 599,
+        "runs": [388, 455, 429, 456, 599]
+      }
+    },
+    "sommelier: send a question": {
+      "eventMs": {
+        "median": 48,
+        "min": 40,
+        "max": 64,
+        "runs": [64, 48, 40, 64, 48]
+      },
+      "blockingMs": {
+        "median": 0,
+        "min": 0,
+        "max": 2,
+        "runs": [2, 0, 0, 0, 0]
+      },
+      "wallMs": {
+        "median": 90,
+        "min": 89,
+        "max": 122,
+        "runs": [122, 89, 89, 90, 100]
+      }
+    }
+  }
+}

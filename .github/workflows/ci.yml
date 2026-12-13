@@ -55,6 +55,37 @@ jobs:
           pnpm offline-page
           git diff --exit-code -- apps/web/public/offline.html
 
+  design-visual:
+    # Redesign 2.0: the design system gallery (/design) is photographed section by section, in both themes, on a
+    # phone and a desktop, and compared with the pictures in apps/web/e2e-design/__screenshots__. A token or a
+    # primitive that changes how something looks fails here until a person has looked at the new picture and
+    # committed it (docs/sprints/redesign-2/VISUAL-REGRESSION.md). One production build and a browser: no database,
+    # no local stack, no account, no secrets, no production data. A job of its own, so no existing check changed.
+    # Nothing is uploaded when it is green; a red run keeps its report (expected, actual, difference) for 7 days.
+    name: Design system · visual regression (/design)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cellr/web exec playwright install --with-deps chromium
+      - run: pnpm build
+      - name: The gallery looks as it did
+        run: pnpm --filter @cellr/web design:visual
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: design-visual-report
+          path: |
+            apps/web/playwright-report-design
+            apps/web/test-results/design
+          retention-days: 7
+
   migration-integrity:
     # A migration that is on the base branch may already have run in production: it is never edited, removed or
     # renamed; changes go in a new migration (docs/MIGRATIONS.md). Make this a required check in branch protection.

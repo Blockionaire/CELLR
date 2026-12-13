@@ -1,0 +1,8 @@
+/* The one stylesheet every route loads: globals.css, without the classes that only the Redesign 2.0 screen
+   prototypes use. Those are review material, closed on production (isPrototypeGalleryEnabled), and their
+   utilities would otherwise ride along in every visitor's first download (3.3 KB over the wire when this was
+   measured: docs/sprints/redesign-2/MERGE-PREFLIGHT.md). They come from the prototypes' own sheet instead
+   (features/design/prototypes/prototypes.css). The exclusion lives here and not in globals.css because that sheet
+   reads globals.css for its tokens, and would inherit the exclusion with them. */
+@import "./globals.css";
+@source not "../features/design/prototypes";
