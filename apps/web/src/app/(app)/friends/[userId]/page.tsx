@@ -6,7 +6,6 @@ import { isDomainError } from "@cellr/domain";
 import { FriendScreen } from "@/features/friends/friend-screen";
 import { getPageContext } from "@/server/context";
 import { servicesFor } from "@/server/services";
-import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("friends"))("title") };
@@ -24,9 +23,5 @@ export default async function FriendPage({ params }: { params: Promise<{ userId:
       throw e;
     });
   if (!view) notFound();
-  return (
-    <ClientMessages namespaces={["sharedRacks.inRack"]}>
-      <FriendScreen initial={view} />
-    </ClientMessages>
-  );
+  return <FriendScreen initial={view} />;
 }

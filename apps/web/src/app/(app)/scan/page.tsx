@@ -46,7 +46,6 @@ export default async function ScanPage({ searchParams }: Props) {
         "scan",
         "scanAccess",
         "scanPhotoInvite",
-        "sharedRacks.inRack",
         "wineSearch",
         "wishlist",
       ]}

@@ -70,6 +70,7 @@ export const SHARED_MESSAGES: readonly string[] = [
   "rack",
   "racks",
   "ratingsPanel",
+  "sharedRacks.inRack",
   "sources",
   "storageKinds",
   "tasting",
@@ -81,9 +82,10 @@ export const SHARED_MESSAGES: readonly string[] = [
 /**
  * The frame and the shared layer together, as JSON in the larger language, may weigh this much: they are in the
  * first document of every signed-in visit. Raising it is a decision about every page's first paint; the other way
- * out is to let the page that needs more hand it over itself.
+ * out is to let the page that needs more hand it over itself. Raised from 64,000 on 2026-12-13 by the owner's
+ * decision, for `sharedRacks.inRack` (the wine card says a bottle stands in a shared rack; about 1.2 KB in Dutch).
  */
-export const SHARED_BUDGET = 64_000;
+export const SHARED_BUDGET = 65_200;
 
 /** A whole namespace may bring this many bytes its reader never uses, before the paths have to be named instead. */
 export const SPARE_LIMIT = 2048;

@@ -15,7 +15,7 @@ export default async function TasteProfilePage() {
   const ctx = await getPageContext();
   if (!ctx) redirect("/sign-in");
   return (
-    <ClientMessages namespaces={["sharedRacks.inRack", "taste"]}>
+    <ClientMessages namespaces={["taste"]}>
       <TasteScreen initial={await servicesFor(ctx).taste.profile()} />
     </ClientMessages>
   );

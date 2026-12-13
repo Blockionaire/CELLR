@@ -5,7 +5,6 @@ import { InsightsScreen } from "@/features/stats/insights-screen";
 import { getPageContext } from "@/server/context";
 import { getPageMe } from "@/server/me";
 import { servicesFor } from "@/server/services";
-import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("insightsPage"))("title") };
@@ -25,9 +24,5 @@ export default async function InsightsPage() {
       () => [],
     ),
   ]);
-  return (
-    <ClientMessages namespaces={["sharedRacks.inRack"]}>
-      <InsightsScreen stats={stats} cellar={cellar} />
-    </ClientMessages>
-  );
+  return <InsightsScreen stats={stats} cellar={cellar} />;
 }

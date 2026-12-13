@@ -13,7 +13,7 @@ export default async function WishlistPage() {
   const ctx = await getPageContext();
   if (!ctx) return null; // the (app) layout has already redirected signed-out visitors
   return (
-    <ClientMessages namespaces={["sharedRacks.inRack", "wishlist"]}>
+    <ClientMessages namespaces={["wishlist"]}>
       <WishlistScreen initial={await servicesFor(ctx).wishlist.list()} />
     </ClientMessages>
   );

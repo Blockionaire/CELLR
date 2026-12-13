@@ -3,7 +3,6 @@ import { getTranslations } from "next-intl/server";
 import { FriendsScreen } from "@/features/friends/friends-screen";
 import { getPageContext } from "@/server/context";
 import { servicesFor } from "@/server/services";
-import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("friends"))("title") };
@@ -18,12 +17,10 @@ export default async function FriendsPage() {
     ? await Promise.all([friends.sharing().catch(() => null), friends.recommendations()])
     : [null, { ready: false, items: [], unseen: 0 }];
   return (
-    <ClientMessages namespaces={["sharedRacks.inRack"]}>
-      <FriendsScreen
-        initial={overview}
-        initialSharing={sharing}
-        initialRecommendations={recommendations}
-      />
-    </ClientMessages>
+    <FriendsScreen
+      initial={overview}
+      initialSharing={sharing}
+      initialRecommendations={recommendations}
+    />
   );
 }

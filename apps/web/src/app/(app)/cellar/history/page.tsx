@@ -13,7 +13,7 @@ export default async function HistoryPage() {
   const ctx = await getPageContext();
   if (!ctx) return null;
   return (
-    <ClientMessages namespaces={["history", "sharedRacks.inRack"]}>
+    <ClientMessages namespaces={["history"]}>
       <HistoryScreen initial={await servicesFor(ctx).cellar.history()} />
     </ClientMessages>
   );

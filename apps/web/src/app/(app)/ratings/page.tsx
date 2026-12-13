@@ -17,7 +17,7 @@ export default async function RatingsPage() {
   const services = servicesFor(ctx);
   const [journal, taste] = await Promise.all([services.cellar.journal(), services.taste.profile()]);
   return (
-    <ClientMessages namespaces={["ratings", "sharedRacks.inRack"]}>
+    <ClientMessages namespaces={["ratings"]}>
       <RatingsScreen initial={journal} taste={taste} />
     </ClientMessages>
   );
