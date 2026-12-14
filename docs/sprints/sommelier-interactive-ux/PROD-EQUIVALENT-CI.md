@@ -1,8 +1,8 @@
 # Production-equivalent end-to-end CI
 
-Status: **built** (branch `claude/prod-equivalent-ci`, register 1.24.0). Not merged: it needs the owner's separate GO,
-and the repository secret of §3 must exist **before** it is merged (§3.3). This replaces the proposal of 2026-12-13;
-the owner chose an Actions setting over a file in the repository (§3.1).
+Status: **built; owner's GO of 2026-12-14** (pull request 221, register 1.24.0). The owner chose a repository secret
+over an Actions variable (§3.1), and merges only after a run by hand with `profile: approved` is green on the final
+head (§3.3). Which parts are production-equivalent and which are covered elsewhere: §4.4.
 
 ## 1. The gap it closes
 
@@ -73,7 +73,7 @@ Messages say which key or rule failed, never a value or a number: for instance
 - **The synthetic profile** is used only when asked for by name: `E2E_PROFILE_SOURCE=synthetic`, which CI sets only for
   a run started by hand with `profile: synthetic`. Push and the nightly run always use the approved profile. It is
   clearly not production's combination: it switches on `purchase_intel`, `scan_resolver` and the Sommelier parts
-  `check` and `menu`, which stay off until their own approved activation. That also exercises their on-paths (§4.4).
+  `check` and `menu`, which stay off until their own approved activation. That also exercises their on-paths (§4.5).
 
 ## 3. The approved profile: a repository secret
 
@@ -201,7 +201,24 @@ Locally, or with the synthetic profile, layers 1 and 2 are off so the original e
 Layer 3 always applies, so a failing synthetic run in CI is debugged by running the spec locally (§5). The CLI prints
 `profile valid` or a rule, nothing else.
 
-### 4.4 Limits (stated, not hidden)
+### 4.4 Production-equivalent, and what is covered elsewhere
+
+The owner asked for this line to be drawn explicitly (2026-12-14). "Production-equivalent" means: the same build, with
+the approved profile's switches, through the same code paths; the data, the database and the model are the local
+stand-ins.
+
+| Area                                                                 | On 3105                                                                                                                         | Production-equivalent?                                                                                                                                                                               |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The `CELLR_FEATURES` switches the profile turns on                   | each shown on, and the journey uses them together                                                                               | **yes**                                                                                                                                                                                              |
+| The Sommelier parts (`CELLR_SOMMELIER`) and `sommelier_interactive`  | each part shown on or off; the interactive card, planner, "why" and stock follow-up together                                    | **yes**, with the stand-in model (production's prompts and code, not its model's answers)                                                                                                            |
+| Modules that are off (community, Sommelier 3.0, unused parts, `all`) | proven off by behaviour, not skipped                                                                                            | **yes**                                                                                                                                                                                              |
+| The Smart Cellar gates (`CELLR_SMART_CELLAR*`)                       | validated and carried, but the Smart Cellar stays closed: it opens only on a Vercel production deployment with its own database | **no.** Covered elsewhere: 3102 (a preview with the gates), the 3D suite, `lib/smart-cellar-release.test.ts` and the as-deployed database test `supabase/tests/99_smart_cellar_as_deployed.test.sql` |
+| `CELLR_BULK_SCAN`                                                    | validated and carried                                                                                                           | **partly**: its behaviour is asserted on 3103                                                                                                                                                        |
+| `CELLR_SCAN_BETA`                                                    | validated; no effect (the profile refuses user ids)                                                                             | **no**                                                                                                                                                                                               |
+| The real model, its cost, latency and limits; production data        | the stand-in model and synthetic data                                                                                           | **no**: production monitoring, not CI                                                                                                                                                                |
+| Whether production still runs the approved profile                   | not observable from CI                                                                                                          | **no**: R-CFG-1 stays open                                                                                                                                                                           |
+
+### 4.5 Limits (stated, not hidden)
 
 - **The Smart Cellar cannot be mirrored.** Production opens it only on a Vercel production deployment whose database
   host matches (`lib/smart-cellar-release.ts`); an unmarked local build stays closed whatever the gates say. 3105
