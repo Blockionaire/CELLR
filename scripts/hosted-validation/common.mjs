@@ -2,7 +2,7 @@
 // of its own: no key, token, id, e-mail address or host. Every step runs through run.sh, which masks what slips.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const API = (process.env.HV_API_URL ?? "").replace(/\/$/, "");
@@ -12,6 +12,7 @@ const KEY = process.env.HV_SERVICE_KEY ?? "";
 const PUBLIC_KEY = process.env.HV_PUBLISHABLE_KEY || KEY;
 const DB = process.env.HV_DB_URL ?? "";
 export const WORK = process.env.HV_WORK ?? "/tmp/hosted-validation";
+mkdirSync(WORK, { recursive: true, mode: 0o700 });
 if (!API || !KEY || !DB) throw new Error("HV_API_URL, HV_SERVICE_KEY and HV_DB_URL are required");
 
 export const email = (n) => `validation-${n}@example.test`;

@@ -14,7 +14,7 @@
 HV_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck disable=SC2034 # used by the steps that source this file
 HV_DIR="$HV_ROOT/scripts/hosted-validation"
-HV_WORK="${HV_WORK:-${RUNNER_TEMP:-/tmp}/hosted-validation}"
+export HV_WORK="${HV_WORK:-${RUNNER_TEMP:-/tmp}/hosted-validation}" # the Node steps (common.mjs) read it too
 (umask 077 && mkdir -p "$HV_WORK")
 chmod 700 "$HV_WORK"
 HV_RESULTS="$HV_WORK/results.tsv"
