@@ -191,19 +191,20 @@ on `main`. A server with exactly that combination is proposed in [PROD-EQUIVALEN
 
 Status on 2026-12-13, checked against `main` at `1dcd283`. No other workstream took up any of the eight UX items.
 Seven reproduce as measured; item 6 is split. The plan, with measurements, causes, fixes and acceptance criteria, is
-[POLISH-SPRINT.md](POLISH-SPRINT.md). Owner's GO given 2026-12-13: PR 1 (items 2, 3, 6a, 7) is built, not merged.
+[POLISH-SPRINT.md](POLISH-SPRINT.md). Since 2026-12-14 the Polish Sprint is technically done (pull requests 220 and 219, merged with the owner's GO); user
+acceptance stays open.
 
-| UX item                                                      | Reproduced on `1dcd283`                              | Where it goes                                            |
-| ------------------------------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------- |
-| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | Polish Sprint PR 2 (P2)                                  |
-| 2. Stock answer lines in display type                        | yes: 13 lines take 364 px, 55 % of a phone screen    | Polish Sprint PR 1 (P1): built, not merged; 364 → 256 px |
-| 3. One unsound wine drops every card's part                  | yes: 0 of 3 cards interactive                        | Polish Sprint PR 1 (P2): built, not merged               |
-| 4. Desktop question field moves when a card opens            | yes: 48 px on desktop, 0 px on a phone               | Redesign 2.0 phase 4 (composer of `/sommelier`)          |
-| 5. Unused props on `Disclosure` and `Range`                  | yes (code): no caller passes them                    | Redesign 2.0 phase 4 (P3)                                |
-| 6a. "2.5" next to "2,5" in one answer                        | yes                                                  | Polish Sprint PR 1 (P1): built, not merged               |
-| 6b. English region names from stored data                    | yes: "Tuscany, Italië", used in 22 places in the app | catalogue and localisation backlog                       |
-| 7. "Waarom deze wijn?" gone after an error or a stock answer | yes: 3 → 0 after an error, back to 3 after a reload  | Polish Sprint PR 1 (P3): built, not merged               |
-| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | Polish Sprint PR 2 (P2)                                  |
+| UX item                                                      | Reproduced on `1dcd283`                              | Status                                          |
+| ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
+| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | fixed, Polish PR 2 (#219): 76 → 148 px          |
+| 2. Stock answer lines in display type                        | yes: 13 lines take 364 px, 55 % of a phone screen    | fixed, Polish PR 1 (#220): 364 → 300 px         |
+| 3. One unsound wine drops every card's part                  | yes: 0 of 3 cards interactive                        | fixed, Polish PR 1 (#220): checked per wine     |
+| 4. Desktop question field moves when a card opens            | yes: 48 px on desktop, 0 px on a phone               | Redesign 2.0 phase 4 (composer of `/sommelier`) |
+| 5. Unused props on `Disclosure` and `Range`                  | yes (code): no caller passes them                    | Redesign 2.0 phase 4 (P3)                       |
+| 6a. "2.5" next to "2,5" in one answer                        | yes                                                  | fixed, Polish PR 1 (#220)                       |
+| 6b. English region names from stored data                    | yes: "Tuscany, Italië", used in 22 places in the app | catalogue and localisation backlog              |
+| 7. "Waarom deze wijn?" gone after an error or a stock answer | yes: 3 → 0 after an error, back to 3 after a reload  | fixed, Polish PR 1 (#220)                       |
+| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | fixed, Polish PR 2 (#219): a 40 px tick         |
 
 | Other item                                                                      | Status                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

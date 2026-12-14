@@ -5,6 +5,13 @@ Redesign 2.0 phase 4, which redesigns `/sommelier` (route register: composer, ed
 English region names stay in the catalogue and localisation backlog. This file is the handover and the rule that
 keeps two sessions from changing the same components at the same time.
 
+**Confirmed 2026-12-14: the shared files are free.** Both Polish pull requests (220 and 219) are merged, so phase 3
+(the chart kit's drinking window) and phase 4 (`/sommelier`, `ui/range.tsx`, `ui/disclosure.tsx`) may start on
+them, from a branch on `main` that includes both. Phase 4 keeps what the Polish Sprint built and its tests: the
+stock conclusion as prominent as its lead (`stock-conclusion`), the two-row planner below a 20rem width, the "now"
+ticks taller than their handles, and the e2e assertions in `sommelier-interactive-polish.spec.ts` and the planner
+and journey specs.
+
 ## 1. What phase 4 takes over
 
 ### Item 4: the question field moves on desktop when a card opens
@@ -51,10 +58,8 @@ keeps two sessions from changing the same components at the same time.
 | `ui/charts/drink-window.tsx` and its `/design` reference pictures          | Polish PR 2 (the current-year mark)             | Phase 3 (the wine page and its drinking window) starts on it only after Polish PR 2 is merged or closed |
 | `features/sommelier/interactive/drink-timeline.tsx`                        | Polish PR 2                                     | Same                                                                                                    |
 
-Polish PR 1 is pull request 220 (branch `claude/sommelier-polish-1`), Polish PR 2 is pull request 219 (branch
-`claude/sommelier-polish-2`). Before a phase starts, check `gh api repos/Blockionaire/CELLR/pulls/220` and
-`…/pulls/219`. If one is still open and the phase cannot
-wait, rebase that phase's branch on the Polish branch rather than change the same lines twice.
+Polish PR 1 was pull request 220, Polish PR 2 pull request 219; both are merged (2026-12-14), so the rules above
+are met.
 
 ## 3. Not handed over
 

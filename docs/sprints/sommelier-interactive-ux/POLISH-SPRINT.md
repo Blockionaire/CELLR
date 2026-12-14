@@ -1,7 +1,11 @@
 # Sommelier UX Polish Sprint — plan
 
-Status: **owner's GO given (2026-12-13). PR 1 (items 2, 3, 6a, 7) built on `claude/sommelier-polish-1`, not merged;**
-**merging needs the owner's separate GO.** Each item below says where it stands. The functional scope of
+Status (2026-12-14): **technically done; user acceptance open.** PR 1 (items 2, 3, 6a, 7) is pull request 220, PR 2
+(items 1 and 8) is pull request 219, both merged with the owner's GO of 2026-12-14, which also decided the owner's
+points below: the same "why" may be asked again within the existing request and budget limits; the compact stock
+lines, on condition that a shortage or a reservation limit stays clear (built: see item 2); two rows for the planner
+at 360 and 375 px; the number field's focus position. Items 4 and 5 are Redesign 2.0 phase 4's
+([HANDOVER-REDESIGN.md](HANDOVER-REDESIGN.md)), 6b the catalogue backlog's. Each item below says what was built. The functional scope of
 Sommelier Interactive UX 1.0 stays frozen: this sprint changes how the existing parts look and hold up, not what they
 do. No migration, no model or prompt change (one point below asks the owner to decide), no new switch.
 
@@ -30,6 +34,12 @@ are a cellar-wide data question and leave this sprint.
   existing planner e2e passes.
 - **Priority** P2. **Regression risk** low: `Range` has one caller (`quantity-planner.tsx:308, 329`).
   **Influence** none outside the planner.
+- **Status: done in PR 2 (#219).** One deviation from the fix above, on
+  purpose: the switch is on the control's own width (a container query, two rows below 20rem), not on a 360 px
+  viewport. At 360 px one row would leave 116 px, under this item's own 140 px floor. Two rows put the number field
+  on the label row; the tab order stays −, slider, +, field. Measured track: 148 px at 320, 188 px at 360, 146 px at
+  390 (one row again), 468 px on desktop; −, + and the field stay 44 px high. The e2e sweep asserts ≥ 140 px and the
+  arrow keys at every size.
 
 ### 2. The stock answer's lines are large
 
@@ -46,7 +56,7 @@ are a cellar-wide data question and leave this sprint.
   light/dark pictures reviewed.
 - **Priority** P1 (it is the owner's six-person scenario). **Regression risk** low (style only; the words sent on as
   the chat so far do not change). **Influence** none outside the Sommelier.
-- **Status: built in PR 1, not merged.** `StockWords` (`interactive/interactive-answer.tsx`) and one class switch in
+- **Status: done in PR 1 (#220).** `StockWords` (`interactive/interactive-answer.tsx`) and one class switch in
   `sommelier-screen.tsx`. Measured, not as planned: every line at 16/24 still takes 340–354 px at 390 px (the bubble
   is 282 px wide), so the first line is the lead at 16/24 (semibold) and the others are secondary facts at 14/20
   (`text-small`, `ink-2`, as the cards' own facts). Same case, Dutch: **364 → 256 px** at 390 px (504 → 340 at 320,
@@ -74,7 +84,7 @@ are a cellar-wide data question and leave this sprint.
 - **Priority** P2 (robustness; nothing in production is known to be unsound). **Regression risk** medium: every read
   of a kept answer passes here (`server/sommelier/repository.ts:59, 90`, `conversation.ts:57, 83`,
   `server/privileged/sommelier-conversations.ts:49`). **Influence** none on the model or the stored data.
-- **Status: built in PR 1, not merged.** `readInteractive` reads the envelope (`v`, `countedAt`, a non-empty list)
+- **Status: done in PR 1 (#220).** `readInteractive` reads the envelope (`v`, `countedAt`, a non-empty list)
   whole and each wine on its own: an unsound wine drops only its own card's part, duplicates count once (the first
   sound entry), at most eight are read; no sound wine left is no part. Kept answers still pass through it on every
   read. Domain unit tests for each case; e2e: one wine made unsound in a kept answer, after a reload 1 of 2 cards
@@ -127,7 +137,7 @@ are a cellar-wide data question and leave this sprint.
   fails on a plain numeric argument in `sommelier.stock`.
 - **Priority** P1 (visible in one bubble). **Regression risk** low. **Influence** the plain (no-AI) answer gets the
   same correction.
-- **Status (6a): built in PR 1, not merged; the recommended option taken.** Every numeric argument of
+- **Status (6a): done in PR 1 (#220); the recommended option taken.** Every numeric argument of
   `sommelier.stock` is `{…, number}` in both languages, except `outOfRange`'s `{people}`, which echoes the number as
   the person typed it. The numbers themselves are unchanged (formatted only when drawn, in the active locale).
   Chat-so-far impact checked: the history text of an earlier stock answer now reads "2,5" in Dutch; it goes to the
@@ -153,7 +163,7 @@ are a cellar-wide data question and leave this sprint.
   pairing answer after a stock answer. It goes when a newer pairing answer arrives. One tap still asks one ordinary
   question.
 - **Priority** P3. **Regression risk** low. **Influence** none on cost: still one question per tap.
-- **Status: built in PR 1, not merged.** `askableAnswer` (`turns.ts`): the newest AI answer with cards that is not a
+- **Status: done in PR 1 (#220).** `askableAnswer` (`turns.ts`): the newest AI answer with cards that is not a
   stock answer; `InteractiveTurn.askable` replaces `newest` for this action only. As the rule says, an answer without
   cards (the answer to "why" itself) does not take it either: the journey spec's step 3 now expects the pairing card
   to keep its action (it expected 0). e2e: 2 actions before and after a failed question, after a reload, after a
@@ -177,6 +187,12 @@ are a cellar-wide data question and leave this sprint.
   dark; the `/design` visual regression updated on purpose.
 - **Priority** P2. **Regression risk** low. **Influence** touches a Design System 2.0 picture: coordinate with the
   Redesign 2.0 workstream.
+- **Status: done in PR 2 (#219).** The Sommelier tick is 40 px against
+  the 28 px handle (6 px shows above and below), the chart kit's marker 36 px against its handle of 24 px plus a 2 px
+  ring (about 4 px shows). The planner e2e asserts ≥ 4 px on each side; a unit test pins the chart marker's height.
+  Eight `/design` reference pictures were updated on purpose (`wine-charts-*` on phone and desktop, `prototype-wine-*`
+  on desktop). Six differ only in the marker band; the two `prototype-wine-a-*` pictures also carry re-render noise
+  in the logo (about 380 pixels, at most 24 per channel, far under the comparison threshold).
 
 ## The sprint
 

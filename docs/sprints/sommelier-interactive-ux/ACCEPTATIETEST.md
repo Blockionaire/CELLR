@@ -172,15 +172,17 @@ helpt. Een screenshot helpt altijd bij een **W**: maak er dan een van de kaart �
 
 ## Al bekend: niet opnieuw melden
 
-Dit is bekend en wordt opgelost:
-
-- **Mogelijk al opgelost** als de verbeteringen van de Polish Sprint live staan vóór je test. Meld het dan alleen als
-  het nog steeds zo is:
-  - de schuif voor het aantal personen is krap op een heel klein scherm;
-  - de regels in een voorraadantwoord staan groot;
-  - het "nu"-streepje valt achter het bolletje van de tijdlijn;
-  - in één antwoord staat "2.5" naast "2,5";
-  - "Waarom deze wijn?" verdwijnt na een foutmelding of na een voorraadantwoord.
+- **Opgelost in de Polish Sprint (14 december 2026).** Zie je een van deze punten tóch, meld het dan wel:
+  - de schuif voor het aantal personen is krap op een heel klein scherm (**V**);
+  - de regels in een voorraadantwoord staan groot (**V**);
+  - het "nu"-streepje valt achter het bolletje van de tijdlijn (**V**);
+  - in één antwoord staat "2.5" naast "2,5" (**V**);
+  - "Waarom deze wijn?" verdwijnt na een foutmelding of na een voorraadantwoord (**F**).
+- **Zo hoort het nu (geen fout):**
+  - op een telefoon tot ongeveer 375 px breed staat het getal naast "Personen" boven de schuif, niet ernaast;
+  - een tekort ("… te weinig") staat vet onder de voorraadregels, met een rode streep ervoor;
+  - "Waarom deze wijn?" kun je vaker vragen. Bij een advies van langer geleden in het gesprek (meer dan een paar
+    vragen terug) staat de knop er niet meer.
 - **Blijft voorlopig:**
   - regionamen kunnen Engels zijn ("Tuscany, Italië");
   - op een computer verspringt het invoerveld een stukje als je een kaart opent.
