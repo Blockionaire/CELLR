@@ -40,5 +40,6 @@ in that set. A row is **not started** until its phase is built: Phase 1 changed 
 | Smart Cellar, racks | #130, #131, #132, #143 | The chrome around 3D (3d) waits until these are handled; recheck first |
 | Scanner             | #126, #198             | Coordinate before Phase 4a                                             |
 | Sommelier, friends  | #94 to #106            | Coordinate before Phase 4b and 5c                                      |
+| Sommelier polish    | Polish PR 1 and PR 2   | Phases 3 and 4 wait on shared files: sommelier HANDOVER-REDESIGN.md    |
 | Wine ratings        | #148                   | Coordinate before Phase 5                                              |
 | Other               | #116, #204             | Check at the start of the phase that touches their files               |
