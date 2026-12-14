@@ -25,6 +25,8 @@ interface StartScreenProps {
   suggestion: StartSuggestion | null;
   /** The conversations asked in last (the history's own list; nothing is read for this). */
   recent: readonly SommelierConversationSummary[];
+  /** A question is on its way (here or in another conversation): the cards wait, as the question box does. */
+  busy: boolean;
   /** Asks a question at once. */
   onAsk: (text: string) => void;
   /** Puts the start of a question in the question box, for the person to finish. */
@@ -46,6 +48,7 @@ export function StartScreen({
   personal,
   suggestion,
   recent,
+  busy,
   onAsk,
   onDraft,
   onOpen,
@@ -77,6 +80,7 @@ export function StartScreen({
                 key={id}
                 type="button"
                 onClick={() => onAsk(t(`emptyChips.${id}`))}
+                disabled={busy}
                 className={buttonStyles({ variant: "secondary", size: "sm" })}
               >
                 {t(`emptyChips.${id}`)}
@@ -95,6 +99,7 @@ export function StartScreen({
           <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {wine && (
               <PromptCard
+                disabled={busy}
                 i={1}
                 wide
                 eyebrow={t("premium.start.soon.eyebrow")}
@@ -105,12 +110,14 @@ export function StartScreen({
               />
             )}
             <PromptCard
+              disabled={busy}
               i={2}
               title={t("premium.start.tonight.title")}
               body={t("premium.start.tonight.body")}
               onClick={() => onAsk(t("chips.tonight"))}
             />
             <PromptCard
+              disabled={busy}
               i={3}
               title={t("premium.start.pairing.title")}
               body={t("premium.start.pairing.body")}
@@ -118,6 +125,7 @@ export function StartScreen({
               testId="start-pairing"
             />
             <PromptCard
+              disabled={busy}
               i={4}
               title={t("premium.start.ready.title")}
               body={t("premium.start.ready.body")}
@@ -125,6 +133,7 @@ export function StartScreen({
             />
             {personal ? (
               <PromptCard
+                disabled={busy}
                 i={5}
                 title={t("premium.start.taste.title")}
                 body={t("premium.start.taste.body")}
@@ -132,6 +141,7 @@ export function StartScreen({
               />
             ) : (
               <PromptCard
+                disabled={busy}
                 i={5}
                 title={t("premium.start.guests.title")}
                 body={t("premium.start.guests.body")}
@@ -186,6 +196,7 @@ function PromptCard({
   i,
   wide = false,
   testId,
+  disabled,
 }: {
   title: string;
   body: string;
@@ -195,6 +206,7 @@ function PromptCard({
   i: number;
   wide?: boolean;
   testId?: string;
+  disabled: boolean;
 }) {
   return (
     <li
@@ -204,9 +216,10 @@ function PromptCard({
       <button
         type="button"
         onClick={onClick}
+        disabled={disabled}
         data-testid={testId}
         className={cn(
-          "group flex h-full w-full flex-col rounded-card bg-surface p-4 text-left ring-1 ring-hairline",
+          "group flex h-full w-full flex-col rounded-card bg-surface p-4 text-left ring-1 ring-hairline disabled:opacity-55",
           "transition-[box-shadow,transform] duration-quick ease-cellr hover:shadow-raised active:scale-[0.99] motion-reduce:transform-none",
         )}
       >

@@ -472,7 +472,7 @@
       "deleteFailed": "Deleting did not work. Try again.",
       "deleteAll": "Delete all conversations",
       "deleteAllTitle": "Delete all conversations?",
-      "deleteAllBody": "{count, plural, one {Your one conversation is} other {All # of your conversations are}} deleted for good, with every message in them. This cannot be undone.",
+      "deleteAllBody": "{count, plural, one {Your one conversation is} other {All # of your conversations are}} deleted for good, with every message in them. Your thumbs up and down are kept as ratings, without the words. This cannot be undone.",
       "deleteAllConfirm": "Delete everything",
       "deletedAll": "All conversations deleted",
       "opening": "Opening the conversation",
@@ -480,7 +480,11 @@
       "openFailed": "This conversation could not be opened.",
       "older": "Show earlier messages",
       "olderFailed": "Earlier messages could not be loaded.",
-      "busyElsewhere": "CELLR Sommelier is still answering your question in another conversation."
+      "busyElsewhere": "CELLR Sommelier is still answering your question in another conversation.",
+      "searchOffline": "Search works again once you are connected.",
+      "failedElsewhere": "Your question in the other conversation was not answered.",
+      "goneElsewhere": "The conversation of your question no longer exists.",
+      "showQuestion": "Show question"
     },
     "premium": {
       "brand": "CELLR Sommelier",
@@ -490,7 +494,6 @@
       "lead": "Ask what to open and why. I know your cellar.",
       "leadEmpty": "Add your first bottle and I will help you choose what to open.",
       "start": {
-        "title": "How can I help?",
         "ideas": "Start here",
         "tonight": {
           "title": "Open tonight",
@@ -514,16 +517,15 @@
           "body": "Based on what you rated highly before."
         },
         "soon": {
-          "eyebrow": "Open first",
-          "body": "At the end of its drinking window. Ask what goes with it.",
+          "eyebrow": "Drink soon",
+          "body": "Among your wines to drink soon. Ask what goes with it.",
           "ask": "What should I eat with {wine}?"
         },
         "recent": "Pick up where you left off"
       },
       "hint": "Enter sends, Shift+Enter starts a new line.",
       "answeredAt": "Answer from {when}",
-      "latest": "Jump to the latest message",
-      "emptyTitle": "CELLR Sommelier needs a cellar"
+      "latest": "Jump to the latest message"
     },
     "feedback": {
       "label": "Was this answer useful?",

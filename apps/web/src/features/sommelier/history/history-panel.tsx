@@ -1,7 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   SOMMELIER_SEARCH_MIN,
   SOMMELIER_TITLE_MAX,
@@ -23,7 +30,9 @@ import {
   useUpdateConversation,
   type useConversationList,
 } from "./hooks";
-import { allConversations, grouped } from "./store";
+import { allConversations, grouped, today, type Group } from "./store";
+
+const never = () => () => {};
 
 interface HistoryPanelProps {
   list: ReturnType<typeof useConversationList>;
@@ -35,6 +44,8 @@ interface HistoryPanelProps {
   busy: boolean;
   onOpen: (id: string) => void;
   onNew: () => void;
+  /** The open conversation was deleted: a new one is open, and the keyboard goes to its question box. */
+  onOpenDeleted: () => void;
   /** "sheet": on a phone, in a sheet that already has the title and a close button. */
   variant: "aside" | "sheet";
 }
@@ -54,6 +65,7 @@ export function HistoryPanel({
   busy,
   onOpen,
   onNew,
+  onOpenDeleted,
   variant,
 }: HistoryPanelProps) {
   const t = useTranslations("sommelier.history");
@@ -73,10 +85,13 @@ export function HistoryPanel({
   const conversations = allConversations(list.data);
   const first = list.data?.pages[0];
   const total = first?.total ?? conversations.length;
-  // The day's headings follow this device's clock; read once per render of the list (a list left open overnight
-  // regroups with its next change or reading).
-  const [now] = useState(() => Date.now());
-  const groups = grouped(conversations, now);
+  // The day's headings follow this device's clock and time zone, which the server does not know: the page as it
+  // arrives lists the conversations without headings, and the browser adds them (no mismatch between the two). The
+  // day is read at every drawing, so a list left open overnight regroups with its next change.
+  const day = useSyncExternalStore(never, today, () => null);
+  const groups: Array<{ group: Group | null; conversations: SommelierConversationSummary[] }> =
+    day === null ? [{ group: null, conversations }] : grouped(conversations, day);
+  const root = useRef<HTMLDivElement>(null);
 
   const rowButtons = () => [
     ...(rows.current?.querySelectorAll<HTMLButtonElement>("[data-history-row]") ?? []),
@@ -128,7 +143,7 @@ export function HistoryPanel({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="sommelier-history">
+    <div ref={root} className="flex min-h-0 flex-1 flex-col" data-testid="sommelier-history">
       <div className="flex shrink-0 items-center gap-2">
         <Button
           variant="secondary"
@@ -178,7 +193,11 @@ export function HistoryPanel({
             type="button"
             aria-label={t("clearSearch")}
             onClick={() => setText("")}
-            className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-full text-ink-3 transition-colors duration-quick hover:bg-raised hover:text-ink"
+            className={cn(
+              "absolute top-1/2 grid -translate-y-1/2 place-items-center rounded-full text-ink-3 transition-colors duration-quick hover:bg-raised hover:text-ink",
+              // A full touch target on a phone; the desktop's smaller field keeps a smaller button.
+              variant === "sheet" ? "right-0.5 size-11" : "right-0 size-11 lg:right-0.5 lg:size-9",
+            )}
           >
             <CloseIcon size={16} />
           </button>
@@ -207,6 +226,9 @@ export function HistoryPanel({
                 retry={tc("retry")}
                 onRetry={() => search.refetch()}
               />
+            ) : offline && !search.data ? (
+              // Nothing to wait for without a connection.
+              <Note>{t("searchOffline")}</Note>
             ) : !search.data || search.settled !== text.trim() ? (
               <RowsSkeleton label={tc("loading")} />
             ) : search.data.results.length === 0 ? (
@@ -234,21 +256,31 @@ export function HistoryPanel({
           </div>
         ) : (
           <nav aria-label={t("title")}>
-            {groups.map(({ group, conversations: inGroup }) => (
-              <section key={group} aria-labelledby={`history-${variant}-${group}`} className="mb-3">
-                <h3
-                  id={`history-${variant}-${group}`}
-                  className="px-2 pb-1 pt-2 text-caption font-medium uppercase tracking-[0.14em] text-bronze"
+            {groups.map(({ group, conversations: inGroup }) =>
+              group === null ? (
+                <ul key="all" className="mb-3 flex flex-col gap-0.5">
+                  {inGroup.map((c) => row(c))}
+                </ul>
+              ) : (
+                <section
+                  key={group}
+                  aria-labelledby={`history-${variant}-${group}`}
+                  className="mb-3"
                 >
-                  {t(`group.${group}`)}
-                </h3>
-                <ul className="flex flex-col gap-0.5">{inGroup.map((c) => row(c))}</ul>
-              </section>
-            ))}
+                  <h3
+                    id={`history-${variant}-${group}`}
+                    className="px-2 pb-1 pt-2 text-caption font-medium uppercase tracking-[0.14em] text-bronze"
+                  >
+                    {t(`group.${group}`)}
+                  </h3>
+                  <ul className="flex flex-col gap-0.5">{inGroup.map((c) => row(c))}</ul>
+                </section>
+              ),
+            )}
             {list.hasNextPage && (
               <Button
                 variant="ghost"
-                size="sm"
+                size={variant === "sheet" ? "md" : "sm"}
                 block
                 onClick={() => void list.fetchNextPage()}
                 loading={list.isFetchingNextPage}
@@ -293,10 +325,22 @@ export function HistoryPanel({
         loading={remove.isPending}
         onConfirm={() => {
           if (!deleting) return;
+          const wasOpen = deleting.id === activeId;
           remove.mutate(deleting.id, {
             onSuccess: () => {
               setDeleting(null);
               toast.show(t("deleted"));
+              // The row that had the keyboard is gone: it goes to the new conversation's question box when the
+              // open one was deleted, otherwise to the top of the list (never to nowhere).
+              if (wasOpen && variant === "aside") onOpenDeleted();
+              else
+                window.setTimeout(
+                  () =>
+                    root.current
+                      ?.querySelector<HTMLElement>("[data-testid='history-new']")
+                      ?.focus(),
+                  0,
+                );
             },
             onError: () => toast.show(t("deleteFailed"), { tone: "error" }),
           });
@@ -314,6 +358,11 @@ export function HistoryPanel({
             onSuccess: () => {
               setDeletingAll(false);
               toast.show(t("deletedAll"));
+              window.setTimeout(
+                () =>
+                  root.current?.querySelector<HTMLElement>("[data-testid='history-new']")?.focus(),
+                0,
+              );
             },
             onError: () => toast.show(t("deleteFailed"), { tone: "error" }),
           })
@@ -397,17 +446,19 @@ function Row({
   const button = useRef<HTMLButtonElement>(null);
   // Leaving the field keeps what was typed; Escape leaves it as it was (and must not be taken for a blur's save).
   const cancelled = useRef(false);
-  const wasRenaming = useRef(false);
+  // Ended with Enter or Escape: the keyboard goes back to the row. Ended by going elsewhere (a click, Tab): it
+  // stays where the person put it.
+  const byKey = useRef(false);
   useEffect(() => {
     if (renaming) {
       cancelled.current = false;
+      byKey.current = false;
       input.current?.focus();
       input.current?.select();
-    } else if (wasRenaming.current) {
-      // Back to the row it was: the keyboard stays where the person was working.
+    } else if (byKey.current) {
+      byKey.current = false;
       button.current?.focus();
     }
-    wasRenaming.current = renaming;
   }, [renaming]);
 
   return (
@@ -436,11 +487,13 @@ function Row({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
+              byKey.current = true;
               e.currentTarget.blur();
             } else if (e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();
               cancelled.current = true;
+              byKey.current = true;
               onCancelRename();
             }
           }}

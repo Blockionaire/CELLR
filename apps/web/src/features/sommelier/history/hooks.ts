@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   SOMMELIER_SEARCH_MIN,
   type SommelierConversationList,
@@ -24,7 +24,9 @@ import {
   LIST_KEY,
   newDraft,
   readActive,
+  SEARCH_KEY,
   setActive,
+  THREADS_KEY,
   slotOf,
   threadKey,
   threadStateFrom,
@@ -72,7 +74,7 @@ export function useConversationSearch(text: string) {
   const q = useSettled(text.trim());
   const enabled = q.length >= SOMMELIER_SEARCH_MIN;
   const query = useQuery({
-    queryKey: ["sommelier", "conversation-search", q],
+    queryKey: [...SEARCH_KEY, q],
     enabled,
     queryFn: ({ signal }) =>
       api.get<SommelierSearchResults>(`/sommelier/conversations?q=${encodeURIComponent(q)}`, {
@@ -149,9 +151,15 @@ export function useThread(
     Date.parse(knownActivity) > held.lastAskedAt + 1000 &&
     last?.role !== "user";
   const { refetch, isFetching } = query;
+  // Once per newer moment the list reports: a reading that fails, or that comes back no newer, is not tried again
+  // until the list says something newer still (no loop on a bad connection).
+  const tried = useRef<string | null>(null);
   useEffect(() => {
-    if (behind && !isFetching) void refetch();
-  }, [behind, isFetching, refetch]);
+    const moment = `${slot}|${knownActivity}`;
+    if (!behind || isFetching || tried.current === moment) return;
+    tried.current = moment;
+    void refetch();
+  }, [behind, isFetching, refetch, slot, knownActivity]);
   return query;
 }
 
@@ -172,6 +180,22 @@ export function useOlderMessages(active: Active) {
   });
 }
 
+/** The same change in the search results on screen: they are a second copy of the list's rows. */
+const inResults = (
+  client: ReturnType<typeof useQueryClient>,
+  change: (results: SommelierSearchResults["results"]) => SommelierSearchResults["results"],
+) =>
+  client.setQueriesData<SommelierSearchResults>({ queryKey: SEARCH_KEY }, (data) =>
+    data ? { ...data, results: change(data.results) } : data,
+  );
+const resultsWith = (
+  client: ReturnType<typeof useQueryClient>,
+  summary: SommelierConversationSummary,
+) =>
+  inResults(client, (results) =>
+    results.map((r) => (r.conversation.id === summary.id ? { ...r, conversation: summary } : r)),
+  );
+
 /** Rename, pin or unpin: shown at once, put back if the server refuses. */
 export function useUpdateConversation(onFailed: () => void) {
   const client = useQueryClient();
@@ -191,21 +215,28 @@ export function useUpdateConversation(onFailed: () => void) {
     onMutate: async ({ conversation, change }) => {
       await client.cancelQueries({ queryKey: LIST_KEY });
       const before = client.getQueryData<ListData>(LIST_KEY);
-      client.setQueryData<ListData>(LIST_KEY, (data) =>
-        withSummary(data, {
-          ...conversation,
-          ...(change.title !== undefined
-            ? { title: change.title.trim().replace(/\s+/g, " "), titleSource: "manual" as const }
-            : {}),
-          ...(change.pinned !== undefined ? { pinned: change.pinned } : {}),
-        }),
-      );
+      const changed = {
+        ...conversation,
+        ...(change.title !== undefined
+          ? { title: change.title.trim().replace(/\s+/g, " "), titleSource: "manual" as const }
+          : {}),
+        ...(change.pinned !== undefined ? { pinned: change.pinned } : {}),
+      };
+      client.setQueryData<ListData>(LIST_KEY, (data) => withSummary(data, changed, false));
+      resultsWith(client, changed);
       return { before };
     },
-    onSuccess: (summary) =>
-      client.setQueryData<ListData>(LIST_KEY, (data) => withSummary(data, summary)),
-    onError: (_error, _input, context) => {
+    onSuccess: (summary) => {
+      client.setQueryData<ListData>(LIST_KEY, (data) => withSummary(data, summary, false));
+      resultsWith(client, summary);
+      // The open conversation's own copy of its title (shown when the list does not hold it).
+      client.setQueryData<ThreadState>(threadKey(summary.id), (state) =>
+        state ? { ...state, title: summary.title } : state,
+      );
+    },
+    onError: (_error, { conversation }, context) => {
       client.setQueryData(LIST_KEY, context?.before);
+      resultsWith(client, conversation);
       onFailed();
     },
   });
@@ -217,8 +248,11 @@ export function useDeleteConversation() {
   return useMutation({
     meta: { refresh: false },
     mutationFn: (id: string) => api.delete(`/sommelier/conversations/${id}`),
-    onSuccess: (_void, id) => {
+    onSuccess: async (_void, id) => {
+      // A reading of the list that is on its way still holds the conversation: it is not waited for.
+      await client.cancelQueries({ queryKey: LIST_KEY });
       client.setQueryData<ListData>(LIST_KEY, (data) => withoutSummary(data, id));
+      inResults(client, (results) => results.filter((r) => r.conversation.id !== id));
       client.removeQueries({ queryKey: threadKey(id), exact: true });
       if (readActive(client)?.id === id) setActive(client, newDraft());
     },
@@ -232,9 +266,11 @@ export function useDeleteAllConversations() {
     meta: { refresh: false },
     mutationFn: () =>
       api.delete<{ deleted: number }>("/sommelier/conversations", { confirm: "delete-all" }),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await client.cancelQueries({ queryKey: LIST_KEY });
       client.setQueryData<ListData>(LIST_KEY, (data) => emptied(data));
-      client.removeQueries({ queryKey: ["sommelier", "thread"] });
+      inResults(client, () => []);
+      client.removeQueries({ queryKey: THREADS_KEY });
       setActive(client, newDraft());
     },
   });
