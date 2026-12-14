@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { nextOnboardingStep } from "@cellr/domain";
 import { getPageMe } from "@/server/me";
+import { SHARED_MESSAGES } from "@/i18n/client-messages";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 import { LocaleSync } from "@/features/account/locale-sync";
 import { AppShell } from "@/ui/app-shell/app-shell";
 
@@ -10,9 +12,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!me) redirect("/sign-in");
   if (nextOnboardingStep(me) !== "done") redirect("/onboarding");
   return (
-    <AppShell>
-      <LocaleSync profileLocale={me.locale} />
-      {children}
-    </AppShell>
+    <ClientMessages namespaces={SHARED_MESSAGES}>
+      <AppShell>
+        <LocaleSync profileLocale={me.locale} />
+        {children}
+      </AppShell>
+    </ClientMessages>
   );
 }

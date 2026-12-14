@@ -19,11 +19,8 @@ import { useBottleActions } from "./use-bottle-actions";
 import { GHOST_LIFT_PX, useRackDrag, type DropTarget } from "./use-rack-drag";
 import { STAGE } from "./wine-card";
 import { shapeFor } from "./wine-visuals";
-import {
-  SharedPlaceAskSheet,
-  SharedPlaceBadgeFor,
-  SharedRackUnplacedNote,
-} from "@/features/shared-racks/lazy";
+import { SharedPlaceAskSheet, SharedPlaceBadgeFor } from "@/features/shared-racks/lazy";
+import { SharedRackUnplacedNote } from "@/features/shared-racks/lazy-cellar";
 
 /**
  * Your racks, fridges and cabinets as they stand: every bottle in its spot, every free spot a tap away.

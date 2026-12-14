@@ -72,17 +72,19 @@ import {
 } from "./quick-add/machine";
 import { freeSpots, spotMarkers, type FreeSpot } from "./quick-add/spots";
 import { legacyPointing } from "./quick-add/legacy-spots";
-// Shared racks (ADR-010): the one import. It holds only lazy stubs; all logic is in features/shared-racks.
+// Shared racks (ADR-010): only lazy stubs; all logic is in features/shared-racks.
 import {
   SharedPlaceAskSheet,
   SharedPlaceBadgeFor,
   SharedPlaceCount,
+} from "@/features/shared-racks/lazy";
+import {
   SharedRackChips,
   SharedRackScreen,
   SharedRackSingleRow,
   SharedRacksAlone,
   SharedRacksFooter,
-} from "@/features/shared-racks/lazy";
+} from "@/features/shared-racks/lazy-cellar";
 
 /** three.js and the new storage view are large: downloaded only when a place with a template is opened in 3D. */
 const InspectableStorage = dynamic(() => import("./storage3d/inspectable-storage"), {

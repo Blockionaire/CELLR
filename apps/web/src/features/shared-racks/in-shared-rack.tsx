@@ -40,13 +40,15 @@ export function useSharedPlaces(enabled = true) {
   );
 }
 
-type Translate = ReturnType<typeof useTranslations<"sharedRacks">>;
+// Only `sharedRacks.inRack`: these parts stand inside screens shown on many pages (a wine card, a bottle's spot), and
+// every such page hands their sentences to the browser (i18n/client-messages.ts), so they are kept to these few.
+type Translate = ReturnType<typeof useTranslations<"sharedRacks.inRack">>;
 
 /** "In shared rack Cellar club · shelf 2, spot 3", or "In a shared rack" when I may not see which. */
 const placeText = (t: Translate, place: MySharedRackBottleView) =>
   place.hasAccess && place.spot
-    ? t("inRack.badge", { rack: place.rackName ?? "", row: place.spot.row, col: place.spot.col })
-    : t("inRack.badgeNoAccess");
+    ? t("badge", { rack: place.rackName ?? "", row: place.spot.row, col: place.spot.col })
+    : t("badgeNoAccess");
 
 /** Next to a bottle in a list: "In shared rack Cellar club · shelf 2, spot 3". Nothing for a bottle that is in none. */
 export function SharedPlaceBadge({
@@ -56,7 +58,7 @@ export function SharedPlaceBadge({
   place: MySharedRackBottleView | null;
   className?: string | undefined;
 }) {
-  const t = useTranslations("sharedRacks");
+  const t = useTranslations("sharedRacks.inRack");
   if (!place) return null;
   return (
     <span
@@ -116,13 +118,12 @@ export function SharedPlaceLine({
   /** What the screen says without shared racks. */
   fallback: ReactNode;
 }) {
-  const t = useTranslations("sharedRacks");
+  const t = useTranslations("sharedRacks.inRack");
   const places = useSharedPlaces();
   const ids = useUnplacedOf(vintageId) ?? bottleIds ?? [];
   const inRack = ids.flatMap((id) => places.of(id) ?? []);
   if (inRack.length === 0) return <>{fallback}</>;
-  const text =
-    ids.length === 1 ? placeText(t, inRack[0]!) : t("inRack.several", { count: inRack.length });
+  const text = ids.length === 1 ? placeText(t, inRack[0]!) : t("several", { count: inRack.length });
   return (
     <span data-testid="shared-place-line">
       {inRack.length < ids.length && (
@@ -147,7 +148,7 @@ export function SharedPlaceTexts({
   bottleIds: readonly string[];
   onChange: (texts: ReadonlyMap<string, string>) => void;
 }) {
-  const t = useTranslations("sharedRacks");
+  const t = useTranslations("sharedRacks.inRack");
   const places = useSharedPlaces();
   const entries = bottleIds.flatMap((id) => {
     const place = places.of(id);
@@ -184,16 +185,16 @@ function useInRack(bottleIds: readonly string[], onConfirm: () => void) {
 
 /** What giving these bottles a place at home does to their stay in a shared rack. */
 function askText(t: Translate, inRack: readonly MySharedRackBottleView[], wine: string) {
-  if (inRack.length > 1) return t("inRack.confirmWhatSeveral", { count: inRack.length });
+  if (inRack.length > 1) return t("confirmWhatSeveral", { count: inRack.length });
   const place = inRack[0]!;
   return place.hasAccess && place.spot
-    ? t("inRack.confirmWhat", {
+    ? t("confirmWhat", {
         wine,
         rack: place.rackName ?? "",
         row: place.spot.row,
         col: place.spot.col,
       })
-    : t("inRack.confirmWhatNoAccess", { wine });
+    : t("confirmWhatNoAccess", { wine });
 }
 
 interface AskProps {
@@ -215,7 +216,7 @@ const idsOf = ({ bottleId, bottleIds }: Pick<AskProps, "bottleId" | "bottleIds">
  * no shared rack goes through at once (`onConfirm` is called, nothing is shown); one that does is asked about first.
  */
 export function SharedPlaceAsk({ pending, onConfirm, onCancel, wine, ...which }: AskProps) {
-  const t = useTranslations("sharedRacks");
+  const t = useTranslations("sharedRacks.inRack");
   const tc = useTranslations("common");
   const inRack = useInRack(idsOf(which), onConfirm);
   if (inRack.length === 0) return null;
@@ -229,7 +230,7 @@ export function SharedPlaceAsk({ pending, onConfirm, onCancel, wine, ...which }:
       data-testid="shared-place-confirm"
     >
       <h3 id="shared-place-confirm-h" className="text-small font-medium text-ink">
-        {t("inRack.confirmTitle")}
+        {t("confirmTitle")}
       </h3>
       <p id="shared-place-confirm-d" className="text-small text-ink-2">
         {askText(t, inRack, wine)}
@@ -241,7 +242,7 @@ export function SharedPlaceAsk({ pending, onConfirm, onCancel, wine, ...which }:
           onClick={onConfirm}
           data-testid="shared-place-confirm-yes"
         >
-          {t(inRack.length > 1 ? "inRack.confirmSeveral" : "inRack.confirm")}
+          {t(inRack.length > 1 ? "confirmSeveral" : "confirm")}
         </Button>
         <Button size="md" variant="ghost" onClick={onCancel} data-testid="shared-place-confirm-no">
           {tc("cancel")}
@@ -256,7 +257,7 @@ export function SharedPlaceAsk({ pending, onConfirm, onCancel, wine, ...which }:
  * another sheet). A bottle that stands in no shared rack goes through at once and nothing is shown.
  */
 export function SharedPlaceAskSheet({ pending, onConfirm, onCancel, wine, ...which }: AskProps) {
-  const t = useTranslations("sharedRacks");
+  const t = useTranslations("sharedRacks.inRack");
   const tc = useTranslations("common");
   const inRack = useInRack(idsOf(which), onConfirm);
   const several = inRack.length > 1;
@@ -277,7 +278,7 @@ export function SharedPlaceAskSheet({ pending, onConfirm, onCancel, wine, ...whi
     [],
   );
   return (
-    <Sheet open={inRack.length > 0} onClose={onCancel} title={t("inRack.confirmTitle")}>
+    <Sheet open={inRack.length > 0} onClose={onCancel} title={t("confirmTitle")}>
       {inRack.length > 0 && (
         <div className="flex flex-col gap-4" data-testid="shared-place-confirm">
           <p className="text-body text-ink-2">{askText(t, inRack, wine)}</p>
@@ -289,7 +290,7 @@ export function SharedPlaceAskSheet({ pending, onConfirm, onCancel, wine, ...whi
               onClick={onConfirm}
               data-testid="shared-place-confirm-yes"
             >
-              {t(several ? "inRack.confirmSeveral" : "inRack.confirm")}
+              {t(several ? "confirmSeveral" : "confirm")}
             </Button>
             <Button
               size="lg"
@@ -316,7 +317,7 @@ export function SharedPlaceCount({
   bottleIds?: readonly string[] | undefined;
   className?: string | undefined;
 }) {
-  const t = useTranslations("sharedRacks");
+  const t = useTranslations("sharedRacks.inRack");
   const places = useSharedPlaces();
   const count = bottleIds ? bottleIds.filter((id) => places.of(id) !== null).length : places.count;
   if (count === 0) return null;
@@ -326,7 +327,7 @@ export function SharedPlaceCount({
       data-testid="shared-place-count"
     >
       <PeopleIcon size={14} className="mt-0.5 shrink-0" />
-      {t("inRack.countNote", { count })}
+      {t("countNote", { count })}
     </p>
   );
 }

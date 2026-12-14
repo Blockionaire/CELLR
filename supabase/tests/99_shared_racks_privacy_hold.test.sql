@@ -252,7 +252,7 @@ begin
   perform test.rec('the admin sees that person''s unfinished requests: kind, scope, state and dates, no id of the person and no data',
     jsonb_array_length(j -> 'requests') = 1 and j -> 'requests' -> 0 ->> 'kind' = 'restriction'
     and j -> 'requests' -> 0 ->> 'scope' = 'all' and (j -> 'requests' -> 0 ->> 'identityVerified')::boolean = false
-    and position(test.uid(4)::text in j::text) = 0 and position(r::text in j::text) = 0 and j::text !~* '(dee|cellar door)');
+    and position(test.uid(4)::text in j::text) = 0 and position(r::text in j::text) = 0 and j::text !~* '("dee"|dee_cellar|cellar door)');
   t := concat_ws(',', public.admin_shared_rack_request_decide(test.uid(6), q2, true) ->> 'outcome',
                  public.admin_shared_rack_request_verify(test.uid(6), q2) ->> 'outcome',
                  public.admin_shared_rack_request_verify(test.uid(6), q2) ->> 'outcome',

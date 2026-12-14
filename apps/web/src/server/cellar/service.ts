@@ -13,6 +13,7 @@ import {
   isDomainError,
   slotsFor,
   heroArtWines,
+  tonightWines,
   pickExistingWine,
   countryConflict,
   orderBottles,
@@ -345,6 +346,7 @@ export function buildHome(
       .slice(0, 3),
     recentlyOpened: opened.map((o) => ({ ...o })),
     heroArt: heroArtWines(cellar.items),
+    tonight: tonightWines(cellar.items),
   };
 }
 

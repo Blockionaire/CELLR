@@ -1080,10 +1080,18 @@ const components = [
     status: "implemented",
     summary: "Design system, app shell, translations, small pure helpers",
     responsibility:
-      "Plumbing every screen shares: UI primitives and the app shell, theming, translations (next-intl), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
+      "Plumbing every screen shares: the design tokens (globals.css, and design-system-2.css: the additive tokens of Design System 2.0; root.css is the sheet every route loads: globals.css without the classes only the screen prototypes use), UI primitives, a chart kit drawn in SVG and HTML (ui/charts, no chart library) and the app shell, theming, translations (next-intl; i18n/client-messages.ts decides which of them go to the browser: the frame's in the root layout, what Home and the page of a wine use in the layout of the signed-in app, and a page's own list on top), and small helpers and switch readers without data access of their own. Imports into it need no edge; it holds no routes, tables or jobs.",
     inputs: ["Props", "Messages", "Public configuration"],
     outputs: ["Rendered UI", "Formatted values"],
-    sources: [W + "ui/", W + "i18n/", W + "lib/", W + "test/"],
+    sources: [
+      W + "ui/",
+      W + "i18n/",
+      W + "lib/",
+      W + "test/",
+      W + "app/globals.css",
+      W + "app/design-system-2.css",
+      W + "app/root.css",
+    ],
     packages: [
       "next",
       "react",
@@ -1578,7 +1586,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -3070,6 +3078,11 @@ const edges: SystemEdge[] = [
     ev(".github/workflows/ci.yml", "pnpm architecture:inventory --check"),
     ev(".github/workflows/ci.yml", "vitest run src/server/system"),
   ),
+  // No edge from github-actions to web-foundation for the visual regression of /design, on purpose: it is named in
+  // the github-actions component above, like the end-to-end run of the whole app. Drawn as an edge it joins CI to
+  // everything the foundation reaches (web-foundation → app-pwa → composition-root → every service), so the trace of
+  // any component that leads to CI (scans → … → health-monitor → github-actions) lit up almost the whole map, and
+  // it stopped telling a person what a component depends on (e2e/admin-system.spec.ts expects otherwise, rightly).
   edge(
     "backup-tooling",
     "supabase-postgres",
@@ -3339,8 +3352,8 @@ const edges: SystemEdge[] = [
     "web-foundation",
     "app-pwa",
     "request",
-    "the empty state reuses the wine card's stage",
-    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-card"'),
+    "the empty state reuses the wine's stage colours",
+    web("ui/empty-state.tsx", 'from "@/features/cellar/wine-visuals"'),
   ),
   edge(
     "admin-portal",
@@ -3605,8 +3618,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.23.13",
-  reviewedOn: "2026-12-10",
+  version: "1.23.18",
+  reviewedOn: "2026-12-13",
   repository: "Blockionaire/CELLR",
   components,
   edges,

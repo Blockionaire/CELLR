@@ -1,0 +1,125 @@
+{
+  "note": "bytes; data = what the app fetched itself (the page moved to, and pages fetched ahead), rest = pictures, scripts and styles; encoded = as sent, decoded = unpacked",
+  "steps": {
+    "first page: home": {
+      "data": {
+        "n": 22,
+        "encoded": 70352,
+        "decoded": 141197
+      },
+      "rest": {
+        "n": 41,
+        "encoded": 679426,
+        "decoded": 2059125
+      }
+    },
+    "home to a wine": {
+      "data": {
+        "n": 8,
+        "encoded": 9860,
+        "decoded": 12917
+      },
+      "rest": {
+        "n": 5,
+        "encoded": 99427,
+        "decoded": 215069
+      }
+    },
+    "wine to cellar (tab)": {
+      "data": {
+        "n": 6,
+        "encoded": 16739,
+        "decoded": 32420
+      },
+      "rest": {
+        "n": 2,
+        "encoded": 44179,
+        "decoded": 43101
+      }
+    },
+    "cellar to another wine": {
+      "data": {
+        "n": 6,
+        "encoded": 7201,
+        "decoded": 9030
+      },
+      "rest": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      }
+    },
+    "wine to scan (tab)": {
+      "data": {
+        "n": 1,
+        "encoded": 598,
+        "decoded": 47
+      },
+      "rest": {
+        "n": 1,
+        "encoded": 6748,
+        "decoded": 14943
+      }
+    },
+    "scan to sommelier (tab)": {
+      "data": {
+        "n": 4,
+        "encoded": 8747,
+        "decoded": 13097
+      },
+      "rest": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      }
+    },
+    "sommelier to profile (tab)": {
+      "data": {
+        "n": 6,
+        "encoded": 6741,
+        "decoded": 6476
+      },
+      "rest": {
+        "n": 1,
+        "encoded": 1967,
+        "decoded": 4702
+      }
+    },
+    "profile to wishlist": {
+      "data": {
+        "n": 4,
+        "encoded": 11065,
+        "decoded": 20110
+      },
+      "rest": {
+        "n": 3,
+        "encoded": 15194,
+        "decoded": 39076
+      }
+    },
+    "wishlist to tonight": {
+      "data": {
+        "n": 1,
+        "encoded": 9312,
+        "decoded": 25182
+      },
+      "rest": {
+        "n": 1,
+        "encoded": 1051,
+        "decoded": 520
+      }
+    },
+    "tonight to home (tab)": {
+      "data": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      },
+      "rest": {
+        "n": 0,
+        "encoded": 0,
+        "decoded": 0
+      }
+    }
+  }
+}

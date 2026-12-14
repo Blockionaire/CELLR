@@ -57,6 +57,8 @@ interface StarsInputProps {
   /** Spoken when there is no rating yet: "Not rated". */
   emptyLabel: string;
   size?: number;
+  /** Design System 2.0, opt-in: the keys 1 to 5 set that many whole stars. Off unless asked for. */
+  digitKeys?: boolean;
 }
 
 const GAP = 4; // gap-1
@@ -76,6 +78,7 @@ export function StarsInput({
   optionLabel,
   emptyLabel,
   size = 40,
+  digitKeys = false,
 }: StarsInputProps) {
   const row = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; moved: boolean; from: number | null } | null>(null);
@@ -161,6 +164,7 @@ export function StarsInput({
           else if (e.key === "Home") set(scoreOfStars(1), "key");
           else if (e.key === "End") set(scoreOfStars(5), "key");
           else if (e.key === "Delete" || e.key === "Backspace") set(null, "key");
+          else if (digitKeys && /^[1-5]$/.test(e.key)) set(scoreOfStars(Number(e.key)), "key");
           else return;
           e.preventDefault();
         }}

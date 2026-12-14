@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { PurchaseCheckScreen } from "@/features/purchase-check/purchase-check-screen";
 import { getFeatures } from "@/server/env";
+import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations("purchaseCheck"))("title") };
@@ -11,9 +12,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function PurchaseCheckPage() {
   const features = getFeatures();
   return (
-    <PurchaseCheckScreen
-      catalogSearch={features.wine_search}
-      sourcesPanel={features.sources_panel}
-    />
+    <ClientMessages namespaces={["wineSearch"]}>
+      <PurchaseCheckScreen
+        catalogSearch={features.wine_search}
+        sourcesPanel={features.sources_panel}
+      />
+    </ClientMessages>
   );
 }
