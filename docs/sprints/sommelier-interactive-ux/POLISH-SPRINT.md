@@ -52,6 +52,12 @@ are a cellar-wide data question and leave this sprint.
   (`text-small`, `ink-2`, as the cards' own facts). Same case, Dutch: **364 → 256 px** at 390 px (504 → 340 at 320,
   308 → 256 at 430); English, whose sentences are longer: 336 → 276 px (held to ≤ 280 in the test). The switch off:
   the markup as before (unit test: the old class string, no new markup); e2e `sommelier-interactive-polish.spec.ts`.
+  **Owner's condition (2026-12-14):** a shortage, a possible shortage or a limit from a reservation must stay clear,
+  never secondary grey text. So the conclusion (the verdict, and after a shortage what can be done) is drawn again
+  at the lead's 16/24 semibold in full ink, a shortage also marked by a 4 px rule in the danger colour (its words say
+  it too); a reservation of unknown size stays in full ink among the facts (`stockConclusion` in `stock-lines.ts`
+  says which lines these are, by the same choices as `stockLines`). Measured again: **300 px** at 390 px in Dutch and
+  in English (held to ≤ 310), 388 px at 320.
 
 ### 3. One unsound wine takes every card's part
 

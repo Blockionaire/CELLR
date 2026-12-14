@@ -32,6 +32,7 @@ import { Button, buttonStyles } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { EmptyState } from "@/ui/empty-state";
 import { plainSentence } from "./plain-sentence";
+import { stockConclusion } from "./stock-lines";
 import { PlanView } from "./plan-view";
 import { buyPriceLabel, checkNote, checkSentence } from "./check-sentence";
 import { BottleCard } from "./bottle-card";
@@ -829,7 +830,10 @@ export function Answer({
             // Drawn with the planner beside it: one wording for one verdict (what is sent on as the chat so far
             // stays the plain sentence, `basicSentence`).
             part && answer.stock ? (
-              <StockWords text={unworded(answer, t, { possibly: true })} />
+              <StockWords
+                text={unworded(answer, t, { possibly: true })}
+                conclusion={stockConclusion(answer.stock, { possibly: true })}
+              />
             ) : (
               unworded(answer, t, { possibly: part !== null })
             )

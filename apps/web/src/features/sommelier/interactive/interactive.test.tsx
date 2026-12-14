@@ -483,21 +483,51 @@ describe("the plain drawing of a stock answer", () => {
     expect(html).not.toContain("interactive-verdict");
   });
 
-  it("compact: the first line the lead in the planner's size, the rest as secondary facts; the switch off as before", () => {
+  it("compact: the lead and the conclusion in the planner's size, the facts between them secondary; the switch off as before", () => {
     const html = render(<Answer answer={answer} interactive={TURN} />);
     const paragraph = /<p class="([^"]*)"><span class="sr-only">[\s\S]*?<\/p>/.exec(html)!;
     // The paragraph itself no longer sets the display face: the lead is body text, the rest small.
     expect(paragraph[1]).not.toContain("text-title");
-    const lead = /<span[^>]*data-testid="stock-lead"[^>]*>([\s\S]*?)<\/span>/.exec(paragraph[0])!;
+    const part = (id: string) =>
+      new RegExp(`<span[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)<\\/span>`).exec(paragraph[0])!;
+    const lead = part("stock-lead");
     expect(lead[0]).toContain("text-body font-semibold");
     expect(lead[1]).toBe(
       "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
     );
-    const rest = /<span[^>]*data-testid="stock-lines"[^>]*>([\s\S]*?)<\/span>/.exec(paragraph[0])!;
+    // The reservation of unknown size limits what is free: in full ink, not secondary.
+    const reserve = part("stock-reserve");
+    expect(reserve[0]).toContain("text-ink");
+    expect(reserve[0]).not.toContain("text-ink-2");
+    expect(reserve[1]).toContain("1 gereserveerd (formaat onbekend)");
+    const rest = part("stock-lines");
     expect(rest[0]).toContain("text-small");
-    expect(rest[0]).not.toContain("text-title");
+    expect(rest[0]).toContain("text-ink-2");
+    expect(rest[1]).toContain("Voor 6 personen");
+    // The conclusion, a possible shortage here: as large and dark as the lead, marked beside it, never a footnote.
+    const end = part("stock-conclusion");
+    expect(end[0]).toContain("text-body font-semibold");
+    expect(end[0]).not.toContain("text-ink-2");
+    expect(end[0]).toContain("border-danger");
+    expect(end[0]).toContain("data-short");
+    expect(end[1]).toContain("Mogelijk 1 fles te weinig");
     // The same words, in the same order, as the plain sentence for this answer (the "possibly short" wording).
-    expect(`${lead[1]}\n${rest[1]}`).toBe(plainSentence(answer, t.nl, { possibly: true }));
+    expect([lead[1], reserve[1], rest[1], end[1]].join("\n")).toBe(
+      plainSentence(answer, t.nl, { possibly: true }),
+    );
+    // Enough: the conclusion keeps its size and ink, without the shortage mark.
+    const plenty: SommelierAnswer = {
+      ...answer,
+      stock: stockAdvice(
+        { kind: "wine", item: TIGNANELLO, from: "conversation" },
+        pourNeedFor({ guests: 1, glassesEach: null, gathering: "dinner" }),
+      ),
+    };
+    const enough = new RegExp('<span[^>]*data-testid="stock-conclusion"[^>]*>').exec(
+      render(<Answer answer={plenty} interactive={TURN} />),
+    )![0];
+    expect(enough).toContain("text-body font-semibold");
+    expect(enough).not.toContain("border-danger");
     // The switch off, and a question asked back: the display face, as today.
     expect(render(<Answer answer={answer} />)).toContain(
       "whitespace-pre-wrap font-display text-title",

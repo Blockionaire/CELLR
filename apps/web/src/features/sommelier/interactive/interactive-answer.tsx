@@ -10,6 +10,7 @@ import {
   type SommelierAnswer,
   type SommelierBottle,
 } from "@cellr/domain";
+import { cn } from "@/ui/cn";
 import { drinkAdvice } from "../annotation-lines";
 import { stockWineName } from "../stock-lines";
 import { AnswerActions } from "./answer-actions";
@@ -247,23 +248,50 @@ export function InteractiveCounted({ part }: { part: InteractiveAnswer }) {
 }
 
 /**
- * A stock answer drawn with its interactive part: its counted lines as compact facts, so the planner below (which
- * says the same, and is the part a person uses) comes into view sooner (POLISH-SPRINT item 2). The first line, the
- * wine and its bottles, stays the lead, in the planner's own size (16/24); the rest as the cards' secondary facts
- * (14/20). Measured on a phone (390 px, the half-bottle case): 256 px, against 354 px with every line at 16/24 and
- * 364 px as before. Style only: the words, and what is sent on as the chat so far, are the same. Drawn inside the
- * answer's paragraph, which keeps its line breaks.
+ * A stock answer's counted lines beside its planner (Sommelier Polish item 2): the first line, what the cellar holds,
+ * as the lead (16/24 semibold); the facts after it small (14/20, secondary ink); and the conclusion again in the lead's
+ * size and ink, so a shortage never reads as a footnote. A shortage (short, or possibly short) is also marked by a rule
+ * in the danger colour beside it; its words say it as well. A reservation of unknown size limits what is free, so it
+ * stays in full ink among the facts. With the switch off this is not drawn: the answer keeps the display face.
  */
-export function StockWords({ text }: { text: string }) {
-  const [lead, ...rest] = text.split("\n");
+export function StockWords({
+  text,
+  conclusion,
+}: {
+  text: string;
+  conclusion: { lines: number; short: boolean; reservedUnknown: boolean };
+}) {
+  const [lead, ...after] = text.split("\n");
+  const ending = Math.min(conclusion.lines, after.length);
+  const facts = after.slice(0, after.length - ending);
+  const end = after.slice(after.length - ending);
+  const reserve = conclusion.reservedUnknown && facts.length > 0 ? facts[0] : null;
+  const rest = reserve === null ? facts : facts.slice(1);
   return (
     <>
       <span className="block text-body font-semibold text-ink" data-testid="stock-lead">
         {lead}
       </span>
+      {reserve !== null && (
+        <span className="mt-1 block text-small font-semibold text-ink" data-testid="stock-reserve">
+          {reserve}
+        </span>
+      )}
       {rest.length > 0 && (
         <span className="mt-1 block text-small text-ink-2" data-testid="stock-lines">
           {rest.join("\n")}
+        </span>
+      )}
+      {end.length > 0 && (
+        <span
+          className={cn(
+            "mt-2 block text-body font-semibold text-ink",
+            conclusion.short && "border-l-4 border-danger pl-3",
+          )}
+          data-testid="stock-conclusion"
+          data-short={conclusion.short ? "" : undefined}
+        >
+          {end.join("\n")}
         </span>
       )}
     </>

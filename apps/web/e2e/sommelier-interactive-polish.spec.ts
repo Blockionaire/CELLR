@@ -132,11 +132,17 @@ for (const lang of ["nl", "en"] as const)
       });
     expect(await size(lead)).toEqual({ font: "16px", line: "24px" });
     expect(await size(lines)).toEqual({ font: "14px", line: "20px" });
+    // The conclusion (half a bottle short, and what can be done) is not a footnote: the lead's size, full ink,
+    // and marked as a shortage beside it.
+    const conclusion = log.getByTestId("stock-conclusion").last();
+    expect(await size(conclusion)).toEqual({ font: "16px", line: "24px" });
+    await expect(conclusion).toHaveAttribute("data-short", "");
+    await expect(conclusion).toContainText(short);
     const height = Math.round((await words.boundingBox())!.height);
     console.log(`[stock lines ${lang} ${test.info().project.name}] ${height} px`);
-    // The plan's acceptance case is the Dutch one (364 px before): at most 260 px on a phone. The English sentences
-    // are longer (the last one most): 276 px measured, against 336 before; held to 280 so it cannot grow unseen.
-    if (isMobile) expect(height).toBeLessThanOrEqual(lang === "nl" ? 260 : 280);
+    // Before: 364 px (Dutch) and 336 px (English). With the conclusion as prominent as the lead (the owner's
+    // condition, 2026-12-14): 300 px in both, measured; held to 310 so it cannot grow unseen.
+    if (isMobile) expect(height).toBeLessThanOrEqual(310);
     await expectNoSidewaysScroll(page);
     await expect.poll(() => audit(page)).toEqual([]);
     await page.emulateMedia({ colorScheme: "dark" });
