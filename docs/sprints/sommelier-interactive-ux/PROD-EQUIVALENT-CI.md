@@ -1,83 +1,209 @@
-# Proposal: a production-equivalent end-to-end profile in CI
+# Production-equivalent end-to-end CI
 
-Status: **proposal, not built.** It needs the owner's GO, and one decision from the owner (§3).
+Status: **built** (branch `claude/prod-equivalent-ci`, register 1.24.0). Not merged: it needs the owner's separate GO,
+and the repository secret of §3 must exist **before** it is merged (§3.3). This replaces the proposal of 2026-12-13;
+the owner chose an Actions setting over a file in the repository (§3.1).
 
-## 1. The gap
+## 1. The gap it closes
 
-Every switch that is on in production is tested in CI, but never all together:
+Every switch that is on in production was tested in CI, but never all together:
 
 | Server (playwright.config.ts) | Switches                                                                   | What it proves                                            |
 | ----------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------- |
 | 3100 default                  | none                                                                       | the app with everything off                               |
 | 3101 features                 | `all` + named switches, every Sommelier part, Smart Cellar gates asked for | each new feature on its own; a by-hand "features: on" run |
+| 3102 preview                  | a Vercel preview with the Smart Cellar gates                               | the Smart Cellar where it may open                        |
 | 3103 milestone 1              | the three catalogue switches of milestone 1, Bulk Scan behind Premium      | milestone 1 as people see it                              |
-| 3104 interactive              | `sommelier_interactive`, the Sommelier parts production runs               | this release                                              |
+| 3104 interactive              | `sommelier_interactive`, the Sommelier parts production runs               | the interactive Sommelier                                 |
+| **3105 production profile**   | **exactly the approved profile** (§3), nothing more                        | **the active features together, and every other off**     |
 
-Production's combination is the union of 3103 and 3104, with production's Smart Cellar gates, and without the
-Premium policy for Bulk Scan. No server runs that union. A fault that only shows when two of these are on together
-(a wine found by the search, then counted, reserved and served by the interactive Sommelier, with ratings on its
-page) is not caught. The 3101 server is not a substitute: it also turns on `check`, `menu`, `fallback`, the community
-and the scan resolver, which production does not run, and about 14 default-behaviour tests fail there by design or
-for reasons not yet explained (RELEASE.md, "Dependency on Wine Intelligence").
+3105 is the same build over the same local stack and the same fake model as the other five: synthetic data made by the
+specs, no production credentials or data, no paid AI call. It starts in the core suite only (`E2E_SUITE` is not `3d`),
+and only when a profile is configured.
 
-## 2. Proposal
+## 2. What is built
 
-1. **One profile, one file.** `apps/web/e2e/profiles/production.ts` exports the approved production combination as
-   an environment record: `CELLR_FEATURES`, `CELLR_SOMMELIER`, the Smart Cellar gates, and nothing else (no scan beta,
-   no Bulk Scan policy, as production). It describes the **approved** configuration, the outcome of recorded
-   decisions, not an observation of production. Every activation changes it in the same pull request as its release
-   record (a line in the activation checklists). That also gives R-GOV-1 its "approved configuration" to compare
-   against later.
-2. **A sixth server**, port 3105, `{ ...APP_ENV, ...PRODUCTION_PROFILE }`. The same build, the local stack and the
-   local OpenAI-compatible mock: no production credentials, no production data, no paid AI. It starts only in the core
-   suite (`E2E_SUITE` is not `3d`), so the 3D shards do not pay for it.
-3. **One cross-feature journey**, `e2e/production-profile.spec.ts`, phone and desktop, on local test data made by the
-   spec, as the existing specs do:
-   - find a wine with the wine search and add it, with three bottles, a magnum and one reserved for an occasion;
-   - its page shows the external ratings and the sources panel;
-   - Sommelier: "Heb ik genoeg … voor 6 personen?" gives a stock answer with the interactive card, the planner at
-     6 ("Begonnen bij 6 personen") and a verdict that matches the counted bottles, reserved ones excluded;
-   - a pairing question gives cards with the serving card (annotations) and the drinking-window timeline;
-   - "Waarom deze wijn?" sends exactly one question to the mock; opening cards and the planner send none;
-   - a reload keeps the conversation and its cards; Tonight shows the reserved bottle's note;
-   - every page passes the axe rules the suite already uses.
-4. **What is off stays off.** On the same server: no menu or label check entry, the AI-down path answers as V1 does
-   (no `fallback`), no community reviews, no scan resolver, no scan beta. These are the negative half of "equivalent".
-5. **A unit test for the profile** (`e2e/profiles/production.test.ts`, run with the unit tests): every name is known
-   to `parseFeatures` and the Sommelier parser, every `REQUIRES` is met, no named-only switch is implied, and the
-   3103 and 3104 servers stay subsets of the profile. When someone changes one server and not the profile, it fails.
+| Part                                               | What it does                                                                                                                                                                        |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/e2e/profiles/production-profile.ts`      | Reads the profile (`resolveProfile`), validates it with the application's own parsers (`parseFeatures`, `parseSommelierParts`), checks drift; holds the committed SYNTHETIC profile |
+| `apps/web/e2e/profiles/servers.ts`                 | The switches of 3103 and 3104, used by `playwright.config.ts` and by the drift check, so the check compares with exactly what those servers run                                     |
+| `apps/web/scripts/e2e-profile-check.ts`            | The CLI CI runs before the build (`tsx`): prints `profile valid (N keys)` or the rule that failed, never a value                                                                    |
+| `apps/web/src/test/e2e-production-profile.test.ts` | Unit tests with synthetic profiles, in the required unit job; they need no secret                                                                                                   |
+| `apps/web/playwright.config.ts`                    | Server 3105 = `{ ...APP_ENV, ...profile }`; an invalid profile stops the run with the rule that failed                                                                              |
+| `apps/web/e2e/production-profile.spec.ts`          | The module checks (desktop) and the cross-feature journey (phone and desktop), §4                                                                                                   |
+| `.github/workflows/ci.yml`                         | The e2e job reads the secret in one place (job `env`), checks it as its own step right after install, and offers `profile: synthetic` on a run started by hand                      |
 
-Not proposed: running the whole suite, or a copy of existing specs, against 3105. That would duplicate CI for little
-gain; each feature alone is already tested on its own server, and the new spec tests them together.
+### 2.1 Validation (the CLI, the config and the spec use the same function)
 
-## 3. The owner's decision: where the profile's values live
+- One JSON object of environment variable name → string, at most 2,000 characters.
+- Allowed names only: `CELLR_FEATURES`, `CELLR_SOMMELIER`, `CELLR_SMART_CELLAR`, `CELLR_SMART_CELLAR_3D`,
+  `CELLR_SMART_CELLAR_BUILDER`, `CELLR_SMART_CELLAR_PLACEMENT`, `CELLR_SMART_CELLAR_ADVICE`, `CELLR_BULK_SCAN`,
+  `CELLR_SCAN_BETA`. Anything else (a credential, a URL, a database setting such as
+  `CELLR_SMART_CELLAR_PRODUCTION_DATABASE`, a user id list) is refused, and its name is not printed either.
+- No value holds `:`, `/`, `@` or `\` (no URL, path or address), and none is longer than 400 characters (what
+  `parseFeatures` reads).
+- `CELLR_FEATURES`: only known names; `all` is refused (every switch is named); a switch named without the one it needs
+  (`community_reviews` without `catalog_ratings`, a Sommelier 3.0 switch without `sommelier_engine`,
+  `scan_record_text` without `scan_resolver`) is refused, since it would silently stay off.
+- `CELLR_SOMMELIER`: only known parts. `CELLR_SMART_CELLAR`: `off`, `read` or `write`; the other gates a short on/off
+  value. `CELLR_BULK_SCAN`: `open` or `premium`. `CELLR_SCAN_BETA`: only the scanner beta switches.
+- **Drift**: every feature 3103 or 3104 switches on is on in the profile, and 3104's Sommelier parts are exactly the
+  profile's. (3103's `CELLR_BULK_SCAN=premium` is a deliberate test choice and is not compared.)
 
-The repository is public and holds no production values (`CLAUDE.md`). The profile is a list of switch names that are
-not secret, but they are production's.
+Messages say which key or rule failed and how many names, never a value: for instance
+`E2E_PRODUCTION_PROFILE is invalid: CELLR_FEATURES: 1 unknown feature name(s); see docs/…`.
 
-- **A (recommended): in the repository**, as the approved configuration, reviewed in pull requests. The 3103
-  server already does this for milestone 1. Reproducible on any machine, testable by the unit test, works for pull
-  requests from forks.
-- **B: a GitHub Actions variable** read by the config. Nothing in the repository, but not reproducible locally without
-  copying it. The unit test cannot see it, a pull request cannot change it under review, and it is one more place that
-  can drift.
+### 2.2 Missing or invalid: a failure, never a fallback
 
-## 4. Cost and duration
+- **CI, core e2e shards (push to `main`, nightly, by hand):** the step "Production-equivalent profile · valid, and no
+  drift between the test servers" fails before anything is built, with
+  `E2E_PRODUCTION_PROFILE is missing: … see docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md`. Were that step
+  bypassed, the spec itself fails in CI rather than skip. The 3D shards do not use the profile.
+- **Locally:** without a profile, 3105 is not started and the spec is skipped with that reason; an invalid profile
+  stops Playwright with the rule that failed.
+- **The synthetic profile** is used only when asked for by name: `E2E_PROFILE_SOURCE=synthetic`, which CI sets only for
+  a run started by hand with `profile: synthetic`. Push and the nightly run always use the approved profile. It is
+  clearly not production's combination: it switches on `purchase_intel`, which stays off until its own approved
+  activation.
 
-| Item                        | Estimate                                                                                                                            |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub Actions minutes      | €0: the repository is public, so standard hosted runners cost nothing                                                               |
-| AI                          | €0: the local mock answers                                                                                                          |
-| Extra server per core shard | 5–15 s start-up and about 300 MB memory, inside the 16 GB runner                                                                    |
-| The new spec                | 2–4 min of test time (two projects), in one core shard                                                                              |
-| Wall-clock of a CI run      | +0–3 min. Today's run takes 21 min (longest core shard). If the spec lands in that shard: about 24 min, within the 30 min job limit |
-| Unit test                   | under a second                                                                                                                      |
-| Building it                 | about one working day: profile, server, spec, unit test, activation-checklist lines, register edges, CI proof                       |
+## 3. The approved profile: a repository secret
 
-## 5. Parallel workstreams
+### 3.1 Decision: a secret, not a configuration variable
 
-`playwright.config.ts` is also changed by open pull requests #131, #132, #143 and #208, and `ci.yml` by #131, #132,
-#198, #208, #214 and #215. This proposal adds one server entry and one constant to the config, and does not touch
-`ci.yml`. The profile lives in its own file, so a conflict is at most a few lines. Shared Racks (#131, #143) and depth
-(#132) add Smart Cellar gates. They stay out of the profile until the owner activates them, and when they are
-activated their pull request changes the profile.
+The owner's brief says "a GitHub Actions variable". It is built as a **secret** named `E2E_PRODUCTION_PROFILE`,
+because the owner also requires that the production configuration never appears in CI logs: a configuration variable
+is printed in plain text in each step's `env:` block, while a secret is masked (`***`) everywhere. Nothing else
+changes: it is read in exactly one place (`ci.yml`, the `e2e` job's `env`), so moving to a variable is a one-line
+change (`vars.` for `secrets.`) if the owner prefers that after all.
+
+What a secret costs, compared with a variable: it cannot be read back in the GitHub interface, only replaced (keep the
+approved value in the internal activation record, not in this repository); and secrets are not given to workflows
+triggered from forks. The e2e job does not run on pull requests at all, so that changes nothing today.
+
+### 3.2 Format
+
+One line of JSON, names → strings, the switches exactly as they are set on Production. Placeholder values only:
+
+```json
+{ "CELLR_FEATURES": "feature_a,feature_b", "CELLR_SOMMELIER": "part_a,part_b" }
+```
+
+Add a Smart Cellar gate or `CELLR_BULK_SCAN` / `CELLR_SCAN_BETA` only when Production has it set. Leave out every
+other variable, above all `CELLR_SMART_CELLAR_PRODUCTION_DATABASE` (refused). Keep it on one line: GitHub masks a
+secret line by line, and one line keeps the whole value masked as one string.
+
+### 3.3 How the owner sets it (once, before this is merged)
+
+Either in the browser: **GitHub → the repository → Settings → Secrets and variables → Actions → Secrets → New
+repository secret**, name `E2E_PRODUCTION_PROFILE`, value the one-line JSON of §3.2 with Production's real switches.
+
+Or from the owner's own machine (never from CI, never pasted into a chat, an issue or a commit):
+
+```bash
+gh secret set E2E_PRODUCTION_PROFILE --repo Blockionaire/CELLR
+```
+
+`gh` then asks for the value on the terminal; paste the one line and press Enter. To check it without revealing it,
+start CI by hand on a branch that has this change (Actions → CI → Run workflow, `profile: approved`): the step
+"Production-equivalent profile" prints `profile valid (N keys)`.
+
+**Order matters.** Once this is on `main`, every push to `main` and every nightly run fails at that step until the
+secret exists. Set it first, then merge.
+
+### 3.4 Every future activation (and every deactivation)
+
+1. The activation record (the release document of that feature) names the switch and the owner's GO, as today.
+2. **In the same change**, the owner updates `E2E_PRODUCTION_PROFILE` to the new approved switches (§3.3), and the
+   record says so ("E2E_PRODUCTION_PROFILE updated", never the value).
+3. If the new switch belongs to a test server too (3103, 3104), that server and the profile move together, or the drift
+   check fails.
+4. A module this spec cannot show yet (§4.1, "coverage missing") gets its on-check in
+   `e2e/production-profile.spec.ts` before the activation: with only the secret changed, CI fails on purpose.
+5. A CI run by hand (`profile: approved`) proves the new profile: valid, no drift, and the features together.
+6. CI only reads the secret. Nothing in CI writes a production variable or a secret, and the profile is never copied
+   from CI to production: the hosting configuration is set by hand, by the owner, as before.
+
+The line for every activation checklist: _"E2E_PRODUCTION_PROFILE updated in the same change (PROD-EQUIVALENT-CI.md
+§3.4), and a CI run by hand with `profile: approved` is green."_ It is in the Smart Cellar release
+(`docs/sprints/smart-cellar-3d/PRODUCTION-RELEASE.md` §9). The other checklists (`docs/sprints/ratings/ACTIVATION.md`,
+`C5-OWNER-CHECKLIST.md`, `docs/sprints/wine-intelligence-mega/RELEASE_CHECKLIST.md`,
+`docs/sprints/scanner-2/RELEASE.md`, this folder's `RELEASE.md`) are changed by open pull requests; the line is added
+there after those merge, to avoid conflicts.
+
+## 4. What the spec proves
+
+### 4.1 Every known module against the profile (desktop; one test whose title lists every module)
+
+| Module                                                   | On: shown                                                         | Off: proven                                       |
+| -------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------- |
+| `wine_search`                                            | the add screen's field is the combobox                            | it is the classic searchbox                       |
+| `catalog_ratings`                                        | `/about/ratings` opens                                            | "We couldn't find that page."                     |
+| `sources_panel`                                          | `GET /wines/{id}/sources` answers                                 | 404                                               |
+| `purchase_intel`                                         | Koopcheck's comparison carries `knowledge`                        | it does not                                       |
+| `scan_resolver`                                          | a scan's answer carries `resolution`                              | it does not                                       |
+| `sommelier_interactive`                                  | the answer carries `interactive`                                  | it does not                                       |
+| Sommelier `check`, `annotate`, `quantities`              | the answer carries `check`, `annotations`, `quantity`             | it does not                                       |
+| Sommelier `menu`                                         | a menu question gets `menu`                                       | it does not                                       |
+| Sommelier `fallback`                                     | with the model down, a `plan`                                     | V1's plain answer (`ai-down`), no plan            |
+| `community_reviews`                                      | **coverage missing**: fails when on                               | publishing a review is 404                        |
+| `scan_record_text`                                       | **coverage missing**: fails when on                               | needs `scan_resolver` (refused without it)        |
+| `sommelier_engine`, `_buying`, `_social`, `_experiences` | **coverage missing**: fails when on                               | the model answers once, no plan                   |
+| `all`                                                    | refused by the validator                                          | `purchase_intel` and `scan_resolver` off prove it |
+| V1's decision                                            | the wines, their order and the verdict equal the default server's |                                                   |
+
+### 4.2 The journey (phone and desktop)
+
+A fictitious public source with one rated record; the wine search finds it and adds a 75 cl bottle through the screen;
+a magnum is added beside it and kept for "Christmas dinner". The wine page shows "Based on 120 ratings" and credits the
+source. The Sommelier answers a pairing question with the interactive card: its serving facts, "Do I have enough?"
+and the planner listing the magnum, with no request and no model call; "Why this wine?" sends exactly one request and
+one model call, naming the wine; a stock follow-up is counted by the app (no model call) with its own card and
+planner; a reload keeps the conversation and asks nothing again. Tonight, with the model down, shows "1 of 2 kept for
+Christmas dinner". axe (the suite's WCAG 2.1 AA rules) passes on the add screen, the wine page, the Sommelier (card,
+planner, stock answer) and Tonight. The four switches this needs are on in every valid profile (the drift rule), so
+the journey has no branch that depends on the profile.
+
+### 4.3 Nothing of the profile in a log
+
+The titles are static. With the approved profile in CI, a failure says only which module or stage did not match
+("module purchase_intel: does not match the approved profile, or …"), with no trace, and the pages are closed before
+Playwright writes its error context, so no page snapshot is kept (checked by a deliberately broken local run in CI
+mode). Locally, or with the synthetic profile, the original error and the trace are kept for debugging. The CLI prints
+counts and key names only.
+
+### 4.4 Limits (stated, not hidden)
+
+- **The Smart Cellar cannot be mirrored.** Production opens it only on a Vercel production deployment whose database
+  host matches (`lib/smart-cellar-release.ts`); an unmarked local build stays closed whatever the gates say. 3105
+  carries the gates; their effect is covered by 3102 and the 3D suite.
+- **The secret is an approved copy, not an observation.** CI proves how the approved profile behaves; it cannot see
+  whether production still runs it (R-CFG-1 and R-GOV-1 stay open).
+- **Coverage missing** for the community, `scan_record_text` and the Sommelier 3.0 switches: none is active, and the
+  spec fails as soon as the profile turns one on.
+- **Drift is one-way by design.** The profile may hold more than 3103 and 3104 (each tests a part of production); 3101
+  (`all`) and 3102 (preview) are not compared.
+
+## 5. Running it locally
+
+```bash
+pnpm build
+```
+
+```bash
+E2E_PROFILE_SOURCE=synthetic E2E_SUITE=core pnpm --filter @cellr/web exec playwright test production-profile
+```
+
+With the approved profile instead, set `E2E_PRODUCTION_PROFILE` in the shell only (never in a committed file).
+
+## 6. Cost and duration
+
+| Item                   | Result                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| GitHub Actions minutes | €0: the repository is public, so standard hosted runners cost nothing                        |
+| AI                     | €0: the local mock answers                                                                   |
+| Local test time        | the three tests in about 1.3 min on two workers (module checks ~25 s, each journey ~30–40 s) |
+| CI impact              | §6.1                                                                                         |
+
+### 6.1 Measured CI impact
+
+To be filled in from the measuring run.

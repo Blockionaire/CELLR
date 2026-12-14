@@ -7,6 +7,8 @@ import {
   PUSH_CERT,
   PUSH_DIR,
 } from "../../scripts/local-stack/push-receiver.mjs";
+import { resolveProfile } from "./e2e/profiles/production-profile";
+import { INTERACTIVE_ENV, MILESTONE1_ENV } from "./e2e/profiles/servers";
 
 const PORT = 3100;
 // A second copy of the same build with every Wine Intelligence feature switched on (CELLR_FEATURES=all). The default
@@ -32,6 +34,12 @@ const MILESTONE1_PORT = 3103;
 // answer draws, and every existing sommelier spec keeps proving the screen as it is without it
 // (e2e/sommelier-interactive.spec.ts points here, and at the default server for "off").
 const INTERACTIVE_PORT = 3104;
+// A sixth copy with exactly production's feature switches (docs/sprints/sommelier-interactive-ux/
+// PROD-EQUIVALENT-CI.md): the approved profile, from the secret E2E_PRODUCTION_PROFILE, never written in this
+// repository. It still talks only to the local stack and its fake model. e2e/production-profile.spec.ts tests the
+// switches that are on together and proves every other module off. Started for the core suite (and the whole suite)
+// when a profile is configured; CI's e2e job fails before this point when it is missing or invalid.
+const PRODUCTION_PORT = 3105;
 const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
@@ -91,6 +99,11 @@ export const THREE_D_SPECS = [
 const SUITE = process.env.E2E_SUITE || "all";
 if (!["all", "3d", "core"].includes(SUITE))
   throw new Error(`E2E_SUITE must be "3d", "core" or unset (the whole suite), not "${SUITE}"`);
+
+// The production-equivalent profile: a missing one starts no sixth server (the spec then skips locally and fails in
+// CI); an invalid one stops the run here, with a message that names the rule and never a value.
+const PRODUCTION = SUITE === "3d" ? null : resolveProfile();
+if (PRODUCTION && !PRODUCTION.ok && !PRODUCTION.missing) throw new Error(PRODUCTION.reason);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -188,26 +201,30 @@ export default defineConfig({
       url: `http://localhost:${MILESTONE1_PORT}/manifest.webmanifest`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: {
-        ...APP_ENV,
-        CELLR_FEATURES: "catalog_ratings,sources_panel,wine_search",
-        // Scanner 2.0: this is also the one server where Bulk Scan needs Premium (no intro batches), so the gate can
-        // be shown end to end (e2e/scanner2.spec.ts). Chosen because nothing else that runs here scans a batch: its
-        // only other spec is e2e/milestone1.spec.ts (ratings, sources, wine search). The default server and the two
-        // others keep the policy unset ("open"), as production does until the owner decides otherwise.
-        CELLR_BULK_SCAN: "premium",
-      },
+      // Milestone 1's switches (e2e/profiles/servers.ts). Scanner 2.0: this is also the one server where Bulk Scan
+      // needs Premium (no intro batches), so the gate can be shown end to end (e2e/scanner2.spec.ts). Chosen because
+      // nothing else that runs here scans a batch: its only other spec is e2e/milestone1.spec.ts (ratings, sources,
+      // wine search). The default server and the two others keep the policy unset ("open").
+      env: { ...APP_ENV, ...MILESTONE1_ENV },
     },
     {
       command: `pnpm exec next start -p ${INTERACTIVE_PORT}`,
       url: `http://localhost:${INTERACTIVE_PORT}/manifest.webmanifest`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: {
-        ...APP_ENV,
-        CELLR_FEATURES: "sommelier_interactive",
-        CELLR_SOMMELIER: "annotate,quantities",
-      },
+      // e2e/profiles/servers.ts; the profile's drift check holds these to the approved profile
+      env: { ...APP_ENV, ...INTERACTIVE_ENV },
     },
+    ...(PRODUCTION?.ok
+      ? [
+          {
+            command: `pnpm exec next start -p ${PRODUCTION_PORT}`,
+            url: `http://localhost:${PRODUCTION_PORT}/manifest.webmanifest`,
+            reuseExistingServer: !process.env.CI,
+            timeout: 60_000,
+            env: { ...APP_ENV, ...PRODUCTION.profile },
+          },
+        ]
+      : []),
   ],
 });
