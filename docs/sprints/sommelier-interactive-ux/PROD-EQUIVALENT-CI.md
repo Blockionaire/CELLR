@@ -202,8 +202,24 @@ With the approved profile instead, set `E2E_PRODUCTION_PROFILE` in the shell onl
 | GitHub Actions minutes | €0: the repository is public, so standard hosted runners cost nothing                        |
 | AI                     | €0: the local mock answers                                                                   |
 | Local test time        | the three tests in about 1.3 min on two workers (module checks ~25 s, each journey ~30–40 s) |
-| CI impact              | §6.1                                                                                         |
+| CI impact              | +2.6 min wall clock on one measured run, §6.1                                                |
 
 ### 6.1 Measured CI impact
 
-To be filled in from the measuring run.
+Run 49246901021 (by hand on this branch, `profile: synthetic`, 2026-12-14), against `main`'s run 49122480624 (push,
+2026-12-13). One run each, so runner noise is not averaged out.
+
+| Measure                         | Before (49122480624) | After (49246901021) | Difference        |
+| ------------------------------- | -------------------- | ------------------- | ----------------- |
+| Wall clock of the run           | 21.3 min             | 23.9 min            | +2.6 min          |
+| Longest core shard              | 21.1 min (shard 4)   | 23.7 min (shard 5)  | +2.6 min          |
+| Core shards, shortest – longest | 13.2 – 21.1 min      | 12.9 – 23.7 min     |                   |
+| Profile check step              | –                    | 1 s                 | +1 s per shard    |
+| The new spec's own test time    | –                    | 16 s + 30 s + 21 s  | about 67 s in all |
+| Job timeout                     | 30 min               | 30 min              | unchanged         |
+
+The spec itself costs about a minute of test time (two shards, two workers each). Most of the +2.6 min is the
+shards' new split: Playwright shards by test count, so three more tests move the boundaries, and shard 5 got slower
+tests than before (shard 4, the longest before, went from 21.1 to 20.8 min). Within the target of 3 minutes, with
+6 min of room under the 30 min job limit. If a later run shows the longest shard creeping up, the remedy is the one
+`ci.yml` already names: an eighth core shard. Cost: €0 (public repository, standard runners; the fake model).
