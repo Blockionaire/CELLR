@@ -44,9 +44,15 @@ not written in advance.
 2. Staging: apply by §2; run the database suite against the real stack (CI does); check
    `select jobname, active from cron.job where jobname = 'sommelier-conversations-purge'` still shows the job.
 3. Production: apply by §2. Nothing visible changes.
-4. If D1 is not 7 days: one statement by the owner,
+4. If D1 is not 7 days: first `select public.sommelier_purge_expired();` (so nothing that is already past 7 days
+   becomes alive again under the longer retention), then one statement by the owner,
    `update private.sommelier_retention set inactive_days = <days or null>, changed_at = now(), changed_by = '<who>' where tier = 'default';`
-5. Deploy the application with the switch off; verify; then add `sommelier_conversations` to `CELLR_FEATURES` and to
+5. **Hard gate before the switch goes on:** the clean-up job must exist and be active in production
+   (`select jobname, active from cron.job where jobname = 'sommelier-conversations-purge'` returns one active
+   row). It is the only thing that deletes an expired history conversation or the history of someone who left a
+   household (a dead conversation is hidden at once, but stored until the job runs). 0046 only warns when it
+   cannot schedule the job, so a missing job is silent.
+6. Deploy the application with the switch off; verify; then add `sommelier_conversations` to `CELLR_FEATURES` and to
    the production-equivalent CI profile in the same change (`PROD-EQUIVALENT-CI.md` §3.4).
 
 ## 5. Checks after applying (read-only)
@@ -58,3 +64,27 @@ select polname, pg_get_expr(polqual, polrelid) from pg_policy
  where polrelid = 'public.sommelier_conversations'::regclass;                         -- both name kind = 'single'
 select has_function_privilege('authenticated', 'public.sommelier_record_exchange_v2(uuid,uuid,uuid,uuid,text,jsonb,text,text)', 'execute'); -- false
 ```
+
+## 6. After the independent reviews (2026-12-14)
+
+Changed in this migration before anything applied it:
+
+- The clean-up is set-based: `multi` conversations past their retention are deleted by an index on
+  `last_activity_at`, the ones of people who left by an anti-join; it no longer calls two functions per row.
+- A plain index on `user_id`: the cascade of an account deletion names no kind and could use neither partial index.
+- The cursor of a conversation's messages (`nextBefore`) is a count within that conversation, not the messages'
+  shared sequence, whose gaps would say how much everyone else asked.
+
+Known and accepted, for the owner's attention (none changes what another person can reach):
+
+- The history's read functions are granted to `authenticated`, as the 0046 rating function is: a signed-in person
+  can call them through the Data API without the application, for their own data only. The application's switch
+  and its rate limits are the application's. Calling the list function that way adopts the caller's own live
+  conversation into the history while the switch is off.
+- Pinned conversations do not count towards the 1,000 per person and household.
+- Search reads the person's own messages without an index. At 7 days that is a few rows; before retention is
+  raised it needs a stored text column or a time limit on the function (`PERFORMANCE-AND-COST.md`).
+- A person who leaves a household and returns before the hourly clean-up has their history there back, as the one
+  conversation of 0046 does.
+- A first question that is still with the model when "delete all" runs is kept afterwards as a new conversation
+  (the screen does not offer "delete all" while a question is on its way; another device could).

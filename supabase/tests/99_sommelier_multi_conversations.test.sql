@@ -291,10 +291,12 @@ begin
   perform test.rec('a long conversation opens on its newest 20 exchanges, oldest of them first',
     jsonb_array_length(g -> 'messages') = 20 and g -> 'messages' -> 19 -> 'question' ->> 'text' = 'Follow-up 45'
     and g -> 'messages' -> 0 -> 'question' ->> 'text' = 'Follow-up 26' and g -> 'nextBefore' <> 'null'::jsonb);
-  g := public.sommelier_get_conversation(h1, c3, (g ->> 'nextBefore')::bigint);
+  perform test.rec('the cursor counts within this conversation; it is never the sequence every person shares',
+    (g ->> 'nextBefore')::int = 20);
+  g := public.sommelier_get_conversation(h1, c3, (g ->> 'nextBefore')::int);
   perform test.rec('the page before it follows on exactly',
     jsonb_array_length(g -> 'messages') = 20 and g -> 'messages' -> 19 -> 'question' ->> 'text' = 'Follow-up 25');
-  g := public.sommelier_get_conversation(h1, c3, (g ->> 'nextBefore')::bigint);
+  g := public.sommelier_get_conversation(h1, c3, (g ->> 'nextBefore')::int);
   perform test.rec('and the last page ends at the first question, with nothing before it',
     jsonb_array_length(g -> 'messages') = 6 and g -> 'messages' -> 0 -> 'question' ->> 'text' = 'Topic 5'
     and g -> 'nextBefore' = 'null'::jsonb);
