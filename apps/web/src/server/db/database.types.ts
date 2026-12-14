@@ -4040,10 +4040,10 @@ export type Database = {
       };
       sommelier_get_conversation: {
         Args: {
-          p_before_seq?: number;
           p_conversation_id: string;
           p_household_id: string;
           p_limit?: number;
+          p_skip?: number;
         };
         Returns: Json;
       };
