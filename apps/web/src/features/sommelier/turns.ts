@@ -19,6 +19,8 @@ export type Turn =
       rating?: SommelierRating | null;
       /** Brought back from the kept conversation (not answered in this visit): its numbers are of an earlier count. */
       restored?: true;
+      /** When it was answered (ISO), for an answer read from the history: its cards are a picture of that moment. */
+      at?: string;
     }
   | { role: "error"; message: string; retry: string; questionId?: string | undefined };
 

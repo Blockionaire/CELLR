@@ -715,7 +715,7 @@ const components = [
       {
         name: "sommelier_conversations",
         kind: "feature",
-        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before. Since 1.26.0 the composition root reads it: on, the chat service gets the history and the routes /api/v1/sommelier/conversations exist; off, they answer 404. No screen uses it yet (docs/sprints/sommelier-premium/MASTER_PLAN.md).",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before. Since 1.26.0 the composition root reads it: on, the chat service gets the history and the routes /api/v1/sommelier/conversations exist; off, they answer 404. Since 1.27.0 the Sommelier page reads it too: on, the screen shows the history (a panel on a desktop, a sheet on a phone) and holds each conversation under its own id; off, the screen of before (docs/sprints/sommelier-premium/MASTER_PLAN.md).",
       },
     ],
     risks: [
@@ -3394,7 +3394,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.26.0",
+  version: "1.27.0",
   reviewedOn: "2026-12-14",
   repository: "Blockionaire/CELLR",
   components,
