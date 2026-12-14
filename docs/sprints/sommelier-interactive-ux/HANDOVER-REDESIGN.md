@@ -51,8 +51,9 @@ keeps two sessions from changing the same components at the same time.
 | `ui/charts/drink-window.tsx` and its `/design` reference pictures          | Polish PR 2 (the current-year mark)             | Phase 3 (the wine page and its drinking window) starts on it only after Polish PR 2 is merged or closed |
 | `features/sommelier/interactive/drink-timeline.tsx`                        | Polish PR 2                                     | Same                                                                                                    |
 
-The open pull requests are named in the Polish PRs' descriptions. Before a phase starts, check
-`gh api repos/Blockionaire/CELLR/pulls?state=open` for the Polish PRs. If one is still open and the phase cannot
+Polish PR 1 is pull request 220 (branch `claude/sommelier-polish-1`), Polish PR 2 is pull request 219 (branch
+`claude/sommelier-polish-2`). Before a phase starts, check `gh api repos/Blockionaire/CELLR/pulls/220` and
+`…/pulls/219`. If one is still open and the phase cannot
 wait, rebase that phase's branch on the Polish branch rather than change the same lines twice.
 
 ## 3. Not handed over
