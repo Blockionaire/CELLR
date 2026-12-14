@@ -24,11 +24,17 @@ const reasonOf = (value: unknown) => {
 };
 
 describe("the production-equivalent profile", () => {
-  it("accepts a valid profile and says only how many keys it holds", () => {
-    expect(approved(BASE)).toEqual({ ok: true, source: "approved", profile: BASE, keys: 2 });
-    expect(approved({ ...BASE, CELLR_SMART_CELLAR: "read", CELLR_BULK_SCAN: "open" }).ok).toBe(
-      true,
-    );
+  it("accepts a valid profile", () => {
+    expect(approved(BASE)).toEqual({ ok: true, source: "approved", profile: BASE });
+    expect(
+      approved({
+        ...BASE,
+        CELLR_SMART_CELLAR: "read",
+        CELLR_SMART_CELLAR_3D: "1",
+        CELLR_SMART_CELLAR_ADVICE: "",
+        CELLR_BULK_SCAN: "open",
+      }).ok,
+    ).toBe(true);
   });
 
   it("is missing when the secret is unset or empty, and invalid when it is not JSON", () => {
@@ -40,15 +46,20 @@ describe("the production-equivalent profile", () => {
     expect(approved("CELLR_FEATURES=wine_search")).toMatchObject({ ok: false, missing: false });
     expect(reasonOf("[1,2]")).toContain("not a JSON object");
     expect(reasonOf("{}")).toContain("empty");
+    expect(reasonOf(JSON.stringify(BASE, null, 2))).toContain("more than one line");
+    // a key written twice: JSON.parse would silently keep the last one
+    const twice = `{"CELLR_FEATURES":"wine_search","CELLR_FEATURES":"${BASE.CELLR_FEATURES}","CELLR_SOMMELIER":"${BASE.CELLR_SOMMELIER}"}`;
+    expect(reasonOf(twice)).toContain("a key written twice");
   });
 
   it("refuses anything that is not a feature switch, without printing its name or value", () => {
     const reason = reasonOf({ ...BASE, SUPABASE_SERVICE_ROLE_KEY: "sb_secret_zz_canary" });
-    expect(reason).toContain("1 key(s) that are not feature switches");
+    expect(reason).toContain("a key that is not a feature switch");
+    expect(reason).not.toMatch(/\d key/);
     expect(reason).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(reason).not.toContain("zz_canary");
     expect(reasonOf({ ...BASE, CELLR_SMART_CELLAR_PRODUCTION_DATABASE: "db.example" })).toContain(
-      "not feature switches",
+      "not a feature switch",
     );
     expect(reasonOf({ ...BASE, CELLR_FEATURES: "https://example.invalid" })).toContain("URL");
     expect(reasonOf({ ...BASE, CELLR_SOMMELIER: 3 })).toContain("CELLR_SOMMELIER: not a string");
@@ -56,7 +67,7 @@ describe("the production-equivalent profile", () => {
 
   it("refuses unknown names, `all` and switches named without what they need", () => {
     const unknown = reasonOf({ ...BASE, CELLR_FEATURES: `${BASE.CELLR_FEATURES},zz_canary` });
-    expect(unknown).toContain("CELLR_FEATURES: 1 unknown feature name(s)");
+    expect(unknown).toContain("CELLR_FEATURES: an unknown feature name");
     expect(unknown).not.toContain("zz_canary");
     expect(reasonOf({ ...BASE, CELLR_FEATURES: `all,${BASE.CELLR_FEATURES}` })).toContain(
       "`all` is not allowed",
@@ -67,34 +78,43 @@ describe("the production-equivalent profile", () => {
         ...BASE,
         CELLR_FEATURES: "wine_search,sources_panel,sommelier_interactive,community_reviews",
       }),
-    ).toContain("without the switch they need");
+    ).toContain("without the switch it needs");
     expect(
       reasonOf({ ...BASE, CELLR_FEATURES: `${BASE.CELLR_FEATURES},sommelier_buying` }),
-    ).toContain("without the switch they need");
+    ).toContain("without the switch it needs");
     expect(reasonOf({ ...BASE, CELLR_SOMMELIER: "annotate,quantities,zz_canary" })).toContain(
-      "CELLR_SOMMELIER: 1 unknown part name(s)",
+      "CELLR_SOMMELIER: an unknown part name",
     );
-    expect(reasonOf({ ...BASE, CELLR_SMART_CELLAR: "wide-open" })).toContain("off, read or write");
-    expect(reasonOf({ ...BASE, CELLR_BULK_SCAN: "free" })).toContain("open or premium");
+    expect(reasonOf({ ...BASE, CELLR_SOMMELIER: "annotate,".repeat(30) })).toContain(
+      "CELLR_SOMMELIER: longer than 200",
+    );
+    expect(reasonOf({ ...BASE, CELLR_SMART_CELLAR: "wide-open" })).toContain("off, read, write");
+    expect(reasonOf({ ...BASE, CELLR_SMART_CELLAR: "WRITE" })).toContain("off, read, write");
+    // each gate by its own allowlist: exactly what the code reads as on ("1") or off
+    expect(reasonOf({ ...BASE, CELLR_SMART_CELLAR_3D: "true" })).toContain(
+      "CELLR_SMART_CELLAR_3D: not one of 0, 1",
+    );
+    expect(reasonOf({ ...BASE, CELLR_BULK_SCAN: "free" })).toContain("open, premium");
     expect(reasonOf({ ...BASE, CELLR_SCAN_BETA: "purchase_intel" })).toContain("CELLR_SCAN_BETA");
   });
 
-  it("finds drift: 3103 and 3104 switch on nothing the profile does not, and 3104's parts are the profile's", () => {
+  it("finds drift: 3103 and 3104 switch on no feature and no Sommelier part the profile does not", () => {
     expect(
       reasonOf({ ...BASE, CELLR_FEATURES: "sources_panel,catalog_ratings,sommelier_interactive" }),
-    ).toContain("drift: the milestone-1 server (3103) switches on 1 feature(s)");
+    ).toContain("drift: the milestone-1 server (3103) switches on a feature");
     expect(
       reasonOf({ ...BASE, CELLR_FEATURES: "wine_search,sources_panel,catalog_ratings" }),
-    ).toContain("drift: the interactive server (3104) switches on 1 feature(s)");
-    expect(reasonOf({ ...BASE, CELLR_SOMMELIER: "annotate" })).toContain("Sommelier parts differ");
-    expect(reasonOf({ ...BASE, CELLR_SOMMELIER: "annotate,quantities,check" })).toContain(
-      "Sommelier parts differ",
+    ).toContain("drift: the interactive server (3104) switches on a feature");
+    expect(reasonOf({ ...BASE, CELLR_SOMMELIER: "annotate" })).toContain(
+      "drift: the interactive server (3104) switches on a Sommelier part",
     );
-    expect(reasonOf({ CELLR_FEATURES: BASE.CELLR_FEATURES })).toContain("Sommelier parts differ");
-    // more features than the two servers is fine: they each test a part of production
+    expect(reasonOf({ CELLR_FEATURES: BASE.CELLR_FEATURES })).toContain("a Sommelier part");
+    // one-way: more than the two servers is fine (each tests a part of production), so production's future values
+    // never have to be written into the public servers.ts
     expect(approved({ ...BASE, CELLR_FEATURES: `${BASE.CELLR_FEATURES},purchase_intel` }).ok).toBe(
       true,
     );
+    expect(approved({ ...BASE, CELLR_SOMMELIER: "annotate,quantities,check" }).ok).toBe(true);
   });
 
   it("the servers' own switches are what the drift check compares with", () => {
@@ -119,6 +139,8 @@ describe("the production-equivalent profile", () => {
       ok: false,
       missing: false,
     });
-    expect(modulesOf(SYNTHETIC_PROFILE).features.purchase_intel).toBe(true);
+    const synthetic = modulesOf(SYNTHETIC_PROFILE);
+    expect(synthetic.features.purchase_intel && synthetic.features.scan_resolver).toBe(true);
+    expect(synthetic.parts.has("check") && synthetic.parts.has("menu")).toBe(true);
   });
 });

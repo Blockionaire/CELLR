@@ -189,24 +189,12 @@ jobs:
         # 7, not 6: run 44960108408 had one core shard of 6 at 17.4 min (placement and rack-builder land together),
         # too little room for a slow runner; split by the same measured durations, 7 shards bring the longest to ~12.
         shard: [1, 2, 3, 4, 5, 6, 7]
-    env:
-      # The production-equivalent profile for server 3105 (docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md):
-      # production's feature switches, which this public repository must not show. Read here and nowhere else. A
-      # SECRET, not a configuration variable: GitHub masks a secret in every log, while a variable is printed in plain
-      # text in each step's environment. (Moving to a variable would be this one line: `vars.` for `secrets.`.)
-      E2E_PRODUCTION_PROFILE: ${{ secrets.E2E_PRODUCTION_PROFILE }}
-      # `synthetic` only on a run started by hand that asks for it; push and the nightly run always use the approved one
-      E2E_PROFILE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'synthetic' && 'synthetic' || 'approved' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # Before anything is built: a missing or invalid profile fails here, by name, and never falls back. Prints no
-      # value of the profile (only "profile valid (N keys)", or which key or rule is wrong).
-      - name: Production-equivalent profile · valid, and no drift between the test servers
-        run: pnpm --filter @cellr/web exec tsx scripts/e2e-profile-check.ts
       - run: pnpm --filter @cellr/web exec playwright install --with-deps chromium
       - run: pnpm build
       - name: No server secrets in the browser bundle
@@ -218,14 +206,44 @@ jobs:
           # By hand only (Actions → CI → Run workflow → "features: on"): the same suite against the server that has
           # every Wine Intelligence feature switched on. The check to run before a feature is switched on for people.
           E2E_BASE_URL: ${{ inputs.features == 'on' && 'http://localhost:3101' || '' }}
+          # The production-equivalent profile for server 3105 (docs/sprints/sommelier-interactive-ux/
+          # PROD-EQUIVALENT-CI.md): production's feature switches, which this public repository must not show. Given
+          # to this step and to the e2e-profile job only (not to install, build or the bundle check). A SECRET, not a
+          # configuration variable: GitHub masks a secret in every log, while a variable is printed in plain text in
+          # each step's environment (moving to a variable: `vars.` for `secrets.`, here and in e2e-profile).
+          E2E_PRODUCTION_PROFILE: ${{ secrets.E2E_PRODUCTION_PROFILE }}
+          # `synthetic` only on a run started by hand that asks for it; push and nightly always use the approved one
+          E2E_PROFILE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'synthetic' && 'synthetic' || 'approved' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: playwright-results-${{ matrix.shard }}
+          # Never the production-equivalent spec's results: whatever Playwright writes for it could describe 3105.
           path: |
             apps/web/test-results
             apps/web/playwright-report
+            !apps/web/test-results/production-profile-*/**
           retention-days: 7
+
+  e2e-profile:
+    name: End to end · production-equivalent profile
+    # The approved profile (PROD-EQUIVALENT-CI.md) checked on its own, beside the shards: a missing or invalid one is
+    # named here (the key or rule, never a value) and turns the end-to-end result red, while the shards still run and
+    # report everything else (their production-profile spec fails on its own without a valid profile).
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Production-equivalent profile · valid, and no drift between the test servers
+        run: pnpm --filter @cellr/web exec tsx scripts/e2e-profile-check.ts
+        env:
+          E2E_PRODUCTION_PROFILE: ${{ secrets.E2E_PRODUCTION_PROFILE }}
+          E2E_PROFILE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'synthetic' && 'synthetic' || 'approved' }}
 
   e2e-3d:
     name: End to end · 3D · shard ${{ matrix.shard }} of ${{ strategy.job-total }}
@@ -266,11 +284,12 @@ jobs:
     name: End to end · whole app against the local stack
     # One name to look at (and to require): green only when every shard of both suites was.
     if: always() && github.event_name != 'pull_request'
-    needs: [e2e, e2e-3d]
+    needs: [e2e, e2e-3d, e2e-profile]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - run: |
+          [ "${{ needs.e2e-profile.result }}" = "success" ] || { echo "the production-equivalent profile is missing or invalid (see that job)"; exit 1; }
           [ "${{ needs.e2e.result }}" = "success" ] || { echo "at least one shard failed or was cancelled"; exit 1; }
           [ "${{ needs.e2e-3d.result }}" = "success" ] || { echo "at least one 3D shard failed or was cancelled"; exit 1; }
 

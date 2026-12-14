@@ -59,16 +59,32 @@ export type Profile = Partial<Record<ProfileKey, string>>;
 
 /**
  * SYNTHETIC, for a manual CI run (`profile: synthetic`) and for running the spec locally. It is NOT production's
- * combination and must never become it: it switches on `purchase_intel`, a module that stays off until its own
- * approved activation. It does satisfy the drift rules below (they hold for any profile 3103 and 3104 may test).
+ * combination and must never become it: it switches on `purchase_intel`, `scan_resolver` and the Sommelier parts
+ * `check` and `menu`, modules that stay off until their own approved activation, so their on-paths are exercised
+ * here too. It satisfies the drift rules below (they hold for any profile 3103 and 3104 may test).
  */
 export const SYNTHETIC_PROFILE: Profile = Object.freeze({
-  CELLR_FEATURES: "wine_search,sources_panel,catalog_ratings,sommelier_interactive,purchase_intel",
-  CELLR_SOMMELIER: "quantities,annotate",
+  CELLR_FEATURES:
+    "wine_search,sources_panel,catalog_ratings,sommelier_interactive,purchase_intel,scan_resolver",
+  CELLR_SOMMELIER: "quantities,annotate,check,menu",
 });
 
 const MAX_RAW = 2_000;
-const MAX_VALUE = 400; // parseFeatures reads at most 400 characters; anything longer would be cut silently
+// What the parsers read at most; anything longer would be cut silently.
+const MAX_VALUE: Partial<Record<ProfileKey, number>> = {
+  CELLR_SOMMELIER: 200,
+  CELLR_SCAN_BETA: 200,
+};
+const MAX_DEFAULT = 400; // parseFeatures
+/** Each setting other than the two lists, by its explicit allowlist (exactly what the code reads as on or off). */
+const ALLOWED_VALUES: Partial<Record<ProfileKey, readonly string[]>> = {
+  CELLR_SMART_CELLAR: ["", "off", "read", "write"],
+  CELLR_SMART_CELLAR_3D: ["", "0", "1"],
+  CELLR_SMART_CELLAR_BUILDER: ["", "0", "1"],
+  CELLR_SMART_CELLAR_PLACEMENT: ["", "0", "1"],
+  CELLR_SMART_CELLAR_ADVICE: ["", "0", "1"],
+  CELLR_BULK_SCAN: ["", "open", "premium"],
+};
 const names = (raw: string | undefined) =>
   (raw ?? "")
     .split(",")
@@ -94,20 +110,21 @@ export function profileProblems(value: unknown): string[] {
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length === 0) problems.push("the profile is empty");
   const allowed = new Set<string>(PROFILE_KEYS);
-  const unknownKeys = entries.filter(([key]) => !allowed.has(key)).length;
-  // The name of an unknown key is not printed either: it could itself be something that must not be logged.
-  if (unknownKeys > 0)
-    problems.push(
-      `${unknownKeys} key(s) that are not feature switches (allowed: ${PROFILE_KEYS.join(", ")})`,
-    );
+  // Neither the name nor the number of unknown keys is printed: a name could itself be something not to log.
+  if (entries.some(([key]) => !allowed.has(key)))
+    problems.push(`a key that is not a feature switch (allowed: ${PROFILE_KEYS.join(", ")})`);
   for (const [key, raw] of entries) {
     if (!allowed.has(key)) continue;
     if (typeof raw !== "string") {
       problems.push(`${key}: not a string`);
       continue;
     }
-    if (raw.length > MAX_VALUE) problems.push(`${key}: longer than ${MAX_VALUE} characters`);
+    const max = MAX_VALUE[key as ProfileKey] ?? MAX_DEFAULT;
+    if (raw.length > max) problems.push(`${key}: longer than ${max} characters`);
     if (/[:/@\\]/.test(raw)) problems.push(`${key}: holds a URL, path or address`);
+    const values = ALLOWED_VALUES[key as ProfileKey];
+    if (values && !values.includes(raw.trim()))
+      problems.push(`${key}: not one of ${values.filter(Boolean).join(", ")} (or empty)`);
   }
   if (problems.length > 0) return problems;
   const profile = value as Profile;
@@ -115,33 +132,23 @@ export function profileProblems(value: unknown): string[] {
   if (profile.CELLR_FEATURES !== undefined) {
     const listed = names(profile.CELLR_FEATURES);
     const known = new Set<string>(FEATURES);
-    const unknown = listed.filter((n) => n !== "all" && !known.has(n)).length;
-    if (unknown > 0) problems.push(`CELLR_FEATURES: ${unknown} unknown feature name(s)`);
+    if (listed.some((n) => n !== "all" && !known.has(n)))
+      problems.push("CELLR_FEATURES: an unknown feature name");
     // Every switch is named: `all` would hide which modules are on, and could start a new one by accident.
     if (listed.includes("all"))
       problems.push("CELLR_FEATURES: `all` is not allowed; name each switch");
     const flags = parseFeatures(profile.CELLR_FEATURES);
-    const unmet = listed.filter((n) => known.has(n) && !flags[n as keyof FeatureFlags]).length;
-    if (unmet > 0)
+    if (listed.some((n) => known.has(n) && !flags[n as keyof FeatureFlags]))
       problems.push(
-        `CELLR_FEATURES: ${unmet} switch(es) named without the switch they need (they would stay off)`,
+        "CELLR_FEATURES: a switch named without the switch it needs (it would stay off)",
       );
   }
   if (profile.CELLR_SOMMELIER !== undefined) {
-    const unknown = parseSommelierParts(profile.CELLR_SOMMELIER).unknown.length;
-    if (unknown > 0) problems.push(`CELLR_SOMMELIER: ${unknown} unknown part name(s)`);
+    if (parseSommelierParts(profile.CELLR_SOMMELIER).unknown.length > 0)
+      problems.push("CELLR_SOMMELIER: an unknown part name");
   }
-  const smart = profile.CELLR_SMART_CELLAR;
-  if (smart !== undefined && !["", "off", "read", "write"].includes(smart.trim().toLowerCase()))
-    problems.push("CELLR_SMART_CELLAR: must be off, read or write");
-  for (const gate of SMART_CELLAR_GATES.slice(1)) {
-    const v = profile[gate];
-    if (v !== undefined && !/^[a-z0-9]{0,8}$/i.test(v.trim()))
-      problems.push(`${gate}: must be a short on/off value`);
-  }
-  const bulk = profile.CELLR_BULK_SCAN;
-  if (bulk !== undefined && !["", "open", "premium"].includes(bulk.trim().toLowerCase()))
-    problems.push("CELLR_BULK_SCAN: must be open or premium");
+  // CELLR_SCAN_BETA is accepted as production has it, but does nothing on 3105: it needs CELLR_SCAN_BETA_USER_IDS
+  // (user ids, refused here), so no test person is ever in the beta.
   const beta = names(profile.CELLR_SCAN_BETA);
   if (beta.some((n) => n !== "scan_resolver" && n !== "scan_record_text"))
     problems.push(
@@ -152,37 +159,35 @@ export function profileProblems(value: unknown): string[] {
 
 /**
  * Configuration drift between the servers: 3103 and 3104 each test part of production, so neither may switch on a
- * feature the profile does not, and 3104's Sommelier parts are exactly the profile's. (3103's Bulk Scan policy is a
- * deliberate test choice, see servers.ts.) The servers' own switches are public; the messages still name no value.
+ * feature or a Sommelier part the profile does not. One-way on purpose: the profile may hold more, so production's
+ * future values never have to be written into the public servers.ts. (3103's Bulk Scan policy is a deliberate test
+ * choice, see servers.ts.) The messages name no value and no number.
  */
 export function driftProblems(profile: Profile): string[] {
   const problems: string[] = [];
   const mine = modulesOf(profile);
-  const notIn = (raw: string) => {
+  const beyond = (raw: string) => {
     const theirs = parseFeatures(raw);
-    return FEATURES.filter((f) => theirs[f] && !mine.features[f]).length;
+    return FEATURES.some((f) => theirs[f] && !mine.features[f]);
   };
-  const m1 = notIn(MILESTONE1_ENV.CELLR_FEATURES);
-  if (m1 > 0)
+  if (beyond(MILESTONE1_ENV.CELLR_FEATURES))
     problems.push(
-      `drift: the milestone-1 server (3103) switches on ${m1} feature(s) the profile does not`,
+      "drift: the milestone-1 server (3103) switches on a feature the profile does not",
     );
-  const ia = notIn(INTERACTIVE_ENV.CELLR_FEATURES);
-  if (ia > 0)
+  if (beyond(INTERACTIVE_ENV.CELLR_FEATURES))
     problems.push(
-      `drift: the interactive server (3104) switches on ${ia} feature(s) the profile does not`,
+      "drift: the interactive server (3104) switches on a feature the profile does not",
     );
   const parts = parseSommelierParts(INTERACTIVE_ENV.CELLR_SOMMELIER).on;
-  const same = parts.size === mine.parts.size && [...parts].every((p) => mine.parts.has(p));
-  if (!same)
+  if ([...parts].some((p) => !mine.parts.has(p)))
     problems.push(
-      "drift: the interactive server's (3104) Sommelier parts differ from the profile's",
+      "drift: the interactive server (3104) switches on a Sommelier part the profile does not",
     );
   return problems;
 }
 
 export type ProfileResult =
-  | { ok: true; source: "approved" | "synthetic"; profile: Profile; keys: number }
+  | { ok: true; source: "approved" | "synthetic"; profile: Profile }
   | { ok: false; missing: boolean; reason: string };
 
 /** The profile this run uses, validated and checked for drift. Reads only the two variables above. */
@@ -204,11 +209,17 @@ export function resolveProfile(
     if (raw === undefined || raw.trim() === "")
       return fail(true, "no approved profile is configured for this run");
     if (raw.length > MAX_RAW) return fail(false, `longer than ${MAX_RAW} characters`);
+    // One line: GitHub masks a secret line by line, and one line is masked as one string.
+    if (/[\r\n]/.test(raw.trim())) return fail(false, "more than one line");
     try {
       value = JSON.parse(raw);
     } catch {
       return fail(false, "not valid JSON (one line, double quotes)");
     }
+    // JSON.parse keeps the last of two equal keys without a word; a key written twice is refused instead.
+    const written = [...raw.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)].length;
+    if (value && typeof value === "object" && written > Object.keys(value).length)
+      return fail(false, "a key written twice");
   }
   const problems = profileProblems(value);
   if (problems.length === 0) problems.push(...driftProblems(value as Profile));
@@ -216,5 +227,5 @@ export function resolveProfile(
   const profile = Object.fromEntries(
     Object.entries(value as Profile).map(([k, v]) => [k, v!.trim()]),
   ) as Profile;
-  return { ok: true, source, profile, keys: Object.keys(profile).length };
+  return { ok: true, source, profile };
 }
