@@ -112,7 +112,7 @@ describe("the history's repository", () => {
     expect(rpc).toHaveBeenCalledExactlyOnceWith("sommelier_get_conversation", {
       p_household_id: H,
       p_conversation_id: C,
-      p_before_seq: 20,
+      p_skip: 20,
       p_limit: 20,
     });
     expect(page.nextBefore).toBe(12);

@@ -70,7 +70,7 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
       const { data, error } = await db.rpc("sommelier_get_conversation", {
         p_household_id: householdId,
         p_conversation_id: conversationId,
-        ...(before ? { p_before_seq: before } : {}),
+        ...(before ? { p_skip: before } : {}),
         ...(limit ? { p_limit: limit } : {}),
       });
       if (error) throw mapError(error);
