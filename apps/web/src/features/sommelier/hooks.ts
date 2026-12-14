@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 import type {
   AskSommelier,
@@ -65,9 +66,15 @@ export function useChat(enabled: boolean, initial: SommelierConversationView | u
   });
 }
 
-/** Changes the chat as the screen holds it (also after the screen was left: the cache outlives it). */
-export const updateChat = (client: QueryClient, update: (state: ChatState) => ChatState) =>
-  client.setQueryData<ChatState>(CHAT_KEY, (state) => update(state ?? EMPTY_CHAT));
+/**
+ * Changes the chat as the screen holds it (also after the screen was left: the cache outlives it). `key`: a
+ * conversation of the history (switch `sommelier_conversations`); without it, the one kept conversation.
+ */
+export const updateChat = (
+  client: QueryClient,
+  update: (state: ChatState) => ChatState,
+  key: QueryKey = CHAT_KEY,
+) => client.setQueryData<ChatState>(key, (state) => update(state ?? EMPTY_CHAT));
 
 /** "New conversation": the kept one is deleted on the server first; only then is the screen cleared. */
 export function useNewConversation() {
@@ -83,7 +90,12 @@ export function useNewConversation() {
  * Rates one answer. The screen shows the choice at once; the requests for one answer go one after the other
  * (scope), so the last tap is the one that stays. A failure puts the earlier rating back.
  */
-export function useRateAnswer(messageId: string, onFailed: () => void) {
+export function useRateAnswer(
+  messageId: string,
+  onFailed: () => void,
+  /** Where the answer is held: a conversation of the history, or (left out) the one kept conversation. */
+  key: QueryKey = CHAT_KEY,
+) {
   const client = useQueryClient();
   return useMutation({
     scope: { id: `sommelier-feedback:${messageId}` },
@@ -91,12 +103,16 @@ export function useRateAnswer(messageId: string, onFailed: () => void) {
     mutationFn: (input: RateSommelierAnswer) =>
       api.put<{ rating: SommelierRating | null }>("/sommelier/feedback", input),
     onMutate: (input) => {
-      const before = ratingIn(client.getQueryData<ChatState>(CHAT_KEY), input.messageId);
-      updateChat(client, (state) => withRating(state, input.messageId, input.rating));
+      const before = ratingIn(client.getQueryData<ChatState>(key), input.messageId);
+      updateChat(client, (state) => withRating(state, input.messageId, input.rating), key);
       return { before };
     },
     onError: (_error, input, context) => {
-      updateChat(client, (state) => withRating(state, input.messageId, context?.before ?? null));
+      updateChat(
+        client,
+        (state) => withRating(state, input.messageId, context?.before ?? null),
+        key,
+      );
       onFailed();
     },
   });

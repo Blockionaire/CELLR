@@ -32,6 +32,9 @@ interface SheetProps {
   footer?: ReactNode;
 }
 
+/** How many sheets are open now (see the scroll lock). */
+let openSheets = 0;
+
 const prefersReducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -73,11 +76,16 @@ export function Sheet({
     }
   }, [open]);
 
-  // Lock page scroll while open (a class, not injected CSS).
+  // Lock page scroll while open (a class, not injected CSS). Counted: a sheet opened from a sheet (a confirmation
+  // from the sommelier's history) must not unlock the page under the one that stays open.
   useEffect(() => {
     if (!open) return;
+    openSheets += 1;
     document.documentElement.classList.add("overflow-hidden");
-    return () => document.documentElement.classList.remove("overflow-hidden");
+    return () => {
+      openSheets -= 1;
+      if (openSheets === 0) document.documentElement.classList.remove("overflow-hidden");
+    };
   }, [open]);
 
   const requestClose = useCallback(() => {
@@ -111,12 +119,15 @@ export function Sheet({
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       // Escape / native close → keep React state in sync (cancel fires first; we animate out ourselves).
+      // Only this dialog's own events: React hands a sheet the cancel and close of a sheet opened inside it (a
+      // confirmation from the sommelier's history), which must not close the one around it.
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         requestClose();
       }}
-      onClose={() => {
-        if (open) onClose();
+      onClose={(e) => {
+        if (e.target === e.currentTarget && open) onClose();
       }}
       onClick={(e) => {
         if (e.target === dialog.current) requestClose();

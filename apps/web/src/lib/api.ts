@@ -88,7 +88,8 @@ export const api = {
       undefined,
       options?.ifMatch ? { "if-match": `"${options.ifMatch}"` } : undefined,
     ),
-  delete: <T = void>(path: string) => request<T>("DELETE", path),
+  /** `body`: for a delete that has to say what it means (every conversation: `{ confirm }`). */
+  delete: <T = void>(path: string, body?: unknown) => request<T>("DELETE", path, body),
 };
 
 /**
