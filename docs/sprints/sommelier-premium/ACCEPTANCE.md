@@ -94,7 +94,8 @@ for the owner; the link is in the sprint's report.
 
 1. Decide D1 to D5 (§6). The switch must not go on before D1.
 2. Merge A, then B, C, D, E in that order (each is based on the one before). With the switch off, production's
-   screen and API are those of today; CI's production profile proves it on every pull request.
+   screen and API are those of today. CI's production profile proves it on `main`, nightly and by hand, not on
+   pull requests: run it by hand on the last branch before the first merge.
 3. Apply migration 0069 on staging, run the checks of MIGRATION-0069.md §3, then on production. It is additive;
    the 7-day rule and every existing conversation stay as they are.
 4. Confirm the clean-up job `sommelier-conversations-purge` is scheduled and has run (hard gate, MIGRATION-0069.md
