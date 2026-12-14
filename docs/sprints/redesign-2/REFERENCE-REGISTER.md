@@ -75,6 +75,9 @@ No external source offers a wine rack, a capsule view or a lying bottle. Those t
 
 ### Sommelier
 
+As built in phase 4b (Sommelier Premium), which of the ideas below were applied, how, and which were not, is in
+`docs/sprints/sommelier-premium/UISTACKS-MATRIX.md`. No source was taken over.
+
 | Component                                    | Source and exact URL                                     | What is interesting                                      | Applied in CELLR (prototype)                                                                                     | Adoption allowed           | Own build | Expected benefit                          |
 | -------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------- | --------- | ----------------------------------------- |
 | Starter cards (Pro)                          | `https://uistacks.dev/components/starter-cards`          | First questions offered as cards                         | Welcome: three questions that follow from the cellar's own facts                                                 | **No (Pro)**               | Yes       | A first question in one tap               |

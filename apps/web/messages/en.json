@@ -480,7 +480,50 @@
       "openFailed": "This conversation could not be opened.",
       "older": "Show earlier messages",
       "olderFailed": "Earlier messages could not be loaded.",
-      "busyElsewhere": "The sommelier is still answering your question in another conversation."
+      "busyElsewhere": "CELLR Sommelier is still answering your question in another conversation."
+    },
+    "premium": {
+      "brand": "CELLR Sommelier",
+      "conversation": "Conversation with CELLR Sommelier",
+      "thinking": "CELLR Sommelier is thinking…",
+      "newHere": "New conversation",
+      "lead": "Ask what to open and why. I know your cellar.",
+      "leadEmpty": "Add your first bottle and I will help you choose what to open.",
+      "start": {
+        "title": "How can I help?",
+        "ideas": "Start here",
+        "tonight": {
+          "title": "Open tonight",
+          "body": "One bottle from your cellar, with the reason."
+        },
+        "pairing": {
+          "title": "Wine with dinner",
+          "body": "Tell me what is on the table and I will choose.",
+          "draft": "Which wine goes with "
+        },
+        "ready": {
+          "title": "At its best now",
+          "body": "What is drinking best today?"
+        },
+        "guests": {
+          "title": "Wine for guests",
+          "body": "A choice for an evening with more people."
+        },
+        "taste": {
+          "title": "Advice for your taste",
+          "body": "Based on what you rated highly before."
+        },
+        "soon": {
+          "eyebrow": "Open first",
+          "body": "At the end of its drinking window. Ask what goes with it.",
+          "ask": "What should I eat with {wine}?"
+        },
+        "recent": "Pick up where you left off"
+      },
+      "hint": "Enter sends, Shift+Enter starts a new line.",
+      "answeredAt": "Answer from {when}",
+      "latest": "Jump to the latest message",
+      "emptyTitle": "CELLR Sommelier needs a cellar"
     },
     "feedback": {
       "label": "Was this answer useful?",

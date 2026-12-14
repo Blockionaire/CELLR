@@ -3,7 +3,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { SommelierConversationList, SommelierConversationPage } from "@cellr/domain";
+import type {
+  SommelierConversationList,
+  SommelierConversationPage,
+  SommelierConversationSummary,
+} from "@cellr/domain";
 import { buttonStyles } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { ClockIcon, PlusIcon } from "@/ui/icons";
@@ -35,6 +39,9 @@ export interface ChatThread {
   /** The history's buttons, for the page's header. */
   actions: ReactNode;
   onNew: () => void;
+  /** The conversations asked in last, for the start screen (from the list the panel already holds). */
+  recent: readonly SommelierConversationSummary[];
+  onOpen: (id: string) => void;
 }
 
 const PANEL_KEY = "cellr.sommelier.history";
@@ -197,7 +204,8 @@ export function SommelierHistory({
   return (
     <div
       className={cn(
-        "lg:grid lg:items-start lg:gap-6",
+        // The page's own foot is taken back on a desktop: the chat's question box is the foot here.
+        "lg:-mb-16 lg:grid lg:items-start lg:gap-6",
         panelOpen ? "lg:grid-cols-[17.5rem_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]",
       )}
     >
@@ -207,10 +215,9 @@ export function SommelierHistory({
         hidden={!panelOpen}
         className={cn(
           "max-lg:hidden",
-          // Beside the chat for the height of the window less the page's foot (so a short chat adds no scrollbar): the
-          // list scrolls in it, the page under it.
+          // Beside the chat for the whole height of the window: the list scrolls in it, the page under it.
           panelOpen &&
-            "lg:sticky lg:top-0 lg:flex lg:h-[calc(100dvh-4rem)] lg:flex-col lg:border-r lg:border-hairline lg:pb-2 lg:pt-10 lg:pr-5",
+            "lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:border-r lg:border-hairline lg:pb-4 lg:pt-8 lg:pr-5",
         )}
       >
         <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
@@ -238,6 +245,8 @@ export function SommelierHistory({
           title: summary?.title,
           actions,
           onNew: startNew,
+          recent: conversations.slice(0, 3),
+          onOpen: open,
         })}
       </div>
 
