@@ -33,6 +33,10 @@ export const LIMITS = {
   feedback: { bucket: "feedback", limit: 10, windowSeconds: 3600 },
   /** Wine-name autocomplete: a debounced search per pause in typing; a long evening of entry, not a scraper. */
   catalogSearch: { bucket: "catalog_search", limit: 600, windowSeconds: 3600 },
+  /** Searching one's own sommelier history: a search per pause in typing; no model, but a read of every message. */
+  sommelierSearch: { bucket: "sommelier_search", limit: 600, windowSeconds: 3600 },
+  /** Renaming, pinning and deleting conversations: plenty for tidying a history, not for a loop. */
+  sommelierHistory: { bucket: "sommelier_history", limit: 300, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimit>;
 
 /**

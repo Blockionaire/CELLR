@@ -234,6 +234,9 @@ const featureProbes = (c: Probing): Record<Feature, Probe> => ({
     expect(review.status).toBe(404);
   },
   sommelier_interactive: async (on) => same(c.answer.interactive !== undefined, on),
+  // The history's routes exist only with the switch; without it the chat keeps its one conversation (0046).
+  sommelier_conversations: async (on) =>
+    same((await c.call("get", "/sommelier/conversations")).status === 200, on),
 });
 
 /** One check per Sommelier part; typed by `SommelierPart`, so a new part does not compile without one. */

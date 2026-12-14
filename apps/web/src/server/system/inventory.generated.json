@@ -363,6 +363,8 @@
     { "path": "/api/v1/smart-cellar/storage/[id]/layout", "methods": ["PUT"] },
     { "path": "/api/v1/sommelier", "methods": ["POST"] },
     { "path": "/api/v1/sommelier/conversation", "methods": ["DELETE", "GET"] },
+    { "path": "/api/v1/sommelier/conversations", "methods": ["DELETE", "GET"] },
+    { "path": "/api/v1/sommelier/conversations/[id]", "methods": ["DELETE", "GET", "PATCH"] },
     { "path": "/api/v1/sommelier/feedback", "methods": ["PUT"] },
     { "path": "/api/v1/sommelier/purchase-check/compare", "methods": ["POST"] },
     { "path": "/api/v1/sommelier/purchase-check/recognize", "methods": ["POST"] },
