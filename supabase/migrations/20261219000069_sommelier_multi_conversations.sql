@@ -51,6 +51,12 @@ create unique index sommelier_conversations_one_single_per_person
 -- The history: a person's conversations in one household, newest first.
 create index sommelier_conversations_history_idx
   on public.sommelier_conversations (user_id, household_id, last_activity_at desc, id desc) where kind = 'multi';
+-- A person's rows of either kind: the cascade when an account is deleted names no kind, so neither partial index
+-- above could serve it (the unique constraint that did is gone).
+create index sommelier_conversations_user_idx on public.sommelier_conversations (user_id);
+-- The clean-up's own path: conversations by when they were last used (see 9).
+create index sommelier_conversations_expiry_idx
+  on public.sommelier_conversations (last_activity_at) where kind = 'multi';
 
 -- The direct statements of today's application see and delete 'single' rows only (see 2 above). The messages'
 -- policy reads its conversation through this one, so it follows.
@@ -399,16 +405,23 @@ begin
 end $$;
 
 -- One conversation and a page of its questions with their answers and ratings: the newest p_limit exchanges, or
--- those before p_before_seq. Returns {conversation, messages (oldest first), nextBefore}.
+-- the ones after the p_skip newest. Returns {conversation, messages (oldest first), nextBefore}.
+--
+-- The cursor is a count within this conversation (how many of its exchanges, from the newest, were already read),
+-- never the messages' own sequence: that one is shared by everybody, so the distance between two of a person's
+-- messages would say how much everyone else asked in between. A conversation holds at most 100 exchanges, so
+-- numbering them is cheap. A question asked between two pages moves the count by one: the next page then repeats
+-- one exchange, which the screen leaves out by its id; none is skipped.
 create function public.sommelier_get_conversation(
-  p_household_id uuid, p_conversation_id uuid, p_before_seq bigint default null, p_limit integer default 20
+  p_household_id uuid, p_conversation_id uuid, p_skip integer default null, p_limit integer default 20
 ) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   v_user uuid := private.sommelier_member(p_household_id);
   v_limit integer := least(greatest(coalesce(p_limit, 20), 1), 50);
   c public.sommelier_conversations;
   v_messages jsonb;
-  v_next bigint;
+  v_skip integer := greatest(coalesce(p_skip, 0), 0);
+  v_next integer;
 begin
   select k.* into c
     from public.sommelier_conversations k
@@ -418,27 +431,25 @@ begin
     raise exception 'not_found' using errcode = 'P0002';
   end if;
 
-  with page as (
-    select q.id as q_id, q.seq, q.content, q.created_at as q_at, a.id as a_id, a.answer, a.created_at as a_at,
-           f.rating
+  with ranked as (
+    select q.id as q_id, q.seq, q.content, q.created_at as q_at,
+           row_number() over (order by q.seq desc) as rk
       from public.sommelier_messages q
-      join public.sommelier_messages a on a.reply_to = q.id
-      left join public.sommelier_feedback f on f.user_id = v_user and f.message_id = a.id
      where q.conversation_id = c.id and q.role = 'user'
-       and (p_before_seq is null or q.seq < p_before_seq)
-     order by q.seq desc
-     limit v_limit + 1
-  ), numbered as (
-    select p.*, row_number() over (order by p.seq desc) as n from page p
+  ), page as (
+    select r.*, a.id as a_id, a.answer, a.created_at as a_at, f.rating
+      from ranked r
+      join public.sommelier_messages a on a.reply_to = r.q_id
+      left join public.sommelier_feedback f on f.user_id = v_user and f.message_id = a.id
+     where r.rk > v_skip and r.rk <= v_skip + v_limit + 1
   )
   select coalesce(jsonb_agg(jsonb_build_object(
-             'seq', seq, 'question', jsonb_build_object('id', q_id, 'text', content, 'createdAt', q_at),
+             'question', jsonb_build_object('id', q_id, 'text', content, 'createdAt', q_at),
              'answer', jsonb_build_object('id', a_id, 'answer', answer, 'rating', rating, 'createdAt', a_at))
-           order by seq) filter (where n <= v_limit), '[]'),
-         (select min(x.seq) from numbered x where x.n <= v_limit
-           and exists (select 1 from numbered y where y.n > v_limit))
+           order by seq) filter (where rk <= v_skip + v_limit), '[]'),
+         case when bool_or(rk > v_skip + v_limit) then v_skip + v_limit end
     into v_messages, v_next
-    from numbered;
+    from page;
 
   return jsonb_build_object('conversation', private.sommelier_conversation_json(c),
                             'messages', coalesce(v_messages, '[]'::jsonb), 'nextBefore', v_next);
@@ -593,7 +604,7 @@ end $$;
 
 revoke all on function public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid)
   from public, anon, authenticated;
-revoke all on function public.sommelier_get_conversation(uuid, uuid, bigint, integer) from public, anon, authenticated;
+revoke all on function public.sommelier_get_conversation(uuid, uuid, integer, integer) from public, anon, authenticated;
 revoke all on function public.sommelier_search_conversations(uuid, text, integer) from public, anon, authenticated;
 revoke all on function public.sommelier_find_exchange(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.sommelier_rename_conversation(uuid, uuid, text) from public, anon, authenticated;
@@ -602,7 +613,7 @@ revoke all on function public.sommelier_delete_conversation(uuid) from public, a
 revoke all on function public.sommelier_delete_all_conversations(uuid) from public, anon, authenticated;
 grant execute on function public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid)
   to authenticated, service_role;
-grant execute on function public.sommelier_get_conversation(uuid, uuid, bigint, integer) to authenticated, service_role;
+grant execute on function public.sommelier_get_conversation(uuid, uuid, integer, integer) to authenticated, service_role;
 grant execute on function public.sommelier_search_conversations(uuid, text, integer) to authenticated, service_role;
 grant execute on function public.sommelier_find_exchange(uuid, uuid) to authenticated, service_role;
 grant execute on function public.sommelier_rename_conversation(uuid, uuid, text) to authenticated, service_role;
@@ -654,12 +665,33 @@ end $$;
 -- 'single': unused for 7 days or its person left the household, as before. 'multi': past its person's retention, or
 -- its person left the household. The pg_cron job of 0046 calls this function by name and is not changed.
 create or replace function public.sommelier_purge_expired() returns integer
-  language sql volatile security invoker set search_path = '' as $$
-  with gone as (
+  language plpgsql volatile security invoker set search_path = '' as $$
+declare
+  -- Read once: the retention is one setting today, not one per conversation.
+  v_days integer := private.sommelier_retention_days(null);
+  v_n integer;
+  v_total integer := 0;
+begin
+  -- 'single': at most one row per person, judged as before.
+  delete from public.sommelier_conversations c
+   where c.kind = 'single' and not private.sommelier_alive(c.household_id, c.user_id, c.last_activity_at);
+  get diagnostics v_n = row_count;
+  v_total := v_total + v_n;
+
+  -- 'multi', past its retention: by the index on when it was last used, not row by row. The same boundary as
+  -- private.sommelier_multi_alive (alive while used later than now minus the days).
+  if v_days is not null then
     delete from public.sommelier_conversations c
-     where (c.kind = 'single' and not private.sommelier_alive(c.household_id, c.user_id, c.last_activity_at))
-        or (c.kind = 'multi' and not private.sommelier_multi_alive(c.household_id, c.user_id, c.last_activity_at))
-    returning 1
-  )
-  select count(*)::int from gone
-$$;
+     where c.kind = 'multi' and c.last_activity_at <= now() - make_interval(days => v_days);
+    get diagnostics v_n = row_count;
+    v_total := v_total + v_n;
+  end if;
+
+  -- 'multi', its person left the household.
+  delete from public.sommelier_conversations c
+   where c.kind = 'multi'
+     and not exists (select 1 from public.household_members m
+                      where m.household_id = c.household_id and m.user_id = c.user_id);
+  get diagnostics v_n = row_count;
+  return v_total + v_n;
+end $$;
