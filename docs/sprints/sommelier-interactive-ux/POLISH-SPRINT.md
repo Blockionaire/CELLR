@@ -50,7 +50,7 @@ are a cellar-wide data question and leave this sprint.
   `sommelier-screen.tsx`. Measured, not as planned: every line at 16/24 still takes 340–354 px at 390 px (the bubble
   is 282 px wide), so the first line is the lead at 16/24 (semibold) and the others are secondary facts at 14/20
   (`text-small`, `ink-2`, as the cards' own facts). Same case, Dutch: **364 → 256 px** at 390 px (504 → 340 at 320,
-  308 → ≤ 260 at 430); English, whose sentences are longer: 336 → 276 px (held to ≤ 280 in the test). The switch off:
+  308 → 256 at 430); English, whose sentences are longer: 336 → 276 px (held to ≤ 280 in the test). The switch off:
   the markup as before (unit test, character for character); e2e `sommelier-interactive-polish.spec.ts`.
 
 ### 3. One unsound wine takes every card's part
