@@ -47,9 +47,12 @@ Mark each line pass / fail / not applicable. P1 lines are required for acceptanc
 | 15  | R    | P1  | **Reliability.** Over the whole run: did any card show a wine you do not have, a number you cannot find, or a place that is wrong?      | None. Each case is written down with what the card said and what the cellar says.                                                                                             |
 | 16  | F    | P2  | English: run 3, 7 and 10 with the app in English.                                                                                       | Everything in English, apart from names stored in your cellar.                                                                                                                |
 
-Known and accepted (do not report again; already in the Polish Sprint): a tight people slider on the smallest
-phones, stock lines in a larger type than the cards, the timeline handle over the "nu" tick, "2.5" next to "2,5",
-English region names from stored data, no "Waarom deze wijn?" after an error or a stock answer.
+Known and accepted (do not report again): English region names from stored data; on a computer the question field
+moves a little when a card opens (Redesign 2.0 phase 4). Fixed by the Polish Sprint on 2026-12-14 (report if still
+seen): a tight people slider on the smallest phones, stock lines in a larger type than the cards, the timeline handle
+over the "nu" tick, "2.5" next to "2,5", no "Waarom deze wijn?" after an error or a stock answer. Expected since then:
+two rows for the people slider up to about 375 px; a shortage in bold with a red rule beside it; "Waarom deze wijn?"
+only on an answer still in the recent conversation. The Dutch tester's version is [ACCEPTATIETEST.md](ACCEPTATIETEST.md).
 
 ## Recording
 

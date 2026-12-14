@@ -20,6 +20,7 @@ import nl from "../../../../messages/nl.json";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 
 const { Answer } = await import("../sommelier-screen");
+const { plainSentence } = await import("../plain-sentence");
 const { countedWhen, interactivePart } = await import("./interactive-answer");
 const { whyQuestion, AnswerActions } = await import("./answer-actions");
 const { positionWords, windowWords, DrinkTimeline } = await import("./drink-timeline");
@@ -148,7 +149,7 @@ const STOCK: SommelierAnswer = {
   reason: null,
   stock: stockAdvice({ kind: "wine", item: TIGNANELLO, from: "conversation" }, need6),
 };
-const TURN = { newest: true, older: false, onAsk: () => {} };
+const TURN = { newest: true, askable: true, older: false, onAsk: () => {} };
 
 describe("which drawing an answer gets", () => {
   const part = partOf([TIGNANELLO, BAROLO], false);
@@ -283,11 +284,20 @@ describe("the plain drawing of an answer with cards", () => {
     }
   });
 
-  it("'why this wine?' only on the newest answer, only on the model's, and not while a question is on its way", () => {
+  it("'why this wine?' only on the askable answer, only on the model's, and not while a question is on its way", () => {
     const why = (node: ReactElement) => render(node).match(/data-testid="interactive-why"/g);
     expect(
-      why(<Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />),
+      why(
+        <Answer
+          answer={answer}
+          interactive={{ ...TURN, newest: false, askable: false, older: true }}
+        />,
+      ),
     ).toBeNull();
+    // Still offered when something came after it that is not a newer answer with cards (an error, a stock answer).
+    expect(
+      why(<Answer answer={answer} interactive={{ ...TURN, newest: false, older: true }} />),
+    ).toHaveLength(2);
     expect(why(<Answer answer={answer} interactive={{ ...TURN, onAsk: undefined }} />)).toBeNull();
     expect(why(<Answer answer={{ ...answer, source: "basic" }} interactive={TURN} />)).toBeNull();
     // "Do I have enough?" is local: it stays on older answers too.
@@ -471,6 +481,58 @@ describe("the plain drawing of a stock answer", () => {
       ' hidden=""',
     );
     expect(html).not.toContain("interactive-verdict");
+  });
+
+  it("compact: the lead and the conclusion in the planner's size, the facts between them secondary; the switch off as before", () => {
+    const html = render(<Answer answer={answer} interactive={TURN} />);
+    const paragraph = /<p class="([^"]*)"><span class="sr-only">[\s\S]*?<\/p>/.exec(html)!;
+    // The paragraph itself no longer sets the display face: the lead is body text, the rest small.
+    expect(paragraph[1]).not.toContain("text-title");
+    const part = (id: string) =>
+      new RegExp(`<span[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)<\\/span>`).exec(paragraph[0])!;
+    const lead = part("stock-lead");
+    expect(lead[0]).toContain("text-body font-semibold");
+    expect(lead[1]).toBe(
+      "Antinori Tignanello 2018: 3 flessen in je kelder, 1 gereserveerd, 2 vrij om te openen.",
+    );
+    // The reservation of unknown size limits what is free: in full ink, not secondary.
+    const reserve = part("stock-reserve");
+    expect(reserve[0]).toContain("text-ink");
+    expect(reserve[0]).not.toContain("text-ink-2");
+    expect(reserve[1]).toContain("1 gereserveerd (formaat onbekend)");
+    const rest = part("stock-lines");
+    expect(rest[0]).toContain("text-small");
+    expect(rest[0]).toContain("text-ink-2");
+    expect(rest[1]).toContain("Voor 6 personen");
+    // The conclusion, a possible shortage here: as large and dark as the lead, marked beside it, never a footnote.
+    const end = part("stock-conclusion");
+    expect(end[0]).toContain("text-body font-semibold");
+    expect(end[0]).not.toContain("text-ink-2");
+    expect(end[0]).toContain("border-danger");
+    expect(end[0]).toContain("data-short");
+    expect(end[1]).toContain("Mogelijk 1 fles te weinig");
+    // The same words, in the same order, as the plain sentence for this answer (the "possibly short" wording).
+    expect([lead[1], reserve[1], rest[1], end[1]].join("\n")).toBe(
+      plainSentence(answer, t.nl, { possibly: true }),
+    );
+    // Enough: the conclusion keeps its size and ink, without the shortage mark.
+    const plenty: SommelierAnswer = {
+      ...answer,
+      stock: stockAdvice(
+        { kind: "wine", item: TIGNANELLO, from: "conversation" },
+        pourNeedFor({ guests: 1, glassesEach: null, gathering: "dinner" }),
+      ),
+    };
+    const enough = new RegExp('<span[^>]*data-testid="stock-conclusion"[^>]*>').exec(
+      render(<Answer answer={plenty} interactive={TURN} />),
+    )![0];
+    expect(enough).toContain("text-body font-semibold");
+    expect(enough).not.toContain("border-danger");
+    // The switch off, and a question asked back: the display face, as today.
+    expect(render(<Answer answer={answer} />)).toContain(
+      "whitespace-pre-wrap font-display text-title",
+    );
+    expect(render(<Answer answer={answer} />)).not.toContain("stock-lead");
   });
 
   it("a question asked back has no part and is drawn as before", () => {

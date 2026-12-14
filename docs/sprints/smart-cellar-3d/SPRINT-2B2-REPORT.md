@@ -328,7 +328,7 @@ is claimed.
 1. On Vercel, the **Preview** environment needs `DESIGN_GALLERY=1` (the gallery is closed on production whatever
    is set, and stays so).
 2. The preview of this branch:
-   `https://cellr-git-claude-adoring-cori-jn7num-jp-builds.vercel.app/design/cellar-3d`
+   `https://<preview deployment of this branch>/design/cellar-3d`
 3. Add the query of each row below. The panel beside the picture shows draw calls, triangles, geometries, textures,
    shader programs, first picture and frames drawn, live.
 4. Frame rate: Safari → Develop → the device → Timelines (iOS), or `chrome://inspect` → Performance (Android).
@@ -336,7 +336,7 @@ is claimed.
 
 ### Links
 
-Base: `https://cellr-git-claude-adoring-cori-jn7num-jp-builds.vercel.app/design/cellar-3d?`
+Base: `https://<preview deployment of this branch>/design/cellar-3d?`
 
 | #   | What                           | Query to add                                                 |
 | --- | ------------------------------ | ------------------------------------------------------------ |

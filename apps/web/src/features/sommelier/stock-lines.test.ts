@@ -118,6 +118,30 @@ describe("one wine's bottles, said by the app", () => {
     ]);
   });
 
+  it("one decimal separator per language: 2,5 in Dutch, 2.5 in English, from the same counted numbers", () => {
+    // Two 75 cl bottles and a half bottle are 2.5 bottles of 75 cl; six people need 3: short by 0.5.
+    const mixed = item(6, {
+      count: 3,
+      formats: [
+        { ml: 750, count: 2 },
+        { ml: 375, count: 1 },
+      ],
+    });
+    const stock = stockAdvice({ kind: "wine", item: mixed, from: "conversation" }, six);
+    const bottles = [toSommelierBottle(mixed)];
+    const dutch = stockLines(stock, bottles, t.nl as never, { possibly: true }).join("\n");
+    const english = stockLines(stock, bottles, t.en as never, { possibly: true }).join("\n");
+    expect(dutch).toContain("2,5");
+    expect(dutch).not.toMatch(/\d\.\d/);
+    expect(english).toContain("2.5");
+    expect(english).not.toMatch(/\d,\d/);
+    // The counted numbers themselves stay numbers: only the words differ.
+    expect(stock.wine?.standardFreeExact ?? stock.wine?.standardFree).toBe(2.5);
+    expect(stockLines(stock, bottles, t.nl as never)).toHaveLength(
+      stockLines(stock, bottles, t.en as never).length,
+    );
+  });
+
   it("exactly and more than enough; all 75 cl says no sizes; glasses as the person said", () => {
     const plain = item(2, { count: 4, wineName: "Pavillon", producer: "Margaux" });
     const exact = stockAdvice(

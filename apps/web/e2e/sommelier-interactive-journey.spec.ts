@@ -220,8 +220,9 @@ test("the journey: a card, serving, 'Heb ik genoeg?', people and reset, 'Waarom 
   expect(calls).toHaveLength(2);
   expect(lastCall(calls)).toBe(why);
   expect((await modelCalls(why)).filter((c) => c.user.includes(m))).toHaveLength(1);
-  // Only the newest answer offers it: the pairing answer no longer does (its planner action stays).
-  await expect(tignanello.getByTestId("interactive-why")).toHaveCount(0);
+  // The newest answer with cards offers it (POLISH-SPRINT item 7): the answer to "why" has none, so the pairing
+  // answer still does, and its planner action stays.
+  await expect(tignanello.getByTestId("interactive-why")).toHaveCount(1);
   await expect(enough).toBeVisible();
 
   // 4. PR #181: a stock follow-up still counts the wine asked about, from the app alone (no model call).

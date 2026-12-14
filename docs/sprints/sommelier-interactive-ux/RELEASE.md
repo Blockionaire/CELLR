@@ -71,11 +71,10 @@ authorised" or that the owner "could not explain" it, read them with the paragra
 - **How it was found.** At the close of the X-Wines Phase D watch (2026-12-07), from the hosting account's event log
   (initiator, time, deployment source). The value was read once, with the owner's explicit permission for this one
   variable only.
-- **Before and after.** Before: `catalog_ratings,sources_panel,wine_search` (set for C4 of `docs/sprints/ratings/
-ACTIVATION.md` on 2026-12-04 at 10:21 UTC). After, and still at the close:
-  `catalog_ratings,sources_panel,wine_search,sommelier_interactive`. The hosting configuration keeps no history of
-  values; the "before" value is the one recorded for C4. There was no other change to production's environment during
-  the watch.
+- **Before and after.** Before: the three milestone 1 switches, as set for C4 of `docs/sprints/ratings/ACTIVATION.md`
+  on 2026-12-04 at 10:21 UTC. After, and still at the close: the same three plus `sommelier_interactive`. The hosting
+  configuration keeps no history of values; the "before" state is the one recorded for C4. There was no other change
+  to production's environment during the watch.
 
 ### Configuration confirmed by the owner (2026-12-13)
 
@@ -88,11 +87,11 @@ activation. No variable was changed, and no deployment was started, for this rec
 
 | Question                                   | Finding                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is it really active?                       | Yes. Every production deployment since 15:39 UTC was built with the new value, and it is visible in the data: of the 13 Sommelier answers kept since then (from 3 people), 8 carry the interactive part.                                                                                                                                 |
+| Is it really active?                       | Yes. Every production deployment since 15:39 UTC was built with the new value, and it is visible in the data: Sommelier answers kept since then carry the interactive part (aggregate counts kept by the owner).                                                                                                                         |
 | Was anything else turned on, even briefly? | No. Production's switches changed once during the watch (this change). The switch turns no Sommelier part on and needs no other switch. The X-Wines scope, the community gate and `verify-api-closed.sql` (22/23, by design) were unchanged; every scan stayed on the existing path and no catalogue record was proposed by the scanner. |
-| Access by someone not entitled             | No sign of it. The part shows the asker's own household's counted facts; no database, RLS or rights change. Request-level logs of those days no longer exist (one hour retention), so individual requests cannot be reviewed.                                                                                                            |
-| Changed data                               | The switch writes nothing. The 8 kept answers carry the part; it is harmless and ignored if the switch is turned off.                                                                                                                                                                                                                    |
-| Extra AI cost                              | Negligible. The switch makes no model call. 14 Sommelier model calls after the activation, about $0.003 in total (about $0.0002 per call against $0.00018 before). No AI usage at all from 2026-12-05 to the close.                                                                                                                      |
+| Access by someone not entitled             | No sign of it. The part shows the asker's own household's counted facts; no database, RLS or rights change. Request-level logs of those days were no longer available, so individual requests cannot be reviewed.                                                                                                                        |
+| Changed data                               | The switch writes nothing. The kept answers that carry the part keep it; it is harmless and ignored if the switch is turned off.                                                                                                                                                                                                         |
+| Extra AI cost                              | Negligible. The switch makes no model call, and the cost per Sommelier call after the activation was of the same order as before (figures kept by the owner).                                                                                                                                                                            |
 
 **What stayed uncertain on 2026-12-07.** Who or what gave the instruction, and whether this switch was the intent:
 answered by the owner on 2026-12-13 (above). Whether the serving card was shown: the owner confirmed on 2026-12-13
@@ -154,7 +153,8 @@ its link is in PR #191. The gallery's index:
 
 The technical criteria are met (owner's decision of 2026-12-10, above). What is open is acceptance by people: the
 owner and the four other Private Beta test users, on their own phones, with the switch on in production. How, and
-what counts as accepted: [ACCEPTANCE-PROTOCOL.md](ACCEPTANCE-PROTOCOL.md). When it is done, record here the date, the
+what counts as accepted: [ACCEPTANCE-PROTOCOL.md](ACCEPTANCE-PROTOCOL.md); the Dutch version for the testers, with their
+recording form, is [ACCEPTATIETEST.md](ACCEPTATIETEST.md). When it is done, record here the date, the
 number of testers (no names), the P1 results, every content-reliability failure and the owner's verdict.
 
 ## Since the merge (checked 2026-12-13 against `main` at `1dcd283`)
@@ -191,19 +191,20 @@ on `main`. A server with exactly that combination is proposed in [PROD-EQUIVALEN
 
 Status on 2026-12-13, checked against `main` at `1dcd283`. No other workstream took up any of the eight UX items.
 Seven reproduce as measured; item 6 is split. The plan, with measurements, causes, fixes and acceptance criteria, is
-[POLISH-SPRINT.md](POLISH-SPRINT.md) (not built; needs the owner's GO).
+[POLISH-SPRINT.md](POLISH-SPRINT.md). Since 2026-12-14 the Polish Sprint is technically done (pull requests 220 and 219, merged with the owner's GO); user
+acceptance stays open.
 
-| UX item                                                      | Reproduced on `1dcd283`                              | Where it goes                                   |
+| UX item                                                      | Reproduced on `1dcd283`                              | Status                                          |
 | ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
-| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | Polish Sprint PR 2 (P2): built, not merged      |
-| 2. Stock answer lines in display type                        | yes: 13 lines take 364 px, 55 % of a phone screen    | Polish Sprint PR 1 (P1)                         |
-| 3. One unsound wine drops every card's part                  | yes: 0 of 3 cards interactive                        | Polish Sprint PR 1 (P2)                         |
+| 1. The people slider at 320 px                               | yes: a 76 px track for 1–24 people                   | fixed, Polish PR 2 (#219): 76 → 148 px          |
+| 2. Stock answer lines in display type                        | yes: 13 lines take 364 px, 55 % of a phone screen    | fixed, Polish PR 1 (#220): 364 → 300 px         |
+| 3. One unsound wine drops every card's part                  | yes: 0 of 3 cards interactive                        | fixed, Polish PR 1 (#220): checked per wine     |
 | 4. Desktop question field moves when a card opens            | yes: 48 px on desktop, 0 px on a phone               | Redesign 2.0 phase 4 (composer of `/sommelier`) |
 | 5. Unused props on `Disclosure` and `Range`                  | yes (code): no caller passes them                    | Redesign 2.0 phase 4 (P3)                       |
-| 6a. "2.5" next to "2,5" in one answer                        | yes                                                  | Polish Sprint PR 1 (P1)                         |
+| 6a. "2.5" next to "2,5" in one answer                        | yes                                                  | fixed, Polish PR 1 (#220)                       |
 | 6b. English region names from stored data                    | yes: "Tuscany, Italië", used in 22 places in the app | catalogue and localisation backlog              |
-| 7. "Waarom deze wijn?" gone after an error or a stock answer | yes: 3 → 0 after an error, back to 3 after a reload  | Polish Sprint PR 1 (P3)                         |
-| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | Polish Sprint PR 2 (P2): built, not merged      |
+| 7. "Waarom deze wijn?" gone after an error or a stock answer | yes: 3 → 0 after an error, back to 3 after a reload  | fixed, Polish PR 1 (#220)                       |
+| 8. The timeline's handle hides the "nu" tick                 | yes: the tick lies wholly under the 28 px handle     | fixed, Polish PR 2 (#219): a 40 px tick         |
 
 | Other item                                                                      | Status                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

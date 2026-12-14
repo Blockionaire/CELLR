@@ -25,7 +25,8 @@ import { wineStock, WineStockSchema, type WineStock } from "./sommelier-stock";
  *    facts, and a card must not contradict the words above it.
  *
  * Kept with the answer as it was counted (`countedAt`): a kept answer shows its own numbers and says when they were
- * counted. A kept part that is no longer sound is taken off the answer (`withoutInvalidInteractive`); the answer stays.
+ * counted. A kept wine that is no longer sound is taken out of the part, and a part with no sound wine left is taken
+ * off the answer (`withoutInvalidInteractive`); the answer stays.
  */
 
 export interface InteractiveWine {
@@ -92,16 +93,40 @@ export const InteractiveAnswerSchema: z.ZodType<InteractiveAnswer> = z.object({
     ),
 });
 
-/** The part when it is sound (checked whole: never half a part), else null. */
+/** The part's envelope: its version and counting time, checked whole; its wines are checked one by one. */
+const InteractiveEnvelopeSchema = z.object({
+  v: z.literal(1),
+  countedAt: z.iso.datetime(),
+  wines: z.array(z.unknown()).min(1),
+});
+
+/**
+ * The part with its sound wines, else null. The envelope (`v`, `countedAt`, a list of wines) is checked whole: a
+ * part that is not one is dropped entirely. Each wine is then checked on its own, so one wine that is no longer sound
+ * costs only its own card its part (that card falls back to the ordinary bottle card) and the others keep theirs. In
+ * order, a wine named twice once (its first sound entry), at most eight. No sound wine left: no part. The result is
+ * always a sound `InteractiveAnswerSchema`.
+ */
 export function readInteractive(value: unknown): InteractiveAnswer | null {
-  const parsed = InteractiveAnswerSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  const envelope = InteractiveEnvelopeSchema.safeParse(value);
+  if (!envelope.success) return null;
+  const seen = new Set<string>();
+  const wines: InteractiveWine[] = [];
+  for (const entry of envelope.data.wines) {
+    if (wines.length === INTERACTIVE_WINES_MAX) break;
+    const wine = InteractiveWineSchema.safeParse(entry);
+    if (!wine.success || seen.has(wine.data.vintageId)) continue;
+    seen.add(wine.data.vintageId);
+    wines.push(wine.data);
+  }
+  return wines.length === 0 ? null : { v: 1, countedAt: envelope.data.countedAt, wines };
 }
 
 /**
- * A kept answer without an `interactive` part that is no longer sound. The answer itself always stays: a turn of
- * the conversation is never dropped, and a question is never asked (or paid for) again, because of this part. An
- * answer without the part is returned as it is; a sound part is returned as checked (nothing beyond its shape).
+ * A kept answer with only the sound wines of its `interactive` part (`readInteractive`), or without the part when
+ * none is left. The answer itself always stays: a turn of the conversation is never dropped, and a question is never
+ * asked (or paid for) again, because of this part. An answer without the part is returned as it is; the part is
+ * returned as checked (nothing beyond its shape).
  */
 export function withoutInvalidInteractive<T extends object>(answer: T): T {
   if (!("interactive" in answer)) return answer;
@@ -113,7 +138,8 @@ export function withoutInvalidInteractive<T extends object>(answer: T): T {
 /**
  * The part for these wines of the household's cellar, in this order (at most eight; a wine named twice counts once).
  * `annotations` are the answer's own, when it has them: the serving facts are theirs and nothing else's. Null when
- * there is no wine, or when what was built is not sound (then the answer goes without the part).
+ * there is no wine, or when no wine of what was built is sound (then the answer goes without the part; an unsound
+ * wine alone is left out).
  */
 export function interactiveFor(
   items: readonly CellarItem[],
