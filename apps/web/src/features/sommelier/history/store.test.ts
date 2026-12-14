@@ -19,6 +19,8 @@ import {
   slotOf,
   threadKey,
   threadStateFrom,
+  today,
+  waitingSlot,
   withOlder,
   withoutSummary,
   withSummary,
@@ -259,5 +261,53 @@ describe("ids", () => {
       expect(isUuid(bad)).toBe(false);
     expect(slotOf(opened("x"))).toBe("x");
     expect(slotOf(newDraft())).toMatch(/^new:/);
+  });
+});
+
+describe("review fixes", () => {
+  it("a conversation the loaded pages did not hold is shown without being counted as one more", () => {
+    const list = data(page([summary("a", daysAgo(0))], { total: 40, next: "cursor" }));
+    const far = summary("z", daysAgo(20), { title: "Renamed" });
+    const shown = withSummary(list, far, false)!;
+    expect(allConversations(shown).map((c) => c.id)).toEqual(["a", "z"]);
+    expect(shown.pages[0]!.total).toBe(40);
+    // A conversation that was just made is one more.
+    expect(withSummary(list, far)!.pages[0]!.total).toBe(41);
+  });
+
+  it("a follow-up in a conversation far down the list moves it up and counts nothing", () => {
+    const c = new QueryClient();
+    c.setQueryData<ListData>(LIST_KEY, data(page([summary("a", daysAgo(1))], { total: 40 })));
+    c.setQueryData<ThreadState>(threadKey("z"), { turns: [], lastAskedAt: 1 });
+    keptIn(c, "z", { conversationId: "z", conversation: summary("z", daysAgo(0)) });
+    const list = c.getQueryData<ListData>(LIST_KEY)!;
+    expect(allConversations(list).map((x) => x.id)).toEqual(["z", "a"]);
+    expect(list.pages[0]!.total).toBe(40);
+  });
+
+  it("finds the conversation a question is on its way in, a draft included", () => {
+    const c = new QueryClient();
+    expect(waitingSlot(c)).toBeNull();
+    c.setQueryData<ThreadState>(threadKey("a"), { turns: [], lastAskedAt: 1 });
+    const draft = newDraft();
+    c.setQueryData<ThreadState>(threadKey(slotOf(draft)), {
+      turns: [{ role: "user", text: "Still asking", id: "q" }],
+      lastAskedAt: null,
+    });
+    expect(waitingSlot(c)).toBe(draft.key);
+  });
+
+  it("a conversation keeps the title it was read with", () => {
+    const state = threadStateFrom({
+      conversation: summary("a", daysAgo(0), { title: "Fish supper" }),
+      messages: [],
+      nextBefore: null,
+    } as SommelierConversationPage);
+    expect(state.title).toBe("Fish supper");
+  });
+
+  it("the day used for the headings is the same number all day", () => {
+    expect(today()).toBe(today());
+    expect(new Date(today()).getHours()).toBe(0);
   });
 });

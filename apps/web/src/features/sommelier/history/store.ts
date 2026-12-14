@@ -51,6 +51,8 @@ export const isUuid = (value: unknown): value is string =>
 export interface ThreadState extends ChatState {
   /** Send as `before` for older messages; null: these are the oldest. Undefined for a conversation not read yet. */
   nextBefore?: number | null;
+  /** Its title as the server last gave it: shown when the list's loaded pages do not hold this conversation. */
+  title?: string;
 }
 
 const turnOf = (m: SavedSommelierMessage): Turn =>
@@ -70,6 +72,7 @@ export const threadStateFrom = (page: SommelierConversationPage): ThreadState =>
   lastAskedAt: Date.parse(page.conversation.lastActivityAt),
   turns: page.messages.map(turnOf),
   nextBefore: page.nextBefore,
+  title: page.conversation.title,
 });
 
 /** Older messages go in front; a message already on screen is not added twice. */
@@ -117,13 +120,21 @@ const mapList = (
   };
 };
 
-/** A conversation that was asked in (new, or moved to the top), renamed or pinned. */
-export const withSummary = (data: ListData | undefined, summary: SommelierConversationSummary) =>
+/**
+ * A conversation that was asked in (new, or moved to the top), renamed or pinned. `created`: it did not exist
+ * before, so there is one more; a conversation the loaded pages merely did not hold yet (found by search, or far
+ * down the list) is shown without being counted twice.
+ */
+export const withSummary = (
+  data: ListData | undefined,
+  summary: SommelierConversationSummary,
+  created = true,
+) =>
   mapList(data, (list, total) => {
     const known = list.some((c) => c.id === summary.id);
     return {
       list: [...list.filter((c) => c.id !== summary.id), summary].sort(byRecency),
-      total: total === null || known ? total : total + 1,
+      total: total === null || known || !created ? total : total + 1,
     };
   });
 
@@ -154,6 +165,9 @@ const startOfDay = (ms: number) => {
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 };
+
+/** The start of today on this device's clock: the same number all day, so it can be a store's snapshot. */
+export const today = () => startOfDay(Date.now());
 
 /** Which heading a conversation stands under: by the calendar day of its last question, on this device's clock. */
 export function groupOf(c: SommelierConversationSummary, now: number): Group {
@@ -187,6 +201,16 @@ export function grouped(
 
 // ---- Changes to what the screen holds --------------------------------------------------------------------------
 
+export const SEARCH_KEY = ["sommelier", "conversation-search"] as const;
+export const THREADS_KEY = ["sommelier", "thread"] as const;
+
+/** The conversation (or draft) a question is on its way in: the one whose last turn is still a question. */
+export function waitingSlot(client: QueryClient): string | null {
+  for (const [key, state] of client.getQueriesData<ThreadState>({ queryKey: THREADS_KEY }))
+    if (state?.turns.at(-1)?.role === "user") return String(key[2]);
+  return null;
+}
+
 export const readActive = (client: QueryClient) => client.getQueryData<Active>(ACTIVE_KEY);
 export const setActive = (client: QueryClient, active: Active) =>
   client.setQueryData<Active>(ACTIVE_KEY, active);
@@ -214,6 +238,9 @@ export function keptIn(
     client.removeQueries({ queryKey: threadKey(askedIn), exact: true });
   }
   if (saved.conversation)
-    client.setQueryData<ListData>(LIST_KEY, (data) => withSummary(data, saved.conversation!));
+    client.setQueryData<ListData>(LIST_KEY, (data) =>
+      // A first answer made the conversation; a later one only moved it up.
+      withSummary(data, saved.conversation!, askedIn !== id),
+    );
   return id;
 }

@@ -57,7 +57,20 @@ import { ChatSkeleton } from "@/ui/skeletons";
 import { useToast } from "@/ui/toast";
 import { useOlderMessages, useThread } from "./history/hooks";
 import { SommelierHistory, type ChatThread } from "./history/history-shell";
-import { keptIn, slotOf, threadKey, type Active, type ThreadState } from "./history/store";
+import {
+  keptIn,
+  LIST_KEY,
+  newDraft,
+  opened,
+  readActive,
+  setActive,
+  slotOf,
+  threadKey,
+  withoutSummary,
+  type Active,
+  type ListData,
+  type ThreadState,
+} from "./history/store";
 import { StartScreen, type StartSuggestion } from "./premium/start-screen";
 import {
   CHAT_KEY,
@@ -275,6 +288,9 @@ export function SommelierChat({
   const restoring = kept && chat.isPending;
   // A conversation of the history that could not be read (gone, or no connection): nothing is asked in it.
   const unreadable = thread !== undefined && chat.isError && chat.data === undefined;
+  // A conversation of the history that is being read again (another device asked in it): a question sent now
+  // would be overwritten by that reading, so it waits the moment it takes.
+  const rereading = thread !== undefined && chat.isFetching && !chat.isPending;
   // In the history, the wait is shown in the conversation that asked; in another one the question box says why
   // it waits.
   const waitingHere = thread ? pending && turns.at(-1)?.role === "user" : pending;
@@ -321,10 +337,12 @@ export function SommelierChat({
       prepended.current = false;
       return;
     }
+    // The start screen is read from its greeting down: there is no newest word to bring into view yet.
+    if (premium && turns.length === 0) return;
     end.current?.scrollIntoView({ block: "end" });
     const answer = waiting ? null : newest.current;
     if (answer && answer.getBoundingClientRect().top < 0) answer.scrollIntoView({ block: "start" });
-  }, [turns.length, waiting]);
+  }, [turns.length, waiting, premium]);
 
   // The question box grows with its question, up to its maximum height (about four lines); beyond that it scrolls.
   useLayoutEffect(() => {
@@ -340,7 +358,8 @@ export function SommelierChat({
 
   async function send(text: string) {
     const question = text.trim();
-    if (question === "" || pending || restoring || unreadable || sending.current) return;
+    if (question === "" || pending || restoring || unreadable || rereading || sending.current)
+      return;
     // In the kept chat the question gets its id here, so sending it again can never keep it twice.
     const asked = { role: "user", text: question, id: kept ? newQuestionId() : undefined } as const;
     const history: Turn[] = [...liveTurns().filter((x) => x.role !== "error"), asked];
@@ -380,6 +399,8 @@ export function SommelierChat({
         ...(conversationId ? { conversationId } : {}),
       });
       // The history: a first answer gives the conversation its id; its turns move there, and so does this answer.
+      // A reading of the list that is still on its way does not know this answer: it is not waited for.
+      if (askedIn !== null && saved) await client.cancelQueries({ queryKey: LIST_KEY });
       const at = askedIn !== null && saved ? threadKey(keptIn(client, askedIn, saved)) : askedAt;
       setTurns(
         (current) => [
@@ -406,6 +427,46 @@ export function SommelierChat({
           at,
         );
     } catch (e) {
+      const stillOpen = () => {
+        const now = readActive(client);
+        return now !== undefined && slotOf(now) === askedIn;
+      };
+      // The history: the conversation is no longer there (its time ran out, or it was deleted on another device).
+      // Nothing more can be asked in it: it leaves the list, and the question is offered again in a new one.
+      if (askedIn !== null && conversationId && e instanceof ApiError && e.code === "NOT_FOUND") {
+        await client.cancelQueries({ queryKey: LIST_KEY });
+        client.setQueryData<ListData>(LIST_KEY, (data) => withoutSummary(data, conversationId));
+        const wasOpen = stillOpen();
+        client.removeQueries({ queryKey: threadKey(conversationId), exact: true });
+        const fresh = newDraft();
+        client.setQueryData<ThreadState>(threadKey(fresh.key), {
+          ...EMPTY_CHAT,
+          turns: [
+            { role: "error", message: t("history.gone"), retry: asked.text, questionId: undefined },
+          ],
+        });
+        if (wasOpen) setActive(client, fresh);
+        else
+          toast.show(t("history.goneElsewhere"), {
+            tone: "error",
+            action: { label: t("history.showQuestion"), onClick: () => setActive(client, fresh) },
+          });
+        return;
+      }
+      // The history: the person has gone to another conversation meanwhile. The failure is in the one that asked;
+      // it is said here too, with the way back to it (a conversation without an answer is not in the list).
+      if (askedIn !== null && !stillOpen())
+        toast.show(t("history.failedElsewhere"), {
+          tone: "error",
+          action: {
+            label: t("history.showQuestion"),
+            onClick: () =>
+              setActive(
+                client,
+                conversationId ? opened(conversationId) : { key: askedIn, id: null },
+              ),
+          },
+        });
       setTurns(
         (current) => [
           ...current,
@@ -430,7 +491,7 @@ export function SommelierChat({
   function retry(failed: Extract<Turn, { role: "error" }>) {
     const id = failed.questionId;
     if (!kept || !id) return void send(failed.retry);
-    if (pending || restoring || unreadable || sending.current) return;
+    if (pending || restoring || unreadable || rereading || sending.current) return;
     const asked = { role: "user", text: failed.retry, id } as const;
     const others = (list: Turn[]) =>
       list.filter((x) => x !== failed && !(x.role === "user" && x.id === id));
@@ -507,12 +568,15 @@ export function SommelierChat({
               <h1 className="font-display text-headline leading-tight tracking-[-0.01em] text-ink">
                 {t("premium.brand")}
               </h1>
-              <p
-                className="truncate text-small text-ink-2"
-                data-testid={thread?.title && turns.length > 0 ? "conversation-title" : undefined}
-              >
-                {thread?.title && turns.length > 0 ? thread.title : t("premium.newHere")}
-              </p>
+              {/* Nothing is claimed about a conversation that is still being read or could not be. */}
+              {!restoring && !unreadable && (
+                <p
+                  className="truncate text-small text-ink-2"
+                  data-testid={thread?.title && turns.length > 0 ? "conversation-title" : undefined}
+                >
+                  {thread?.title && turns.length > 0 ? thread.title : t("premium.newHere")}
+                </p>
+              )}
             </div>
           </div>
           {thread?.actions}
@@ -565,6 +629,7 @@ export function SommelierChat({
             personal={personal}
             suggestion={start?.suggestion ?? null}
             recent={thread?.recent ?? []}
+            busy={pending || rereading}
             onAsk={(text) => void send(text)}
             onDraft={(text) => {
               setDraft(text);
@@ -706,7 +771,13 @@ export function SommelierChat({
             loading={older.isPending}
             onClick={() => {
               prepended.current = true;
+              const had = turns.length;
               older.mutate(undefined, {
+                // Nothing came in front after all: the next answer scrolls into view as ever.
+                onSuccess: () => {
+                  if ((client.getQueryData<ThreadState>(chatKey)?.turns.length ?? had) === had)
+                    prepended.current = false;
+                },
                 onError: () => {
                   prepended.current = false;
                   toast.show(t("history.olderFailed"), { tone: "error" });
@@ -724,7 +795,13 @@ export function SommelierChat({
         >
           <ol className={cn("flex flex-col", premium ? "gap-6" : "gap-5")}>
             {turns.map((turn, i) => (
-              <li key={i} ref={i === turns.length - 1 ? newest : undefined} className="scroll-mt-4">
+              <li
+                // The history: by the turn's own id, so messages put in front do not redraw the ones on screen
+                // (an open card stays open). A failure has no id and keeps its place.
+                key={thread && turn.role !== "error" && turn.id ? turn.id : i}
+                ref={i === turns.length - 1 ? newest : undefined}
+                className="scroll-mt-4"
+              >
                 {turn.role === "user" && <UserBubble text={turn.text} />}
                 {turn.role === "sommelier" && (
                   <Answer
@@ -808,7 +885,7 @@ export function SommelierChat({
                       : "smooth",
                   })
                 }
-                className="reveal pointer-events-auto grid size-10 place-items-center rounded-full bg-surface text-ink-2 shadow-raised ring-1 ring-hairline transition-colors duration-quick hover:text-ink"
+                className="reveal pointer-events-auto grid size-11 place-items-center lg:size-10 rounded-full bg-surface text-ink-2 shadow-raised ring-1 ring-hairline transition-colors duration-quick hover:text-ink"
               >
                 <svg
                   width="18"
@@ -846,7 +923,7 @@ export function SommelierChat({
             <textarea
               ref={box}
               // The history's "new conversation" puts the cursor here.
-              id={mode === "chat" ? "sommelier-question" : undefined}
+              id={thread ? "sommelier-question" : undefined}
               aria-label={t("question")}
               placeholder={mode === "tonight" ? t("placeholderTonight") : t("placeholder")}
               rows={1}
@@ -861,7 +938,9 @@ export function SommelierChat({
               aria-label={t("send")}
               className="size-11 shrink-0 px-0"
               loading={waitingHere}
-              disabled={draft.trim() === "" || restoring || unreadable || busyElsewhere}
+              disabled={
+                draft.trim() === "" || restoring || unreadable || rereading || busyElsewhere
+              }
             >
               <SendIcon />
             </Button>
@@ -997,10 +1076,13 @@ function Byline({ at, className }: { at: string | null; className?: string }) {
     () => false,
   );
   return (
-    <p aria-hidden="true" className={cn("flex min-w-0 items-center gap-2 px-0", className)}>
-      <Logo variant="mark" className="h-4 shrink-0" />
-      <span className="text-caption font-medium uppercase tracking-[0.14em] text-bronze">
-        {t("premium.brand")}
+    <p className={cn("flex min-w-0 items-center gap-2 px-0", className)}>
+      {/* The name is said with the answer's own words (below); the moment of an earlier answer is said here. */}
+      <span aria-hidden="true" className="flex shrink-0 items-center gap-2">
+        <Logo variant="mark" className="h-4 shrink-0" />
+        <span className="text-caption font-medium uppercase tracking-[0.14em] text-bronze">
+          {t("premium.brand")}
+        </span>
       </span>
       {at && alive && (
         <span className="truncate text-caption text-ink-3" data-testid="answered-at">

@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type {
   SommelierConversationList,
@@ -23,6 +24,7 @@ import {
   setActive,
   slotOf,
   threadKey,
+  waitingSlot,
   type Active,
   type ThreadState,
 } from "./store";
@@ -108,12 +110,18 @@ export function SommelierHistory({
   const asking = useChatAsking();
 
   // The address and the open conversation are kept the same: the address decides on arrival, the screen after.
+  // On arrival it is the browser's own address that is read, not the one the page was drawn for: the back button
+  // returns to the conversation that was open last, which is what this screen wrote there. The router's view of
+  // the address is watched too, so a tap on the sommelier's own tab (the address without a conversation) is
+  // answered by writing the open conversation back.
+  const address = useSearchParams().toString();
   const arrived = useRef(false);
   useEffect(() => {
     if (!arrived.current) {
       arrived.current = true;
-      if (isUuid(requested) && active.id !== requested) {
-        setActive(client, opened(requested));
+      const named = new URLSearchParams(window.location.search).get("c");
+      if (isUuid(named) && active.id !== named) {
+        setActive(client, opened(named));
         return;
       }
     }
@@ -121,16 +129,21 @@ export function SommelierHistory({
     if (window.location.search !== want)
       window.history.replaceState(null, "", `${window.location.pathname}${want}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the address follows the open conversation only
-  }, [active.id]);
+  }, [active.id, address]);
 
   const conversations = allConversations(list.data);
   const summary = conversations.find((c) => c.id === active.id);
-  // The conversation a question is on its way in: the one whose last turn is still a question.
-  const busyId = asking
-    ? (conversations.find(
-        (c) => client.getQueryData<ThreadState>(threadKey(c.id))?.turns.at(-1)?.role === "user",
-      )?.id ?? null)
-    : null;
+  // The conversation a question is on its way in (it cannot be deleted under that question): read from the turns
+  // themselves, so one the list's loaded pages do not hold is found as well.
+  const busyId = asking ? waitingSlot(client) : null;
+
+  // Hiding and showing the panel leaves the keyboard on the button that undoes it.
+  const showButton = useRef<HTMLButtonElement>(null);
+  const hideButton = useRef<HTMLButtonElement>(null);
+  const togglePanel = (next: boolean) => {
+    setPanelOpen(next);
+    window.setTimeout(() => (next ? hideButton : showButton).current?.focus(), 0);
+  };
 
   const focusQuestion = () =>
     // After the sheet has closed and the chat is drawn.
@@ -157,6 +170,7 @@ export function SommelierHistory({
       busy={asking}
       onOpen={open}
       onNew={startNew}
+      onOpenDeleted={focusQuestion}
       variant={variant}
     />
   );
@@ -182,7 +196,8 @@ export function SommelierHistory({
           aria-label={t("show")}
           aria-expanded={false}
           aria-controls={panelId}
-          onClick={() => setPanelOpen(true)}
+          ref={showButton}
+          onClick={() => togglePanel(true)}
           data-testid="history-show"
           className={cn(iconButton, "max-lg:hidden")}
         >
@@ -227,7 +242,8 @@ export function SommelierHistory({
             aria-label={t("hide")}
             aria-expanded
             aria-controls={panelId}
-            onClick={() => setPanelOpen(false)}
+            ref={hideButton}
+            onClick={() => togglePanel(false)}
             data-testid="history-hide"
             className={buttonStyles({ variant: "ghost", size: "icon-sm" })}
           >
@@ -242,7 +258,10 @@ export function SommelierHistory({
           active,
           initial: conversation,
           knownActivity: summary?.lastActivityAt,
-          title: summary?.title,
+          // The list's row when it is loaded; otherwise the title the conversation itself was read with.
+          title:
+            summary?.title ??
+            (active.id ? client.getQueryData<ThreadState>(threadKey(active.id))?.title : undefined),
           actions,
           onNew: startNew,
           recent: conversations.slice(0, 3),

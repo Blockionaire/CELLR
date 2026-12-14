@@ -461,10 +461,10 @@
       "rename": "Naam wijzigen",
       "renameLabel": "Naam van het gesprek",
       "pin": "Vastzetten",
-      "unpin": "Losmaken",
+      "unpin": "Niet meer vastzetten",
       "pinned": "vastgezet",
       "delete": "Verwijderen",
-      "changeFailed": "Dat wijzigen lukte niet. Probeer het opnieuw.",
+      "changeFailed": "Wijzigen lukte niet. Probeer het opnieuw.",
       "deleteTitle": "Dit gesprek verwijderen?",
       "deleteBody": "“{title}” en alle berichten erin worden definitief verwijderd. Je duimpjes blijven bewaard als beoordeling, zonder de tekst.",
       "deleteConfirm": "Verwijder gesprek",
@@ -472,7 +472,7 @@
       "deleteFailed": "Verwijderen lukte niet. Probeer het opnieuw.",
       "deleteAll": "Alle gesprekken verwijderen",
       "deleteAllTitle": "Alle gesprekken verwijderen?",
-      "deleteAllBody": "{count, plural, one {Je ene gesprek wordt} other {Al je # gesprekken worden}} definitief verwijderd, met alle berichten erin. Dit kan niet ongedaan worden gemaakt.",
+      "deleteAllBody": "{count, plural, one {Je ene gesprek wordt} other {Al je # gesprekken worden}} definitief verwijderd, met alle berichten erin. Je duimpjes blijven bewaard als beoordeling, zonder de tekst. Dit kan niet ongedaan worden gemaakt.",
       "deleteAllConfirm": "Verwijder alles",
       "deletedAll": "Alle gesprekken verwijderd",
       "opening": "Gesprek wordt geopend",
@@ -480,7 +480,11 @@
       "openFailed": "Dit gesprek openen lukte niet.",
       "older": "Toon eerdere berichten",
       "olderFailed": "Eerdere berichten laden lukte niet.",
-      "busyElsewhere": "CELLR Sommelier beantwoordt nog je vraag in een ander gesprek."
+      "busyElsewhere": "CELLR Sommelier beantwoordt nog je vraag in een ander gesprek.",
+      "searchOffline": "Zoeken kan weer zodra je verbinding hebt.",
+      "failedElsewhere": "Je vraag in het andere gesprek is niet beantwoord.",
+      "goneElsewhere": "Het gesprek van je vraag bestaat niet meer.",
+      "showQuestion": "Toon vraag"
     },
     "premium": {
       "brand": "CELLR Sommelier",
@@ -490,7 +494,6 @@
       "lead": "Vraag wat je opent en waarom. Ik ken je kelder.",
       "leadEmpty": "Voeg je eerste fles toe en ik help je kiezen wat je opent.",
       "start": {
-        "title": "Waar kan ik mee helpen?",
         "ideas": "Begin hier",
         "tonight": {
           "title": "Vanavond openen",
@@ -503,7 +506,7 @@
         },
         "ready": {
           "title": "Nu op dronk",
-          "body": "Wat staat er vandaag het best voor?"
+          "body": "Wat is vandaag op zijn best?"
         },
         "guests": {
           "title": "Wijn voor gasten",
@@ -514,16 +517,15 @@
           "body": "Op basis van wat je eerder hoog waardeerde."
         },
         "soon": {
-          "eyebrow": "Eerst openen",
-          "body": "Aan het einde van zijn drinkvenster. Vraag wat erbij past.",
+          "eyebrow": "Binnenkort drinken",
+          "body": "Staat bij je wijnen om binnenkort te drinken. Vraag wat erbij past.",
           "ask": "Wat eet ik bij {wine}?"
         },
         "recent": "Verder waar je was"
       },
       "hint": "Enter verstuurt, Shift+Enter begint een nieuwe regel.",
       "answeredAt": "Antwoord van {when}",
-      "latest": "Naar het laatste bericht",
-      "emptyTitle": "CELLR Sommelier heeft een kelder nodig"
+      "latest": "Naar het laatste bericht"
     },
     "feedback": {
       "label": "Was dit antwoord nuttig?",
