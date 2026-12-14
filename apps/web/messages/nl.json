@@ -480,7 +480,50 @@
       "openFailed": "Dit gesprek openen lukte niet.",
       "older": "Toon eerdere berichten",
       "olderFailed": "Eerdere berichten laden lukte niet.",
-      "busyElsewhere": "De sommelier beantwoordt nog je vraag in een ander gesprek."
+      "busyElsewhere": "CELLR Sommelier beantwoordt nog je vraag in een ander gesprek."
+    },
+    "premium": {
+      "brand": "CELLR Sommelier",
+      "conversation": "Gesprek met CELLR Sommelier",
+      "thinking": "CELLR Sommelier denkt na…",
+      "newHere": "Nieuw gesprek",
+      "lead": "Vraag wat je opent en waarom. Ik ken je kelder.",
+      "leadEmpty": "Voeg je eerste fles toe en ik help je kiezen wat je opent.",
+      "start": {
+        "title": "Waar kan ik mee helpen?",
+        "ideas": "Begin hier",
+        "tonight": {
+          "title": "Vanavond openen",
+          "body": "Eén fles uit je kelder, met de reden erbij."
+        },
+        "pairing": {
+          "title": "Wijn bij het eten",
+          "body": "Vertel wat er op tafel komt, ik kies erbij.",
+          "draft": "Welke wijn past bij "
+        },
+        "ready": {
+          "title": "Nu op dronk",
+          "body": "Wat staat er vandaag het best voor?"
+        },
+        "guests": {
+          "title": "Wijn voor gasten",
+          "body": "Een keuze voor een avond met meer mensen."
+        },
+        "taste": {
+          "title": "Advies op jouw smaak",
+          "body": "Op basis van wat je eerder hoog waardeerde."
+        },
+        "soon": {
+          "eyebrow": "Eerst openen",
+          "body": "Aan het einde van zijn drinkvenster. Vraag wat erbij past.",
+          "ask": "Wat eet ik bij {wine}?"
+        },
+        "recent": "Verder waar je was"
+      },
+      "hint": "Enter verstuurt, Shift+Enter begint een nieuwe regel.",
+      "answeredAt": "Antwoord van {when}",
+      "latest": "Naar het laatste bericht",
+      "emptyTitle": "CELLR Sommelier heeft een kelder nodig"
     },
     "feedback": {
       "label": "Was dit antwoord nuttig?",

@@ -3,11 +3,14 @@ import { getTranslations } from "next-intl/server";
 import { SommelierScreen } from "@/features/sommelier/sommelier-screen";
 import { getPageContext } from "@/server/context";
 import { getFeatures } from "@/server/env";
+import { getPageMe } from "@/server/me";
 import { servicesFor } from "@/server/services";
 import { ClientMessages } from "@/i18n/client-messages-provider";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getTranslations("sommelier"))("title") };
+  const t = await getTranslations("sommelier");
+  // Sommelier Premium (switch `sommelier_conversations`): the assistant is called by its full name.
+  return { title: getFeatures().sommelier_conversations ? t("premium.brand") : t("title") };
 }
 
 export default async function SommelierPage({
@@ -25,7 +28,7 @@ export default async function SommelierPage({
   const requested = features.sommelier_conversations
     ? conversationParam((await searchParams).c)
     : undefined;
-  const [home, conversation, list, open] = await Promise.all([
+  const [home, conversation, list, open, me] = await Promise.all([
     services.cellar.home().catch(() => null),
     // The kept conversation comes along, so it is on screen at once; if it cannot be read here, the screen asks.
     features.sommelier_conversations
@@ -37,8 +40,12 @@ export default async function SommelierPage({
     requested
       ? services.sommelierChat.conversation(requested, {}).catch(() => undefined)
       : undefined,
+    // The start screen greets by name (the same read Home does).
+    features.sommelier_conversations ? getPageMe().catch(() => null) : null,
   ]);
+  const soon = home?.drinkSoon[0];
   return (
+    // The start screen's greeting (Sommelier Premium) is Home's, which the shared layer already hands over.
     <ClientMessages namespaces={["reserved", "sommelier"]}>
       <SommelierScreen
         hasBottles={(home?.bottleCount ?? 0) > 0}
@@ -46,7 +53,17 @@ export default async function SommelierPage({
         // Sommelier Interactive UX: off unless the deployment names the switch.
         interactive={features.sommelier_interactive}
         history={
-          features.sommelier_conversations ? { list, conversation: open, requested } : undefined
+          features.sommelier_conversations
+            ? {
+                list,
+                conversation: open,
+                requested,
+                name: me?.displayName ?? null,
+                suggestion: soon
+                  ? { producer: soon.producer, wineName: soon.wineName, year: soon.year }
+                  : null,
+              }
+            : undefined
         }
       />
     </ClientMessages>

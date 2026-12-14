@@ -66,3 +66,10 @@ are met.
 - **Item 6b, English region names from stored data** ("Tuscany, Italië"): the catalogue and localisation backlog.
   It is shared by about 22 places in the app (`placeLine`), so it is not a Sommelier or Redesign change.
 - **Everything else in the Polish Sprint** (items 1, 2, 3, 6a, 7, 8): built in Polish PR 1 and PR 2.
+
+## 3. Taken over (2026-12-14, Sommelier Premium)
+
+Items 4 and 5 and issue 224 are done in the Sommelier Premium sprint, pull request D, behind the switch
+`sommelier_conversations`: measurements, the decision per prop and the forced-colours check are in
+`docs/sprints/sommelier-premium/REDESIGN.md`. Item 4 holds with the switch on; the screen without the switch is
+unchanged, and so keeps its 48 px until the switch is the default.
