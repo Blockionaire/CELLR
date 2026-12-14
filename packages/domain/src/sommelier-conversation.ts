@@ -66,11 +66,20 @@ export interface SavedAnswerRef {
  * The sommelier's answer as POST /sommelier returns it. Asked with a `questionId` in the general chat, `saved`
  * says where it is kept, or is null when it could not be (it is then shown, but not there next time).
  */
-export type SommelierReply = SommelierAnswer & { saved?: SavedAnswerRef | null };
+export type SommelierReply = SommelierAnswer & {
+  saved?: (SavedAnswerRef & { conversation?: SommelierConversationSummary }) | null;
+};
 
 export type SavedSommelierMessage =
-  | { id: string; role: "user"; text: string }
-  | { id: string; role: "assistant"; answer: SommelierAnswer; rating: SommelierRating | null };
+  | { id: string; role: "user"; text: string; createdAt?: string }
+  | {
+      id: string;
+      role: "assistant";
+      answer: SommelierAnswer;
+      rating: SommelierRating | null;
+      /** When it was answered (ISO): its cards and counts are a picture of that moment. The history only. */
+      createdAt?: string;
+    };
 
 export interface SavedSommelierConversation {
   id: string;
@@ -86,6 +95,94 @@ export const SOMMELIER_CONVERSATION_DAYS = 7;
 /** GET /sommelier/conversation: the person's conversation, or null when there is none to continue. */
 export interface SommelierConversationView {
   conversation: SavedSommelierConversation | null;
+}
+
+// ---- The history (migration 0069, switch `sommelier_conversations`) ------------------------------------------------
+
+export const SOMMELIER_TITLE_MAX = 80;
+export const SOMMELIER_SEARCH_MIN = 2;
+export const SOMMELIER_SEARCH_MAX = 100;
+
+/** One conversation of the history, as a list shows it. Never holds a message. */
+export interface SommelierConversationSummary {
+  id: string;
+  title: string;
+  /** "auto": derived from the first question. "manual": the person's own, never derived again. */
+  titleSource: "auto" | "manual";
+  pinned: boolean;
+  createdAt: string;
+  /** When its last question was asked (ISO): what the history is sorted by. */
+  lastActivityAt: string;
+}
+
+/** GET /sommelier/conversations: a page of the history, pinned first, then newest first. */
+export interface SommelierConversationList {
+  conversations: SommelierConversationSummary[];
+  /** The cursor of the next page; null at the end. Opaque: send it back as it is. */
+  next: string | null;
+  /** How many conversations there are in all (first page only). */
+  total: number | null;
+  /** A conversation is deleted this many days after its last question; null: kept until the person deletes it. */
+  retentionDays: number | null;
+}
+
+/** GET /sommelier/conversations/[id]: a conversation and a page of its messages (oldest first). */
+export interface SommelierConversationPage {
+  conversation: SommelierConversationSummary;
+  messages: SavedSommelierMessage[];
+  /** Send as `before` for the page of older messages; null when these are the oldest. */
+  nextBefore: number | null;
+}
+
+/** GET /sommelier/conversations?q=: where the words were found. */
+export interface SommelierSearchResult {
+  conversation: SommelierConversationSummary;
+  matchedIn: "title" | "question" | "answer";
+  /** A few words around the match in a question or an answer; null for a title. */
+  snippet: string | null;
+}
+export interface SommelierSearchResults {
+  results: SommelierSearchResult[];
+}
+
+const intParam = (min: number, max: number) =>
+  z.coerce.number().int().min(min).max(max).optional().catch(undefined);
+
+export const ListSommelierConversationsSchema = z.object({
+  cursor: z.string().min(1).max(400).optional(),
+  limit: intParam(1, 50),
+  /** Search text: with it the answer is the search results, not a page of the list. */
+  q: z.string().trim().min(SOMMELIER_SEARCH_MIN).max(SOMMELIER_SEARCH_MAX).optional(),
+});
+export const SommelierConversationPageSchema = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: intParam(1, 50),
+});
+/** PATCH /sommelier/conversations/[id]: a new title, pinned or not, or both. */
+export const UpdateSommelierConversationSchema = z
+  .object({
+    title: z.string().trim().min(1).max(SOMMELIER_TITLE_MAX).optional(),
+    pinned: z.boolean().optional(),
+  })
+  .refine((v) => v.title !== undefined || v.pinned !== undefined);
+export type UpdateSommelierConversation = z.infer<typeof UpdateSommelierConversationSchema>;
+/** DELETE /sommelier/conversations: every conversation goes, so the request has to say so in words. */
+export const DeleteAllSommelierConversationsSchema = z.object({ confirm: z.literal("delete-all") });
+
+const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
+/** A conversation as the database functions return it; anything else is not shown. */
+export function isConversationSummary(value: unknown): value is SommelierConversationSummary {
+  if (typeof value !== "object" || value === null) return false;
+  const c = value as Record<string, unknown>;
+  return (
+    typeof c.id === "string" &&
+    typeof c.title === "string" &&
+    (c.titleSource === "auto" || c.titleSource === "manual") &&
+    typeof c.pinned === "boolean" &&
+    isIso(c.createdAt) &&
+    isIso(c.lastActivityAt)
+  );
 }
 
 /** A kept answer still has the shape the screen draws (anything else is left out rather than drawn wrongly). */

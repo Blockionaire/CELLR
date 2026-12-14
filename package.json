@@ -35,6 +35,8 @@
     "db:test:layout-cas": "bash scripts/db-layout-cas-concurrency.sh",
     "db:test:add-once": "bash scripts/db-add-once-concurrency.sh",
     "db:test:upgrade": "bash scripts/db-smart-cellar-upgrade.sh",
+    "db:test:sommelier-conversations": "bash scripts/db-sommelier-conversations-concurrency.sh",
+    "db:test:sommelier-upgrade": "bash scripts/db-sommelier-conversations-upgrade.sh",
     "migrations:check": "bash scripts/check-migration-immutability.sh origin/main",
     "migrations:check:test": "bash scripts/check-migration-immutability.test.sh",
     "storage-backup": "pnpm --filter @cellr/storage-backup run --silent cli"

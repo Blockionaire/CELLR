@@ -693,18 +693,33 @@ const components = [
     name: "Sommelier conversations",
     layer: "service",
     status: "implemented",
-    summary: "Kept conversation, ratings of answers",
+    summary: "Kept conversation, ratings of answers; a history behind a switch",
     responsibility:
-      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers.",
+      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. Since 1.25.0 it also holds the repository of the history (several conversations per person, migration 0069); nothing calls it yet.",
     inputs: ["Question", "Rating"],
     outputs: ["Messages and feedback rows"],
     sources: [
       W + "server/sommelier/conversation.ts",
       W + "server/sommelier/repository.ts",
+      W + "server/sommelier/history-repository.ts",
       W + "server/sommelier/types.ts",
     ],
     routes: ["/api/v1/sommelier", "/api/v1/sommelier/conversation", "/api/v1/sommelier/feedback"],
+    gates: [
+      {
+        name: "sommelier_conversations",
+        kind: "feature",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before. Since 1.25.0 the switch, the database functions and the repository exist; no service, route or screen reads the switch yet (docs/sprints/sommelier-premium/MASTER_PLAN.md).",
+      },
+    ],
     risks: [
+      {
+        id: "R-SOM-5",
+        severity: "medium",
+        title: "Retention of the history is an open owner decision",
+        detail:
+          "Migration 0069 ships a retention of 7 days without use for history conversations (private.sommelier_retention), the same as today. The owner's preference is to keep them until the person deletes them; that changes what the privacy statement must say and is decided before the switch goes on in production (docs/sprints/sommelier-premium/RETENTION-AND-PRIVACY.md).",
+      },
       {
         id: "R-SOM-1",
         severity: "medium",
@@ -1298,10 +1313,13 @@ const components = [
     status: "implemented",
     summary: "Conversations, messages, ratings (purged hourly)",
     responsibility:
-      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron.",
+      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0069 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session); the history's retention is a setting in private.sommelier_retention.",
     inputs: [],
     outputs: [],
-    sources: [M + "20261123000046_sommelier_conversations.sql"],
+    sources: [
+      M + "20261123000046_sommelier_conversations.sql",
+      M + "20261219000069_sommelier_multi_conversations.sql",
+    ],
     tables: ["sommelier_conversations", "sommelier_feedback", "sommelier_messages"],
   },
   {
@@ -1391,6 +1409,7 @@ const components = [
     sources: [
       M + "20261101000024_catalog_learning.sql",
       M + "20261123000046_sommelier_conversations.sql",
+      M + "20261219000069_sommelier_multi_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
     ],
@@ -2325,9 +2344,12 @@ const edges: SystemEdge[] = [
     "svc-sommelier-chat",
     "data-sommelier",
     "data-write",
-    "conversation reads, ratings",
+    "conversation reads, ratings; the history through its functions",
     web("server/sommelier/repository.ts", '.rpc("sommelier_set_feedback"'),
     web("server/sommelier/repository.ts", '.from("sommelier_messages")'),
+    web("server/sommelier/history-repository.ts", '.rpc("sommelier_list_conversations"'),
+    web("server/sommelier/history-repository.ts", '.rpc("sommelier_get_conversation"'),
+    web("server/sommelier/history-repository.ts", '.rpc("sommelier_delete_all_conversations"'),
   ),
   wired(
     "svc-sommelier-chat",
@@ -2654,6 +2676,7 @@ const edges: SystemEdge[] = [
     "data-write",
     "record the exchange",
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange"'),
+    web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange_v2"'),
   ),
   edge(
     "privileged-ops",
@@ -3360,7 +3383,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.0",
+  version: "1.25.0",
   reviewedOn: "2026-12-14",
   repository: "Blockionaire/CELLR",
   components,

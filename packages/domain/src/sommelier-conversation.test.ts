@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { AskSommelierSchema } from "./sommelier";
 import {
+  DeleteAllSommelierConversationsSchema,
+  isConversationSummary,
+  ListSommelierConversationsSchema,
+  SommelierConversationPageSchema,
+  UpdateSommelierConversationSchema,
   isStoredAnswer,
   RateSommelierAnswerSchema,
   SOMMELIER_QUESTION_KINDS,
@@ -59,5 +64,72 @@ describe("the kept conversation's contracts", () => {
     expect(isStoredAnswer({ ...answer, text: 3 })).toBe(false);
     expect(isStoredAnswer(null)).toBe(false);
     expect(isStoredAnswer("Open it.")).toBe(false);
+  });
+});
+
+describe("the history's requests (switch sommelier_conversations)", () => {
+  it("a list page: a cursor as it was given, a limit within bounds, a search text of 2 to 100 characters", () => {
+    expect(ListSommelierConversationsSchema.parse({})).toEqual({});
+    expect(ListSommelierConversationsSchema.parse({ cursor: "abc", limit: "30" })).toEqual({
+      cursor: "abc",
+      limit: 30,
+    });
+    // A limit that is not one is left out (the default applies), never an error for a list.
+    for (const limit of ["0", "51", "x", "1.5"])
+      expect(ListSommelierConversationsSchema.parse({ limit }).limit, limit).toBeUndefined();
+    expect(ListSommelierConversationsSchema.parse({ q: "  lamb " }).q).toBe("lamb");
+    expect(ListSommelierConversationsSchema.safeParse({ q: " a " }).success).toBe(false);
+    expect(ListSommelierConversationsSchema.safeParse({ q: "a".repeat(101) }).success).toBe(false);
+    expect(ListSommelierConversationsSchema.safeParse({ cursor: "a".repeat(401) }).success).toBe(
+      false,
+    );
+  });
+
+  it("a page of messages: before a positive whole number", () => {
+    expect(SommelierConversationPageSchema.parse({ before: "42" })).toEqual({ before: 42 });
+    for (const before of ["0", "-1", "x", "1.5"])
+      expect(SommelierConversationPageSchema.safeParse({ before }).success, before).toBe(false);
+  });
+
+  it("a change: a title of 1 to 80 characters, pinned or not, at least one of the two", () => {
+    expect(UpdateSommelierConversationSchema.parse({ title: "  Lamb  " })).toEqual({
+      title: "Lamb",
+    });
+    expect(UpdateSommelierConversationSchema.parse({ pinned: false })).toEqual({ pinned: false });
+    expect(UpdateSommelierConversationSchema.safeParse({}).success).toBe(false);
+    expect(UpdateSommelierConversationSchema.safeParse({ title: "   " }).success).toBe(false);
+    expect(UpdateSommelierConversationSchema.safeParse({ title: "a".repeat(81) }).success).toBe(
+      false,
+    );
+    expect(UpdateSommelierConversationSchema.safeParse({ pinned: "yes" }).success).toBe(false);
+  });
+
+  it("deleting everything has to be said in words", () => {
+    expect(DeleteAllSommelierConversationsSchema.safeParse({ confirm: "delete-all" }).success).toBe(
+      true,
+    );
+    for (const body of [{}, { confirm: true }, { confirm: "yes" }])
+      expect(DeleteAllSommelierConversationsSchema.safeParse(body).success).toBe(false);
+  });
+
+  it("only a whole conversation row is a conversation", () => {
+    const row = {
+      id: ID,
+      title: "Lamb",
+      titleSource: "auto",
+      pinned: false,
+      createdAt: "2026-12-14T10:00:00.123456+00:00",
+      lastActivityAt: "2026-12-14T10:05:00+00:00",
+    };
+    expect(isConversationSummary(row)).toBe(true);
+    for (const broken of [
+      null,
+      "x",
+      { ...row, title: null },
+      { ...row, titleSource: "model" },
+      { ...row, pinned: "no" },
+      { ...row, lastActivityAt: "yesterday" },
+    ])
+      expect(isConversationSummary(broken)).toBe(false);
   });
 });
