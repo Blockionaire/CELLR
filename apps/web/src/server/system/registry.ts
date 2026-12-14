@@ -695,7 +695,7 @@ const components = [
     status: "implemented",
     summary: "Kept conversation, ratings of answers; a history behind a switch",
     responsibility:
-      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. Since 1.25.0 it also holds the repository of the history (several conversations per person, migration 0069); nothing calls it yet.",
+      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0069): a question lands in the conversation it names (checked before the sommelier is asked), and listing, opening, searching, renaming, pinning and deleting go through the database's own functions and never reach the sommelier or a model.",
     inputs: ["Question", "Rating"],
     outputs: ["Messages and feedback rows"],
     sources: [
@@ -704,12 +704,18 @@ const components = [
       W + "server/sommelier/history-repository.ts",
       W + "server/sommelier/types.ts",
     ],
-    routes: ["/api/v1/sommelier", "/api/v1/sommelier/conversation", "/api/v1/sommelier/feedback"],
+    routes: [
+      "/api/v1/sommelier",
+      "/api/v1/sommelier/conversation",
+      "/api/v1/sommelier/conversations",
+      "/api/v1/sommelier/conversations/[id]",
+      "/api/v1/sommelier/feedback",
+    ],
     gates: [
       {
         name: "sommelier_conversations",
         kind: "feature",
-        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before. Since 1.25.0 the switch, the database functions and the repository exist; no service, route or screen reads the switch yet (docs/sprints/sommelier-premium/MASTER_PLAN.md).",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before. Since 1.26.0 the composition root reads it: on, the chat service gets the history and the routes /api/v1/sommelier/conversations exist; off, they answer 404. No screen uses it yet (docs/sprints/sommelier-premium/MASTER_PLAN.md).",
       },
     ],
     risks: [
@@ -2351,11 +2357,16 @@ const edges: SystemEdge[] = [
     web("server/sommelier/history-repository.ts", '.rpc("sommelier_get_conversation"'),
     web("server/sommelier/history-repository.ts", '.rpc("sommelier_delete_all_conversations"'),
   ),
-  wired(
+  edge(
     "svc-sommelier-chat",
     "privileged-ops",
-    "records the exchange",
-    "record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId })",
+    "request",
+    "records the exchange: in the one conversation, or in the history (switch sommelier_conversations)",
+    web(SERVICES, "record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId })"),
+    web(
+      SERVICES,
+      "record: (entry) => recordSommelierHistoryExchange({ ...entry, userId: ctx.userId })",
+    ),
   ),
 
   // Taste, insights, Koopcheck, stats
@@ -3383,7 +3394,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.0",
+  version: "1.26.0",
   reviewedOn: "2026-12-14",
   repository: "Blockionaire/CELLR",
   components,

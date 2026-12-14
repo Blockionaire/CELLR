@@ -345,6 +345,11 @@ export const MILESTONE1_URL = "http://localhost:3103";
  * parts production runs (playwright.config.ts).
  */
 export const INTERACTIVE_URL = "http://localhost:3104";
+/**
+ * The server with the Sommelier's history switched on (`sommelier_conversations`) over what INTERACTIVE_URL runs
+ * (playwright.config.ts, port 3106).
+ */
+export const CONVERSATIONS_URL = "http://localhost:3106";
 
 /**
  * The same build with exactly production's feature switches, from the approved profile (playwright.config.ts,
