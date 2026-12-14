@@ -40,6 +40,11 @@ No migration, no database or RLS change, no prompt or model change, no paid eval
 3. Not a way to switch it off: promoting an older production deployment. One built before 2026-12-04 15:39 UTC has
    the switch off, but also brings back the code of that day, without everything merged since (Release 1 of the Smart
    Cellar, Redesign 2.0).
+4. **Every change to a production feature flag, this one or any other, also updates the CI profile** (owner's rule,
+   2026-12-14). In the same change the owner updates the repository secret `E2E_PRODUCTION_PROFILE` to the newly
+   approved switches, the activation record says so (never the value), and a CI run by hand with `profile: approved`
+   is green before the flag is changed in production. The procedure, and what the profile does and does not cover:
+   [PROD-EQUIVALENT-CI.md](PROD-EQUIVALENT-CI.md) §3.4 and §4.4.
 
 ## Activation record
 

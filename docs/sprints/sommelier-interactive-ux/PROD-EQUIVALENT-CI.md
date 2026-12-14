@@ -140,10 +140,11 @@ secret exists. Set it first, then merge.
 
 The line for every activation checklist: _"E2E_PRODUCTION_PROFILE updated in the same change (PROD-EQUIVALENT-CI.md
 §3.4), and a CI run by hand with `profile: approved` is green."_ It is in the Smart Cellar release
-(`docs/sprints/smart-cellar-3d/PRODUCTION-RELEASE.md` §9). The other checklists (`docs/sprints/ratings/ACTIVATION.md`,
-`C5-OWNER-CHECKLIST.md`, `docs/sprints/wine-intelligence-mega/RELEASE_CHECKLIST.md`,
-`docs/sprints/scanner-2/RELEASE.md`, this folder's `RELEASE.md`) are changed by open pull requests; the line is added
-there after those merge, to avoid conflicts.
+(`docs/sprints/smart-cellar-3d/PRODUCTION-RELEASE.md` §9) and in this folder's `RELEASE.md` (Activation, step 4, the
+owner's rule of 2026-12-14 for every production feature flag). The other checklists
+(`docs/sprints/ratings/ACTIVATION.md`, `C5-OWNER-CHECKLIST.md`, `docs/sprints/wine-intelligence-mega/RELEASE_CHECKLIST.md`,
+`docs/sprints/scanner-2/RELEASE.md`) are changed by open pull requests 204 and 198; the line is added there after
+those merge, to avoid conflicts. Until then the rule in `RELEASE.md` applies to them as well.
 
 ## 4. What the spec proves
 
