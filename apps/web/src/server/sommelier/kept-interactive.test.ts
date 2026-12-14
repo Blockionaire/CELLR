@@ -87,6 +87,20 @@ const KINDS: Array<[string, unknown, SommelierAnswer]> = [
     OLD,
   ],
   ["with a part that is null", { ...OLD, interactive: null }, OLD],
+  [
+    "with one damaged wine beside a sound one (only the sound one comes back)",
+    {
+      ...OLD,
+      interactive: {
+        ...PART,
+        wines: [
+          ...PART.wines,
+          { vintageId: "00000000-0000-4000-8000-000000000002", stock: "many" },
+        ],
+      },
+    },
+    { ...OLD, interactive: PART },
+  ],
 ];
 
 /** The database as the person's client sees it: one conversation, its messages, its ratings. */

@@ -1,6 +1,7 @@
 # Sommelier UX Polish Sprint — plan
 
-Status: **plan only, nothing implemented.** Needs the owner's GO before any work starts. The functional scope of
+Status: **owner's GO given (2026-12-13). PR 1 (items 2, 3, 6a, 7) built on `claude/sommelier-polish-1`, not merged;**
+**merging needs the owner's separate GO.** Each item below says where it stands. The functional scope of
 Sommelier Interactive UX 1.0 stays frozen: this sprint changes how the existing parts look and hold up, not what they
 do. No migration, no model or prompt change (one point below asks the owner to decide), no new switch.
 
@@ -45,6 +46,18 @@ are a cellar-wide data question and leave this sprint.
   light/dark pictures reviewed.
 - **Priority** P1 (it is the owner's six-person scenario). **Regression risk** low (style only; the words sent on as
   the chat so far do not change). **Influence** none outside the Sommelier.
+- **Status: built in PR 1, not merged.** `StockWords` (`interactive/interactive-answer.tsx`) and one class switch in
+  `sommelier-screen.tsx`. Measured, not as planned: every line at 16/24 still takes 340–354 px at 390 px (the bubble
+  is 282 px wide), so the first line is the lead at 16/24 (semibold) and the others are secondary facts at 14/20
+  (`text-small`, `ink-2`, as the cards' own facts). Same case, Dutch: **364 → 256 px** at 390 px (504 → 340 at 320,
+  308 → 256 at 430); English, whose sentences are longer: 336 → 276 px (held to ≤ 280 in the test). The switch off:
+  the markup as before (unit test: the old class string, no new markup); e2e `sommelier-interactive-polish.spec.ts`.
+  **Owner's condition (2026-12-14):** a shortage, a possible shortage or a limit from a reservation must stay clear,
+  never secondary grey text. So the conclusion (the verdict, and after a shortage what can be done) is drawn again
+  at the lead's 16/24 semibold in full ink, a shortage also marked by a 4 px rule in the danger colour (its words say
+  it too); a reservation of unknown size stays in full ink among the facts (`stockConclusion` in `stock-lines.ts`
+  says which lines these are, by the same choices as `stockLines`). Measured again: **300 px** at 390 px in Dutch and
+  in English (held to ≤ 310), 388 px at 320.
 
 ### 3. One unsound wine takes every card's part
 
@@ -61,6 +74,11 @@ are a cellar-wide data question and leave this sprint.
 - **Priority** P2 (robustness; nothing in production is known to be unsound). **Regression risk** medium: every read
   of a kept answer passes here (`server/sommelier/repository.ts:59, 90`, `conversation.ts:57, 83`,
   `server/privileged/sommelier-conversations.ts:49`). **Influence** none on the model or the stored data.
+- **Status: built in PR 1, not merged.** `readInteractive` reads the envelope (`v`, `countedAt`, a non-empty list)
+  whole and each wine on its own: an unsound wine drops only its own card's part, duplicates count once (the first
+  sound entry), at most eight are read; no sound wine left is no part. Kept answers still pass through it on every
+  read. Domain unit tests for each case; e2e: one wine made unsound in a kept answer, after a reload 1 of 2 cards
+  interactive (was 0 of 2).
 
 ### 4. Desktop: the question field moves when a card opens
 
@@ -109,6 +127,15 @@ are a cellar-wide data question and leave this sprint.
   fails on a plain numeric argument in `sommelier.stock`.
 - **Priority** P1 (visible in one bubble). **Regression risk** low. **Influence** the plain (no-AI) answer gets the
   same correction.
+- **Status (6a): built in PR 1, not merged; the recommended option taken.** Every numeric argument of
+  `sommelier.stock` is `{…, number}` in both languages, except `outOfRange`'s `{people}`, which echoes the number as
+  the person typed it. The numbers themselves are unchanged (formatted only when drawn, in the active locale).
+  Chat-so-far impact checked: the history text of an earlier stock answer now reads "2,5" in Dutch; it goes to the
+  model only as a quoted earlier turn of a Dutch conversation ("Answer in: Dutch"); no domain parser reads assistant
+  turns (`pourNeed`, `guestsIn`, `menuContext` and the stock resolver read the person's turns; `servingFactsBlock`
+  matches only wine names in them). The system prompt, the V1 golden and the prompt snapshots are unchanged. A
+  messages test fails on any plain numeric argument in `sommelier.stock`; e2e checks NL "2,5" and EN "2.5" in the
+  answer and the planner.
 
 ### 7. "Waarom deze wijn?" disappears after an error or a stock answer
 
@@ -126,6 +153,15 @@ are a cellar-wide data question and leave this sprint.
   pairing answer after a stock answer. It goes when a newer pairing answer arrives. One tap still asks one ordinary
   question.
 - **Priority** P3. **Regression risk** low. **Influence** none on cost: still one question per tap.
+- **Status: built in PR 1, not merged.** `askableAnswer` (`turns.ts`): the newest AI answer with cards that is not a
+  stock answer; `InteractiveTurn.askable` replaces `newest` for this action only. As the rule says, an answer without
+  cards (the answer to "why" itself) does not take it either: the journey spec's step 3 now expects the pairing card
+  to keep its action (it expected 0). e2e: 2 actions before and after a failed question, after a reload, after a
+  stock answer (and its reload); a newer pairing answer takes them; one tap is one request and one model call.
+  After review: only while the answer and the question it answered are still in the history the screen sends (the
+  last ten spoken turns, the new question included), so the model always sees the dish and its own advice; an older
+  answer offers nothing (unit test in `turns.test.ts`). For the owner: the same "why" can be asked again from the
+  same card, each time one ordinary, rate-limited question.
 
 ### 8. The timeline's handle hides the "nu" tick
 

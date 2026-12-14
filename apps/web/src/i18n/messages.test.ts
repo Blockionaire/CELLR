@@ -45,6 +45,25 @@ describe("translations", () => {
       expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
   });
 
+  it("the Sommelier's stock lines format every number for the language (2,5 in Dutch, 2.5 in English)", () => {
+    // A plain {free} prints the raw number, "2.5", even in Dutch. Only words, and the number of people the person
+    // typed (echoed as typed), may stay plain; every counted number goes through `{…, number}`.
+    const words = new Set(["wine", "sizes", "gathering", "assumption", "names", "people"]);
+    for (const [lang, messages] of [
+      ["en", en],
+      ["nl", nl],
+    ] as const)
+      for (const [key] of flatten(messages.sommelier.stock, "sommelier.stock")) {
+        const text = key
+          .split(".")
+          .reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], messages) as string;
+        const plain = [...text.matchAll(/\{(\w+)\}/g)]
+          .map((m) => m[1]!)
+          .filter((a) => !words.has(a));
+        expect({ lang, key, plain }).toEqual({ lang, key, plain: [] });
+      }
+  });
+
   it("nothing is left empty", () => {
     for (const [key] of dutch) expect(key).toBeTruthy();
     expect(JSON.stringify(nl)).not.toContain('""');
