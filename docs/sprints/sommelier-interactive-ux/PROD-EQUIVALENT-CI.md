@@ -241,22 +241,23 @@ With the approved profile instead, set `E2E_PRODUCTION_PROFILE` in the shell onl
 | GitHub Actions minutes | €0: the repository is public, so standard hosted runners cost nothing                        |
 | AI                     | €0: the local mock answers                                                                   |
 | Local test time        | the three tests in about 1.3 min on two workers (module checks ~25 s, each journey ~30–40 s) |
-| CI impact              | about +2.5 min wall clock on the measured runs, §6.1                                         |
+| CI impact              | about +1.6 to +2.6 min wall clock on the measured runs, §6.1                                 |
 
 ### 6.1 Measured CI impact
 
 Runs by hand on this branch with `profile: synthetic`, against `main`'s run 49122480624 (push, 2026-12-13). One run
 each, so runner noise is not averaged out.
 
-| Measure                      | Before (49122480624) | First build (49246901021) | Difference |
-| ---------------------------- | -------------------- | ------------------------- | ---------- |
-| Wall clock of the run        | 21.3 min             | 23.9 min                  | +2.6 min   |
-| Longest core shard           | 21.1 min (shard 4)   | 23.7 min (shard 5)        | +2.6 min   |
-| The new spec's own test time | –                    | about 67 s in all         |            |
-| Job timeout                  | 30 min               | 30 min                    | unchanged  |
+| Measure                      | Before (49122480624) | First build (49246901021) | After review (49255553758) |
+| ---------------------------- | -------------------- | ------------------------- | -------------------------- |
+| Wall clock of the run        | 21.3 min             | 23.9 min (+2.6)           | 22.9 min (+1.6)            |
+| Longest core shard           | 21.1 min (shard 4)   | 23.7 min (shard 5)        | 22.7 min (shard 2)         |
+| Profile check job            | –                    | inside the shards, 1 s    | own job, 30 s, in parallel |
+| The new spec's own test time | –                    | about 67 s in all         | about the same             |
+| Job timeout                  | 30 min               | 30 min                    | unchanged                  |
 
 The spec itself costs about a minute of test time (two shards, two workers each). Most of the difference is the
 shards' new split: Playwright shards by test count, so three more tests move the boundaries, and one shard got slower
-tests than before. The profile check now runs as its own small job beside the shards (about 20 s, install included),
+tests than before. The profile check now runs as its own small job beside the shards (30 s, install included),
 not inside them. If a later run shows the longest shard creeping up, the remedy is the one `ci.yml` already names: an
 eighth core shard. Cost: €0 (public repository, standard runners; the fake model).
