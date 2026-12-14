@@ -71,6 +71,11 @@ export const sliderMaxFor = (value: number, max: number, inputMax = max) =>
  * a − and a + button, and the number itself in a field that can be typed in. All three change the same value, kept
  * to the range and the step. Each control is at least 44 px to the touch.
  *
+ * On one row (−, slider, +, field) when the component is at least 20rem (320 px) wide; narrower, the field moves up onto
+ * the label's row, at its right, so the slider keeps a track wide enough to aim at (at 320 px a phone's planner is
+ * 252 px wide: on one row its track was 76 px, about 3 px a person). The order for the keyboard and a screen reader
+ * stays −, slider, +, field either way.
+ *
  * It announces nothing itself (`aria-live="off"`): in a conversation, which is a live region already, a slider that
  * spoke every value would be read over the answer. What a change means is said once, by whoever uses this.
  */
@@ -115,15 +120,19 @@ export function Range({
       role="group"
       aria-labelledby={`${id}-label`}
       aria-live="off"
-      className={cn("flex min-w-0 flex-col gap-1", className)}
+      className={cn("@container min-w-0", className)}
     >
-      <span id={`${id}-label`} className="text-caption font-medium text-ink-2">
-        {label}
-      </span>
-      <div className="flex min-w-0 items-center gap-2">
+      {/* From 20rem one row leaves the track at least 144 px (320 − 2 × 44 − 64 − 3 × 8); narrower, two rows. */}
+      <div className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-x-2 gap-y-1 @min-[20rem]:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem_4rem]">
+        <span
+          id={`${id}-label`}
+          className="col-start-1 col-end-4 row-start-1 pr-[4.5rem] text-caption font-medium text-ink-2 @min-[20rem]:col-end-5 @min-[20rem]:pr-0"
+        >
+          {label}
+        </span>
         <button
           type="button"
-          className={stepButton}
+          className={cn(stepButton, "col-start-1 row-start-2")}
           aria-label={`${label}: ${decreaseLabel}`}
           disabled={disabled || value <= min}
           onClick={() => set(value - step)}
@@ -140,11 +149,11 @@ export function Range({
           value={value}
           disabled={disabled}
           onChange={(e) => set(Number(e.target.value))}
-          className="h-11 min-w-0 flex-1 accent-accent-fg"
+          className="col-start-2 row-start-2 h-11 w-full min-w-0 accent-accent-fg"
         />
         <button
           type="button"
-          className={stepButton}
+          className={cn(stepButton, "col-start-3 row-start-2")}
           aria-label={`${label}: ${increaseLabel}`}
           disabled={disabled || value >= top}
           onClick={() => set(value + step)}
@@ -167,7 +176,7 @@ export function Range({
               commit();
             }
           }}
-          className="h-11 w-16 shrink-0 rounded-control bg-surface px-2 text-center text-body text-ink tnum ring-1 ring-hairline"
+          className="col-start-1 col-end-4 row-start-1 h-11 w-16 justify-self-end rounded-control bg-surface px-2 text-center text-body text-ink tnum ring-1 ring-hairline @min-[20rem]:col-start-4 @min-[20rem]:col-end-5 @min-[20rem]:row-start-2"
         />
       </div>
     </div>
