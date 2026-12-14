@@ -337,10 +337,12 @@ export function SommelierChat({
       prepended.current = false;
       return;
     }
+    // The start screen is read from its greeting down: there is no newest word to bring into view yet.
+    if (premium && turns.length === 0) return;
     end.current?.scrollIntoView({ block: "end" });
     const answer = waiting ? null : newest.current;
     if (answer && answer.getBoundingClientRect().top < 0) answer.scrollIntoView({ block: "start" });
-  }, [turns.length, waiting]);
+  }, [turns.length, waiting, premium]);
 
   // The question box grows with its question, up to its maximum height (about four lines); beyond that it scrolls.
   useLayoutEffect(() => {
