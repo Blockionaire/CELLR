@@ -7,6 +7,8 @@ import {
   PUSH_CERT,
   PUSH_DIR,
 } from "../../scripts/local-stack/push-receiver.mjs";
+import { resolveProfile } from "./e2e/profiles/production-profile";
+import { INTERACTIVE_ENV, MILESTONE1_ENV } from "./e2e/profiles/servers";
 
 const PORT = 3100;
 // A second copy of the same build with every Wine Intelligence feature switched on (CELLR_FEATURES=all). The default
@@ -32,6 +34,12 @@ const MILESTONE1_PORT = 3103;
 // answer draws, and every existing sommelier spec keeps proving the screen as it is without it
 // (e2e/sommelier-interactive.spec.ts points here, and at the default server for "off").
 const INTERACTIVE_PORT = 3104;
+// A sixth copy with exactly production's feature switches (docs/sprints/sommelier-interactive-ux/
+// PROD-EQUIVALENT-CI.md): the approved profile, from the secret E2E_PRODUCTION_PROFILE, never written in this
+// repository. It still talks only to the local stack and its fake model. e2e/production-profile.spec.ts tests the
+// switches that are on together and proves every other module off. Started for the core suite (and the whole suite)
+// when a valid profile is configured; without one the spec fails in CI (and skips locally when none is set).
+const PRODUCTION_PORT = 3105;
 const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
@@ -69,6 +77,9 @@ const APP_ENV: Record<string, string> = {
   // System › Health's readiness endpoint (e2e/system-health.spec.ts knows it too)
   CELLR_HEALTH_READY_TOKEN: "local-stack-ready-token-000000000000",
   NODE_EXTRA_CA_CERTS: PUSH_CERT,
+  // A web server inherits the runner's environment (Playwright starts it with process.env plus `env`): the approved
+  // profile's raw value reaches none of them. Only 3105 gets the profile, and only as its switches.
+  E2E_PRODUCTION_PROFILE: "",
 };
 
 /**
@@ -91,6 +102,14 @@ export const THREE_D_SPECS = [
 const SUITE = process.env.E2E_SUITE || "all";
 if (!["all", "3d", "core"].includes(SUITE))
   throw new Error(`E2E_SUITE must be "3d", "core" or unset (the whole suite), not "${SUITE}"`);
+
+// The production-equivalent profile: a missing or invalid one starts no sixth server, and every other spec still runs.
+// e2e/production-profile.spec.ts then fails with the rule that was broken (never a value), or skips locally when no
+// profile is set at all. CI's own profile job (ci.yml) reports the same rule before the shards are done.
+const PRODUCTION = SUITE === "3d" ? null : resolveProfile();
+// With the approved profile in CI, nothing of 3105 is written down: no server output in the log (below).
+const APPROVED_IN_CI =
+  Boolean(process.env.CI) && PRODUCTION?.ok && PRODUCTION.source === "approved";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -123,6 +142,7 @@ export default defineConfig({
       // The whole backend, no Docker: Postgres + our migrations, real PostgREST, a fake Auth/gateway.
       command: "bash ../../scripts/local-stack/up.sh",
       url: STACK_URL + "/__health",
+      env: { E2E_PRODUCTION_PROFILE: "" }, // see APP_ENV
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       // Give the script time to stop Postgres cleanly instead of being killed mid-teardown.
@@ -188,26 +208,33 @@ export default defineConfig({
       url: `http://localhost:${MILESTONE1_PORT}/manifest.webmanifest`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: {
-        ...APP_ENV,
-        CELLR_FEATURES: "catalog_ratings,sources_panel,wine_search",
-        // Scanner 2.0: this is also the one server where Bulk Scan needs Premium (no intro batches), so the gate can
-        // be shown end to end (e2e/scanner2.spec.ts). Chosen because nothing else that runs here scans a batch: its
-        // only other spec is e2e/milestone1.spec.ts (ratings, sources, wine search). The default server and the two
-        // others keep the policy unset ("open"), as production does until the owner decides otherwise.
-        CELLR_BULK_SCAN: "premium",
-      },
+      // Milestone 1's switches (e2e/profiles/servers.ts). Scanner 2.0: this is also the one server where Bulk Scan
+      // needs Premium (no intro batches), so the gate can be shown end to end (e2e/scanner2.spec.ts). Chosen because
+      // nothing else that runs here scans a batch: its only other spec is e2e/milestone1.spec.ts (ratings, sources,
+      // wine search). The default server and the two others keep the policy unset ("open").
+      env: { ...APP_ENV, ...MILESTONE1_ENV },
     },
     {
       command: `pnpm exec next start -p ${INTERACTIVE_PORT}`,
       url: `http://localhost:${INTERACTIVE_PORT}/manifest.webmanifest`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
-      env: {
-        ...APP_ENV,
-        CELLR_FEATURES: "sommelier_interactive",
-        CELLR_SOMMELIER: "annotate,quantities",
-      },
+      // e2e/profiles/servers.ts; the profile's drift check holds these to the approved profile
+      env: { ...APP_ENV, ...INTERACTIVE_ENV },
     },
+    ...(PRODUCTION?.ok
+      ? [
+          {
+            command: `pnpm exec next start -p ${PRODUCTION_PORT}`,
+            url: `http://localhost:${PRODUCTION_PORT}/manifest.webmanifest`,
+            reuseExistingServer: !process.env.CI,
+            timeout: 60_000,
+            // DESIGN_GALLERY is a test aid, not a production switch: unset here (a gallery opens only in dev or on a
+            // preview anyway).
+            env: { ...APP_ENV, DESIGN_GALLERY: "", ...PRODUCTION.profile },
+            ...(APPROVED_IN_CI ? { stderr: "ignore" as const } : {}),
+          },
+        ]
+      : []),
   ],
 });

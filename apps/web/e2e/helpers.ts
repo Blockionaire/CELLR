@@ -347,6 +347,12 @@ export const MILESTONE1_URL = "http://localhost:3103";
 export const INTERACTIVE_URL = "http://localhost:3104";
 
 /**
+ * The same build with exactly production's feature switches, from the approved profile (playwright.config.ts,
+ * e2e/profiles/production-profile.ts). Started only when a profile is configured.
+ */
+export const PRODUCTION_PROFILE_URL = "http://localhost:3105";
+
+/**
  * A wine offered on the "choose a wine" screen. The classic list offers each wine as a button; the wine search
  * (feature `wine_search`) offers it as an option of a listbox. A test that means "choose this wine" uses this, so
  * it holds whichever of the two the server shows. Tests of the search itself (wine-search.spec.ts) stay exact.

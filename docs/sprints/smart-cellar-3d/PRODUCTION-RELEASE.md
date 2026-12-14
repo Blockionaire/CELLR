@@ -138,7 +138,9 @@ Do **not** add `CELLR_SMART_CELLAR_WRITE_DATABASE` or `CELLR_DEMO_ORIGINS` anywh
 
 1. Merge this PR to `main` (the repository's workflow, `docs/BETA-OPERATIONS.md` §5). Without the variables of §8
    this changes nothing visible: production stays closed.
-2. Set the six variables of §8 on **Production**.
+2. Set the six variables of §8 on **Production**. In the same change, update the repository secret
+   `E2E_PRODUCTION_PROFILE` with the five gates (never the database host), and run CI by hand with
+   `profile: approved` until it is green (`docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md` §3.4).
 3. Redeploy production (Vercel → Deployments → the new production deployment → Redeploy), because variables apply to
    new deployments only.
 4. Smoke checks (§10).
