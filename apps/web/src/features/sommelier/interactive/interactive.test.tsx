@@ -496,7 +496,7 @@ describe("the plain drawing of a stock answer", () => {
     const rest = /<span[^>]*data-testid="stock-lines"[^>]*>([\s\S]*?)<\/span>/.exec(paragraph[0])!;
     expect(rest[0]).toContain("text-small");
     expect(rest[0]).not.toContain("text-title");
-    // The same words, in the same order, as the plain sentence sent on as the chat so far.
+    // The same words, in the same order, as the plain sentence for this answer (the "possibly short" wording).
     expect(`${lead[1]}\n${rest[1]}`).toBe(plainSentence(answer, t.nl, { possibly: true }));
     // The switch off, and a question asked back: the display face, as today.
     expect(render(<Answer answer={answer} />)).toContain(

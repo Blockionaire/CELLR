@@ -51,8 +51,9 @@ export interface InteractiveTurn {
 const parts = new WeakMap<SommelierAnswer, InteractiveAnswer | null>();
 
 /**
- * The answer's part when it can be drawn: sound as a whole (`readInteractive`), on an answer that is not a plan,
- * and about at least one of the answer's cards. Null otherwise: the answer is drawn as before.
+ * The answer's part when it can be drawn: its sound wines (`readInteractive` checks the envelope whole and each wine
+ * on its own, dropping the unsound ones), on an answer that is not a plan, and about at least one of the answer's
+ * cards. Null otherwise: the answer is drawn as before.
  */
 export function interactivePart(answer: SommelierAnswer): InteractiveAnswer | null {
   if (parts.has(answer)) return parts.get(answer)!;

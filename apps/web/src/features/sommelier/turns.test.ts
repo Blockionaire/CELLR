@@ -167,4 +167,14 @@ describe("the answer that offers 'Waarom deze wijn?'", () => {
     expect(askableAnswer([question, stock, error])).toBeUndefined();
     expect(askableAnswer([])).toBeUndefined();
   });
+
+  it("only while the answer and its question are still in the history the server is sent", () => {
+    const first = pairing("Tignanello.");
+    const later = (pairs: number) => Array.from({ length: pairs }, () => [question, stock]).flat();
+    // Ten spoken turns go along, the new question included: the answer and its question fit in the eight before.
+    expect(askableAnswer([question, first, ...later(3)])).toBe(first);
+    expect(askableAnswer([question, first, ...later(4)])).toBeUndefined();
+    // Errors are never sent, so they take no room.
+    expect(askableAnswer([question, first, ...later(3), question, error])).toBe(first);
+  });
 });

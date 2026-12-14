@@ -51,7 +51,7 @@ are a cellar-wide data question and leave this sprint.
   is 282 px wide), so the first line is the lead at 16/24 (semibold) and the others are secondary facts at 14/20
   (`text-small`, `ink-2`, as the cards' own facts). Same case, Dutch: **364 → 256 px** at 390 px (504 → 340 at 320,
   308 → 256 at 430); English, whose sentences are longer: 336 → 276 px (held to ≤ 280 in the test). The switch off:
-  the markup as before (unit test, character for character); e2e `sommelier-interactive-polish.spec.ts`.
+  the markup as before (unit test: the old class string, no new markup); e2e `sommelier-interactive-polish.spec.ts`.
 
 ### 3. One unsound wine takes every card's part
 
@@ -152,6 +152,10 @@ are a cellar-wide data question and leave this sprint.
   cards (the answer to "why" itself) does not take it either: the journey spec's step 3 now expects the pairing card
   to keep its action (it expected 0). e2e: 2 actions before and after a failed question, after a reload, after a
   stock answer (and its reload); a newer pairing answer takes them; one tap is one request and one model call.
+  After review: only while the answer and the question it answered are still in the history the screen sends (the
+  last ten spoken turns, the new question included), so the model always sees the dish and its own advice; an older
+  answer offers nothing (unit test in `turns.test.ts`). For the owner: the same "why" can be asked again from the
+  same card, each time one ordinary, rate-limited question.
 
 ### 8. The timeline's handle hides the "nu" tick
 

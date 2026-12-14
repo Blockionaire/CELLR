@@ -65,17 +65,23 @@ export const spoken = (turn: Turn, basic: (a: SommelierAnswer) => string) =>
  * The answer "Waarom deze wijn?" is offered on (Sommelier Interactive UX): the latest of the model's own answers with
  * cards that is not a stock answer. What comes after it and is not such an answer (a question on its way or left
  * unanswered, an error, a stock answer, an answer without cards) does not take the action away; a newer such answer
- * does. So it is the same before and after a reload, where a failed question is no longer there. The question it
- * asks names the wine in full (answer-actions.tsx), so it needs no other context.
+ * does. So it is the same before and after a reload, where a failed question is no longer there.
+ *
+ * Only within what the server is sent: the screen sends the last `window` spoken turns, the new question included,
+ * so the answer and the question it answered must fit in the `window - 2` turns before that question. An older
+ * answer offers nothing: asked about, the model would see neither the dish nor its own advice.
  */
-export const askableAnswer = (turns: readonly Turn[]): Turn | undefined =>
-  turns.findLast(
-    (t) =>
-      t.role === "sommelier" &&
-      t.answer.source === "ai" &&
-      !t.answer.stock &&
-      t.answer.bottles.length > 0,
-  );
+export const askableAnswer = (turns: readonly Turn[], window = 10): Turn | undefined =>
+  turns
+    .filter((t) => t.role !== "error")
+    .slice(-(window - 2))
+    .findLast(
+      (t) =>
+        t.role === "sommelier" &&
+        t.answer.source === "ai" &&
+        !t.answer.stock &&
+        t.answer.bottles.length > 0,
+    );
 
 /** The person's rating of one answer, changed (null takes it back). */
 export const withRating = (
