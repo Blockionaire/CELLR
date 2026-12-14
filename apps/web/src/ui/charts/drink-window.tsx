@@ -70,8 +70,8 @@ export function DrinkWindow({
             />
           ))}
         </div>
-        {/* Taller than the handle (36 px against 24): with the handle on this year, 6 px of the marker still show
-            above and below it. */}
+        {/* Taller than the handle: 36 px against 28 visible (24 px plus its 2 px ring), so with the handle on this
+            year about 4 px of the marker still show above and below it. */}
         {now >= from && now <= to && (
           <span
             aria-hidden="true"

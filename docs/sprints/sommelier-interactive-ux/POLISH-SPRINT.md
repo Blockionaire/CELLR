@@ -148,9 +148,11 @@ are a cellar-wide data question and leave this sprint.
 - **Priority** P2. **Regression risk** low. **Influence** touches a Design System 2.0 picture: coordinate with the
   Redesign 2.0 workstream.
 - **Status: built in PR 2 (branch `claude/sommelier-polish-2`), not merged.** The Sommelier tick is 40 px against
-  the 28 px handle, the chart kit's marker 36 px against its 24 px handle: 6 px shows above and below in both. The
-  planner e2e asserts ≥ 4 px on each side. Eight `/design` reference pictures were updated on purpose (`wine-charts-*`
-  on phone and desktop, `prototype-wine-*` on desktop); each differs only in the marker band.
+  the 28 px handle (6 px shows above and below), the chart kit's marker 36 px against its handle of 24 px plus a 2 px
+  ring (about 4 px shows). The planner e2e asserts ≥ 4 px on each side; a unit test pins the chart marker's height.
+  Eight `/design` reference pictures were updated on purpose (`wine-charts-*` on phone and desktop, `prototype-wine-*`
+  on desktop). Six differ only in the marker band; the two `prototype-wine-a-*` pictures also carry re-render noise
+  in the logo (about 380 pixels, at most 24 per channel, far under the comparison threshold).
 
 ## The sprint
 
