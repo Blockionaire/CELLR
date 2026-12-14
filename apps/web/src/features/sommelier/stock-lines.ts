@@ -154,3 +154,26 @@ export function stockLines(
   if (w && n && e?.verdict === "short") lines.push(t("stock.closeShort"));
   return lines;
 }
+
+/**
+ * How `stockLines` ends, for the compact drawing (StockWords): how many of its last lines are the conclusion (the
+ * verdict, and after a shortage what can be done), whether that conclusion is a shortage (short, or possibly short),
+ * and whether its second line is the reservation of unknown size. The same choices as `stockLines`, in the same
+ * order, so the drawing never has to read the words.
+ */
+export function stockConclusion(
+  stock: Stock,
+  options: { possibly?: boolean } = {},
+): { lines: number; short: boolean; reservedUnknown: boolean } {
+  const w = stock.wine;
+  const n = stock.need;
+  const e = stock.enough;
+  if (!(w && n && e))
+    return { lines: 0, short: false, reservedUnknown: w?.standardFreeMax !== undefined };
+  const possiblyShort = options.possibly === true && stockOutcome(w, n).outcome === "possiblyShort";
+  return {
+    lines: e.verdict === "short" ? 2 : 1,
+    short: e.verdict === "short" || possiblyShort,
+    reservedUnknown: w.standardFreeMax !== undefined && w.formats.some((f) => f.ml !== 750),
+  };
+}
