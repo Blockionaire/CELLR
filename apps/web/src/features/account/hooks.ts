@@ -131,15 +131,17 @@ export const useDeleteHousehold = () =>
   useAccountMutation((id: string) => api.delete(`/households/${id}`));
 
 /**
- * Downloads everything the household keeps as one file. It is fetched, not linked to, so a failure can say so
- * instead of showing the browser an error page.
+ * Downloads everything the household keeps as one file (version 2 adds shared racks and the 3D layout). It is
+ * fetched, not linked to, so a failure can say so instead of showing the browser an error page.
  */
-export function useExportData() {
+export function useExportData(version: 1 | 2 = 1) {
   return useMutation({
     mutationFn: async () => {
       let response: Response;
       try {
-        response = await fetch("/api/v1/export", { credentials: "same-origin" });
+        response = await fetch(version === 2 ? "/api/v1/export?version=2" : "/api/v1/export", {
+          credentials: "same-origin",
+        });
       } catch {
         throw new ApiError("NETWORK", "", true);
       }

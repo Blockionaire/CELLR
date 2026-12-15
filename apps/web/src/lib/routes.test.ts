@@ -4,6 +4,7 @@ import {
   classifyPath,
   isAdminPath,
   refuseAdmin,
+  refuseSharedRacksPage,
   safeNextPath,
 } from "./routes";
 
@@ -72,5 +73,22 @@ describe("the admin dashboard's early 404", () => {
   it("rewrites to a path no route matches", () => {
     expect(isAdminPath(ADMIN_NOT_FOUND_PATH)).toBe(false);
     expect(ADMIN_NOT_FOUND_PATH.startsWith("/_")).toBe(true);
+  });
+});
+
+describe("refuseSharedRacksPage", () => {
+  const ANN = "1c7a3d2f-7b2e-4a8f-8b4c-3d5e6f7a8b9c";
+  const openFor = (who: string) => (id: string) => id === who;
+  it("answers a Shared Racks page with a 404 for someone the gate is closed to", () => {
+    expect(refuseSharedRacksPage("/shared-racks/privacy", ANN, () => false)).toBe(true);
+    expect(refuseSharedRacksPage("/shared-racks", ANN, () => false)).toBe(true);
+  });
+  it("lets someone the gate is open to through (the page checks again)", () => {
+    expect(refuseSharedRacksPage("/shared-racks/privacy", ANN, openFor(ANN))).toBe(false);
+  });
+  it("leaves signed-out visitors to the sign-in redirect, and other pages alone", () => {
+    expect(refuseSharedRacksPage("/shared-racks/privacy", null, () => false)).toBe(false);
+    expect(refuseSharedRacksPage("/cellar", ANN, () => false)).toBe(false);
+    expect(refuseSharedRacksPage("/shared-racksx", ANN, () => false)).toBe(false);
   });
 });

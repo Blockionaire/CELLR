@@ -76,6 +76,8 @@ off and leaves every existing place and bottle as it is.
   measurements, limitations, release and rollback, GO / NO-GO.
 - [`RELEASE-1.md`](./RELEASE-1.md): Release 1 of the completion mega sprint (Quick Add completion + 3D polish), closed
   2026-12-06: what went live, the checks before each merge, the production checks, the owner's iPhone acceptance, rollback.
+- [`SHARED-RACKS-PILOT.md`](./SHARED-RACKS-PILOT.md): the release plan for the closed Shared Racks pilot: preconditions,
+  the steps (each a separate owner GO), pilot acceptance, watch, stop rule and rollback.
 - [`PROPOSAL-layout-compare-and-swap.md`](./PROPOSAL-layout-compare-and-swap.md): the migration that would make a
   stale save impossible inside the database (proposed, not applied).
 - [`experiments/index-named-trigger.sql`](./experiments/index-named-trigger.sql): the design that was tested and NOT
