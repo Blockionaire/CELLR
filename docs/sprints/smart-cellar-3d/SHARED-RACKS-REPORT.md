@@ -202,6 +202,22 @@ share through; the script ran clean three times in a row afterwards and is a ste
     end to end (that needs the functions hidden from PostgREST while other specs run).
 11. **The restore rehearsal** (`scripts/db-backup/rehearse-restore.sh`, needs Docker) was not run here; it runs in CI.
     The fingerprint of a restored database includes the new objects automatically.
+12. **HV-1, hosted validation (2026-12-15): a withdrawn photo contribution's row comes back after a restore.** The
+    replay does not cover `bottle_photo_submissions`; after a restore its row names a file that is not restored (no
+    bytes return, the app shows no picture). Known residual risk (`docs/BACKUP-RECOVERY.md` §7.6), confirmed on a
+    hosted project. Proposed assessment: low; a catalog record an admin handles, not a person's request to be
+    forgotten; the operator checks the moderation queue after a recovery. **Owner assessment before the definitive
+    release: open.**
+13. **HV-2, hosted validation: the export page budget's refusal is HTTP 500 at the data API.** SQLSTATE 54000 reaches
+    a direct PostgREST client as 500 (PostgREST's mapping of that code). The app maps 54000 to `rate_limited`, so a
+    person using CELLR sees the right message; only a client calling the data API directly sees 500 and may retry.
+    Proposed assessment: low, no change under the scope freeze; a later migration could raise PostgREST's own
+    `PT429` instead. **Owner assessment before the definitive release: open.**
+14. **HV-3, hosted validation: 0064 and 0067/0068 were not part of it.** The release order is 0064, 0065, 0066, 0067,
+    0068; the hosted validation ran to 0066. 0064 (#198) touches rate-limit visibility only; the ledger (0067) is
+    validated separately against AWS. Proposed assessment: acceptable, provided staging gets 0064 first and 0065 to
+    0068 after it, as agreed between the workstreams. **Owner assessment before the definitive release: open.**
+    Results and evidence: `HOSTED-VALIDATION-RESULTS.md`.
 
 ## 8. Release, activation and rollback
 
@@ -1035,3 +1051,11 @@ so it is fixed in 0066: the function is planned for every page with its own valu
 | `pnpm architecture:inventory`, `vitest run src/server/system`                                                             | regenerated; passed (register 1.23.11)                                                               |
 | one `pnpm build`, then `e2e admin-mobile -g accessibility --project=phone --repeat-each=5`                                | 5 passed                                                                                             |
 | `e2e shared-racks-api smart-cellar-api account admin-privacy shared-racks`                                                | 87 passed, 43 skipped (the skips are the specs' own conditions, as before)                           |
+
+## 19. Hosted validation (2026-12-15)
+
+The validation the owner required before any pilot ran on a throwaway hosted Supabase project and a real Vercel
+preview, with 80,002 history lines, and passed: migrations and the permission suite (2,776 passed), roles and grants,
+the paged and the streamed export (integrity equal to the database's), the export budgets, the restore, the privacy
+replay and the Storage restore. The owner accepted the results on 2026-12-15. Record, run ids, cost and deviations:
+`HOSTED-VALIDATION-RESULTS.md`; the deviations are §7 items 12 to 14.
