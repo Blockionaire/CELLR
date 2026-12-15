@@ -16,6 +16,7 @@ import {
 import { EXIT, SafetyError, UsageError, exitCodeFor } from "./src/errors";
 import { DEFAULT_RETRY, StorageHttp, type Mode } from "./src/http";
 import { createLogger, formatBytes, redact } from "./src/log";
+import { readExcludeList } from "./src/exclude-list";
 import { runRestore, type OnExisting } from "./src/restore";
 import { StorageClient, type Md5Policy } from "./src/storage-client";
 import { verifyBackup } from "./src/verify";
@@ -39,7 +40,10 @@ Keys are never arguments. Source (inventory/backup/verify --remote): CELLR_BACKU
 prompt. Restore target: CELLR_RESTORE_SERVICE_KEY, --key-file, or a hidden prompt.
 URL and ref may also come from CELLR_BACKUP_SUPABASE_URL / CELLR_BACKUP_PROJECT_REF (restore: CELLR_RESTORE_...).
 
-Exit codes: 0 verified, 1 failed or incomplete, 2 usage, 3 key refused, 4 refused for safety.`;
+Exit codes: 0 verified, 1 failed or incomplete, 2 usage, 3 key refused, 4 refused for safety.
+
+restore --exclude-list <file>: never brings back the objects listed (one JSON [bucket, key] per line), as the privacy
+ledger's \`exclusions\` command writes them (docs/BACKUP-RECOVERY.md §7.6). The file names files: keep it private.`;
 
 const logger = createLogger();
 const baseDir = process.env.INIT_CWD ?? process.cwd(); // pnpm runs the script in its package folder
@@ -231,6 +235,7 @@ async function main(argv: string[], signal: AbortSignal): Promise<number> {
         "report-dir": { type: "string" },
         concurrency: { type: "string" },
         "allow-unverified-backup": { type: "boolean" },
+        "exclude-list": { type: "string" },
       },
       allowPositionals: true,
       strict: true,
@@ -270,6 +275,9 @@ async function main(argv: string[], signal: AbortSignal): Promise<number> {
         : path.join(path.dirname(dir), "restore-reports"),
       logger,
       signal,
+      ...(values["exclude-list"]
+        ? { excludeList: await readExcludeList(resolvePath(values["exclude-list"])) }
+        : {}),
     });
     for (const n of result.notes.slice(0, 20)) logger.info(n);
     for (const p of result.problems.slice(0, 50)) logger.error(p);

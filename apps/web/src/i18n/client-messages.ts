@@ -84,8 +84,12 @@ export const SHARED_MESSAGES: readonly string[] = [
  * first document of every signed-in visit. Raising it is a decision about every page's first paint; the other way
  * out is to let the page that needs more hand it over itself. Raised from 64,000 on 2026-12-13 by the owner's
  * decision, for `sharedRacks.inRack` (the wine card says a bottle stands in a shared rack; about 1.2 KB in Dutch).
+ * The privacy ledger adds two server error codes any request can return, `errors.TRY_LATER` and
+ * `errors.MAINTENANCE` (about 0.2 KB in Dutch): raised to 65,400 on 2026-12-13 by the owner's decision, for these two
+ * codes only. Not a general margin: any further raise is its own decision, and when parallel work merges the
+ * cumulative weight is measured again by the test below.
  */
-export const SHARED_BUDGET = 65_200;
+export const SHARED_BUDGET = 65_400;
 
 /** A whole namespace may bring this many bytes its reader never uses, before the paths have to be named instead. */
 export const SPARE_LIMIT = 2048;

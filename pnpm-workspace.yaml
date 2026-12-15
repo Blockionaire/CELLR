@@ -5,3 +5,4 @@ packages:
   - scripts/sommelier-eval
   - scripts/catalog-tools
   - scripts/storage-backup
+  - scripts/privacy-ledger

@@ -94,6 +94,24 @@ analytics (`beta_feedback`, not `analytics_events`):
 Do Not Track and Global Privacy Control are respected by the first-party events as before; feedback is not
 affected because it is never sent in the background.
 
+### 6.1 Privacy deletions survive a restore (Privacy Recovery Ledger)
+
+When `CELLR_PRIVACY_LEDGER` is on (Production only; ADR:
+`sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md`):
+
+- every privacy deletion a tester makes (account, household, leaving, photos, tastings, reviews, friends, push,
+  Sommelier conversations, withdrawn contributions) and every moderator removal is first written to a write-once
+  ledger outside Supabase, as keyed hashes only: no name, address, file name, text, IP address or who did it;
+- if that ledger cannot be reached, the deletion is refused with "try again later, nothing was deleted"; everything
+  else, including reading and exporting, keeps working. A tester who wants their account gone can register "delete my
+  account as soon as possible"; it is carried out automatically once the ledger answers, and until then they get no
+  reminders or notices. Health shows the count of waiting registrations, never who;
+- after a restore, the app stays in maintenance (503) until the replay is certified (`BACKUP-RECOVERY.md` §7.6);
+- the records expire after 42 days. Backups older than 35 days are destroyed or labelled UNSAFE (§6.4.1 there).
+
+What to watch: Health › `privacy.ledger`. `failed` (unreachable, not configured, held) is P1: testers cannot delete
+anything. `degraded` with `unledgered` means a path bypassed the app's ledger write: find it.
+
 ## 7. Catalogue learning
 
 Off by default. Switch it on only after the privacy text testers receive mentions it, and after deciding opt-out

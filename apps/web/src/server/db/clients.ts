@@ -33,3 +33,11 @@ export function createBearerClient(accessToken: string): Db {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }
+
+/** Publishable-key client without a session (anon): only for what anon may call, never for a person's data. */
+export function createPublishableClient(): Db {
+  const { supabaseUrl, supabasePublishableKey } = getServerEnv();
+  return createClient<Database>(supabaseUrl, supabasePublishableKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}

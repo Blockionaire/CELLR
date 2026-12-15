@@ -9,6 +9,7 @@ import {
   refuseSharedRacksPage,
 } from "@/lib/routes";
 import { getAdminAllowlist, getSharedRacksAccess } from "@/server/env";
+import { privacyGate } from "@/server/privacy-ledger";
 
 /**
  * Runs before every page request:
@@ -16,10 +17,24 @@ import { getAdminAllowlist, getSharedRacksAccess } from "@/server/env";
  *  2. sends signed-out visitors to /sign-in (and signed-in ones away from it),
  *  3. answers /admin with a real 404 for a signed-in person who is not on the admin allowlist, and the Shared Racks
  *     pages (/shared-racks) for a signed-in person the Shared Racks gate is closed to,
- *  4. attaches a fresh nonce-based Content-Security-Policy.
+ *  4. attaches a fresh nonce-based Content-Security-Policy,
+ *  5. answers 503 "being restored" while a restored database is not yet certified against the Privacy Recovery
+ *     Ledger (inert while the ledger is off; the API routes check the same gate in server/http.ts).
  * (Pages also check the session themselves — the proxy is a first layer, not the only one.)
  */
+const MAINTENANCE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CELLR</title></head><body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>CELLR is being restored</h1><p>It is back shortly. Please try again later.</p><p lang="nl">CELLR wordt hersteld en is zo terug. Probeer het later opnieuw.</p></body></html>`;
+
 export async function proxy(request: NextRequest) {
+  if (!(await privacyGate()).open)
+    return new NextResponse(MAINTENANCE_PAGE, {
+      status: 503,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "retry-after": "600",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+      },
+    });
   const env = getPublicEnv();
   const nonce = btoa(crypto.randomUUID());
   const csp = buildCsp({ nonce, isDev: isDevelopment(), supabaseUrl: env.supabaseUrl });

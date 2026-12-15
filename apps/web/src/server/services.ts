@@ -98,12 +98,19 @@ import { createTasteRepository } from "@/server/taste/repository";
 import { createTasteService } from "@/server/taste/service";
 import { createWishlistRepository } from "@/server/wishlist/repository";
 import { createWishlistService } from "@/server/wishlist/service";
+import { privacyGuard, privacyLedgerConfig } from "@/server/privacy-ledger";
+import { createDeletionRequests } from "@/server/privacy-ledger/deletion-request";
+import { createPrivacySubjects, declinedRequest } from "@/server/privacy-ledger/subjects";
 
 /**
  * Composition root. Routes and Server Components get services from here, never repositories.
  * Everything built from a RequestContext runs AS that user, so row-level security applies.
  */
 export function servicesFor(ctx: RequestContext) {
+  // The Privacy Recovery Ledger (inert unless CELLR_PRIVACY_LEDGER is on): every destructive privacy action below is
+  // written to it before it runs, or refused with "try again later" when it cannot be (nothing is deleted then).
+  const guard = privacyGuard();
+  const subjects = createPrivacySubjects(ctx.db, ctx.userId);
   const limiter = createRateLimiter(createRateLimitRepository(ctx.db));
   const cellars = createCellarRepository(ctx.db);
   const household = async () => {
@@ -111,7 +118,7 @@ export function servicesFor(ctx: RequestContext) {
     if (!found) throw new DomainError("NOT_FOUND", "Create or join a household first.");
     return found;
   };
-  const images = createImageService(createImageRepository(ctx.db), household);
+  const images = createImageService(createImageRepository(ctx.db), household, guard);
   // The signed-in person's own taste, in the active household: their answers and their own tastings only.
   const tasteRepo = createTasteRepository(ctx.db);
   const taste = createTasteService({
@@ -124,6 +131,9 @@ export function servicesFor(ctx: RequestContext) {
     // always under this request's verified user, never a client-supplied id
     store: (bytes) => storeBottlePhoto(ctx.userId, bytes),
     remove: (paths) => removeBottlePhotos(ctx.userId, paths),
+    guard,
+    // a withdrawal is written to the ledger only for the person's own contribution (resolved as them first)
+    mine: subjects.submission,
   });
   const cellar = createCellarService(cellars, {
     userId: ctx.userId,
@@ -143,11 +153,16 @@ export function servicesFor(ctx: RequestContext) {
     placement: getPlacementAccess(),
     advice: isAdviceOpen(),
   });
+  const householdDeps = { userId: ctx.userId, email: ctx.email, afterDelete: purgeBottleArtFiles };
   const households = createHouseholdService(createHouseholdRepository(ctx.db), {
-    userId: ctx.userId,
-    email: ctx.email,
-    afterDelete: purgeBottleArtFiles,
+    ...householdDeps,
+    guard,
   });
+  // Inside an account deletion, which writes all of its actions to the ledger at once beforehand.
+  const householdsInAccountDeletion = createHouseholdService(
+    createHouseholdRepository(ctx.db),
+    householdDeps,
+  );
   const insightsRepo = createInsightsRepository(ctx.db);
   const insights = createInsightsService({
     repo: insightsRepo,
@@ -204,7 +219,10 @@ export function servicesFor(ctx: RequestContext) {
     findByText: scanRepo.findByText,
     search: createCatalogSearchRepository(ctx.db).search,
   });
-  const avatars = createAvatarService(createAvatarRepository(ctx.db), ctx.userId);
+  const avatars = createAvatarService(createAvatarRepository(ctx.db), ctx.userId, guard);
+  // Inside an account deletion (written to the ledger beforehand): the photo goes with the account.
+  const avatarsInAccountDeletion = createAvatarService(createAvatarRepository(ctx.db), ctx.userId);
+  const imagesInAccountDeletion = createImageService(createImageRepository(ctx.db), household);
   // Sommelier 3.0's engines: only where the deployment names the switch (never under `all`). They read the same
   // household-scoped inventory, the household's own wine profiles and the person's own taste; no retailer source
   // is connected, so buying advice is a style.
@@ -277,22 +295,51 @@ export function servicesFor(ctx: RequestContext) {
       householdId: async () => (await household()).id,
     }),
     // Ratings and community reviews (`catalog_ratings`, `community_reviews`): read and written as the person
-    ratings: createRatingsService({
-      repo: createRatingsRepository(ctx.db),
-      householdId: async () => (await household()).id,
-      features: {
-        ratings: getFeatures().catalog_ratings,
-        community: getFeatures().community_reviews,
-      },
-      weights: getRatingWeights(),
-    }),
+    ratings: (() => {
+      const ratings = createRatingsService({
+        repo: createRatingsRepository(ctx.db),
+        householdId: async () => (await household()).id,
+        features: {
+          ratings: getFeatures().catalog_ratings,
+          community: getFeatures().community_reviews,
+        },
+        weights: getRatingWeights(),
+      });
+      return {
+        ...ratings,
+        // my own review, taken down by me: resolved as me first, so an id that is not mine gets no ledger record
+        remove: (reviewId: string) =>
+          guard(
+            () => subjects.review(reviewId),
+            () => ratings.remove(reviewId),
+          ),
+      };
+    })(),
     catalogSearch: createCatalogSearchService({
       repo: createCatalogSearchRepository(ctx.db),
       householdId: async () => (await household()).id,
       spend: () => limiter.enforce(LIMITS.catalogSearch),
     }),
     households,
-    cellar,
+    /**
+     * Deleting a household (owner only): its photos first (they are found through it), then the household with its
+     * rows. Written to the ledger as one action before either step; its files belong to it by their folder.
+     */
+    deleteHousehold: async (id: string) => {
+      await households.assertOwner(id);
+      await guard([{ kind: "household", fields: [id], auth: "user" }], async () => {
+        await imagesInAccountDeletion.purge(id);
+        await householdsInAccountDeletion.deleteHousehold(id);
+      });
+    },
+    cellar: {
+      ...cellar,
+      deleteTasting: (bottleId: string) =>
+        guard(
+          () => subjects.tastings(bottleId),
+          () => cellar.deleteTasting(bottleId),
+        ),
+    },
     images,
     scanSessions,
     // Which adds of a batch already went through (asked when a batch is picked up again): reads only, as this person.
@@ -338,17 +385,24 @@ export function servicesFor(ctx: RequestContext) {
       email: ctx.email,
       me: () => households.me(),
       household: (id) => households.getHousehold(id),
-      purgePhotos: (id) => images.purge(id),
-      purgeAvatar: () => avatars.purge(),
+      purgePhotos: (id) => imagesInAccountDeletion.purge(id),
+      purgeAvatar: () => avatarsInAccountDeletion.purge(),
       purgeBottlePhotos: async () => {
         await purgeBottlePhotos(ctx.userId);
         // the 2D pictures of households that went with the account
         await purgeBottleArtFiles().catch(() => {});
       },
-      deleteHousehold: (id) => households.deleteHousehold(id),
-      leaveHousehold: (id) => households.removeMember(id, ctx.userId),
+      deleteHousehold: (id) => householdsInAccountDeletion.deleteHousehold(id),
+      leaveHousehold: (id) => householdsInAccountDeletion.removeMember(id, ctx.userId),
       canDelete: canDeleteAccounts,
       deleteUser: deleteAuthUser,
+      guard,
+    }),
+    // While the privacy ledger is unreachable: "delete my account as soon as it can be done" (ledger on only)
+    deletionRequest: createDeletionRequests({
+      db: ctx.db,
+      email: ctx.email,
+      enabled: privacyLedgerConfig().enabled,
     }),
     wishlist,
     taste,
@@ -408,45 +462,85 @@ export function servicesFor(ctx: RequestContext) {
       ownValues: async (id) => (await insightsRepo.listOwnValues(id)) ?? new Map(),
     }),
     insights,
-    friends: createFriendsService({
-      repo: createFriendsRepository(ctx.db),
-      userId: ctx.userId,
-      notify: sendFriendNotice,
-      saveToWishlist: async ({ recommendedBy, note, year, ...wine }) => {
-        const t = await getTranslations("friends");
-        const created = await cellar.createWine({
-          producer: wine.producer,
-          name: wine.name,
-          type: wine.type,
-          ...(wine.countryCode ? { countryCode: wine.countryCode } : {}),
-          ...(wine.region ? { region: wine.region } : {}),
-        });
-        await wishlist.add({
-          wineId: created.id,
-          year,
-          note: (note
-            ? t("wishNoteWith", { name: recommendedBy, note })
-            : t("wishNote", { name: recommendedBy })
-          ).slice(0, 500),
-          maxPriceCents: null,
-        });
-      },
-    }),
-    push: createPushService({
-      repo: createPushRepository(ctx.db),
-      env: getPushEnv(),
-      wines: () => cellar.noticeWines(),
-    }),
+    friends: (() => {
+      const friendsRepo = createFriendsRepository(ctx.db);
+      const friends = createFriendsService({
+        repo: friendsRepo,
+        userId: ctx.userId,
+        notify: sendFriendNotice,
+        saveToWishlist: async ({ recommendedBy, note, year, ...wine }) => {
+          const t = await getTranslations("friends");
+          const created = await cellar.createWine({
+            producer: wine.producer,
+            name: wine.name,
+            type: wine.type,
+            ...(wine.countryCode ? { countryCode: wine.countryCode } : {}),
+            ...(wine.region ? { region: wine.region } : {}),
+          });
+          await wishlist.add({
+            wineId: created.id,
+            year,
+            note: (note
+              ? t("wishNoteWith", { name: recommendedBy, note })
+              : t("wishNote", { name: recommendedBy })
+            ).slice(0, 500),
+            maxPriceCents: null,
+          });
+        },
+      });
+      // whatever is between us (a friendship, or a request either way), and a request I decline: written first
+      const between = async (otherId: string) =>
+        ((await friendsRepo.list()) ?? [])
+          .filter((f) => f.userId === otherId)
+          .map((f) => ({
+            kind: "friendship" as const,
+            fields: [f.friendshipId],
+            auth: "user" as const,
+          }));
+      return {
+        ...friends,
+        remove: (otherId: string) =>
+          guard(
+            () => between(otherId),
+            () => friends.remove(otherId),
+          ),
+        // declining deletes the request: only a request to me that is still pending (resolved as me first), so an id
+        // that is not mine gets no ledger record
+        respond: (friendshipId: string, accept: boolean) =>
+          guard(
+            async () => (accept ? [] : declinedRequest(await friendsRepo.list(), friendshipId)),
+            () => friends.respond(friendshipId, accept),
+          ),
+      };
+    })(),
+    push: (() => {
+      const push = createPushService({
+        repo: createPushRepository(ctx.db),
+        env: getPushEnv(),
+        wines: () => cellar.noticeWines(),
+      });
+      return {
+        ...push,
+        unsubscribe: (endpoint: string) =>
+          guard(
+            () => subjects.push(endpoint),
+            () => push.unsubscribe(endpoint),
+          ),
+      };
+    })(),
     sommelier,
     // The general sommelier's kept conversation and the ratings of its answers (migration 0046).
-    sommelierChat: createSommelierChatService({
-      ask: (request, observe, context) => sommelier.ask(request, observe, context),
-      repo: createSommelierConversationRepository(ctx.db),
-      // always for this request's verified user, never a client-supplied id
-      record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId }),
-      userId: ctx.userId,
-      householdId: async () => (await household()).id,
-    }),
+    sommelierChat: (() => {
+      const chat = createSommelierChatService({
+        ask: (request, observe, context) => sommelier.ask(request, observe, context),
+        repo: createSommelierConversationRepository(ctx.db),
+        // always for this request's verified user, never a client-supplied id
+        record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId }),
+        userId: ctx.userId,
+        householdId: async () => (await household()).id,
+      });
+      return { ...chat, clear: () => guard(subjects.conversations, () => chat.clear()) };
+    })(),
     // Koopcheck: read only. Its photo is never kept (no bottle image, no catalogue signal), nothing is written.
     purchaseCheck: createPurchaseCheckService({
       images,

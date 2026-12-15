@@ -2,6 +2,7 @@
 
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { isDomainError } from "@cellr/domain";
 import { adminReviews, getAdminSession } from "@/server/admin/service";
 
 /**
@@ -39,8 +40,11 @@ export async function moderateReviewAction(form: FormData) {
         : r === null
           ? "Not saved: no service role on the server."
           : `Saved: the review is ${r.status}.`;
-  } catch {
-    outcome = "Not saved: the review could not be changed (its tasting may be gone).";
+  } catch (error) {
+    outcome =
+      isDomainError(error) && error.code === "TRY_LATER"
+        ? "Not saved: the privacy ledger cannot be written just now. Nothing was removed; try again later."
+        : "Not saved: the review could not be changed (its tasting may be gone).";
   }
   return back(outcome);
 }

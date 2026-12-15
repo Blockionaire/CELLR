@@ -84,6 +84,11 @@ export interface RestoreOptions {
   logger: Logger;
   now?: () => Date;
   signal?: AbortSignal;
+  /**
+   * Objects never to bring back (`objectId(bucket, key)`): what the Privacy Recovery Ledger says was deleted after
+   * the restore point (`pnpm --filter @cellr/privacy-ledger cli exclusions`, docs/BACKUP-RECOVERY.md §7.6).
+   */
+  excludeList?: ReadonlySet<string>;
 }
 
 export interface RestoreResult {
@@ -178,8 +183,12 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
       !!o.sha256 &&
       typeof o.size === "number" &&
       (!wanted || wanted.has(o.bucket)) &&
-      !brokenFiles.has(objectId(o.bucket, o.key)),
+      !brokenFiles.has(objectId(o.bucket, o.key)) &&
+      !options.excludeList?.has(objectId(o.bucket, o.key)),
   );
+  const excludedCount = options.excludeList
+    ? manifest.objects.filter((o) => options.excludeList!.has(objectId(o.bucket, o.key))).length
+    : 0;
   const buckets = manifest.buckets.filter((b) => !wanted || wanted.has(b.id));
 
   // ---- 2. What is at the target already ---------------------------------------------------------------------------
@@ -339,7 +348,9 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
       if ((await probe(client, row.bucket, row.key)) === "missing") {
         extraWithoutFile++;
         problems.push(
-          `${row.bucket}/${row.key}: a row at the target without a file, and the backup has no file for it`,
+          options.excludeList?.has(id)
+            ? `${row.bucket}/${row.key}: a row at the target for a file on the exclusion list (deleted after the restore point): not restored; the privacy replay should have removed this row`
+            : `${row.bucket}/${row.key}: a row at the target without a file, and the backup has no file for it`,
         );
       } else extraReadable++;
     }
@@ -378,6 +389,10 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     notes.push(
       `restored from a backup that does not fully verify: ${check.problems.length} problem(s)`,
     );
+  if (excludedCount)
+    notes.push(
+      `${excludedCount} object(s) of the backup are on the exclusion list and are not restored (deleted after the restore point: the privacy ledger)`,
+    );
 
   const report = {
     backupId: manifest.backupId,
@@ -387,6 +402,9 @@ export async function runRestore(options: RestoreOptions): Promise<RestoreResult
     execute: options.execute,
     onExisting: options.onExisting,
     onlyRowsAtTarget: options.onlyRowsAtTarget === true,
+    // the privacy ledger's exclusions (--exclude-list): whether a list was given, and how many objects it left out
+    excludeList: options.excludeList !== undefined,
+    excluded: excludedCount,
     bucketsCreated: options.execute ? bucketsToCreate.map((b) => b.id) : [],
     bucketsToCreate: bucketsToCreate.map((b) => b.id),
     totals: Object.fromEntries(

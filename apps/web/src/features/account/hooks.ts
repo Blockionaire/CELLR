@@ -171,6 +171,30 @@ export function useExportData(version: 1 | 2 = 1) {
   });
 }
 
+/** While the privacy ledger is unreachable: register the deletion, carried out as soon as it can be. */
+export const useRequestAccountDeletion = () =>
+  useMutation({
+    mutationFn: (email: string) =>
+      fetch("/api/v1/me/deletion-request", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      }).then(async (response) => {
+        if (response.ok) return;
+        const json = (await response.json().catch(() => null)) as {
+          error?: { code?: ErrorCode; message?: string };
+        } | null;
+        throw new ApiError(json?.error?.code ?? "INTERNAL", json?.error?.message ?? "", false);
+      }),
+  });
+
+/** Withdraws a registered account deletion. */
+export const useWithdrawAccountDeletion = () =>
+  useMutation({
+    mutationFn: () => api.delete<{ withdrawn: boolean }>("/api/v1/me/deletion-request"),
+  });
+
 /** Deletes the signed-in person's account (they type their email to confirm). */
 export const useDeleteAccount = () =>
   useMutation({

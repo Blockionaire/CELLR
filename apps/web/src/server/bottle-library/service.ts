@@ -14,7 +14,12 @@ import {
   type ContributionState,
 } from "@cellr/domain";
 import { logError } from "@/server/log";
+import { unguarded } from "@/server/privacy-ledger/ledger";
+import type { ActionSpec, Guard } from "@/server/privacy-ledger/ledger";
 import type { BottleLibraryRepository } from "./repository";
+
+/** The private bucket the photos are kept in (privileged/bottle-library.ts). */
+const SUBMISSIONS_BUCKET = "bottle-submissions";
 
 /** SHA-256 of a photo's cleaned bytes, as hex: what "the same photo" means on the server. */
 export const contentHash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -25,6 +30,13 @@ export interface BottleLibraryDeps {
   store: (bytes: Uint8Array) => Promise<string | null>;
   /** Removes photo files of this person. */
   remove: (paths: string[]) => Promise<void>;
+  /** The Privacy Recovery Ledger: a withdrawal (the contribution, then its files) is written to it first. */
+  guard?: Guard;
+  /**
+   * The ledger's subject of a withdrawal: the contribution, only when it is the person's own (read as them). An id
+   * that is not theirs gets no ledger record. Without it nothing is written for the contribution itself.
+   */
+  mine?: (submissionId: string) => Promise<ActionSpec[]>;
 }
 
 const refused = (reason: string) =>
@@ -42,7 +54,13 @@ const refused = (reason: string) =>
  * consent, only a clean JPEG (its metadata removed), kept where only the admin can see it. The first photo of a
  * wine earns points; more photos of it are welcome and earn nothing.
  */
-export function createBottleLibraryService({ repo, store, remove }: BottleLibraryDeps) {
+export function createBottleLibraryService({
+  repo,
+  store,
+  remove,
+  guard: given,
+  mine,
+}: BottleLibraryDeps) {
   return {
     /**
      * One contribution of 1 to 3 photos (front, back, the whole bottle…). Every photo is checked before anything is
@@ -138,11 +156,22 @@ export function createBottleLibraryService({ repo, store, remove }: BottleLibrar
      * the withdrawal itself has happened. The published picture of a wine is never touched by this.
      */
     async withdraw(submissionId: string): Promise<BottlePhotoWithdrawal> {
-      const gone = await repo.withdraw(submissionId);
+      const guard = given ?? unguarded;
+      const gone = await guard(
+        () => (mine ? mine(submissionId) : Promise.resolve([])),
+        () => repo.withdraw(submissionId),
+      );
       if (gone === "missing")
         throw new DomainError("CONFLICT", BOTTLE_PHOTO_REFUSALS.withdrawUnavailable);
       if (gone.paths.length)
-        await remove(gone.paths).catch((error) =>
+        await guard(
+          gone.paths.map((p) => ({
+            kind: "file" as const,
+            fields: [SUBMISSIONS_BUCKET, p],
+            auth: "user" as const,
+          })),
+          () => remove(gone.paths),
+        ).catch((error) =>
           logError("bottle_photo_withdraw_files_left", error, { files: gone.paths.length }),
         );
       const total = await repo.points().catch(() => null);

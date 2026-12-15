@@ -12,6 +12,7 @@ import { createInsightsRepository } from "@/server/insights/repository";
 import { logError } from "@/server/log";
 import { sendPush, type PushMessage } from "@/server/push/send";
 import { createServiceClient } from "./client";
+import { deferredDeletions } from "./privacy-ledger";
 
 interface Subscription {
   id: string;
@@ -44,8 +45,11 @@ export async function runDrinkReminders(
     return { people: 0, notified: 0, skipped: "database step missing" };
   if (subs.error) throw subs.error;
 
+  // people whose account deletion waits for the privacy ledger get nothing pushed meanwhile
+  const waiting = await deferredDeletions.users();
   const byUser = new Map<string, Subscription[]>();
-  for (const s of subs.data) byUser.set(s.user_id, [...(byUser.get(s.user_id) ?? []), s]);
+  for (const s of subs.data)
+    if (!waiting.has(s.user_id)) byUser.set(s.user_id, [...(byUser.get(s.user_id) ?? []), s]);
 
   const cellars = createCellarRepository(db);
   const insights = createInsightsRepository(db);

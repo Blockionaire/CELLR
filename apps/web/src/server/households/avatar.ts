@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AVATAR_LIMITS, DomainError, sanitizeJpeg } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { mapDbError } from "@/server/db/errors";
+import { unguarded, type ActionSpec, type Guard } from "@/server/privacy-ledger/ledger";
 
 /** The private bucket made for profile photos: `{userId}/…`, written only by that user, read by them and the people
  * they share a household with (storage policies in 20261010000005_storage.sql). */
@@ -32,7 +33,17 @@ const refused = (reason: string) =>
  * own folder and points the profile at it. Replacing or removing it deletes the old file. Served only through
  * `/api/v1/avatars/{userId}`, as the viewer, so the storage policies decide who sees it.
  */
-export function createAvatarService(repo: AvatarRepository, userId: string) {
+export function createAvatarService(
+  repo: AvatarRepository,
+  userId: string,
+  /** The Privacy Recovery Ledger: the old photo a replacement or a removal deletes is written to it first. */
+  guard: Guard = unguarded,
+) {
+  const fileAction = (path: string): ActionSpec => ({
+    kind: "file",
+    fields: [AVATAR_BUCKET, path],
+    auth: "user",
+  });
   return {
     async set(bytes: Uint8Array): Promise<void> {
       const clean = sanitizeJpeg(bytes, AVATAR_LIMITS.bytes);
@@ -46,21 +57,25 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
       const before = await repo.getPath(userId);
       // A fresh name for every photo: its address changes with it, so no cache ever shows the old one.
       const path = `${userId}/${randomUUID()}.jpg`;
-      await repo.upload(path, clean.bytes);
-      try {
-        if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
-      } catch (error) {
-        await repo.remove([path]).catch(() => {});
-        throw error;
-      }
-      if (before) await repo.remove([before]).catch(() => {});
+      await guard(before ? [fileAction(before)] : [], async () => {
+        await repo.upload(path, clean.bytes);
+        try {
+          if (!(await repo.setPath(userId, path))) throw new DomainError("NOT_FOUND");
+        } catch (error) {
+          await repo.remove([path]).catch(() => {});
+          throw error;
+        }
+        if (before) await repo.remove([before]).catch(() => {});
+      });
     },
 
     async remove(): Promise<void> {
       const before = await repo.getPath(userId);
       if (!before) return;
-      if (!(await repo.setPath(userId, null))) throw new DomainError("NOT_FOUND");
-      await repo.remove([before]).catch(() => {});
+      await guard([fileAction(before)], async () => {
+        if (!(await repo.setPath(userId, null))) throw new DomainError("NOT_FOUND");
+        await repo.remove([before]).catch(() => {});
+      });
     },
 
     /** Someone's photo, if the viewer may see it; anything else is "not found". */
