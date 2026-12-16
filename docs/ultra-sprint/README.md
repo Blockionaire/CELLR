@@ -46,7 +46,7 @@ All collected handovers are SUBMITTED; none is VALIDATED. PRD is a proposal: adm
 
 ## Central intake status (2026-12-16)
 
-The handover pull requests #231–#239, #241 and #242 and eight ChatGPT handovers are consolidated in one documentation pull request (branch `docs/ultra-sprint-central-intake`); see the [handover index](HANDOVER-INDEX.md) § 3. Not yet done: Phase 0 reconciliation (deduplication, priorities, scope), the missing TST and INF handovers, the owner's review of the public-repository items in the index § 11, and the owner's decision on pull request #240. The Redesign bundle is verified but stays outside GitHub ([local work](LOCAL-WORK-INVENTORY.md)).
+The handover pull requests #231–#239, #241 and #242 and eight ChatGPT handovers are consolidated in one documentation pull request (branch `docs/ultra-sprint-central-intake`); see the [handover index](HANDOVER-INDEX.md) § 3. Not yet done: Phase 0 reconciliation (deduplication, priorities, scope), the missing TST and INF handovers, the owner's decision on the unredacted text that remains in the public handover branches and on pull request #240. Passages that do not belong in a public repository were redacted with the owner's approval (index § 11). The Redesign bundle is verified but stays outside GitHub ([local work](LOCAL-WORK-INVENTORY.md)).
 
 ## Intake exit gate
 

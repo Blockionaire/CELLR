@@ -82,7 +82,7 @@ Private Beta.
 | SVX-017        | Review sheet splits after an abbreviation ("Dr.")                                           | P2                  | O           | issue open; eval tooling only, product check unaffected                          | #180 (SOI-002), `scripts/sommelier-eval/claims.ts`                                                         | before SVX-009's review           | none                        |
 | SVX-018        | "features: on" e2e failures (~14 tests, plus one ratings test)                              | P2                  | B for parts | open, owned by Wine Intelligence                                                 | `RELEASE.md` "Dependency on Wine Intelligence"                                                             | WIN                               | none                        |
 | SVX-019        | Re-audit the go-live gap audit's remaining rows against current `main`                      | P2                  | O           | audit dated 2026-12-01; several rows closed since; rest UNVERIFIED               | `GO_LIVE_GAP_AUDIT.md` §2                                                                                  | none                              | none                        |
-| SVX-020        | Preserve or retire the local-only P8 private material                                       | P2 (time-sensitive) | D           | owner chose to preserve; exported to the owner 2026-12-16; storage unconfirmed   | outside the repository (see detail)                                                                        | none                              | given 2026-12-16            |
+| SVX-020        | Preserve or retire the local-only P8 private material                                       | P2 (time-sensitive) | D           | owner chose to preserve; export UNVERIFIED [redacted: cloud-account-detail]      | outside the repository (see detail)                                                                        | none                              | given 2026-12-16            |
 | SVX-021        | Disposition of the Sommelier 3.0 PRs and issue #89                                          | P2                  | D           | proposals written; nothing closed                                                | #94, #95, #97, #100, #104, #106, #89; `SOMMELIER_2_BACKLOG.md` §3, `PR_STATUS.md` §5 (SOI-001)             | SOI legacy session                | owner closes                |
 | SVX-022        | Sommelier acceptance on staging                                                             | P2                  | O           | UNVERIFIED whether any staging deployment was accepted for the Sommelier         | `STAGING_PREVIEW.md` D1–D6; `staging/sommelier` 170 commits behind `main`                                  | INF-001, INF-002 (#214, #215)     | owner approves deployment   |
 | SVX-023        | Re-measurement trigger when the model snapshot or prompt changes; log the prompt version    | P2                  | F           | not built (AIQ-10)                                                               | `GO_LIVE_GAP_AUDIT.md` AIQ-10                                                                              | CST                               | owner: re-measure budget    |
@@ -404,22 +404,14 @@ Seed mapping:
 ### SVX-020 — Local-only P8 private material
 
 - **Status:**
-  - In this session's container, outside every checkout (mode 700): the P8 blind salt, the raw blind holdout-test
-    outputs (v6 and v7, three runs each) and the two local budget ledgers.
-  - Per those ledgers, P8 used about $0.24 of its $5 and the recheck about $0.09 of its $0.10, reservations
-    included.
+  - Blind-evaluation material and ledgers: owner-held, export status UNVERIFIED; never publish. [redacted: hosted-observation] [redacted: spend-figure]
   - Committed results use salted keys only.
-  - The container is ephemeral: when it is reclaimed, this material is gone.
 - **Consequence of loss:**
   - The raw blind answers can no longer be re-read.
   - Future runs cannot reuse the same salted identifiers.
   - Committed summaries and vectors stay valid.
-- **Owner decision (2026-12-16):** preserve. The same day the session exported the folder as one archive, with a
-  README and a SHA-256 manifest, and handed it to the owner as a file attachment in the owner's own Claude session.
-  The secret salt was never printed, committed or logged.
-- **Remaining:** the owner stores the archive in owner-held encrypted storage, checks it with `sha256sum -c
-MANIFEST.sha256`, and deletes the downloaded copy. A future paired blind run takes the salt from that storage
-  through `SOMMELIER_EVAL_BLIND_SALT`, never from the repository.
+- **Owner decision (2026-12-16):** preserve. [redacted: cloud-account-detail]
+- **Remaining:** the owner confirms the material is held and verified in owner-held storage (UNVERIFIED). A future paired blind run takes the salt from owner-held storage through `SOMMELIER_EVAL_BLIND_SALT`, never from the repository.
 - **Complexity:** S. **Priority:** P2, time-sensitive.
 
 ### SVX-021 — Sommelier 3.0 PRs and issue #89

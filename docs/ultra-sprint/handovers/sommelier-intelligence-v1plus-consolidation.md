@@ -149,7 +149,7 @@ Priority counts: P0 = 2, P1 = 7, P2 = 8, P3 = 5 (22 tasks).
 
 ### SOI-V1C-02 — Evidence for activating `check` on prompt v6
 
-- **Status:** code merged (#176). The paid recheck (#179, $0.0898 of $0.10) measured the main set:
+- **Status:** code merged (#176). The paid recheck (#179, within the approved evaluation budget (owner-held ledger)) [redacted: spend-figure] measured the main set:
   - no regression detected;
   - prices shown dropped from 15 of 124 answers to 0;
   - one invented "owned" wine dropped to 0.

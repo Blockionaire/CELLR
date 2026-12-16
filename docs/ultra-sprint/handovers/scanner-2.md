@@ -9,10 +9,10 @@
 - Evidence and access limits (including local-only state):
   - Read: the full history of this session (2026-12-01 → 2026-12-16), current main, the #198 branch, GitHub PRs and
     issues #78, #116, #126, #161, #182–#186, #193, #198, #199, #208, #214, #223, and `docs/sprints/scanner-2/*`.
-  - Hosted state, read-only, abstract only: the migration history of staging and production both end at `0063`.
-    Neither has `0064` or `0065` (checked 2026-12-16). Production observations (counts, costs, timings, users) from
+  - Hosted state, abstract only: migration histories of staging and production: [redacted: hosted-observation] (owner-held; UNVERIFIED).
+    Production observations (counts, costs, timings, users) from
     earlier checks are kept with the owner and are deliberately **not** in this file.
-  - Not verified here: hosted Vercel settings beyond variable _names_ (checked 2026-12-05), physical devices, Safari,
+  - Not verified here: hosted Vercel settings [redacted: hosted-observation], physical devices, Safari,
     Android, anything after 2026-12-16.
   - Local-only state: see [Reconciliation › Local-only work](#reconciliation). No unpushed feature commits exist.
 
@@ -28,19 +28,18 @@ recovery, bottle-photo roles and a batch profile queue. Sprint records: `docs/sp
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | 2026-12-01 | Mega Sprint A built (draft #182)                                                                                                              | `REPORT.md`                                 |
 | 2026-12-02 | A.1 hardening (enrichment queue, quantities, cross-tab, photo roles, placement)                                                               | `REPORT-A1.md`                              |
-| 2026-12-03 | A.2 release readiness; 0060/0061 applied on staging by the owner                                                                              | `REPORT-A2.md`, `RELEASE.md`                |
-| 2026-12-03 | Owner chose production-first acceptance (the staging preview could not sign in); #182 merged (`a7baf11`); 0060/0061 in production             | `CLOSURE.md` §1–2                           |
+| 2026-12-03 | A.2 release readiness; hosted application [redacted: hosted-observation]                                                                      | `REPORT-A2.md`, `RELEASE.md`                |
+| 2026-12-03 | Owner chose production-first acceptance [redacted: hosted-observation]; #182 merged (`a7baf11`); [redacted: hosted-observation]               | `CLOSURE.md` §1–2                           |
 | 2026-12-03 | Formal acceptance; backlog in #183 (scanner), #184 (infra/security), #185 (product/economics); #186 merged (docs)                             | `CLOSURE.md`, #183–#186                     |
 | 2026-12-04 | L2 (first `scan-sessions-purge` run) verified and ticked                                                                                      | #183 comment                                |
-| 2026-12-04 | A test user hit a limit while digitising about 50 wines → rate-limit improvement, #198                                                        | #198                                        |
+| 2026-12-04 | [redacted: hosted-observation] → rate-limit improvement, #198                                                                                 | #198                                        |
 | 2026-12-05 | Owner approved 200 readings / 500 uploads per hour, asked for refusal give-back, isolated E2E, env check, purge backlog (#199), cost exposure | #198, #199, `ENTITLEMENTS-AND-COSTS.md` §13 |
 | 2026-12-13 | Owner decision **option 1**: keep 0064 and apply it **before 0065–0068 on every database**; main merged into #198 without force push          | #198, `docs/MIGRATIONS.md` (branch)         |
 
 **Decisions and rejected alternatives that must survive the handover**
 
 - The limits are **technical safety limits**, the same for every plan. Commercial Free/Premium allowances are a
-  separate, later decision (#185, OD-007). `CELLR_BULK_SCAN` and `CELLR_SCAN_ALLOWANCE_*` stay unset in production;
-  Bulk stays open to all test users.
+  separate, later decision (#185, OD-007). `CELLR_BULK_SCAN` and `CELLR_SCAN_ALLOWANCE_*`: [redacted: hosted-observation] (owner-held; UNVERIFIED).
 - A scan refused by the hourly limit or by the AI budget does **not** use one of the 3 readings per photo. The reading
   is settled as `void` on the server (owner requirement of 2026-12-05). Abuse protection is kept: each retry is a new
   upload, counted under the upload limit.
@@ -61,8 +60,8 @@ OA = owner-accepted.
 | SCN-001        | Scanner rate limits (parent)                                                                                                     | P1            | B, P, R; not M                                                             | #198                                                           | —                                           | Limits approved 2026-12-05                     |
 | SCN-001a       | Bring #198 up to date with main (conflict in `registry.ts` only) and re-verify                                                   | P1            | Needed again: main moved after `67ea615`                                   | #198                                                           | Main                                        | Not needed for the update; needed for merge    |
 | SCN-001b       | Merge #198                                                                                                                       | P1            | GO given 2026-12-13 on `67ea615`; not merged                               | #198                                                           | SCN-001a                                    | **Required** (explicit)                        |
-| SCN-001c       | Apply 0064 on staging, then verify read-only                                                                                     | P1            | Not applied (staging ends at 0063)                                         | `supabase/migrations/20261214000064_rate_limit_visibility.sql` | Owner runs the CLI; must precede 0065       | Order approved; owner executes                 |
-| SCN-001d       | Apply 0064 on production, then verify read-only                                                                                  | P1            | Not applied (production ends at 0063)                                      | same                                                           | SCN-001c                                    | **Required** (separate)                        |
+| SCN-001c       | Apply 0064 on staging, then verify read-only                                                                                     | P1            | Hosted state [redacted: hosted-observation]; UNVERIFIED                    | `supabase/migrations/20261214000064_rate_limit_visibility.sql` | Owner runs the CLI; must precede 0065       | Order approved; owner executes                 |
+| SCN-001d       | Apply 0064 on production, then verify read-only                                                                                  | P1            | Hosted state [redacted: hosted-observation]; UNVERIFIED                    | same                                                           | SCN-001c                                    | **Required** (separate)                        |
 | SCN-001e       | Tell the Smart Cellar 3D / Privacy Recovery Ledger session when 0064 is verified on each database                                | P1            | Promised, not yet due                                                      | Cross-session                                                  | SCN-001c, SCN-001d                          | —                                              |
 | SCN-001f       | Add the CI-profile line to `scanner-2/RELEASE.md` activation checklist                                                           | P2            | Requested on #198 (2026-12-14), not done                                   | #198 comment, #223                                             | SCN-001a or right after merge               | None                                           |
 | SCN-001g       | Shared translation budget after #198 (nl 62,686 of 64,000 B)                                                                     | P2            | Coordination only                                                          | `apps/web/src/i18n/client-messages.ts`, #143, #208             | Merge order of #198/#143/#208               | Budget raise is an owner decision              |
@@ -75,7 +74,7 @@ OA = owner-accepted.
 | SCN-002c       | L1: completion summary undercounts a late photo                                                                                  | P3            | Open                                                                       | #183, `REPORT-A2.md` §6                                        | —                                           | None                                           |
 | SCN-002d       | L2: first `scan-sessions-purge` run                                                                                              | —             | **Done** 2026-12-04                                                        | #183 (ticked)                                                  | —                                           | —                                              |
 | SCN-002e       | L3: two bottles of one wine added separately — real or a merge by recognition?                                                   | P2            | Owner question open                                                        | #183                                                           | Test user                                   | Owner action                                   |
-| SCN-002f       | L4: a batch left open with photos read — intentional?                                                                            | P3            | Owner question open (that batch has since expired)                         | #183                                                           | Test user                                   | Owner action                                   |
+| SCN-002f       | L4: a batch left open with photos read — intentional?                                                                            | P3            | Owner question open [redacted: hosted-observation]                         | #183                                                           | Test user                                   | Owner action                                   |
 | SCN-002g       | Open low review findings from A.1/A.2                                                                                            | P3            | Open, documented                                                           | `REPORT-A1.md` §12, `REPORT-A2.md` §6                          | —                                           | None                                           |
 | SCN-002h       | No rate limit on `/bottles/lookup`, `/scan-sessions/:id/items`, `PATCH …/insight` (B3)                                           | P2            | Open                                                                       | `REPORT-A1.md` §12                                             | SCN-001 (limiter conventions)               | None                                           |
 | SCN-002i       | UX follow-ups noted during A.1/A.2, never built                                                                                  | P3            | Ideas, not in GitHub                                                       | `REPORT-A1.md` §13–14, `REPORT-A2.md`                          | RED (Redesign ownership of UI)              | Product choice                                 |
@@ -118,7 +117,7 @@ Counts by priority are in the [Submission summary](#submission-summary).
     bucket, so it also went from 40 to 200.
   - The register has R-RL-1 and the edges; `ci.yml` has the "Refused scan readings under concurrency" step;
     `docs/MIGRATIONS.md` has the agreed order.
-  - Read-only check (2026-12-05): no Vercel production variable overrides the new defaults (variable names only).
+  - [redacted: hosted-observation]
 - Exact remaining actions: SCN-001a … SCN-001i below.
 - Relevant commits: `105c3ef` (feature), `367a20f` (first review), `18ff071` (refusal give-back, E2E, concurrency
   script), `c41bb34` (second review), `67ea615` (merge of main `1dcd283`, with `limitMessage` added to `TO_ERRORS` in
@@ -186,8 +185,7 @@ Counts by priority are in the [Submission summary](#submission-summary).
 
 ### SCN-001c / SCN-001d — Apply 0064 on staging, then production
 
-- Status: owner received the exact commands on 2026-12-13; staging and production both still end at `0063`
-  (2026-12-16).
+- Status: owner received the exact commands on 2026-12-13; hosted migration histories [redacted: hosted-observation] (owner-held; UNVERIFIED).
 - Safe migration checkout: commit `c41bb34`. It holds migrations 0001–0064 only, with no 0065. Its 0001–0063 are
   identical to main's, and `scripts/migration-audit/*` is identical too. Commands run on the owner's laptop, which holds
   the database password:
@@ -213,9 +211,7 @@ Counts by priority are in the [Submission summary](#submission-summary).
   - the index `rate_events_at_idx` exists;
   - the security advisor shows nothing new;
   - after the merge, the Admin › AI limits section shows use figures.
-- Staging caveat: sign-in on staging is broken (#184, INF-002), so app-level staging tests are impossible. The
-  verification is database-level only. The `staging/sommelier` preview scope sets `CELLR_SCAN_ALLOWANCE_FREE`, a
-  staging-only override whose value was not read, so an app test there would not use the default 200.
+- Staging caveat: staging sign-in and staging allowance overrides: [redacted: hosted-observation] (owner-held; UNVERIFIED). Until proven otherwise, verification is database-level only.
 - If anyone applies 0065+ first on a database, 0064 can no longer be applied there by `db push`. It would then need a
   new migration file with a version after the last one recorded (the content copied, the old file left untouched on
   main), decided by the owner.
@@ -279,9 +275,7 @@ Counts by priority are in the [Submission summary](#submission-summary).
 
 ### SCN-002a — M1: batch profiles stop early
 
-- Evidence: the 2026-12-03 production check (details are owner-held). The free shared-profile checks ran, but fewer
-  paid profiles were written than the policy allows (`AUTO_ENRICH_MAX = 5`). There were no errors, and the insights
-  limit of 40/h was not hit. The likely cause is that the queue runs on the device and iOS suspends it in the
+- Evidence: [redacted: hosted-observation] (owner-held; UNVERIFIED). The likely cause is that the queue runs on the device and iOS suspends it in the
   background. **Not proven.**
 - Remaining:
   1. Reproduce on a device, or instrument the queue (start, stop and resume events).
@@ -313,7 +307,7 @@ Counts by priority are in the [Submission summary](#submission-summary).
   It is telemetry only; the screen is right. Fix it by counting at read time, or by recounting after late uploads.
 - L3 (P2): ask the test user whether two bottles of the same wine added separately were really two bottles. If not,
   the recognition merged two wines and L3 becomes Medium, with an investigation of the matcher.
-- L4 (P3): ask whether the open batch was intentional. That batch has since expired, so this is information only.
+- L4 (P3): ask whether the open batch was intentional. [redacted: hosted-observation]
 
 ### SCN-002g — Open low review findings (A.1/A.2)
 
@@ -375,7 +369,7 @@ All are P3.
 - Built and off (`ENTITLEMENTS-AND-COSTS.md`): the Premium gate for Bulk (`CELLR_BULK_SCAN`), intro batches, plan
   allowances (`CELLR_SCAN_ALLOWANCE_*`), automatic paid 2D generation, and raw-photo retention (proposal 90/180 days,
   both settings empty).
-- Never set `CELLR_BULK_SCAN=premium` before 0060 is applied. It is applied now, but the rule stays in `RELEASE.md`.
+- Never set `CELLR_BULK_SCAN=premium` before 0060 is applied. [redacted: hosted-observation] The rule stays in `RELEASE.md`.
 - Owner decision before public launch (#185, OD-007, CST-001). Not a build.
 
 ### SCN-006 — A.1 choices made without prior approval
@@ -388,7 +382,7 @@ explicit confirmation is UNVERIFIED:
 - idempotency keys are kept for 30 days;
 - an exact spot choice on every scan review;
 - the tab bar went from 90% to 95% coverage;
-- migration 0060 was edited in place before it was applied anywhere.
+- migration 0060 was edited in place [redacted: hosted-observation].
 
 P3, owner confirmation only.
 
@@ -410,8 +404,7 @@ These are owned elsewhere and listed here only for traceability:
 
 - staging credentials and sign-in (INF-002, #184, #215);
 - preview isolation (INF-001, #214, #184);
-- the hosted database function outside the migrations (INF-003, #184; details are owner-held, deliberately not named
-  here);
+- hosted database function review: INF-003, details owner-held [redacted: security-exposure] (#184);
 - the production Storage backup and restore (BAK-001, #161, #184);
 - the WebKit scanner suite set-up failures (private-context IndexedDB blobs, one `route.fetch` that never returns) and
   System Health `delivery.ci` / `delivery.deploy` probes (TST-001, CST-002, #184).
@@ -466,14 +459,14 @@ All are public-launch blockers per `CLOSURE.md` §4.
   - Commercial limits inside #198 were rejected; the limits stay technical.
   - A rate-event purge inside #198 was moved out to #199 by the owner (2026-12-05).
   - Keeping the retry time across a reload was accepted as a limitation.
-  - Fixing the staging credentials during A.3 was deferred by the owner ("later; not a release blocker").
+  - Fixing [redacted: hosted-observation] during A.3 was deferred by the owner ("later; not a release blocker").
 - **Manual owner-only tests/actions and evidence references:**
   - Run the 0064 CLI steps on staging, then on production (SCN-001c/d).
   - Approve the #198 merge.
   - Run the device acceptance (SCN-002b).
   - Ask the test user L3 and L4.
   - Decide the budget raise (SCN-001g) and the SCN-005/006 decisions.
-  - Evidence of production checks (2026-12-03 acceptance, 2026-12-05 env names, 2026-12-13/16 migration history) is
+  - Evidence of production checks [redacted: hosted-observation] is
     held by the owner and in this session's transcript, not in the repository.
 
 ## Submission summary

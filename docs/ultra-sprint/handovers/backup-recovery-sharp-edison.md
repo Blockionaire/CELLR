@@ -15,8 +15,8 @@
     is **UNVERIFIED** after the last date given for it. No production query was made for this handover.
   - Local-only work: **none**. All local branches are ancestors of `main`, the stash is empty, and the working tree was
     clean before this branch. The session scratchpad holds disposable logs and edit scripts, plus one OCR reproduction
-    script (see Reconciliation). It also holds a schema-hash file from a read-only production check on 2026-11-18.
-    That file must never be committed. Discard it with the container.
+    script (see Reconciliation). It also holds one further file [redacted: hosted-observation].
+    That file is owner-held and is never committed.
 
 ## Scope and history
 
@@ -86,25 +86,25 @@ coordinator may renumber.
 Class: **RB** = hard release blocker, **W** = wanted, **O** = optional improvement. Deferred work is listed in
 Reconciliation.
 
-| Stable task ID | Title                                                                       | Priority | Status                                                                      | GitHub / code reference                                        | Dependencies                     | Owner approval                       |
-| -------------- | --------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
-| BAK-101        | First verified production Storage backup (B1.2), encrypted, key revoked     | P0 (RB)  | Tool merged; production run not done as of 2026-11-30; since UNVERIFIED     | #161, #184, `scripts/storage-backup`, BACKUP-RECOVERY.md §4/§9 | None (tool on `main`)            | Required: GO, key, destination       |
-| BAK-102        | Full logical export of production (B1.3): six files, checksums, encrypted   | P1 (RB)  | Not done as of 2026-11-30; since UNVERIFIED                                 | #161, BACKUP-RECOVERY.md §6.4, `scripts/db-backup`             | None                             | Required: GO, DB password handling   |
-| BAK-103        | Separate restore of that export and equivalence proof (B1.4–B1.5)           | P1 (RB)  | Not done; procedure proven on synthetic data in CI (green on `main`)        | #161, §6.6, `rehearse-restore.sh`, `scripts/migration-audit`   | BAK-102                          | Required: GO, private machine        |
-| BAK-104        | Hosted restore rehearsal (DB + Storage) into a temporary project, RTO timed | P1 (RB)  | Not done; never validated on a hosted project                               | #161, #184, TEST-REPORT "Not validated", OD-004                | BAK-101, BAK-102                 | Required: GO + hourly project cost   |
-| BAK-105        | Record the evidence and close R-BAK-1 in the register and records           | P1 (RB)  | Open (register says open)                                                   | `registry.ts` R-BAK-1, #161, ACTIVATION.md                     | BAK-101–BAK-104                  | Required: owner accepts evidence     |
-| BAK-106        | Correct the stale recovery status in BACKUP-RECOVERY.md now                 | P2 (W)   | Review: docs PR #240 open, not merged (contradicts ACTIVATION.md on `main`) | #240; BACKUP-RECOVERY.md, MIGRATIONS.md, BETA-OPERATIONS.md    | None                             | Docs PR merge only                   |
-| BAK-107        | Windows validation of the Storage tool on the operator's machine            | P2 (W)   | Never run on Windows                                                        | TEST-REPORT "Not validated", BACKUP-RECOVERY.md §4.2           | Before BAK-101 if run on Windows | Owner runs it                        |
-| BAK-108        | RTO/RPO review: backup cadence and the PITR decision                        | P1 (RB)  | Undecided; RPO today up to 24 h (daily backups, no PITR)                    | RELEASE-READINESS "Recoverability", §6.2, §10                  | BAK-104 (measured RTO)           | Required: decision; PITR costs money |
-| BAK-109        | Backup automation and hardening: schedule, off-site copy, least-privilege   | P3 (O)   | Not started (deliberately out of the sprint)                                | BACKUP-RECOVERY.md §10                                         | BAK-108                          | Required: security decisions         |
-| BAK-110        | Keep the Storage tool's safety invariants in #208's changes                 | P1 (RB)  | UNVERIFIED: this session has not reviewed #208                              | #208 (draft, stacked on #143), `scripts/storage-backup`        | #131 → #143 → #208; BAK-002      | Merge GO for #208 is separate        |
-| BAK-111        | Account data export omits Sommelier conversations and ratings               | P2 (W)   | Confirmed on `main` (export service has no Sommelier data)                  | `apps/web/src/server/export/service.ts`, sommelier-v1 README   | Proposed owner: SOP (#225–#229)  | Product/privacy decision             |
-| BAK-112        | Recovery copy of Vercel environment variables (owner check)                 | P2 (W)   | UNVERIFIED (owner-held)                                                     | BACKUP-RECOVERY.md §1                                          | None                             | Owner action                         |
-| BAK-120        | Remove production observations from public docs (this session's PRs)        | P2 (W)   | Review: docs PR #240 open, not merged                                       | #240; files in BAK-120 detail                                  | None                             | Docs PR merge only                   |
-| BAK-121        | Production project ref in 17 public files: policy and a hash-based guard    | P3 (O)   | Present on `main`; register risk R-SC-1 (owner to confirm)                  | R-SC-1 in `registry.ts`; files in BAK-121 detail               | INF decision                     | Required: policy decision            |
-| BAK-122        | picomatch 4.0.7: CVE stands without an advisory; upgrade when patched       | P3 (O)   | No patched release known on 2026-11-18; lockfile still 4.0.7                | CI_EXCEPTIONS_0042.md E1/F1, `pnpm-lock.yaml`                  | Upstream release                 | None for an upgrade PR               |
-| BAK-123        | Delete this session's three merged remote branches                          | P3 (O)   | Offered 2026-11-18, never answered                                          | Branch names in BAK-123 detail                                 | None                             | Required (GitHub write)              |
-| BAK-124        | Close the owner smoke-test rows of the 0037–0046 records (or supersede)     | P3 (O)   | Open on `main` ("to be confirmed by the owner")                             | MIGRATIONS.md status table, sommelier-v1 RELEASE.md step 7     | None                             | Owner confirms or supersedes         |
+| Stable task ID | Title                                                                                               | Priority | Status                                                                      | GitHub / code reference                                                                                                 | Dependencies                     | Owner approval                       |
+| -------------- | --------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
+| BAK-101        | First verified production Storage backup (B1.2), encrypted, key revoked                             | P0 (RB)  | Tool merged; production run not done as of 2026-11-30; since UNVERIFIED     | #161, #184, `scripts/storage-backup`, BACKUP-RECOVERY.md §4/§9                                                          | None (tool on `main`)            | Required: GO, key, destination       |
+| BAK-102        | Full logical export of production (B1.3): six files, checksums, encrypted                           | P1 (RB)  | Not done as of 2026-11-30; since UNVERIFIED                                 | #161, BACKUP-RECOVERY.md §6.4, `scripts/db-backup`                                                                      | None                             | Required: GO, DB password handling   |
+| BAK-103        | Separate restore of that export and equivalence proof (B1.4–B1.5)                                   | P1 (RB)  | Not done; procedure proven on synthetic data in CI (green on `main`)        | #161, §6.6, `rehearse-restore.sh`, `scripts/migration-audit`                                                            | BAK-102                          | Required: GO, private machine        |
+| BAK-104        | Hosted restore rehearsal (DB + Storage) into a temporary project, RTO timed                         | P1 (RB)  | Not done; never validated on a hosted project                               | #161, #184, TEST-REPORT "Not validated", OD-004                                                                         | BAK-101, BAK-102                 | Required: GO + hourly project cost   |
+| BAK-105        | Record the evidence and close R-BAK-1 in the register and records                                   | P1 (RB)  | Open (register says open)                                                   | `registry.ts` R-BAK-1, #161, ACTIVATION.md                                                                              | BAK-101–BAK-104                  | Required: owner accepts evidence     |
+| BAK-106        | Correct the stale recovery status in BACKUP-RECOVERY.md now                                         | P2 (W)   | Review: docs PR #240 open, not merged (contradicts ACTIVATION.md on `main`) | #240; BACKUP-RECOVERY.md, MIGRATIONS.md, BETA-OPERATIONS.md                                                             | None                             | Docs PR merge only                   |
+| BAK-107        | Windows validation of the Storage tool on the operator's machine                                    | P2 (W)   | Never run on Windows                                                        | TEST-REPORT "Not validated", BACKUP-RECOVERY.md §4.2                                                                    | Before BAK-101 if run on Windows | Owner runs it                        |
+| BAK-108        | RTO/RPO review: backup cadence and the PITR decision                                                | P1 (RB)  | Undecided; [redacted: hosted-observation]                                   | RELEASE-READINESS "Recoverability", §6.2, §10                                                                           | BAK-104 (measured RTO)           | Required: decision; PITR costs money |
+| BAK-109        | Backup automation and hardening: schedule, off-site copy, least-privilege                           | P3 (O)   | Not started (deliberately out of the sprint)                                | BACKUP-RECOVERY.md §10                                                                                                  | BAK-108                          | Required: security decisions         |
+| BAK-110        | Keep the Storage tool's safety invariants in #208's changes                                         | P1 (RB)  | UNVERIFIED: this session has not reviewed #208                              | #208 (draft, stacked on #143), `scripts/storage-backup`                                                                 | #131 → #143 → #208; BAK-002      | Merge GO for #208 is separate        |
+| BAK-111        | Account data export omits Sommelier conversations and ratings                                       | P2 (W)   | Confirmed on `main` (export service has no Sommelier data)                  | `apps/web/src/server/export/service.ts`, sommelier-v1 README                                                            | Proposed owner: SOP (#225–#229)  | Product/privacy decision             |
+| BAK-112        | Recovery copy of Vercel environment variables (owner check)                                         | P2 (W)   | UNVERIFIED (owner-held)                                                     | BACKUP-RECOVERY.md §1                                                                                                   | None                             | Owner action                         |
+| BAK-120        | Remove production observations from public docs (this session's PRs)                                | P2 (W)   | Review: docs PR #240 open, not merged                                       | #240; [redacted: security-exposure] locations: see PR #240 and the BAK-120 working list (owner-held)                    | None                             | Docs PR merge only                   |
+| BAK-121        | Production project ref in public files [redacted: security-exposure]: policy and a hash-based guard | P3 (O)   | Present on `main`; register risk R-SC-1 (owner to confirm)                  | R-SC-1 in `registry.ts`; [redacted: security-exposure] locations: see PR #240 and the BAK-120 working list (owner-held) | INF decision                     | Required: policy decision            |
+| BAK-122        | picomatch 4.0.7: CVE stands without an advisory; upgrade when patched                               | P3 (O)   | No patched release known on 2026-11-18; lockfile still 4.0.7                | CI_EXCEPTIONS_0042.md E1/F1, `pnpm-lock.yaml`                                                                           | Upstream release                 | None for an upgrade PR               |
+| BAK-123        | Delete this session's three merged remote branches                                                  | P3 (O)   | Offered 2026-11-18, never answered                                          | Branch names in BAK-123 detail                                                                                          | None                             | Required (GitHub write)              |
+| BAK-124        | Close the owner smoke-test rows of the 0037–0046 records (or supersede)                             | P3 (O)   | Open on `main` ("to be confirmed by the owner")                             | MIGRATIONS.md status table, sommelier-v1 RELEASE.md step 7                                                              | None                             | Owner confirms or supersedes         |
 
 ## Task detail
 
@@ -142,7 +142,7 @@ Reconciliation.
 - **Dependencies and affected shared files:** none to start. #208 changes `scripts/storage-backup` (BAK-110), so run
   the version on `main` and do not wait for #208.
 - **Risks, privacy/security and cost impact:**
-  - **Today the Storage files have no backup at all.** The daily database backup holds only their metadata, so a lost
+  - **Today the Storage files have no backup at all.** The database backup (schedule: [redacted: hosted-observation]) holds only their metadata, so a lost
     or overwritten object cannot be recovered. This is why P0 is proposed although the owner accepted R-BAK-1 for
     milestone 1.
   - The ACTIVATION.md recovery table names "Storage from B1.2" as a recovery route. That route does not exist until
@@ -300,7 +300,7 @@ Reconciliation.
 
 - **Status:** the status block on `main` dates from 2026-11-16 and 2026-11-18. It:
   - says the first Storage backup is planned for 21 November;
-  - says production holds 46 migrations;
+  - states a hosted migration count [redacted: hosted-observation];
   - names one added cron job;
   - does not mention the 2026-11-30 R-BAK-1 deviation.
 
@@ -335,7 +335,7 @@ Reconciliation.
 ### BAK-108 — RTO/RPO review: backup cadence and the PITR decision
 
 - **Status:** RELEASE-READINESS requires "RTO/RPO reviewed". Today:
-  - RPO is up to 24 hours for the database (daily backups, no PITR, §6.2);
+  - the database RPO today: [redacted: hosted-observation] (§6.2);
   - the Storage RPO equals the age of the last manual backup;
   - RTO is unmeasured (BAK-104 measures it).
 - **Exact remaining actions** (owner decision, prepared by an agent):
@@ -414,16 +414,12 @@ Reconciliation.
 - **Status:** docs PR #240 (open, not merged). This session's PRs #80 and #83 left these observations on `main`, and
   the `57bcd888` sweep missed them. #240 applies that sweep's standard:
   - **Removed:** data counts (index coverage, Storage objects), user activity (a conversation's messages and rating)
-    and times of day. Places on `main` `96fdd277`, values not repeated here:
-    - `docs/MIGRATIONS.md` lines 34, 54 and 70;
-    - `docs/sprints/sommelier-v1/RELEASE.md` lines 7, 16 and 18;
-    - `docs/sprints/wine-intelligence-mega/RELEASE_RUNBOOK_0042.md` line 14;
-    - `docs/sprints/backup-recovery/TEST-REPORT.md` line 161;
-    - `docs/BACKUP-RECOVERY.md`: the status block and lines 381 and 413 (stale migration history, BAK-106).
+    and times of day. Places on `main` `96fdd277`: [redacted: security-exposure] locations: see PR #240 and the BAK-120
+    working list (owner-held).
   - **Kept, as in `57bcd888`:** schema-comparison results ("N object groups identical", function counts in the schema)
     and qualitative properties ("no user metadata", "single-part ETags").
-  - **Out of scope, for the coordinator:** `RELEASE_RUNBOOK_0042.md` line 109 (another session's rehearsal counts "like
-    production's", tied to the seed in `scripts/migration-audit/rehearse-release-0042.sh`).
+  - **Out of scope, for the coordinator:** one further location in another session's rehearsal material; [redacted: security-exposure]
+    see PR #240 and the BAK-120 working list (owner-held).
 - **Exact remaining actions:** the owner reviews and merges #240. If the owner wants a stricter standard
   (schema-comparison counts too), that is a follow-up. Do not rewrite git history (see Deferred).
 - **Acceptance:**
@@ -435,13 +431,8 @@ Reconciliation.
 
 ### BAK-121 — Production project ref in public files
 
-- **Status:** the production project ref appears in 17 files on `main`:
-  - two workflows;
-  - five Smart Cellar gate tests and `smart-cellar-write-target.ts`;
-  - three `scripts/catalog-tools` files;
-  - two `scripts/migration-audit` files;
-  - `scripts/storage-backup/src/config.ts`, whose protected list deliberately hard-codes it, and three Storage tool
-    tests.
+- **Status:** the production project ref appears in public files on `main` [redacted: security-exposure]; locations: see PR #240 and
+  the BAK-120 working list (owner-held).
 
   The `57bcd888` sweep kept these on purpose: "the guards that must know the production host or ref keep it in code".
   The register records this as risk **R-SC-1 (owner to confirm)**. The open point is the owner's confirmation, and

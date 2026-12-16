@@ -11,20 +11,20 @@
 
 ### Provenance and boundaries
 
-This session contains the founder's Netherlands-first launch and partnership question (explicitly naming Chatobi), the assistant's extensive launch strategy and the current handover request. The project context additionally exposes summaries/excerpts from the following separate threads; these are cross-session leads, not complete transcripts, and the original threads must be reconciled by their owners:
+This session contains the founder's Netherlands-first launch and partnership question (explicitly naming a partner prospect; owner-held) [redacted: commercial-detail], the assistant's extensive launch strategy and the current handover request. The project context additionally exposes summaries/excerpts from the following separate threads; these are cross-session leads, not complete transcripts, and the original threads must be reconciled by their owners:
 
-| Conversation date / subject                            | Preserved product signal                                                                                                              | Tasks             |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| 3 Nov — Back-ups & users                               | App Store readiness; seven-day full access then Free or paid; one additional Premium day per useful bottle-photo contribution         | 005–012, 023, 043 |
-| 8 Nov — Brainstorm                                     | Founder explicitly chose personal sommelier + intelligent cellar; one main proposition and Hormozi-inspired offer                     | 001–003           |
-| 2/14/15 Nov — bottle illustration, logo and automation | Clean 2D illustrations with brand mark, 1–3 user photos, automated generation and database reuse; logo directions                     | 010–013, 040      |
-| 14 Nov / 6 Dec — Smart Cellar 3D                       | Shared Racks, privacy, recovery-ledger and physical acceptance                                                                        | 004, 014–017, 030 |
-| 18 Nov — Insights / architecture                       | Modern interactive Insights; feature-level cost and free allowance visibility                                                         | 018–019, 024, 043 |
-| 20 Nov — competitor analysis and name                  | Number-one ambition, competitor strengths/weaknesses; CELLR.nl and European name collision questions                                  | 003, 040          |
-| 23 Nov — reviews                                       | Licensed reviews / X-Wines, cold start and user trust when scores differ from Vivino                                                  | 041–042           |
-| 28 Nov — launch and partnerships (this session)        | Positioning, partner models, order imports, hardware bundles, commercial funnel, founding offer, phased launch, content, independence | 001–045           |
-| 30 Nov / 10 Dec — Sommelier and redesign               | History, multiple conversations, CELLR Sommelier naming; premium UI and licensed reference components                                 | 018, 020–021, 023 |
-| 1 Dec / 21 Nov — scanner and delivery                  | Scanner batch / artwork reuse, acceptance and limits; no parallel technical implementation                                            | 006, 011–013, 044 |
+| Conversation date / subject                            | Preserved product signal                                                                                                                   | Tasks             |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| 3 Nov — Back-ups & users                               | App Store readiness; seven-day full access then Free or paid; one additional Premium day per useful bottle-photo contribution              | 005–012, 023, 043 |
+| 8 Nov — Brainstorm                                     | Founder explicitly chose personal sommelier + intelligent cellar; one main proposition and Hormozi-inspired offer                          | 001–003           |
+| 2/14/15 Nov — bottle illustration, logo and automation | Clean 2D illustrations with brand mark, 1–3 user photos, automated generation and database reuse; logo directions                          | 010–013, 040      |
+| 14 Nov / 6 Dec — Smart Cellar 3D                       | Shared Racks, privacy, recovery-ledger and physical acceptance                                                                             | 004, 014–017, 030 |
+| 18 Nov — Insights / architecture                       | Modern interactive Insights; feature-level cost and free allowance visibility                                                              | 018–019, 024, 043 |
+| 20 Nov — competitor analysis and name                  | Number-one ambition, competitor strengths/weaknesses; candidate-domain and European name collision questions [redacted: commercial-detail] | 003, 040          |
+| 23 Nov — reviews                                       | Licensed reviews / X-Wines, cold start and user trust when scores differ from Vivino                                                       | 041–042           |
+| 28 Nov — launch and partnerships (this session)        | Positioning, partner models, order imports, hardware bundles, commercial funnel, founding offer, phased launch, content, independence      | 001–045           |
+| 30 Nov / 10 Dec — Sommelier and redesign               | History, multiple conversations, CELLR Sommelier naming; premium UI and licensed reference components                                      | 018, 020–021, 023 |
+| 1 Dec / 21 Nov — scanner and delivery                  | Scanner batch / artwork reuse, acceptance and limits; no parallel technical implementation                                                 | 006, 011–013, 044 |
 
 No numerical acquisition forecasts, market sizes, speculative conversion rates, user targets, revenue projections or historical illustrative budget amounts are carried into this backlog. Historical proposed offer durations and commission structure are retained strictly as unapproved design inputs, not forecasts or contractual commitments. External partner names are leads from the conversation, not independently reverified current facts. No external browsing was necessary to preserve these ideas; the actions call for dated official-source verification where it becomes necessary. No claim is made about trademark clearance, domain availability, current competitor features, partner scale, commercial relationships or current store policy.
 
@@ -56,7 +56,7 @@ The wedge is the connected journey: identify a bottle, add it quickly, recognise
 | Contributions                                   | Voluntary submission; current points preserved                                                        | Proposed extra trial days on qualifying contribution                 | SCN / CST / WIN; distinct from current points, no coercion                |
 | Rights and settings                             | Export, deletion, consent, accessibility, subscription cancellation and support must not be paywalled | Same                                                                 | APP / INF; verify applicable requirements                                 |
 
-Seven-day all-feature access is an earlier founder proposal, not approved. Thirty-day partner/founding access is a separate assistant proposal; do not stack or select one without OD-012. Any trial still observes safety gates, per-feature caps, data rights, truthful expiry and store rules. Monthly/annual, household/individual, paid trial extension and offer codes require entitlement and billing policy, not just UI.
+Seven-day all-feature access is an earlier founder proposal, not approved. Proposed, unapproved partner/founding access terms: owner-held [redacted: commercial-detail]; do not stack or select any trial proposal without OD-012. Any trial still observes safety gates, per-feature caps, data rights, truthful expiry and store rules. Monthly/annual, household/individual, paid trial extension and offer codes require entitlement and billing policy, not just UI.
 
 ## 2. Evidence and status convention
 
@@ -105,17 +105,17 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 | PRD-NLPG-023 | Onboarding and fast activation | Product | 3 | P1 | H/M/H/M/M/H | E3,E4,E9; RED-072, APP-001 | Required before action |
 | PRD-NLPG-024 | Product analytics and commercial funnel | Product | 1 | P1 | H/M/H/M/L/H | E8; CST-002, APP-001 | Required before action |
 | PRD-NLPG-025 | Founding partner programme and operating terms | Commercial | 4 | P1 | H/H/H/M/M/H | Session launch sections 2–5; no direct registration located | Required before action |
-| PRD-NLPG-026 | Chatobi order-to-cellar pilot | Commercial | 4 | P1 | H/H/H/M/M/H | Session; WIN, SCN, CST, APP | Required before action |
+| PRD-NLPG-026 | Named-partner order-to-cellar pilot [redacted: commercial-detail] | Commercial | 4 | P1 | H/H/H/M/M/H | Session; WIN, SCN, CST, APP | Required before action |
 | PRD-NLPG-027 | Wine shop, subscription box and importer prospecting | Commercial | 4 | P2 | H/M/H/M/M/H | Session; WIN, RAT, APP | Required before action |
 | PRD-NLPG-028 | Wine club, events, sommeliers and knowledge partners | Commercial | 4 | P2 | H/H/M/M/M/H | Session; RAT, SOI, WIN, APP | Required before action |
 | PRD-NLPG-029 | AI and wine platform ecosystem partnerships | Commercial | 4 | P3 | M/M/M/M/M/M | User request; SOI/WIN/CST | Required before action |
-| PRD-NLPG-030 | Hardware partnership and digital twin templates | Commercial | 4 | P2 | H/H/H/M/M/H | Session EuroCave concept; SC3, RED, CST | Required before action |
+| PRD-NLPG-030 | Hardware partnership and digital twin templates | Commercial | 4 | P2 | H/H/H/M/M/H | Session hardware-partner concept [redacted: commercial-detail]; SC3, RED, CST | Required before action |
 | PRD-NLPG-031 | Partner catalog and order import infrastructure | Product | 4 | P2 | H/H/H/L/M/H | Session; E3,E5; WIN-001, SCN, SC3 | Required before action |
 | PRD-NLPG-032 | Partner codes, offers and attribution | Product | 4 | P2 | H/M/H/L/M/H | Session; E8, CST/APP | Required before action |
 | PRD-NLPG-033 | Partner dashboard, commissions and self-service | Product | 4 | P3 | M/M/H/XL/M/M | Session; CST/APP, analytics E8 | Required before action |
 | PRD-NLPG-034 | Neutral purchase advice and affiliate revenue | Commercial | 4 | P3 | H/H/H/L/M/H | Session; SOI purchase-check route E3, WIN, CST, APP | Required before action |
 | PRD-NLPG-035 | B2B/B2B2C revenue and API licensing | Commercial | 4 | P3 | M/H/H/L/M/H | Session; CST/WIN/APP | Required before action |
-| PRD-NLPG-036 | Founding Members and launch offer campaign | Marketing | 4 | P2 | H/M/H/M/M/H | Session; 7-day founder idea vs 30-day earlier reply; CST/APP | Required before action |
+| PRD-NLPG-036 | Founding Members and launch offer campaign | Marketing | 4 | P2 | H/M/H/M/M/H | Session; founder trial idea vs earlier partner/founding proposal (terms owner-held) [redacted: commercial-detail]; CST/APP | Required before action |
 | PRD-NLPG-037 | Pre-launch waitlist, press kit and founder narrative | Marketing | 4 | P2 | H/M/M/M/L/H | Session; APP/RED | Required before action |
 | PRD-NLPG-038 | Coordinated launch and partner marketing experiments | Marketing | 4 | P2 | H/M/H/M/M/H | Session; APP, CST, WIN-001.2/WIN-116 | Required before action |
 | PRD-NLPG-039 | Visual product marketing content | Marketing | 4 | P2 | H/H/M/S/M/H | Session; RED/SOI/SC3/SCN | Required before action |
@@ -130,7 +130,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-001 — Unified positioning and ICP
 
-- **Status and evidence:** 4 — Discussed / not located. Founder explicitly chose the combination of personal sommelier and intelligent cellar in the 8 Nov project summary; the launch conversation proposed a Netherlands-first collector segment (10–250 bottles as a hypothesis). Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Status and evidence:** 4 — Discussed / not located. Founder explicitly chose the combination of personal sommelier and intelligent cellar in the 8 Nov project summary; the launch conversation proposed a Netherlands-first collector segment (target segment hypothesis: owner-held) [redacted: commercial-detail]. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
 - **Already done / references / dependencies:** Session; APP-001, OD-013 (adjacent only). Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Write one promise, test it with target users and partners; compare collector vs casual wine lover without claiming market size.
 - **Acceptance and validation evidence:** A single approved proposition, audience, use cases, objections and consistent Dutch/English copy; qualitative comprehension evidence.
@@ -170,7 +170,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-005 — Free/Premium feature matrix and entitlement policy
 
-- **Status and evidence:** 3 — Planned / registered. Owner decision recorded; scan household plan and intro batch primitives exist, not full product tiering. Prior conversation proposed bounded free vs paid access. Registered decision/plan; implementation only to the extent described, other implementation and review state UNVERIFIED.
+- **Status and evidence:** 3 — Planned / registered. OD-012 is pending reconciliation in OWNER-DECISIONS.md; the session reports earlier discussions (owner-held); scan household plan and intro batch primitives exist, not full product tiering. Prior conversation proposed bounded free vs paid access. Registered decision/plan; implementation only to the extent described, other implementation and review state UNVERIFIED.
 - **Already done / references / dependencies:** E1,E2; #185; CST-001, SCN-005, OD-012. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Decide free core cellar, manual add, basic scan/taste/insights and bounded AI vs possible Premium batch, richer insights, chat/history and higher allowances; assess household vs individual membership, legacy users, exports/deletion, accessibility, caps and downgrade behaviour.
 - **Acceptance and validation evidence:** Signed feature-by-plan and cost table, approved unit definitions and migration path; free remains genuinely useful and paid cost is bounded.
@@ -190,9 +190,9 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-007 — Seven-day all-feature trial and free fallback
 
-- **Status and evidence:** 4 — Discussed / not located. Founder proposed seven days of all functionality then Free or paid. No trial lifecycle found; previous launch reply separately proposed 30 days for partner/founding cohorts. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Status and evidence:** 4 — Discussed / not located. Founder proposed seven days of all functionality then Free or paid. No trial lifecycle found; a previous launch reply separately proposed partner/founding-cohort trial terms (owner-held) [redacted: commercial-detail]. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
 - **Already done / references / dependencies:** Session + 3 Nov project summary; #185 adjacent; CST/APP. Preserve existing owner boundaries; no parallel changes to shared files.
-- **Exact remaining actions:** Design capped trial, explicit start/expiry, no surprise charge, grace and restore, free fallback without deleting cellar/history; reconcile 7 vs 30 days and store eligibility.
+- **Exact remaining actions:** Design capped trial, explicit start/expiry, no surprise charge, grace and restore, free fallback without deleting cellar/history; reconcile the competing trial-length proposals (partner terms owner-held) [redacted: commercial-detail] and store eligibility.
 - **Acceptance and validation evidence:** Owner-approved state diagram, expiry/timezone, replay/reinstall, restore, cancellation, downgrade and cap acceptance tests.
 - **Risk, privacy, cost and rollback:** Trials have AI cost; prevent repeated signup abuse without disproportionate tracking. APP verifies current store terms before implementation. If a later technical build is authorised, use the existing release/migration/rollback process; no migration or flag action is authorised here.
 - **Assessment:** H/M/H/L/M/H (value / differentiation / revenue / complexity / operating cost / strategic relevance); P1 proposed. Lane: Product.
@@ -200,7 +200,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-008 — Pricing and subscription business model
 
-- **Status and evidence:** 3 — Planned / registered. Pricing/subscriptions are already an owner decision. Previous numerical price, commission, conversion and budget examples were illustrations, not accepted. Registered decision/plan; implementation only to the extent described, other implementation and review state UNVERIFIED.
+- **Status and evidence:** 3 — Planned / registered. OD-012 is pending reconciliation in OWNER-DECISIONS.md; the session reports earlier discussions (owner-held). Previous numerical price, commission, conversion and budget examples were illustrations, not accepted. Registered decision/plan; implementation only to the extent described, other implementation and review state UNVERIFIED.
 - **Already done / references / dependencies:** E1,E2; #185, OD-012. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Evaluate monthly and annual, household vs person, introductory price, renewal, refunds, tax/platform fees and cost across free, trial and paid cohorts. Validate willingness to pay with users.
 - **Acceptance and validation evidence:** Owner-approved pricing hypothesis, measured cost ledger and margin guardrails, consumer-facing terms; no forecasts presented as evidence.
@@ -374,13 +374,13 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 - **Already done / references / dependencies:** Session launch sections 2–5; no direct registration located. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Prepare nonbinding partner deck, pilot term sheet, distribution deliverables, attribution, sunset, privacy, approved commission base and termination; target a few anchor partners first.
 - **Acceptance and validation evidence:** Reusable offer and qualified prospects; signed pilot only after owner/legal approval, no unsupported volume guarantees.
-- **Risk, privacy, cost and rollback:** Historical 90-day pilot/30-day Premium/20% first-year commission were proposals, not terms. No equity, permanent exclusivity or lifetime commission proposed. If a later technical build is authorised, use the existing release/migration/rollback process; no migration or flag action is authorised here.
+- **Risk, privacy, cost and rollback:** Proposed, unapproved partner terms (pilot length, Premium days, commission): owner-held [redacted: commercial-detail]. No equity, permanent exclusivity or lifetime commission proposed. If a later technical build is authorised, use the existing release/migration/rollback process; no migration or flag action is authorised here.
 - **Assessment:** H/H/H/M/M/H (value / differentiation / revenue / complexity / operating cost / strategic relevance); P1 proposed. Lane: Commercial.
 - **Owner decision:** approval required before commercial commitment, implementation, spend or rollout; coordinator to reconcile scope first. Last checked: 2026-12-16; evidence references above and index below.
 
-### PRD-NLPG-026 — Chatobi order-to-cellar pilot
+### PRD-NLPG-026 — Named-partner order-to-cellar pilot [redacted: commercial-detail]
 
-- **Status and evidence:** 4 — Discussed / not located. Founder explicitly named Chatobi. Proposed order confirmation/parcel QR, six-bottle example, one-step import, partner page and repeat-purchase link. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Status and evidence:** 4 — Discussed / not located. Founder explicitly named a partner prospect (owner-held) [redacted: commercial-detail]. Proposed order confirmation/parcel QR, six-bottle example, one-step import, partner page and repeat-purchase link. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
 - **Already done / references / dependencies:** Session; WIN, SCN, CST, APP. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Approach with mock demo and low-tech CSV/QR pilot; negotiate permission to use catalog data, partner distribution and success metrics; no API build before demand.
 - **Acceptance and validation evidence:** Partner interest/consent recorded, sample order maps exact wines/quantity and users opt in; customer benefit and economics evaluated.
@@ -390,7 +390,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-027 — Wine shop, subscription box and importer prospecting
 
-- **Status and evidence:** 4 — Discussed / not located. Historical shortlist: Henri Bloem, Colaris, Grapedistrict, Baltazar, DIRT., Delta Wines and KVNW; no verified agreement. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Status and evidence:** 4 — Discussed / not located. Historical shortlist of named retailer, subscription-box and importer prospects (owner-held) [redacted: commercial-detail]; no verified agreement. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
 - **Already done / references / dependencies:** Session; WIN, RAT, APP. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Qualify current businesses, decision-makers and assortment/metadata rights; design retailer, club and importer value cases; trial simple partner onboarding.
 - **Acceptance and validation evidence:** Prioritised prospect sheet and at least one testable mutual-value pilot proposed; record rejection/learning.
@@ -400,7 +400,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-028 — Wine club, events, sommeliers and knowledge partners
 
-- **Status and evidence:** 4 — Discussed / not located. Historical leads Cellar Club, Amsterdam Wine Company, Perswijn, WINELIFE, Wijnacademie, De Wijnwijven and Pepijn.wijn. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Status and evidence:** 4 — Discussed / not located. Historical leads: named club, media, education and expert prospects (owner-held) [redacted: commercial-detail]. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
 - **Already done / references / dependencies:** Session; RAT, SOI, WIN, APP. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Qualify club/event acquisition, tasting educational content and independent expert QA; consider consented licensed knowledge/reviews with provenance.
 - **Acceptance and validation evidence:** Document partner-fit, permissions, deliverables and measurement; qualified expert evaluation distinct from sponsored content.
@@ -420,8 +420,8 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-030 — Hardware partnership and digital twin templates
 
-- **Status and evidence:** 4 — Discussed / not located. EuroCave named; Liebherr, Dunavox, mQuvée suggested later. Offer a matching digital model and partner-funded Premium at purchase. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
-- **Already done / references / dependencies:** Session EuroCave concept; SC3, RED, CST. Preserve existing owner boundaries; no parallel changes to shared files.
+- **Status and evidence:** 4 — Discussed / not located. A named hardware/appliance partner prospect and further appliance-maker candidates (owner-held) [redacted: commercial-detail]. Offer a matching digital model and partner-funded Premium at purchase. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Already done / references / dependencies:** Session hardware-partner concept [redacted: commercial-detail]; SC3, RED, CST. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Validate demand with manufacturer/retailer, obtain dimensions/SKU and brand rights, mock exact cabinet selection, test bundle economics. Physical template engineering remains SC3.
 - **Acceptance and validation evidence:** One qualified pilot, verified measurements/capacity and owner-approved bundle terms before integration.
 - **Risk, privacy, cost and rollback:** No affiliation or compatibility claim until verified; avoid false hardware accuracy, paid rights or unauthorised plans. If a later technical build is authorised, use the existing release/migration/rollback process; no migration or flag action is authorised here.
@@ -480,8 +480,8 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-036 — Founding Members and launch offer campaign
 
-- **Status and evidence:** 4 — Discussed / not located. The Founding 1,000 concept proposed badge, early feature access, feedback, introductory year discount and temporary Premium. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
-- **Already done / references / dependencies:** Session; 7-day founder idea vs 30-day earlier reply; CST/APP. Preserve existing owner boundaries; no parallel changes to shared files.
+- **Status and evidence:** 4 — Discussed / not located. A founding-members cohort concept (cohort size owner-held) [redacted: commercial-detail] proposed badge, early feature access, feedback, introductory year discount and temporary Premium. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Already done / references / dependencies:** Session; founder trial idea vs earlier partner/founding proposal (terms owner-held) [redacted: commercial-detail]; CST/APP. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Validate offer and actual capacity; make scarcity truthful; use approved trial/pricing; no lifetime free commitment. Draft eligibility and campaign terms.
 - **Acceptance and validation evidence:** Clear cohort eligibility, transparent expiry and cancellation, owner-approved cost cap and accurate fulfilment.
 - **Risk, privacy, cost and rollback:** No unverified claims about store offer eligibility; APP verifies current official requirements. If a later technical build is authorised, use the existing release/migration/rollback process; no migration or flag action is authorised here.
@@ -520,7 +520,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 ### PRD-NLPG-040 — Brand name, trademark and domains
 
-- **Status and evidence:** 4 — Discussed / not located. Founder asked whether CELLR.nl and CELLR in Europe can be retained; gold/bordeaux and monochrome C/wine-glass concepts discussed. Outcome/rights not available. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
+- **Status and evidence:** 4 — Discussed / not located. Founder asked whether a candidate domain (owner-held) [redacted: commercial-detail] and the CELLR name in Europe can be retained; gold/bordeaux and monochrome C/wine-glass concepts discussed. Outcome/rights not available. Conversation proposal; no distinct registration located; implementation/push/review/merge UNVERIFIED.
 - **Already done / references / dependencies:** 20 Nov project summary and 14 Nov logo summaries; APP, RED. Preserve existing owner boundaries; no parallel changes to shared files.
 - **Exact remaining actions:** Commission clearance of word/device marks, relevant classes, NL/EU registers, domain/handles and conflicting use; confirm ownership and international naming plan before major spend. Preserve brand work only if cleared.
 - **Acceptance and validation evidence:** Owner-approved clearance/risk decision and verified domain/handle availability/control with dated authoritative sources; approved brand kit.
@@ -532,7 +532,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 
 - **Status and evidence:** 3 — Planned / registered. Founder raised X-Wines import/review permissions and consistency vs Vivino; ratings/catalog milestone exists, source activation gated. Registered decision/plan; implementation only to the extent described, other implementation and review state UNVERIFIED.
 - **Already done / references / dependencies:** 23 Nov project summary; E1,E10; WIN/RAT, #148,#204,#203. Preserve existing owner boundaries; no parallel changes to shared files.
-- **Exact remaining actions:** RAT/WIN verify licenses, provenance, score scale and counts, duplicate/bias/coverage, professional vs community labels; no copying Vivino or adjusting to match it. Evaluate licensed sources such as Perswijn only with permission.
+- **Exact remaining actions:** RAT/WIN verify licenses, provenance, score scale and counts, duplicate/bias/coverage, professional vs community labels; no copying Vivino or adjusting to match it. Evaluate licensed sources (named candidates owner-held) [redacted: commercial-detail] only with permission.
 - **Acceptance and validation evidence:** Audit sources and labels, known scale/coverage, defensible differences and uncertainty; owner gate for activation, no fabricated reviews.
 - **Risk, privacy, cost and rollback:** Imported aggregates not equivalent to CELLR users' reviews. Existing source licensing and acceptance decisions take precedence. If a later technical build is authorised, use the existing release/migration/rollback process; no migration or flag action is authorised here.
 - **Assessment:** H/H/M/L/M/H (value / differentiation / revenue / complexity / operating cost / strategic relevance); P2 proposed. Lane: Commercial.
@@ -598,7 +598,7 @@ Activity lanes: P = product development, C = commercial preparation/decision, M 
 - Seed backlog still lists #212/#213 as open/reconciliation candidates; closed PR listing shows both merged. #203, #182, #191, #218–220 also show merged; do not treat their merge as current production acceptance. The Redesign README is stale about phases 2c/P3; #239 reports phase 3 local work and details RED-070/072. Coordinator should reconcile, not merge twice.
 - Earlier launch reply described a broad feature set; Shared Racks #131/#143 remain open drafts, #208 ledger open, #225–229 history stack open, #198 rate-limit fix open, #204 scanner acceptance docs open, #148 older community hardening open. These cannot be marketed as unrestricted live features. #238 confirms public Shared Racks is deferred beyond the gated pilot.
 - #185 and #232 SCN-005 say keep Single/Bulk Scan free for current testers and defer Premium restrictions, intro batches, automatic paid 2D generation, and related decisions. E5 explicitly says no picture is generated or published automatically. Do not infer implementation of generation from wording such as “built and off” in a grouped row; only the entitlement and existing photo/art workflow have positive implementation evidence.
-- Historic seven-day trial vs thirty-day partner/founding offer are competing proposals; seven-day conversation retention is a separate SOP matter. Current points are not Premium days. No paid plan price or owner-approved commercial terms were found.
+- A historic founder trial proposal and a separate partner/founding offer proposal (terms owner-held) [redacted: commercial-detail] are competing proposals; seven-day conversation retention is a separate SOP matter. Current points are not Premium days. No paid plan price or owner-approved commercial terms were found.
 - Ratings-source similarity to Vivino is not an acceptance criterion; provenance, legality and honest calibration are. Milestone 1 closure and activation are not equivalent to unrestricted public availability.
 - Existing release gate requires representative catalogue load test before major commercial launch (WIN-001.2 / WIN-116). Large promotional push must not pre-empt that gate or APP's independent release readiness.
 
@@ -613,7 +613,7 @@ The category-4 rows in the inventory are the proposed missing deltas, particular
 ### Proposed sequencing (not execution scope)
 
 1. **Decision foundation:** PRD-NLPG-001/002/005/007/008/040/043 with owner; APP gate and existing CST decisions first. Run competitor and qualitative offer research without unapproved spending. Define actual activation and retention evidence before scaling.
-2. **Commercial discovery in parallel:** PRD-NLPG-025/026/027/028/030/037; qualify a small number of anchor partners. Use pitch, mock/demo clearly labelled, manual CSV/QR and nonbinding term sheet. No contract or promised integration before demand/rights/owner approval. Historic suggested first meetings: Chatobi, EuroCave, Cellar Club, Henri Bloem, Perswijn.
+2. **Commercial discovery in parallel:** PRD-NLPG-025/026/027/028/030/037; qualify a small number of anchor partners. Use pitch, mock/demo clearly labelled, manual CSV/QR and nonbinding term sheet. No contract or promised integration before demand/rights/owner approval. Historic suggested first meetings: named partner prospects (owner-held) [redacted: commercial-detail].
 3. **Product readiness:** existing SC3, SCN, WIN, RAT, SOI, SOP, RED, CST and APP tasks follow orchestrator dependency order. Only after tier policy, decide whether to build billing/trial, photo reward and missing attribution. Treat auto 2D as separately costed gated pilot. Do not require public sharing or full hardware/partner portal to release core product.
 4. **Controlled launch:** closed beta and independent quality, load, cost, recovery, store, privacy, auth/email, support and rollback checks; run pre-launch content/partner campaign only with truthful claims. Define measured stop/go rules. No production release without explicit owner GO.
 5. **Post-launch experiments:** scale channels using active cellars, retention and measured contribution, not download count. Order API, dashboards, affiliate/B2B and larger campaigns follow evidence, consent and commercial agreements.

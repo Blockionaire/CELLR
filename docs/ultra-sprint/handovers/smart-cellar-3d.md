@@ -16,11 +16,8 @@
   - GitHub: read through `gh api` REST; branch contents through git.
   - Local-only state: every worktree of this session was inspected for uncommitted and unpushed work (see
     Reconciliation).
-  - Hosted, read-only, 2026-12-16:
-    - staging's migration history was read: it ends at 0063, nothing from 0064 on applied;
-    - the production migration history was **not** read (the query was refused in this session) and is UNVERIFIED
-      here. The owner stated on 2026-12-13 that production ends at 0063;
-    - Vercel branch-scoped variables and the Supabase project list were read (see SC3-004).
+  - Hosted, read-only checks on 2026-12-16: [redacted: hosted-observation] The production migration history was
+    **not** read and is UNVERIFIED here. Evidence is owner-held and never committed.
   - No observation beyond these abstract statuses is recorded here.
 - Supplemental file of this session: [backup-recovery-sc3d-mega-sprint.md](backup-recovery-sc3d-mega-sprint.md)
   (Privacy Recovery Ledger, #208, real-AWS validation). The BAK placeholder itself was not edited.
@@ -94,8 +91,8 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
 
 | Stable task ID | Title                                                                                    | Priority | Status                                                                     | GitHub / code reference                               | Dependencies                                            | Owner approval                                              |
 | -------------- | ---------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
-| SC3-001-A      | Apply 0065 (layout CAS) on staging                                                       | P1       | Not started; staging ends at 0063 (read 2026-12-16)                        | #130, `20261215000065_smart_cellar_layout_cas.sql`    | SCN 0064 applied and verified on staging and production | Required (per operation)                                    |
-| SC3-001-B      | Apply 0065 on production                                                                 | P1       | Not started; production UNVERIFIED (owner: 0063 on 2026-12-13)             | #130                                                  | SC3-001-A; fresh backup                                 | Required                                                    |
+| SC3-001-A      | Apply 0065 (layout CAS) on staging                                                       | P1       | Not started; [redacted: hosted-observation]                                | #130, `20261215000065_smart_cellar_layout_cas.sql`    | SCN 0064 applied and verified on staging and production | Required (per operation)                                    |
+| SC3-001-B      | Apply 0065 on production                                                                 | P1       | Not started; production UNVERIFIED [redacted: hosted-observation]          | #130                                                  | SC3-001-A; fresh backup                                 | Required                                                    |
 | SC3-001-C      | Post-0065 check of Rack Builder saves (production smoke, phone)                          | P2       | Not started                                                                | `SPRINT-8-LAYOUT-CAS-REPORT.md`                       | SC3-001-B                                               | Owner performs or approves                                  |
 | SC3-002-A      | Re-integrate current `main` into #131 → #143 → #208                                      | P1       | Not started; all three are 36 commits behind `main` (#218–#230)            | #131, #143, #208                                      | None                                                    | Asked 2026-12-15, **unanswered**                            |
 | SC3-002-B      | Cumulative shared-translation budget across workstreams; decide a raise for #198 overlap | P1       | Measured partly (estimates); main's new messages not yet measured          | `client-messages.ts`, #198                            | SC3-002-A, SCN #198, RED                                | Required (budget raise)                                     |
@@ -112,7 +109,7 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
 | SC3-003-A      | Restack #132 on the final chain, correct its description, CI incl. `e2e-depth`           | P2       | Stale: 115 commits behind `main`; conflicts with #208 in 4 files           | #132                                                  | SC3-002-A; BAK-002 (0067 before 0068)                   | No (restack), merge later required                          |
 | SC3-003-B      | Apply 0068 (depth, additive) after 0067                                                  | P2       | Not started                                                                | `20261218000068_smart_cellar_depth_additive.sql`      | 0067 applied (or renumbering decision)                  | Required                                                    |
 | SC3-003-C      | Depth activation: unmet preconditions, gated index drop, switch                          | P3       | Deferred; 7 preconditions unmet                                            | #132, `SPRINT-9-DEPTH-REPORT.md`                      | SC3-003-B                                               | Required (each gated step)                                  |
-| SC3-004        | Tear down the hosted validation and verify the preview points to staging again           | P1       | **Open**: project and 6 branch variables still exist (read 2026-12-16)     | `HOSTED-VALIDATION-RESULTS.md` §6                     | None                                                    | Given 2026-12-15 (project only); the rest are owner actions |
+| SC3-004        | Tear down the hosted validation and verify the preview points to staging again           | P1       | **Open**: teardown not confirmed [redacted: hosted-observation]            | `HOSTED-VALIDATION-RESULTS.md` §6                     | None                                                    | Given 2026-12-15 (project only); the rest are owner actions |
 | SC3-005        | Disposition of issue #102 (3D tap e2e)                                                   | P3       | Issue open; test active on `main`; green in full CI on this session's runs | #102                                                  | TST-001                                                 | No                                                          |
 | SC3-006        | Local-only QA test (Quick Add on a 375×667 phone) and QA screenshots                     | P3       | **Local only**, never pushed                                               | branch `claude/sc3d-qa-bqvck4` `554803f9`             | None                                                    | Decide transfer or discard                                  |
 | SC3-007        | Delete obsolete branches of this workstream                                              | P3       | Verified safe (no unique content); deletion is an owner UI action          | see detail                                            | SC3-004 for the validation branch                       | Owner action                                                |
@@ -127,7 +124,7 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
   - Built: yes. Pushed: yes. Reviewed: yes. Merged: yes (#130, 2026-12-10).
   - Deployed: UNVERIFIED in this session. `main` deploys to production by the normal Vercel flow; no deployment was
     inspected.
-  - Migrated: **no on staging** (read 2026-12-16); production UNVERIFIED (owner: 0063 on 2026-12-13).
+  - Migrated: hosted state UNVERIFIED [redacted: hosted-observation].
   - Activated: there is no flag. Both deploy orders are safe according to #130: the app works with and without the
     function.
 - Already done: the code is on `main`; the SQL is unchanged since its review (written as 0051, renumbered).
@@ -143,7 +140,7 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
 - Feature gate and rollback: no gate. Rollback is a forward fix; the old app path works without the function.
 - Owner approval: required per environment.
 - Complexity: S. Priority P1: it is a link in the migration chain that 0066–0069 depend on.
-- Last verified: 2026-12-16, git and a read-only staging query.
+- Last verified: 2026-12-16, git; hosted state [redacted: hosted-observation].
 
 ### SC3-001-C — Rack Builder check after 0065
 
@@ -243,9 +240,7 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
 
 - Status: open. The code implements the proposals marked [CONFIRM] in `SHARED-RACKS-PRIVACY-ASSESSMENT.md` §6, §7.
   - The notice text exists in Dutch and English; the in-app layers are built.
-  - Not published.
-  - No DPAs recorded.
-  - Counsel not consulted.
+  - Legal readiness gaps: tracked in the owner-held legal dossier (SC3-008) [redacted: legal-gap].
 - Remaining:
   1. The owner with counsel validates bases, periods, roles and the DPIA screening.
   2. Publish the notice where testers receive CELLR's privacy statement (`docs/BETA-OPERATIONS.md` §6), with the
@@ -355,12 +350,13 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
 
 ### SC3-004 — Hosted validation teardown
 
-- Status (read-only, 2026-12-16): the throwaway Supabase project still exists; its cost is about $0.32/day, about
-  $1.60 by 2026-12-15. All six branch-scoped Preview variables of `claude/sc3d-shared-racks-ui-bqvck4` still exist.
+- Status (2026-12-16): the throwaway Supabase project and the branch-scoped Preview variables of
+  `claude/sc3d-shared-racks-ui-bqvck4` are not confirmed removed [redacted: hosted-observation]; running cost of the throwaway
+  project: [redacted: cloud-account-detail].
 - Owner actions:
   1. Delete the throwaway Supabase project. The Supabase MCP has no delete operation; use the Dashboard: Project
      Settings → General → Delete project.
-  2. Delete the GitHub Environment `validation-tmp`.
+  2. Delete the throwaway GitHub Environment [redacted: cloud-account-detail].
   3. Remove the six branch-scoped Vercel variables (keep every general Preview, staging and Production variable, and the
      variables of other branches):
      - `SUPABASE_SERVICE_ROLE_KEY`
@@ -369,8 +365,8 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
      - `CELLR_SHARED_RACKS`
      - `CELLR_SMART_CELLAR`
      - `CELLR_SMART_CELLAR_WRITE_DATABASE`
-  4. The preview share link was set to expire 2026-12-16 07:34 (local time of creation). The API could not revoke it
-     (404); the owner can check under Deployment Protection → Shareable Links.
+  4. The preview share link's expiry [redacted: cloud-account-detail]; the owner can check under Deployment Protection →
+     Shareable Links.
 - Agent action afterwards:
   1. `filter_project_envs` for that branch returns none.
   2. Redeploy the UI-branch preview: it then uses the general Preview variables, which point to staging.
@@ -418,20 +414,9 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
   public repository:
   - `3158b5ed`: eight files under `docs/legal/` — the Art. 30 record, DPIA screening, processor/DPA register, bases and
     retention, a nl/en privacy-notice draft, rights procedures, and open questions;
-  - `b981e420`: AWS region eu-north-1.
-- The owner received a ZIP and an overview (2026-12-13):
-  - the overview counts 36 lawyer questions (A 11, B 8, C 9, general 8), split into Shared Racks pilot, ledger
-    activation and App Store readiness;
-  - **contradiction:** the commit message says 41 open questions; the overview grouped and deduplicated them. Prefer
-    the owner-held overview and re-count at transfer.
-- Gaps named:
-  - no published notice;
-  - no DPAs;
-  - no breach procedure;
-  - no terms or age limit;
-  - no App Store submission document;
-  - the OpenAI US transfer;
-  - the pilot maximum of 3 is configuration only (the code allows 50).
+  - `b981e420`: [redacted: cloud-account-detail].
+- The owner received a ZIP and an overview (2026-12-13), held outside the repository.
+- Legal readiness gaps: tracked in the owner-held legal dossier (SC3-008) [redacted: legal-gap].
 - Transfer: the owner keeps the ZIP in the central legal location outside GitHub. The coordinator assigns follow-up to
   APP/legal. **Do not push this branch.** Delete the local branch after the owner confirms custody.
 - Priority P1: it is a precondition of the pilot, the ledger activation and the store launch.
@@ -448,12 +433,12 @@ Seed IDs are kept; SC3-001 to SC3-003 are split into child tasks. New IDs start 
 ## Reconciliation
 
 - **Conflicting status claims and preferred source:**
-  - The seed says SC3-001's "migration/activation UNVERIFIED". It is not applied on staging (verified 2026-12-16).
-    Production is unverified here; the owner said 0063 on 2026-12-13.
+  - The seed says SC3-001's "migration/activation UNVERIFIED". Hosted migration state: [redacted: hosted-observation];
+    UNVERIFIED here.
   - #132's description (0067) versus its file (0068): the file is authoritative.
   - `SHARED-RACKS-PILOT.md` §2/§2a: stale (SC3-002-J).
   - Report §7 item 9: stale.
-  - The legal question count, 36 versus 41 (SC3-008).
+  - A legal question-count discrepancy [redacted: legal-gap] (SC3-008).
   - GO/NO-GO v3 (owner-held) matches this handover at 2026-12-15, except that `main` moved further (#230) and the
     teardown is still open.
 - **Duplicate or obsolete PR candidates (do not close):**

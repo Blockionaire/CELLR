@@ -19,8 +19,7 @@
     owner-held documents and are deliberately not repeated here (the repository is public: no hosted observations).
     Everything hosted below is UNVERIFIED as of today.
   - Not re-run: builds and tests. Check results are GitHub's, read on 2026-12-16.
-  - Not covered: INF-003 (the database function no migration creates), the storage backup item and the
-    `staging/sommelier` sign-in item of #184. This session never worked on them; see "Reconciliation".
+  - Not covered: INF-003 and the other #184 items [redacted: hosted-observation]. This session never worked on them; see "Reconciliation".
 
 ## Scope and history
 
@@ -30,8 +29,8 @@ Preview runs on the staging project with staging's own keys, a separate model ke
 shielded review address shows the version the owner asked to see, on synthetic review cellars, so that he can judge
 the redesign on his own iPhone without touching production.
 
-**How it came about.** At the merge preflight of redesign phase 1 (2026-12-11) the session found that previews used
-production's database by default (also recorded in #184). The owner treated this as a security risk and approved a
+**How it came about.** At the merge preflight of redesign phase 1 (2026-12-11) a preview isolation concern was raised
+[redacted: security-exposure]; details are owner-held (also tracked in #184). The owner approved a
 structural separation, a fail-closed guard in code, a visible label, a fixed review address and a simple guide; the
 work was split in two threads: the security pull request (#214) and the dataset (#215).
 
@@ -39,16 +38,15 @@ work was split in two threads: the security pull request (#214) and the dataset 
 
 - He changes the hosting platform's variables himself, because he holds the secrets. A session delivers names and
   steps only and never sees a value. No secret in a chat, a log or a document.
-- Nothing is deleted, revoked or rotated without his explicit permission. No new paid infrastructure or plan, no
-  production migration, no key rotation, no deletion of an existing project, no merge without a separate go.
+- Nothing is deleted or revoked without his explicit permission. No new paid infrastructure or plan, no
+  production migration, no credential change [redacted: security-exposure], no deletion of an existing project, no merge without a separate go.
 - `staging/sommelier` is assumed to be in use by other acceptance work (`docs/sprints/ratings/OWNER-ACCEPTANCE.md`)
   and is never moved or changed. The review uses its own pointer branch.
 - No production data is copied to staging. The review data is synthetic, repeatable, idempotent and safe to reset.
 - "Geen seed uitvoeren zonder mijn afzonderlijke akkoord": seed and reset touch only the designated review
   households, delete no existing test data, and run only on his go for that run.
 - Production's protection is not weakened to make a phone review work.
-- Never claim that certainly no incident happened: a log that shows nothing is "no indication found in what was still
-  available".
+- Wording of any hosted finding follows an owner-held rule [redacted: security-exposure].
 - Until he confirms that preview isolation is proven: no AI feature and no writing test on any preview, and no push
   of redesign phase 3 (RED-011).
 
@@ -66,7 +64,7 @@ work was split in two threads: the security pull request (#214) and the dataset 
   preview without the owner's word (creating one is a hosted change).
 
 **Original documents.** In #214: `docs/review-environment/PREVIEW-ISOLATION.md` (rule, variables by name, the
-owner's steps §4, the proof §5, old deployments and credentials §6, reviewing on a phone §7). In #215:
+owner's steps §4, the proof §5, the handling plan §6 [redacted: security-exposure], reviewing on a phone §7). In #215:
 `docs/review-environment/REVIEW-DATASET.md`. On `main`: `docs/sprints/redesign-2/MERGE-PREFLIGHT.md` and
 `RISK-REGISTER.md` (R24, R25), `docs/sprints/sommelier-3-mega/STAGING_PREVIEW.md` (isolation proof D1 to D6),
 `docs/sprints/sprint-004c/STAGING_WORKFLOW.md`. Issue #184.
@@ -77,24 +75,24 @@ Seed IDs are kept as parents: **INF-001** = INF-RUI-01 to INF-RUI-09, INF-RUI-15
 INF-RUI-10 to INF-RUI-14. Class: B release blocker, F wanted functionality, O optional improvement, D deliberately
 deferred.
 
-| Stable task ID | Title                                                                   | Priority | Class | Status                                            | GitHub / code reference                    | Dependencies                    | Owner approval                       |
-| -------------- | ----------------------------------------------------------------------- | -------- | ----- | ------------------------------------------------- | ------------------------------------------ | ------------------------------- | ------------------------------------ |
-| INF-RUI-01     | Owner completes the hosted Preview switch and confirms it               | P0       | B     | started by the owner 2026-12-13; never confirmed  | `PREVIEW-ISOLATION.md` §4 (#214)           | none                            | owner-only action                    |
-| INF-RUI-02     | Prove the separation after his confirmation                             | P1       | B     | not done                                          | `PREVIEW-ISOLATION.md` §5 (#214)           | INF-RUI-01                      | his go to read hosted settings       |
-| INF-RUI-03     | #214: update with `main`, run CI, merge                                 | P1       | B     | open, conflicts with `main` (`registry.ts`)       | #214                                       | INF-RUI-02                      | separate final go                    |
-| INF-RUI-04     | Old Preview deployments built before the switch                         | P1       | B     | plan written (owner-held); nothing deleted        | `PREVIEW-ISOLATION.md` §6                  | INF-RUI-01                      | explicit permission; owner deletes   |
-| INF-RUI-05     | Credentials a Preview has had: revoke or rotate                         | P1       | B     | plan written (owner-held); nothing rotated        | `PREVIEW-ISOLATION.md` §6                  | INF-RUI-01                      | explicit permission per key          |
-| INF-RUI-06     | Spending on a Preview really stops at its limit                         | P2       | F     | code finding open; provider setting UNVERIFIED    | `server/ai/budget.ts`; §3.7                | INF-RUI-01; CST                 | owner-only action                    |
-| INF-RUI-07     | Fixed review address (`staging/review`) and the iPhone checks           | P1       | B     | branch does not exist (verified)                  | `PREVIEW-ISOLATION.md` §7                  | INF-RUI-02, INF-RUI-03          | go to move the pointer               |
-| INF-RUI-08     | Protection of the production catalogue workflow's environment           | P2       | B     | UNVERIFIED (not readable by a session)            | `.github/workflows/production-catalog.yml` | none                            | owner-only check                     |
-| INF-RUI-09     | Fork protection and the platform's system variables                     | P1       | B     | UNVERIFIED                                        | `RISK-REGISTER.md` R24, R25                | INF-RUI-01                      | owner-only check                     |
-| INF-RUI-10     | #215: update with `main`, renumber, merge                               | P1       | B     | open draft, conflicts with `main` (`registry.ts`) | #215                                       | INF-RUI-03 (order)              | separate go                          |
-| INF-RUI-11     | First run of the review seed on staging                                 | P1       | B     | **never run**                                     | `staging-catalog.yml`, mode `review-seed`  | INF-RUI-10                      | his go for each run                  |
-| INF-RUI-12     | Review households 6 to 8 (follow-up pull request)                       | P2       | F     | built local-only, not pushed                      | bundle, `claude/review-dataset-phase3`     | INF-RUI-10; RED-010             | publish after isolation confirmation |
-| INF-RUI-13     | Staging app icon and name                                               | P3       | O     | proposal shown; decision open; not built          | `app/layout.tsx`, `app/manifest.ts`        | INF-RUI-03                      | open decision                        |
-| INF-RUI-14     | Review dataset backlog (furniture, Shared Racks, Sommelier, photos)     | P3       | D     | deferred by the owner 2026-12-13                  | `REVIEW-DATASET.md`, "Backlog" (#215)      | SC3, SOP, migrations on staging | none until needed                    |
-| INF-RUI-15     | Notice to the other workstreams about previews                          | P2       | F     | text given to the owner; delivery UNVERIFIED      | none                                       | none                            | owner-only action                    |
-| INF-RUI-16     | Hosted projects that may be removable; the temporary validation project | P2       | D     | owner decision open                               | none (owner-held inventory)                | BAK, SC3; CST                   | explicit permission                  |
+| Stable task ID | Title                                                                   | Priority | Class | Status                                                                     | GitHub / code reference                    | Dependencies                    | Owner approval                       |
+| -------------- | ----------------------------------------------------------------------- | -------- | ----- | -------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------- | ------------------------------------ |
+| INF-RUI-01     | Owner completes the hosted Preview switch and confirms it               | P0       | B     | started by the owner 2026-12-13; never confirmed                           | `PREVIEW-ISOLATION.md` §4 (#214)           | none                            | owner-only action                    |
+| INF-RUI-02     | Prove the separation after his confirmation                             | P1       | B     | not done                                                                   | `PREVIEW-ISOLATION.md` §5 (#214)           | INF-RUI-01                      | his go to read hosted settings       |
+| INF-RUI-03     | #214: update with `main`, run CI, merge                                 | P1       | B     | open, conflicts with `main` (`registry.ts`)                                | #214                                       | INF-RUI-02                      | separate final go                    |
+| INF-RUI-04     | Old Preview deployments built before the switch                         | P1       | B     | plan written (owner-held); nothing deleted                                 | `PREVIEW-ISOLATION.md` §6                  | INF-RUI-01                      | explicit permission; owner deletes   |
+| INF-RUI-05     | Preview credential handling plan [redacted: security-exposure]          | P1       | B     | plan written (owner-held); nothing changed                                 | `PREVIEW-ISOLATION.md` §6                  | INF-RUI-01                      | explicit permission per key          |
+| INF-RUI-06     | Spending on a Preview really stops at its limit                         | P2       | F     | open finding, see #214 §3.7; gate UNVERIFIED [redacted: security-exposure] | `server/ai/budget.ts`; §3.7                | INF-RUI-01; CST                 | owner-only action                    |
+| INF-RUI-07     | Fixed review address (`staging/review`) and the iPhone checks           | P1       | B     | branch does not exist (verified)                                           | `PREVIEW-ISOLATION.md` §7                  | INF-RUI-02, INF-RUI-03          | go to move the pointer               |
+| INF-RUI-08     | Protection of the production catalogue workflow's environment           | P2       | B     | UNVERIFIED (not readable by a session)                                     | `.github/workflows/production-catalog.yml` | none                            | owner-only check                     |
+| INF-RUI-09     | Fork protection and the platform's system variables                     | P1       | B     | UNVERIFIED                                                                 | `RISK-REGISTER.md` R24, R25                | INF-RUI-01                      | owner-only check                     |
+| INF-RUI-10     | #215: update with `main`, renumber, merge                               | P1       | B     | open draft, conflicts with `main` (`registry.ts`)                          | #215                                       | INF-RUI-03 (order)              | separate go                          |
+| INF-RUI-11     | First run of the review seed on staging                                 | P1       | B     | **never run**                                                              | `staging-catalog.yml`, mode `review-seed`  | INF-RUI-10                      | his go for each run                  |
+| INF-RUI-12     | Review households 6 to 8 (follow-up pull request)                       | P2       | F     | built local-only, not pushed                                               | bundle, `claude/review-dataset-phase3`     | INF-RUI-10; RED-010             | publish after isolation confirmation |
+| INF-RUI-13     | Staging app icon and name                                               | P3       | O     | proposal shown; decision open; not built                                   | `app/layout.tsx`, `app/manifest.ts`        | INF-RUI-03                      | open decision                        |
+| INF-RUI-14     | Review dataset backlog (furniture, Shared Racks, Sommelier, photos)     | P3       | D     | deferred by the owner 2026-12-13                                           | `REVIEW-DATASET.md`, "Backlog" (#215)      | SC3, SOP, migrations on staging | none until needed                    |
+| INF-RUI-15     | Notice to the other workstreams about previews                          | P2       | F     | text given to the owner; delivery UNVERIFIED                               | none                                       | none                            | owner-only action                    |
+| INF-RUI-16     | Hosted projects that may be removable; the temporary validation project | P2       | D     | owner decision open                                                        | none (owner-held inventory)                | BAK, SC3; CST                   | explicit permission                  |
 
 Counts: P0 1, P1 8, P2 5, P3 2; 16 tasks.
 
@@ -108,10 +106,10 @@ Counts: P0 1, P1 8, P2 5, P3 2; 16 tasks.
 - Already done: the guide with the steps (owner-held, Dutch) and the same steps in `PREVIEW-ISOLATION.md` §4 (#214).
   Which entries the session's read-only check of 2026-12-13 still listed as open is in the owner-held inventory, not
   here.
-- Exact remaining actions (owner): finish §4, steps 1 to 7, in particular the Preview entries for the two secret keys
-  of §3.1 (database and model provider) with staging's own values, the reviewers' ids for staging, step 3a (the
-  provider's hard limit) and step 6 (fork protection); then say so in words.
-- Risks, privacy/security: until this is confirmed, treat every preview as able to reach production. That is why no
+- Exact remaining actions (owner): finish §4, steps 1 to 7 (owner-held checklist)
+  [redacted: security-exposure]; then say so in words.
+- Risks, privacy/security: preview isolation gate not yet confirmed by the owner (UNVERIFIED); details and any credential
+  handling plan are owner-held [redacted: security-exposure]. Until it is confirmed, no
   session signs in on a preview, runs an AI feature there or pushes redesign phase 3.
 - Acceptance: his written confirmation; then INF-RUI-02.
 - Owner approval: this is the owner's own action. Complexity: S. Priority: P0, because it is a security separation
@@ -120,10 +118,8 @@ Counts: P0 1, P1 8, P2 5, P3 2; 16 tasks.
 
 ### INF-RUI-02 — Prove the separation after his confirmation
 
-- Status: not done. The owner listed what he wants checked (2026-12-13): every variable and branch override;
-  variables shared at team level; GitHub secrets; that the Preview keys belong to staging and to the model
-  provider's test project, without showing a value; the platform's system variables; fork protection; that
-  deployment protection is kept; a new shielded preview; isolation at build and at run time; a controlled sign-in
+- Status: not done. The owner listed what he wants checked (2026-12-13); the checklist is owner-held
+  [redacted: security-exposure]. In outline: isolation at build and at run time; a controlled sign-in
   and one write on staging; production unchanged; full CI and end-to-end.
 - Exact remaining actions: walk `PREVIEW-ISOLATION.md` §5, checks 1 to 10, reading names, targets and timestamps
   only; record the result in an owner-held report, not in the repository; then ask his separate final go for
@@ -155,36 +151,30 @@ registry.ts` (the version line: `main` is 1.24.0, #214 carries 1.24.1, #132 carr
 
 ### INF-RUI-04 — Old Preview deployments built before the switch
 
-- Status: a deployment keeps the variables it was built with, so previews built before the owner's switch still
-  carry what they had. The list (owner-held file `preview-isolation/oude-previews.tsv`) and the plan (owner-held
-  document "Inventaris en verwijderings- en rotatieplan CELLR") exist; nothing was deleted.
+- Status: handling of Preview deployments built before the owner's switch [redacted: security-exposure]. The list
+  (owner-held file `preview-isolation/oude-previews.tsv`) and the plan (owner-held handling plan) exist; nothing was deleted.
 - Exact remaining actions: the owner decides; he deletes in the platform's dashboard or with its CLI (no session
-  tool deletes deployments). Keep Production deployments (rollback points) and previews of branches that already had
-  staging values. Re-make the list first: it dates from 2026-12-13.
+  tool deletes deployments). Keep Production deployments (rollback points) [redacted: security-exposure]. Re-make the list first: it dates from 2026-12-13.
 - Rule until then: do not use a preview built before the switch for any review.
 - Owner approval: explicit permission. Complexity: S. Priority: P1.
 
-### INF-RUI-05 — Credentials a Preview has had
+### INF-RUI-05 — Preview credential handling plan
 
-- Status: plan only. `PREVIEW-ISOLATION.md` §6 gives the rule: a key Preview used alone is revoked; a key shared with
-  Production is rotated at a calm moment (new key, enter for Production, redeploy, check sign-in and one AI feature,
-  revoke the old one); legacy long-lived keys are a separate, standing exposure and are deactivated once nothing
-  uses them. Which keys fall in which group is in the owner-held plan.
-- Exact remaining actions: the owner decides per key; a session can prove a rotation afterwards from the database
-  provider's request logs (key kind and distinct keys are visible without any value; logs are kept for days only).
-- Risks: rotating a legacy signing secret signs every user out; deleting a secret key cannot be undone.
+- Status: plan only; the handling plan for Preview credentials is owner-held (`PREVIEW-ISOLATION.md` §6)
+  [redacted: security-exposure]. Nothing was changed.
+- Exact remaining actions: the owner decides per item, following the owner-held plan; a session can verify
+  afterwards from non-secret evidence [redacted: security-exposure].
+- Risks: owner-held [redacted: security-exposure].
 - Owner approval: explicit permission per key. Complexity: M. Priority: P1 (public-launch gate in #184).
 
 ### INF-RUI-06 — Spending on a Preview really stops at its limit
 
 - Status: the owner fixed small daily and monthly amounts for Preview (`AI_BUDGET_DAILY_USD`,
-  `AI_BUDGET_MONTHLY_USD`) and a separate test-project key, and required that the limits really enforce.
-- Code finding (read in `apps/web/src/server/ai/budget.ts`; described in §3.7 of #214): the application budget is a
-  hard stop when it works, but the five long-standing AI tasks **go ahead when the budget is unset or cannot be
-  checked**. The guarantee is therefore the provider's limit, and that is an alert only until "enforce a hard limit"
-  is switched on.
-- Exact remaining actions: the owner confirms the provider's hard limit (§4, step 3a); decide in CST whether the
-  five tasks should fail closed outside Production (a logic change, not this workstream's to make unasked).
+  `AI_BUDGET_MONTHLY_USD`), and required that the limits really enforce.
+- Code finding (`apps/web/src/server/ai/budget.ts`; described in §3.7 of #214): open review finding on budget
+  enforcement [redacted: security-exposure]; details in #214.
+- Exact remaining actions: the owner confirms the budget gate (owner-held checklist); decide in CST whether
+  budget enforcement outside Production needs a code change (a logic change, not this workstream's to make unasked).
 - Priority: P2. Complexity: S (setting) or M (code).
 
 ### INF-RUI-07 — Fixed review address and the iPhone checks
@@ -214,9 +204,7 @@ registry.ts` (the version line: `main` is 1.24.0, #214 carries 1.24.1, #132 carr
 - Status: UNVERIFIED. The repository is public; a pull request from a fork must not get a deployment with any key
   without authorisation (§4, step 6). Whether `VERCEL_ENV` and the other system variables reach build and server is
   what the guard and the prototype gate rest on (`RISK-REGISTER.md` R24, R25).
-- Partly evidenced: #214's description reports that its own preview build was refused with reason `preview`, which
-  shows the system variables reached a **preview build** on 2026-12-13. Not shown: the server at run time, and a
-  production build with the guard in it.
+- Evidence that the system variables reach build and server: owner-held; UNVERIFIED [redacted: hosted-observation].
 - Exact remaining actions: the owner reads the fork protection setting; a session reads the build log of a new
   preview and of the first production build after the merge for the absence of an "unmarked" refusal (§5, check 9).
 - Priority: P1 (it decides whether INF-RUI-03 can merge without stopping the production build). Complexity: S.
@@ -285,9 +273,9 @@ registry.ts` (the version line: `main` is 1.24.0, #214 carries 1.24.1, #132 carr
 
 ### INF-RUI-16 — Hosted projects that may be removable
 
-- Status: the owner-held inventory lists hosted projects that may no longer be needed. Standing instruction: the
-  temporary validation project is **not deleted or paused** until the hosted validations of Shared Racks and of the
-  Privacy Recovery Ledger are provably done (SC3, BAK). Cost impact belongs to CST.
+- Status: owner-held inventory of hosted projects; UNVERIFIED [redacted: hosted-observation]. Standing instruction: no
+  hosted project is **deleted or paused** until the dependent validations are provably done (SC3, BAK). Cost impact
+  belongs to CST.
 - Owner approval: explicit permission per project. Priority: P2, deferred.
 
 ## Reconciliation
@@ -307,8 +295,8 @@ registry.ts` (the version line: `main` is 1.24.0, #214 carries 1.24.1, #132 carr
 - Local-only work and safe transfer plan: `claude/review-dataset-phase3` (INF-RUI-12) is in the bundle described in
   [redesign-2.md](redesign-2.md); the same rules apply (no push before the isolation confirmation). The staging icon
   proposal picture and the list of old previews are in the project's shared files, not in GitHub.
-- Missing GitHub items (propose, do not create without approval): an issue for the budget's fail-open behaviour
-  (INF-RUI-06); an issue for the staging icon (INF-RUI-13); a checklist comment on #184 linking INF-RUI-01 to 05.
+- Missing GitHub items (propose, do not create without approval): an issue for the preview budget finding
+  (INF-RUI-06) [redacted: security-exposure]; an issue for the staging icon (INF-RUI-13); a checklist comment on #184 linking INF-RUI-01 to 05.
 - Cross-workstream dependencies and proposed ownership:
 
   | With             | What                                                                                                                                                               | Proposed owner                      |
@@ -317,18 +305,16 @@ registry.ts` (the version line: `main` is 1.24.0, #214 carries 1.24.1, #132 carr
   | Every workstream | No AI feature or writing test on a preview until INF-RUI-01; old previews are not used                                                                             | orchestrator repeats the rule       |
   | SOP, SCN, RAT    | `staging/sommelier` and its branch-scoped values stay as they are                                                                                                  | those workstreams                   |
   | SC3, BAK         | The temporary validation project (INF-RUI-16); migrations on staging before a preview can show them                                                                | SC3, BAK                            |
-  | CST              | Preview budgets and the fail-open finding (INF-RUI-06); removable projects                                                                                         | CST                                 |
+  | CST              | Preview budgets and the open budget finding (INF-RUI-06) [redacted: security-exposure]; removable projects                                                         | CST                                 |
   | Migration owner  | Staging keeps production's migrations: a branch with a new migration cannot be reviewed on a preview until that migration is on staging                            | orchestrator (`MIGRATION-QUEUE.md`) |
   | All              | `registry.ts` version line; every new environment variable documented in `PREVIEW-ISOLATION.md` §3, never one credential entry for Production and Preview together | one register owner                  |
 
 - Explicitly deferred/rejected tasks and why: INF-RUI-14 and INF-RUI-16 (owner, until needed or proven); moving
   `staging/sommelier` (rejected: assumed in use); a share link for review (rejected without his word).
-- Not this session's, left to the INF owner: INF-003 (database function review), the production storage backup
-  check and the `staging/sommelier` server key and sign-in item of #184. This session has no evidence on any of them.
+- Not this session's, left to the INF owner: INF-003 and the other #184 items [redacted: hosted-observation]. This session has no evidence on any of them.
 - Manual owner-only tests/actions and evidence references: INF-RUI-01, 04, 05, 06 (provider limit), 08, 09, 11, 15.
   Evidence held by the owner outside the repository (titles as in the project): "Voorstel afgeschermde
-  UI-reviewomgeving CELLR"; "Handleiding reviewomgeving en scheiding Preview en Production"; "Inventaris en
-  verwijderings- en rotatieplan CELLR"; the file `preview-isolation/oude-previews.tsv`; the picture
+  UI-reviewomgeving CELLR"; "Handleiding reviewomgeving en scheiding Preview en Production"; the owner-held handling plan [redacted: security-exposure]; the file `preview-isolation/oude-previews.tsv`; the picture
   `review-dataset/staging-icoon-voorstel.png`.
 
 ## Submission summary

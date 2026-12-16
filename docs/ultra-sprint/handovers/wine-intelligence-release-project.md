@@ -15,21 +15,19 @@
   - Conversation history: the full project chat and the one earlier thread (2026-12-10). The pre-project session that
     this project was created from was **not** readable here; its content is known only through the repository docs it
     produced (`docs/sprints/wine-intelligence-mega/`, `docs/sprints/ratings/`).
-  - Hosted state: one read-only query on the **staging** database (2026-12-16; counts only, recorded abstractly
-    below). Production, Vercel settings, Supabase dashboard settings (SMTP, rate limits, templates) and Resend were
+  - Hosted state: [redacted: hosted-observation] (owner-held; UNVERIFIED). Production, Vercel settings, Supabase dashboard settings (SMTP, rate limits, templates) and Resend were
     **not** read. Production `CELLR_FEATURES` is taken from the repository's records, not observed.
   - Local-only work: none. This cloud session's clone was clean; the earlier thread pushed all its work to #204.
 
 ## Scope and history
 
 The project's goal: finish the Wine Intelligence release after milestone 1 (X-Wines catalogue, ratings, wine search
-live in production) by completing the **scanner acceptance (C5)** and preparing the **community (milestone 2, C6/C7)**,
+[redacted: hosted-observation]) by completing the **scanner acceptance (C5)** and preparing the **community (milestone 2, C6/C7)**,
 without scope expansion and without any production change without the owner's explicit GO.
 
 Chronology (all dates 2026-12-10 unless stated; sources: project chat, the thread, PRs):
 
-1. **#203 merged** (owner's GO; docs only: Phase D and milestone 1 closed, register 1.21.3) as `0fd92dc`; the
-   production deployment checked healthy. **No new 72-hour watch** (owner). #202 (Smart Cellar 3D docs) was merged
+1. **#203 merged** (owner's GO; docs only: Phase D and milestone 1 closed, register 1.21.3) as `0fd92dc`; [redacted: hosted-observation]. **No new 72-hour watch** (owner). #202 (Smart Cellar 3D docs) was merged
    right after via the owner's account, not by this workstream.
 2. The Smart Cellar 3D / Shared Racks workstream was told that #203 is on `main` and that it must **re-determine its
    rollback target immediately before each of its own releases**; explicitly not a GO for #202 follow-ups or #130.
@@ -44,25 +42,19 @@ Chronology (all dates 2026-12-10 unless stated; sources: project chat, the threa
 5. **Community decision (owner, option C):** now only the staging rehearsal; _how_ the controlled production phase is
    limited is decided **after the scanner evaluation**. Rejected for now: a "soft beta" without code (C7 technically
    open for all, only testers invited) and building a per-person community gate (scope expansion).
-6. **P4 pre-checks (read-only):** the 2026-12-04 staging sign-in failures had two causes (wrong service-role key on the
-   staging branch → 401 on `check_signup_allowed`; sign-ups disabled → 422). Both fixed before 2026-12-10; staging
-   rebuilt after the key change; staging code equals `main` for scanner, community and sign-in; staging migrations
-   0001–0063.
-7. **S1 done:** bench, staging function tests, `verify-api-closed.sql` 22/23 (as expected), e2e with every feature on:
+6. **P4 pre-checks (read-only):** [redacted: hosted-observation] (owner-held; UNVERIFIED).
+7. **S1 done:** bench, staging function tests, [redacted: security-exposure], e2e with every feature on:
    **all scanner specs pass** (scan-resolver, scan-records, scanner2\*). 17 non-scanner e2e failures in that profile
    were only partly analysed (Smart Cellar gates and a known contrast flake assume other switches off; Sommelier,
    Tonight and reserved specs **not** analysed). Out of scope for this workstream → TST.
-8. **P4 attempted by the owner:** account A signed in (6-digit OTP works); account B got `429
-over_email_send_rate_limit` from Supabase's built-in mailer (about 2/hour, organisation members only).
-9. **Owner decision: Resend as SMTP sender**, Free plan, staging first, production only after GO, separate subdomains
+8. **P4 attempted by the owner:** [redacted: hosted-observation] (owner-held; UNVERIFIED).
+9. **Owner decision: Resend as SMTP sender**, [redacted: cloud-account-detail], staging first, production only after GO, separate subdomains
    and domain-limited keys per environment. Plan in `docs/AUTH-EMAIL.md` (in #204), register risk **R-AUTH-1**
-   (register 1.21.4 on #204). No app change needed (SMTP is a per-project Auth setting; OTP length 6 in app and
-   staging).
+   (register 1.21.4 on #204). No app change needed (SMTP is a per-project Auth setting; OTP length 6 in the app [redacted: hosted-observation]).
 10. Owner steps handed over (Resend account + 2FA, staging subdomain in EU, SPF/DKIM/MX, DMARC `p=none`, staging key,
-    Supabase staging SMTP with 30 s interval, rate limit 30/h, then tell Claude). **No reply since 2026-12-10.** The
+    Supabase staging SMTP [redacted: cloud-account-detail], then tell Claude). **No reply since 2026-12-10.** The
     thread "Merge PR 203 and close Phase D" is **blocked on the owner**: (a) the Resend/SMTP staging steps, (b) the
-    GO to merge #204, (c) an unanswered question whether account A's five failed code attempts were the owner's own
-    typos/old codes.
+    GO to merge #204, (c) an unanswered question about [redacted: hosted-observation].
 11. 2026-12-14 (outside this project): the owner's rule that **every production feature-flag change also updates the
     CI profile** (`E2E_PRODUCTION_PROFILE`, #221/#223); the owner commented on #204 asking for the checklist line.
     2026-12-13: #217 moved production values/observations out of public records.
@@ -77,48 +69,45 @@ Class: **BLK** hard release blocker (for the named release step) · **WNT** want
 deliberately deferred. Priority per template (P0–P3). Seed mapping: WIN-001 → WIN-116/117/119–121; RAT-001 →
 WIN-101…106, 109; RAT-002 → WIN-107, 118.
 
-| Stable task ID | Title                                                                         | Class | Priority | Status                                     | GitHub / code reference              | Dependencies                 | Owner approval                 |
-| -------------- | ----------------------------------------------------------------------------- | ----- | -------- | ------------------------------------------ | ------------------------------------ | ---------------------------- | ------------------------------ |
-| WIN-101        | Finish P4: Resend SMTP on staging, then account B signs in                    | BLK   | P1       | Open; owner action pending since 12-10     | #204 `docs/AUTH-EMAIL.md`            | None                         | Owner does hosted steps        |
-| WIN-102        | P5: staging isolation check, staging admin id, redeploy                       | BLK   | P1       | Not started                                | `OWNER-ACCEPTANCE.md` P5             | WIN-101                      | Covered (staging, prior GO)    |
-| WIN-103        | S2: owner's 5–10 real labels on staging, pass A/B                             | BLK   | P1       | Not started                                | `C5-OWNER-CHECKLIST.md` §0–§2        | WIN-101, WIN-102             | Owner performs                 |
-| WIN-104        | Community rehearsal on staging (R7–R10 + rollback), ≥24 h after P4            | BLK   | P1       | Not started                                | `OWNER-ACCEPTANCE.md` session step 3 | WIN-101, WIN-102             | Owner performs                 |
-| WIN-105        | S3: scanner beta in production for 3–10 named testers                         | BLK   | P1       | Mechanism on main, off                     | `env.ts` scan beta; C5 checklist §7  | WIN-103, WIN-109, WIN-110    | **Separate GO required**       |
-| WIN-106        | Beta evaluation (≥50 scans), then C5a, then C5b                               | BLK   | P1       | Not started                                | `OWNER-ACCEPTANCE.md` §4; C5 §6      | WIN-105                      | **Separate GO each**           |
-| WIN-107        | Community production phase design + C6/C7                                     | DEF   | P2       | Deferred by owner until after WIN-106      | `ACTIVATION.md` C6/C7                | WIN-104, WIN-106             | Decision + GO required         |
-| WIN-108        | Production sign-in e-mail on Resend (own subdomain, key, limits)              | BLK   | P1       | Prepared in docs, not done                 | `docs/AUTH-EMAIL.md`; R-AUTH-1       | WIN-101 proven               | **GO required**                |
-| WIN-109        | Bring #204 up to date: conflict, register, public-record review, merge        | BLK   | P1       | Open, **conflicting** with main            | #204                                 | None                         | **Merge GO required**          |
-| WIN-110        | Add CI-profile line to ratings + WI checklists (#223)                         | BLK   | P1       | Open                                       | #223, #204                           | WIN-109                      | Docs only                      |
-| WIN-111        | Correct stale Wine Intelligence docs (30–50 photos, R-27, header, ordering)   | WNT   | P2       | Open (not in #204)                         | `wine-intelligence-mega/*`           | WIN-109                      | Docs only                      |
-| WIN-112        | Account A's five failed OTP attempts: confirm owner error or investigate      | WNT   | P2       | Question unanswered                        | none                                 | Owner answer                 | None                           |
-| WIN-113        | 17 non-scanner e2e failures in the all-features profile                       | WNT   | P2       | Partly analysed; handed to TST             | #222, #193, #102, PROD-EQUIVALENT-CI | TST                          | None                           |
-| WIN-114        | Session-independent production monitoring/alerting (R-MON-3), incl. auth mail | BLK   | P1       | Open (public launch)                       | registry R-MON-3, R-AUTH-1           | CST/APP                      | Decision required              |
-| WIN-115        | Hard spending cap + alert at the AI provider                                  | BLK   | P1       | UNVERIFIED (owner-held)                    | WI `RELEASE_CHECKLIST.md` Part D     | None                         | Owner action                   |
-| WIN-116        | Representative load test of catalogue search before commercial launch; perf16 | WNT   | P2       | Open                                       | #167, `PERF-LADDER.md`               | CST (compute cost)           | Decision (compute size/cost)   |
-| WIN-117        | Catalogue search cold starts                                                  | OPT   | P3       | Backlog (owner: not a blocker)             | #194                                 | None                         | Platform options need decision |
-| WIN-118        | #148 disposition (superseded by #192 / 0062)                                  | OPT   | P3       | Open PR, likely obsolete                   | #148, #192                           | None                         | Owner closes                   |
-| WIN-119        | `purchase_intel` (Koopcheck catalogue comparison) activation                  | DEF   | P3       | Built, off in production (per repo docs)   | WI Part C; PROD-EQUIVALENT-CI        | WIN-110 rule                 | Decision + GO                  |
-| WIN-120        | Advanced recognition / shared wine intelligence (post-beta)                   | DEF   | P3       | Planned, not started                       | #32, `docs/RECOGNITION-ROADMAP.md`   | WIN-106 data                 | Scope decision                 |
-| WIN-121        | Further sources (LWIN/Liv-ex), rights e-mails, R-23 bounded "recent wines"    | DEF   | P3       | Not started / UNVERIFIED                   | `SOURCE_RIGHTS_REGISTER.md`, R-23    | Rights evidence              | Decision                       |
-| WIN-122        | Proposed project schedules (daily PR/CI status; weekly read-only advisors)    | OPT   | P3       | Proposed 12-10, never confirmed or created | none                                 | None                         | Owner choice                   |
-| WIN-123        | Resend follow-ups: Pro plan decision, DMARC `p=none` → `quarantine`           | OPT   | P3       | Not due                                    | `docs/AUTH-EMAIL.md` §A4, §C, §D     | WIN-108 + 2 weeks of reports | Owner (cost)                   |
+| Stable task ID | Title                                                                                            | Class | Priority | Status                                           | GitHub / code reference              | Dependencies                 | Owner approval                 |
+| -------------- | ------------------------------------------------------------------------------------------------ | ----- | -------- | ------------------------------------------------ | ------------------------------------ | ---------------------------- | ------------------------------ |
+| WIN-101        | Finish P4: Resend SMTP on staging, then account B signs in                                       | BLK   | P1       | Open; owner action pending since 12-10           | #204 `docs/AUTH-EMAIL.md`            | None                         | Owner does hosted steps        |
+| WIN-102        | P5: staging isolation check, staging admin id, redeploy                                          | BLK   | P1       | Not started                                      | `OWNER-ACCEPTANCE.md` P5             | WIN-101                      | Covered (staging, prior GO)    |
+| WIN-103        | S2: owner's 5–10 real labels on staging, pass A/B                                                | BLK   | P1       | Not started                                      | `C5-OWNER-CHECKLIST.md` §0–§2        | WIN-101, WIN-102             | Owner performs                 |
+| WIN-104        | Community rehearsal on staging (R7–R10 + rollback), ≥24 h after P4                               | BLK   | P1       | Not started                                      | `OWNER-ACCEPTANCE.md` session step 3 | WIN-101, WIN-102             | Owner performs                 |
+| WIN-105        | S3: scanner beta in production for 3–10 named testers                                            | BLK   | P1       | Mechanism on main, off                           | `env.ts` scan beta; C5 checklist §7  | WIN-103, WIN-109, WIN-110    | **Separate GO required**       |
+| WIN-106        | Beta evaluation (≥50 scans), then C5a, then C5b                                                  | BLK   | P1       | Not started                                      | `OWNER-ACCEPTANCE.md` §4; C5 §6      | WIN-105                      | **Separate GO each**           |
+| WIN-107        | Community production phase design + C6/C7                                                        | DEF   | P2       | Deferred by owner until after WIN-106            | `ACTIVATION.md` C6/C7                | WIN-104, WIN-106             | Decision + GO required         |
+| WIN-108        | Production sign-in e-mail on Resend (own subdomain, key, limits)                                 | BLK   | P1       | Prepared in docs, not done                       | `docs/AUTH-EMAIL.md`; R-AUTH-1       | WIN-101 proven               | **GO required**                |
+| WIN-109        | Bring #204 up to date: conflict, register, public-record review, merge                           | BLK   | P1       | Open, **conflicting** with main                  | #204                                 | None                         | **Merge GO required**          |
+| WIN-110        | Add CI-profile line to ratings + WI checklists (#223)                                            | BLK   | P1       | Open                                             | #223, #204                           | WIN-109                      | Docs only                      |
+| WIN-111        | Correct stale Wine Intelligence docs (30–50 photos, R-27, header, ordering)                      | WNT   | P2       | Open (not in #204)                               | `wine-intelligence-mega/*`           | WIN-109                      | Docs only                      |
+| WIN-112        | Earlier staging OTP attempts [redacted: hosted-observation]: confirm owner error or investigate  | WNT   | P2       | Question unanswered                              | none                                 | Owner answer                 | None                           |
+| WIN-113        | 17 non-scanner e2e failures in the all-features profile                                          | WNT   | P2       | Partly analysed; handed to TST                   | #222, #193, #102, PROD-EQUIVALENT-CI | TST                          | None                           |
+| WIN-114        | Session-independent production monitoring/alerting (R-MON-3), incl. auth mail                    | BLK   | P1       | Open (public launch)                             | registry R-MON-3, R-AUTH-1           | CST/APP                      | Decision required              |
+| WIN-115        | Hard spending cap + alert at the AI provider                                                     | BLK   | P1       | UNVERIFIED (owner-held)                          | WI `RELEASE_CHECKLIST.md` Part D     | None                         | Owner action                   |
+| WIN-116        | Representative load test of catalogue search before commercial launch; perf16                    | WNT   | P2       | Open                                             | #167, `PERF-LADDER.md`               | CST (compute cost)           | Decision (compute size/cost)   |
+| WIN-117        | Catalogue search cold starts                                                                     | OPT   | P3       | Backlog (owner: not a blocker)                   | #194                                 | None                         | Platform options need decision |
+| WIN-118        | #148 disposition (superseded by #192 / 0062)                                                     | OPT   | P3       | Open PR, likely obsolete                         | #148, #192                           | None                         | Owner closes                   |
+| WIN-119        | `purchase_intel` (Koopcheck catalogue comparison) activation                                     | DEF   | P3       | Built; activation [redacted: hosted-observation] | WI Part C; PROD-EQUIVALENT-CI        | WIN-110 rule                 | Decision + GO                  |
+| WIN-120        | Advanced recognition / shared wine intelligence (post-beta)                                      | DEF   | P3       | Planned, not started                             | #32, `docs/RECOGNITION-ROADMAP.md`   | WIN-106 data                 | Scope decision                 |
+| WIN-121        | Further sources (LWIN/Liv-ex), rights e-mails, R-23 bounded "recent wines"                       | DEF   | P3       | Not started / UNVERIFIED                         | `SOURCE_RIGHTS_REGISTER.md`, R-23    | Rights evidence              | Decision                       |
+| WIN-122        | Proposed project schedules (daily PR/CI status; weekly read-only advisors)                       | OPT   | P3       | Proposed 12-10, never confirmed or created       | none                                 | None                         | Owner choice                   |
+| WIN-123        | Resend follow-ups: plan decision [redacted: cloud-account-detail], DMARC `p=none` → `quarantine` | OPT   | P3       | Not due                                          | `docs/AUTH-EMAIL.md` §A4, §C, §D     | WIN-108 + 2 weeks of reports | Owner (cost)                   |
 
 ## Task detail
 
 ### WIN-101 — Finish P4: Resend SMTP on staging, then account B signs in
 
 - Status and evidence: design done (`docs/AUTH-EMAIL.md` on #204, pushed, not merged). Hosted configuration **not
-  done or not proven**: read-only staging check 2026-12-16 shows the allow-list still holds two addresses, only one
-  test account was created on 2026-12-10, and there has been **no sign-in after 2026-12-10**. Whether Resend/SMTP was
+  done or not proven**: [redacted: hosted-observation]. Whether Resend/SMTP was
   configured since is UNVERIFIED (dashboard not readable from here).
-- Already done: root causes of 2026-12-04 fixed; staging rebuilt after the key change; account A works with the
-  6-digit OTP.
-- Exact remaining actions: owner performs `AUTH-EMAIL.md` §A1–A5 and §B1–B5 **for staging only** (Resend Free with
-  2FA; `auth-staging.<domain>` in EU; MX/SPF/DKIM; DMARC `p=none` once per organisational domain, keep an existing
-  record; key `cellr-staging-smtp`, sending access, domain-limited; Supabase staging SMTP `smtp.resend.com:465`, user
-  `resend`, 30 s interval; rate limit 30/h; templates show the code). Claude then confirms read-only in staging's
+- Already done: [redacted: hosted-observation] (owner-held; UNVERIFIED).
+- Exact remaining actions: owner performs `AUTH-EMAIL.md` §A1–A5 and §B1–B5 **for staging only** (Resend [redacted: cloud-account-detail] with 2FA; `auth-staging.<domain>` in EU; MX/SPF/DKIM; DMARC `p=none` once per organisational domain, keep an existing
+  record; key [redacted: cloud-account-detail], sending access, domain-limited; Supabase staging SMTP `smtp.resend.com:465`, user
+  `resend`, [redacted: cloud-account-detail]; templates show the code). Claude then confirms read-only in staging's
   Auth logs that `mail.send` uses the new sender. Owner signs in with account B (Safari, not the home-screen app,
-  because the staging Preview has Vercel Authentication), creates household B, and reports the time.
+  [redacted: cloud-account-detail]), creates household B, and reports the time.
 - Dependencies / shared files: none in code. INF-002 (#215 synthetic review cellars, staging sign-in) touches the same
   staging sign-in path.
 - Risks: without it no further staging acceptance is possible. Keys never in chat, files or the repo.
@@ -126,7 +115,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
   _Delivered_; staging has both test accounts and households.
 - Owner approval: owner performs; staging only.
 - Complexity: S. Priority P1: blocks every remaining acceptance step.
-- Last verified: 2026-12-16, staging read-only + GitHub.
+- Last verified: 2026-12-16, GitHub; staging check [redacted: hosted-observation].
 
 ### WIN-102 — P5: staging isolation, admin id, redeploy
 
@@ -143,7 +132,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
   production's `CELLR_FEATURES` in household A; Claude adds `scan_resolver,scan_record_text` to the staging branch
   and redeploys; pass B in household B; one Bulk batch of 5 in pass B; owner reports start/end of each pass at once
   (Preview request logs last one hour). Claude reads per pass (§0 "What Claude reads") and watches staging
-  `ai_usage` (budget $1/day, $5/month; ~ $0.01 for the whole S2). Afterwards the staging branch returns to
+  `ai_usage` ([redacted: hosted-observation]). Afterwards the staging branch returns to
   production's list.
 - Acceptance: B3 0 wrong identities and 0 wrong vintages; B4 indicative, no regression. Optional no-cost
   `pnpm scan:bench`; `pnpm scan:eval` is paid and needs owner approval.
@@ -162,7 +151,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 ### WIN-105 — S3 scanner beta (production, named testers)
 
 - Status: code on `main` (`parseScanBeta` in `apps/web/src/server/env.ts`, covered by
-  `e2e-production-profile.test.ts`); **off** in production (repo records).
+  `e2e-production-profile.test.ts`); [redacted: hosted-observation].
 - Exact actions: after S1+S2 pass, owner names 3–10 consenting testers and gives the GO; Claude sets
   `CELLR_SCAN_BETA=scan_resolver` and `CELLR_SCAN_BETA_USER_IDS`, **updates `E2E_PRODUCTION_PROFILE` and runs CI with
   `profile: approved`** (owner's 2026-12-14 rule; the owner sets the secret), redeploys, checks a non-tester's scan is
@@ -184,8 +173,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 
 - Owner decision 2026-12-10: decide the controlled production phase after the scanner evaluation. Technical fact: the
   community has **no per-person gate** (global `community_reviews` switch + `admin_community_open`). Options on record:
-  soft beta without code; a per-person gate (new scope); later decision (chosen). 0062 is in production since
-  2026-12-04 (repo record).
+  soft beta without code; a per-person gate (new scope); later decision (chosen). [redacted: hosted-observation].
 - Remaining: owner decision; C6 (admin set, `/admin/reviews` loads); C7 with its own GO and the CI-profile update.
 - Complexity: S (soft beta) to M/L (gate). P2 now (deferred).
 
@@ -193,10 +181,9 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 
 - Status: prepared (`AUTH-EMAIL.md`), not executed. Production sender, OTP length and rate limits **not readable
   here**; owner reads them first.
-- Exact actions after GO: `auth.<domain>` in Resend, key `cellr-production-smtp` limited to it, Supabase production
-  SMTP + rate limit 30/h, OTP length 6, delivery test on iPhone Mail and Gmail from a non-member address
-  (`scanner-2/CLOSURE.md` §4 item 8). Free plan's 100/day is **shared** with staging; above ~60/day or 2,000/month
-  decide on Pro ($20/month).
+- Exact actions after GO: `auth.<domain>` in Resend, key [redacted: cloud-account-detail] limited to it, Supabase production
+  SMTP [redacted: cloud-account-detail], OTP length 6, delivery test on iPhone Mail and Gmail from a non-member address
+  (`scanner-2/CLOSURE.md` §4 item 8). [redacted: cloud-account-detail]
 - Rollback: disable custom SMTP (falls back to built-in sender). P1 for public launch (APP). **GO required.**
 
 ### WIN-109 — Bring #204 up to date and merge
@@ -208,8 +195,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
   main's entries, adding R-AUTH-1 and the `docs/AUTH-EMAIL.md` source, bumping to the next version and today's
   `reviewedOn`; run the CLAUDE.md architecture steps (`pnpm architecture:inventory`, `architecture:impact`, the
   `src/server/system` tests) and `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test`.
-- **Public-record review:** #204 adds staging observations with clock times (2026-12-04 15:08–15:39 UTC, 401/422
-  details) to `OWNER-ACCEPTANCE.md` and a dated 429 in R-AUTH-1. #217 removed _production_ observations from public
+- **Public-record review:** #204 adds [redacted: hosted-observation] in `OWNER-ACCEPTANCE.md` and R-AUTH-1. #217 removed _production_ observations from public
   records; staging is not covered by that rule explicitly. Decide with the owner whether to keep or abstract them.
 - Also fold in WIN-110. Then owner's merge GO.
 - Complexity S. P1: the approved S1/S2/S3 procedure and the Resend plan exist only on this branch.
@@ -225,19 +211,19 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 ### WIN-111 — Stale Wine Intelligence documents (new; not tracked anywhere)
 
 - `wine-intelligence-mega/FINAL_REPORT.md` §9/§11 still says "thirty to fifty real label photos" and "no external
-  source shown"; superseded by S1/S2/S3 and by milestone 1 (X-Wines public since 2026-12-04).
+  source shown"; superseded by S1/S2/S3 and by milestone 1 ([redacted: hosted-observation]).
 - `wine-intelligence-mega/RELEASE_CHECKLIST.md`: header state dated 2026-11-18; Part C order (`wine_search` first)
   differs from the executed ratings order (`catalog_ratings` → `sources_panel` → source public → `wine_search`);
   Part D still lists **R-27** unchecked although it was decided by migration 0050 (`sprint-004c/ACTIVATION_PLAN.md`
-  step 3); "any provider public" and "sending the X-Wines e-mail" unchecked although X-Wines is public.
+  step 3); "any provider public" and "sending the X-Wines e-mail" unchecked although [redacted: hosted-observation].
 - `FINAL_REPORT.md` §9 notes `docs/MIGRATIONS.md` §4's migration count is stale (owner's document).
 - Action: a docs PR after #204 (to avoid conflicts) pointing to `ratings/ACTIVATION.md` as the record of truth.
   Complexity S. P2.
 
-### WIN-112 — Five failed OTP attempts on account A
+### WIN-112 — Earlier staging OTP attempts [redacted: hosted-observation]
 
-- The thread asked on 2026-12-10 whether these were old or mistyped codes; no answer. If not, investigate staging
-  Auth logs (expired/reused codes, double requests within the 30-second countdown, template showing a different
+- The thread asked on 2026-12-10 whether [redacted: hosted-observation] were owner error; no answer. If not, investigate staging
+  Auth logs (expired/reused codes, double requests, template showing a different
   token). Complexity S. P2; becomes P1 if not owner error (sign-in reliability before beta).
 
 ### WIN-113 — Non-scanner e2e failures with every feature on
@@ -254,8 +240,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 
 ### WIN-115 — AI provider hard spending cap
 
-- Owner action listed in `wine-intelligence-mega/RELEASE_CHECKLIST.md` Part D and `SECURITY_AND_PRIVACY.md` §4; the
-  app budget fails open for five existing tasks when it cannot be checked. Status UNVERIFIED (owner-held). Needed
+- Owner action listed in `wine-intelligence-mega/RELEASE_CHECKLIST.md` Part D and `SECURITY_AND_PRIVACY.md` §4; [redacted: security-exposure]. Status UNVERIFIED (owner-held). Needed
   before the scanner beta grows beyond named testers. Shared with CST. P1 for public launch.
 
 ### WIN-116 — Load test and perf16
@@ -279,7 +264,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 
 ### WIN-119 — `purchase_intel` (deferred)
 
-- Built (WI-04), conditional GO in WI-08, but per `PROD-EQUIVALENT-CI.md` **not** in production's combination. No
+- Built (WI-04), conditional GO in WI-08, but per `PROD-EQUIVALENT-CI.md` [redacted: hosted-observation]. No
   activation decision on record in this project. Needs its own GO + CI profile. P3.
 
 ### WIN-120 — Advanced recognition (#32, deferred)
@@ -300,7 +285,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
 
 ### WIN-123 — Resend follow-ups (optional)
 
-- Raise DMARC to `p=quarantine` after two weeks of clean reports; decide Pro before volume passes ~60/day. P3.
+- Raise DMARC to `p=quarantine` after two weeks of clean reports; decide the plan tier before volume grows [redacted: cloud-account-detail]. P3.
 
 ## Reconciliation
 
@@ -308,10 +293,10 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
   - Old "30–50 owner photos" (WI `FINAL_REPORT.md`, D9) vs approved S1/S2/S3: S1/S2/S3 wins (owner, 2026-12-04 and
     2026-12-10); `main` still carries the old wording in places because #204 is unmerged (WIN-109, WIN-111).
   - WI `RELEASE_CHECKLIST.md` (R-27 open, no provider public) vs `ratings/ACTIVATION.md` (R-27 decided via 0050,
-    X-Wines public): `ratings/ACTIVATION.md` and the release record are the source of truth.
+    [redacted: hosted-observation]): `ratings/ACTIVATION.md` and the release record are the source of truth.
   - Master backlog RAT-001 says "#204 open docs PR": true, but it is now conflicting and also carries
     `docs/AUTH-EMAIL.md` and R-AUTH-1 (an auth/infra item, not only ratings).
-  - Project memory says staging P4 "OTP works, account B 429": still accurate; no later progress observed.
+  - [redacted: hosted-observation]
 - **Duplicate or obsolete PR candidates (do not close):** #148 (superseded by #192/0062). #203 and #192 are merged.
 - **Local-only work:** none known. All of this workstream's work is on #204's branch (6 commits, `e6deb86` … `ae8fcec`).
 - **Missing GitHub items (proposals, not created):** WIN-111 (stale WI docs), WIN-112 (OTP failures, if not owner
@@ -322,13 +307,11 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
     beta readout uses the same `/admin/ai` routes. SCN owns scanner code; this workstream owns the C5 acceptance.
   - RAT: this file covers RAT-001's acceptance and RAT-002's disposition; coordinator decides the primary file.
   - INF: #215/#214 touch staging sign-in and preview isolation (the staging Preview with its own database is a
-    precondition for WIN-103/104); R-GOV-1 (configuration change by an external tool, 2026-12-04) is a governance item.
+    precondition for WIN-103/104); R-GOV-1 ([redacted: hosted-observation]) is a governance item.
   - TST: WIN-113; #221/#223 CI profile.
   - CST/APP: WIN-114, WIN-115, WIN-116, Resend costs, R-MON-3.
   - SC3: told on 2026-12-10 to re-determine its rollback target before each release; no further dependency.
-  - BAK: #161 (R-BAK-1, B1.2–B1.5 and hosted restore rehearsal) stays open from milestone 1. Read-only observation
-    2026-12-16: a temporary validation project (created 2026-12-10) exists in the owner's Supabase organisation; its
-    workstream and running cost are UNVERIFIED here — owner/BAK to confirm.
+  - BAK: #161 (R-BAK-1, B1.2–B1.5 and hosted restore rehearsal) stays open from milestone 1. [redacted: cloud-account-detail]
 - **Explicitly deferred/rejected:** community soft beta and per-person gate (deferred, WIN-107); a new 72-hour watch
   (rejected by owner for milestone 1); the old 30–50 photo set (replaced); further development sprints or new
   infrastructure during acceptance (owner: no scope expansion).
@@ -344,7 +327,7 @@ WIN-101…106, 109; RAT-002 → WIN-107, 118.
   113, 116) · optional **OPT 4** (WIN-117, 118, 122, 123) · deferred **DEF 4** (WIN-107, 119, 120, 121). Total 23.
 - **By priority:** P0 0 · P1 11 · P2 5 (WIN-107, 111, 112, 113, 116) · P3 7 (WIN-117–123).
 - **New tasks not previously tracked in GitHub:** WIN-109 conflict state of #204; WIN-111 stale WI docs; WIN-112
-  OTP failures; WIN-122 unconfirmed schedules; the BAK temp-project cost question; the public-record review of
+  OTP failures; WIN-122 unconfirmed schedules; a [redacted: cloud-account-detail] item; the public-record review of
   staging observations in #204.
 - **Known omissions:** the pre-project session's raw conversation was not accessible; Supabase dashboard settings,
   Resend and Vercel environment variables were not read; production was not queried.

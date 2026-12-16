@@ -27,7 +27,7 @@ loss of the database.
 
 **Design (ADR-001 on the #208 branch, `docs/sprints/privacy-recovery-ledger/ADR-001-privacy-recovery-ledger.md`):**
 
-- A write-once S3 ledger with Object Lock (compliance mode, 42 days), in a separate AWS account, region eu-north-1.
+- A write-once S3 ledger with Object Lock [redacted: cloud-account-detail] (retention, account layout and region: owner-held cloud-account design, see owner-held guide).
   Template and read-only check: `infra/privacy-ledger/ledger.cfn.yaml`, `verify.sh`.
 - Records are keyed by HMACs (pseudonymous; HKDF-derived keys per key id). The key is only in Vercel Production and an
   offline escrow copy held by the owner.
@@ -60,7 +60,7 @@ loss of the database.
 - GO to create the PR; **no** merge, migration or activation without a separate GO.
 - Certification must never pass with a missing step.
 - Validate against real AWS before activation.
-- AWS: eu-north-1, minimal infrastructure, no Agent Toolkit, no broad AI access to the account.
+- AWS: [redacted: cloud-account-detail] (owner-held cloud-account design, see owner-held guide); minimal infrastructure, no Agent Toolkit, no broad AI access to the account.
 - No subscription upgrade (this rules out an hourly relay on Vercel Pro without approval).
 - **No public Shared Racks release without an operational, validated ledger.** The closed pilot of at most three
   people may run without it (temporary risk acceptance; see SC3-002-I).
@@ -69,20 +69,20 @@ loss of the database.
 
 Seed BAK-002 is split into child tasks. BAK-001 is not owned here (see the cross-reference at the end).
 
-| Stable task ID | Title                                                                            | Priority | Status                                                       | GitHub / code reference                                | Dependencies                              | Owner approval                   |
-| -------------- | -------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------- | -------------------------------- |
-| BAK-002-A      | Integrate #208 with current `main` and take the merge decision                   | P1       | Draft, CI green on an earlier head; 36 commits behind `main` | #208                                                   | SC3-002-A…D, SC3-002-G (#131, #143 first) | **Required (this PR only)**      |
-| BAK-002-B      | Apply 0067 on staging, then production                                           | P1       | Not started                                                  | `20261217000067_privacy_recovery_ledger.sql`           | 0064, 0065, 0066 applied; BAK-002-A       | Required (per operation)         |
-| BAK-002-C      | Owner's AWS account and stack setup (eu-north-1), `verify.sh` passes             | P1       | UNVERIFIED (no checkpoint reported)                          | `infra/privacy-ledger/`, ADR §2.3, §4                  | None                                      | Owner action                     |
-| BAK-002-D      | Hosted restore drill against real AWS, Vercel OIDC and a hosted Supabase project | P1       | Not started                                                  | ADR §6, `docs/BACKUP-RECOVERY.md` §7.6                 | BAK-002-C, BAK-002-E; a throwaway project | Required (cost of a new project) |
-| BAK-002-E      | Keyring, escrow copy and Vercel Production variables; OIDC trust                 | P1       | Not started                                                  | ADR §2.4, `docs/BACKUP-RECOVERY.md` (setup section)    | BAK-002-C                                 | Required (credential change)     |
-| BAK-002-F      | Legal points ADR §5 (seven, all open) and the AWS DPA                            | P1       | Open; none confirmed by counsel                              | ADR §5, register R-PRL-4                               | SC3-008 (legal dossier)                   | Owner with counsel               |
-| BAK-002-G      | Activate `CELLR_PRIVACY_LEDGER` in Production                                    | P1       | Not started; blocks a public Shared Racks release            | ADR §2.8                                               | BAK-002-B…F, BAK-002-L                    | **Required (separate GO)**       |
-| BAK-002-H      | Shared Racks server hooks that write an intent first (leave, removal, decision)  | P2       | Not built; backstop relay covers them; replay done           | `HANDOFF-SHARED-RACKS.md`, ADR §6                      | #208 merged                               | Scope GO required (frozen scope) |
-| BAK-002-I      | Relay cadence: keep daily, or hourly on a paid plan                              | P3       | Daily by design; alternatives in ADR §2.10 (c)               | `vercel.json` cron, ADR §2.10                          | None                                      | Required for any plan upgrade    |
-| BAK-002-J      | English AWS setup runbook in the repo, from the owner-held Dutch guide           | P2       | The guide exists only outside the repo                       | `docs/BACKUP-RECOVERY.md`, ADR §4                      | BAK-002-C (to confirm the steps worked)   | No                               |
-| BAK-002-K      | Quarterly restore drill                                                          | P3       | Not scheduled                                                | ADR §4                                                 | BAK-002-G                                 | No                               |
-| BAK-002-L      | Owner acceptance of residual risks R-PRL-1…R-PRL-10                              | P2       | Registered, not accepted                                     | ADR §3.1, `registry.ts` component `svc-privacy-ledger` | BAK-002-D                                 | **Required**                     |
+| Stable task ID | Title                                                                                              | Priority | Status                                                       | GitHub / code reference                                | Dependencies                              | Owner approval                   |
+| -------------- | -------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------- | -------------------------------- |
+| BAK-002-A      | Integrate #208 with current `main` and take the merge decision                                     | P1       | Draft, CI green on an earlier head; 36 commits behind `main` | #208                                                   | SC3-002-A…D, SC3-002-G (#131, #143 first) | **Required (this PR only)**      |
+| BAK-002-B      | Apply 0067 on staging, then production                                                             | P1       | Not started                                                  | `20261217000067_privacy_recovery_ledger.sql`           | 0064, 0065, 0066 applied; BAK-002-A       | Required (per operation)         |
+| BAK-002-C      | Owner's AWS account and stack setup (region: [redacted: cloud-account-detail]), `verify.sh` passes | P1       | UNVERIFIED (no checkpoint reported)                          | `infra/privacy-ledger/`, ADR §2.3, §4                  | None                                      | Owner action                     |
+| BAK-002-D      | Hosted restore drill against real AWS, Vercel OIDC and a hosted Supabase project                   | P1       | Not started                                                  | ADR §6, `docs/BACKUP-RECOVERY.md` §7.6                 | BAK-002-C, BAK-002-E; a throwaway project | Required (cost of a new project) |
+| BAK-002-E      | Keyring, escrow copy and Vercel Production variables; OIDC trust                                   | P1       | Not started                                                  | ADR §2.4, `docs/BACKUP-RECOVERY.md` (setup section)    | BAK-002-C                                 | Required (credential change)     |
+| BAK-002-F      | Legal points ADR §5 (seven, all open) and the AWS DPA                                              | P1       | Open; none confirmed by counsel                              | ADR §5, register R-PRL-4                               | SC3-008 (legal dossier)                   | Owner with counsel               |
+| BAK-002-G      | Activate `CELLR_PRIVACY_LEDGER` in Production                                                      | P1       | Not started; blocks a public Shared Racks release            | ADR §2.8                                               | BAK-002-B…F, BAK-002-L                    | **Required (separate GO)**       |
+| BAK-002-H      | Shared Racks server hooks that write an intent first (leave, removal, decision)                    | P2       | Not built; backstop relay covers them; replay done           | `HANDOFF-SHARED-RACKS.md`, ADR §6                      | #208 merged                               | Scope GO required (frozen scope) |
+| BAK-002-I      | Relay cadence: keep daily, or hourly on a paid plan                                                | P3       | Daily by design; alternatives in ADR §2.10 (c)               | `vercel.json` cron, ADR §2.10                          | None                                      | Required for any plan upgrade    |
+| BAK-002-J      | English AWS setup runbook in the repo, from the owner-held Dutch guide                             | P2       | The guide exists only outside the repo                       | `docs/BACKUP-RECOVERY.md`, ADR §4                      | BAK-002-C (to confirm the steps worked)   | No                               |
+| BAK-002-K      | Quarterly restore drill                                                                            | P3       | Not scheduled                                                | ADR §4                                                 | BAK-002-G                                 | No                               |
+| BAK-002-L      | Owner acceptance of residual risks R-PRL-1…R-PRL-10                                                | P2       | Registered, not accepted                                     | ADR §3.1, `registry.ts` component `svc-privacy-ledger` | BAK-002-D                                 | **Required**                     |
 
 ## Task detail
 
@@ -121,18 +121,16 @@ Seed BAK-002 is split into child tasks. BAK-001 is not owned here (see the cross
 ### BAK-002-C — AWS setup (owner)
 
 - The owner holds a Dutch step-by-step guide with phases A–G. It was sent in this session and is not in the repo:
-  1. the account on the Paid plan, with an IAM user with MFA, a $5 budget, anomaly detection and termination
-     protection;
-  2. the CloudFormation stack from `ledger.cfn.yaml` in eu-north-1;
+  1. the account baseline: [redacted: cloud-account-detail] (owner-held cloud-account design, see owner-held guide);
+  2. the CloudFormation stack from `ledger.cfn.yaml` (region: [redacted: cloud-account-detail]);
   3. `verify.sh`;
   4. the read role with MFA;
   5. the OIDC trust limited to the Production environment.
 - The owner's estimate of their own time: about 2 hours (ADR §4).
-- Acceptance: `verify.sh` passes, which covers Object Lock compliance at 42 days, versioning, the bucket policy's
+- Acceptance: `verify.sh` passes, which covers Object Lock compliance at the designed retention [redacted: cloud-account-detail], versioning, the bucket policy's
   `If-None-Match` requirement and no static keys. The owner reports a pass or fail only, never ARNs, account ids or
   keys.
-- Note: the AWS access keys present in this session's environment do **not** belong to this project and must never be
-  used.
+- Note: agents must never use cloud credentials found in a session environment [redacted: cloud-account-detail].
 - Complexity: M (owner). Priority P1.
 
 ### BAK-002-D — Hosted restore drill against real AWS
@@ -140,7 +138,7 @@ Seed BAK-002 is split into child tasks. BAK-001 is not owned here (see the cross
 - Not done: ADR §6 lists the real AWS, Vercel OIDC and hosted Supabase steps as unverified.
 - The SC3 hosted validation (`HOSTED-VALIDATION-RESULTS.md`) ran the migrations up to 0066 (without 0064 and 0067) on
   a throwaway project, with the ledger off. Its project is about to be deleted (SC3-004). **A new throwaway project is needed for this drill**, with the
-  owner's cost approval: it cost about $0.32 per day last time.
+  owner's cost approval ([redacted: cloud-account-detail]).
 - Remaining: follow `docs/BACKUP-RECOVERY.md` §7.6 end to end with the ledger on (hold, restore, `verify`, `plan`,
   `apply`, `certify`) against the real bucket. Include a forced-failure case: `certify` must refuse when a step is
   skipped.
@@ -155,20 +153,14 @@ Seed BAK-002 is split into child tasks. BAK-001 is not owned here (see the cross
 - `CELLR_PRIVACY_LEDGER_KEYS` (`kid:base64(32 bytes)`) goes in Vercel **Production only**, marked sensitive. The owner
   keeps an offline escrow copy. Bucket, region and role ARN go in Production.
 - This is a credential change: it needs the owner's explicit GO and is done by the owner. Agents never see the values.
-- Rotation is documented in ADR §2.4: a new key id goes in front, and an old one is removed after 42 days.
+- Rotation is documented in ADR §2.4: a new key id goes in front, and an old one is removed after the retention period [redacted: cloud-account-detail].
 - Complexity: S. Priority P1.
 
 ### BAK-002-F — Legal points
 
 ADR §5 lists seven points, all open (R-PRL-4):
 
-1. AWS as a new processor: the DPA, the EU region, and the transfer question for a US-owned provider.
-2. The ledger holds pseudonymous personal data: an Art. 30 entry, a lawful basis and a DPIA screening.
-3. The notice must mention the ledger and its 42 days.
-4. Whether self-service deletion is an Art. 17 request.
-5. Access requests: the ledger cannot be searched by person without the key (Art. 11).
-6. Who holds the escrow key and the read role.
-7. The scope edges that were left out.
+- Legal readiness gaps: tracked in the owner-held legal dossier (SC3-008) [redacted: legal-gap].
 
 - The local legal dossier (SC3-008) contains the questions for counsel.
 - Priority P1 for activation.
@@ -193,7 +185,7 @@ ADR §5 lists seven points, all open (R-PRL-4):
 
 ### BAK-002-I — Relay cadence
 
-- The relay is daily at 00:17 UTC via the Vercel cron. An hourly relay needs a Vercel Pro plan, and the plan cannot be
+- The relay runs daily [redacted: cloud-account-detail] via the Vercel cron. An hourly relay needs a Vercel Pro plan, and the plan cannot be
   verified from code. ADR §2.10 (c) lists the alternatives and their costs.
 - Residual window (R-PRL-3): a deletion that bypassed the app, lost together with the database before the next relay,
   is not replayed without the old database.

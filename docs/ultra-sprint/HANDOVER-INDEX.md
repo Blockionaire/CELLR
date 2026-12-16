@@ -110,24 +110,26 @@ supplemental handovers and neither overwrites the other.
 
 ## 3. Importing record: where every file came from
 
-All imported Claude files are byte-identical to the head of their pull request on 2026-12-16 (`git diff` against the PR
-head is empty for these paths). The ChatGPT originals were formatted with the repository's Prettier (3.9.10) and the
-word-for-word token streams of original and imported file are identical.
+Imported Claude files were byte-identical to the head of their pull request on 2026-12-16 (`git diff` against the PR
+head was empty for these paths) **before** the redactions of § 11; 9 of the 13 Claude files and 5 of the 8 ChatGPT files were
+afterwards redacted. The public pull-request branches #231–#239, #241 and #242 still carry the unredacted text; the
+intake did not modify them. The ChatGPT originals were formatted with the repository's Prettier (3.9.10) and, before
+redaction, the word-for-word token streams of original and imported file were identical.
 
-| Pull request | Head       | State at intake        | Files this intake imports                                                                                        | Absorbed by the central PR |
-| ------------ | ---------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| #231         | `67a69c48` | open, clean            | `handovers/wine-intelligence-release-project.md` (new)                                                           | fully                      |
-| #232         | `cc3eaccc` | open, **draft**, clean | `handovers/scanner-2.md` (replaces the placeholder)                                                              | fully                      |
-| #233         | `f0a662cd` | open, clean            | `handovers/sommelier-premium.md` (replaces the placeholder)                                                      | fully                      |
-| #234         | `9c618a5d` | open, clean            | `handovers/sommelier-intelligence-v1plus-ux.md` (new)                                                            | fully                      |
-| #235         | `6f400f6f` | open, clean            | `handovers/sommelier-intelligence-v1plus-consolidation.md` (new)                                                 | fully                      |
-| #236         | `881c90ed` | open, clean            | `handovers/backup-recovery-sharp-edison.md` (new)                                                                | fully                      |
-| #237         | `50ccbb4f` | open, clean            | `handovers/ratings-community--wi-final-release.md` (new; the double hyphen is the original name)                 | fully                      |
-| #238         | `ee6e7438` | open, clean            | `handovers/backup-recovery-sc3d-mega-sprint.md` (new), `handovers/smart-cellar-3d.md` (replaces the placeholder) | fully                      |
-| #239         | `139ad6db` | open, clean            | `handovers/infrastructure-security-redesign-ui.md` (new), `handovers/redesign-2.md` (replaces the placeholder)   | fully                      |
-| #241         | `7cd5e51f` | open, clean            | `handovers/smart-cellar-3d-adoring-cori.md` (new)                                                                | fully                      |
-| #242         | `ff59d48a` | open, clean            | `handovers/system-health-costs-system-intelligence.md` (new)                                                     | fully                      |
-| #240         | `95974a13` | open, clean            | **nothing imported**: changes existing production docs, not Ultra Sprint documents; assessed separately in § 10  | not absorbed               |
+| Pull request | Head       | State at intake        | Files this intake imports                                                                                        | Absorbed by the central PR (after redaction § 11) |
+| ------------ | ---------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| #231         | `67a69c48` | open, clean            | `handovers/wine-intelligence-release-project.md` (new)                                                           | fully                                             |
+| #232         | `cc3eaccc` | open, **draft**, clean | `handovers/scanner-2.md` (replaces the placeholder)                                                              | fully                                             |
+| #233         | `f0a662cd` | open, clean            | `handovers/sommelier-premium.md` (replaces the placeholder)                                                      | fully                                             |
+| #234         | `9c618a5d` | open, clean            | `handovers/sommelier-intelligence-v1plus-ux.md` (new)                                                            | fully                                             |
+| #235         | `6f400f6f` | open, clean            | `handovers/sommelier-intelligence-v1plus-consolidation.md` (new)                                                 | fully                                             |
+| #236         | `881c90ed` | open, clean            | `handovers/backup-recovery-sharp-edison.md` (new)                                                                | fully                                             |
+| #237         | `50ccbb4f` | open, clean            | `handovers/ratings-community--wi-final-release.md` (new; the double hyphen is the original name)                 | fully                                             |
+| #238         | `ee6e7438` | open, clean            | `handovers/backup-recovery-sc3d-mega-sprint.md` (new), `handovers/smart-cellar-3d.md` (replaces the placeholder) | fully                                             |
+| #239         | `139ad6db` | open, clean            | `handovers/infrastructure-security-redesign-ui.md` (new), `handovers/redesign-2.md` (replaces the placeholder)   | fully                                             |
+| #241         | `7cd5e51f` | open, clean            | `handovers/smart-cellar-3d-adoring-cori.md` (new)                                                                | fully                                             |
+| #242         | `ff59d48a` | open, clean            | `handovers/system-health-costs-system-intelligence.md` (new)                                                     | fully                                             |
+| #240         | `95974a13` | open, clean            | **nothing imported**: changes existing production docs, not Ultra Sprint documents; assessed separately in § 10  | not absorbed                                      |
 
 None of these pull requests changes anything outside `docs/ultra-sprint/handovers/` except #240. No pull request was
 closed or merged by the intake; closing them after the central PR merges is a separate owner decision. When the
@@ -294,32 +296,67 @@ Residuals it leaves, per its own text: `RELEASE_RUNBOOK_0042.md` still states pe
 paragraph (about line 109), a script comment names one cron job, and the production project reference appears in code
 and documents (risk R-SC-1, BAK-121).
 
-## 11. Public-repository hygiene review
+## 11. Public-repository review and redactions
 
-All 21 handovers and the three central documents were scanned for secret formats (JWT, `sk-`, `ghp_`, cloud access
-key ids, private-key headers, publishable/secret key prefixes), email addresses, production/hosting URLs, IP addresses
-and UUIDs: **no hit** except one public API hostname in the CST handover (an official provider documentation host).
-No handover contains a credential value, a personal e-mail address or a user record. The Redesign bundle and the HTML
-report were not added to the repository.
+**Scan.** All 21 handovers and the three central documents were scanned for secret formats (JWT, `sk-`, `ghp_`, cloud
+access key ids, private-key headers, publishable/secret key prefixes), email addresses, production/hosting URLs, IP
+addresses and UUIDs: **no hit** except one public API hostname in the CST handover (an official provider documentation
+host) and one prose mention of a key prefix without a value. No handover contains a credential value, a personal e-mail
+address or a user record. The Redesign bundle and the HTML report were not added to the repository.
 
-**No text was redacted by the intake**, because nothing met the threshold of a secret, personal data or an identifier
-that grants access, and because the assignment is to preserve handover content. The following items nevertheless match
-categories that the owner has treated as non-public before (CLAUDE.md "no production observations"; the #217 sweep).
-They are listed for an **owner decision before the central PR is merged**; moving them to owner-held evidence is a
-small follow-up edit:
+**Redaction (owner-approved, 2026-12-16).** The owner approved redacting the passages that matched categories treated as
+non-public before (CLAUDE.md "no production observations"; the #217 sweep). 287 passages in 14 files were replaced by abstract gate or
+status wording marked inline as `[redacted: <category>]`. Task IDs, titles (two titles that themselves described an
+exposure were made generic), counts, priorities, owners, dependencies and next-action structure were kept; every
+file's set of task IDs is unchanged. Hosted observations were replaced by "owner-held; UNVERIFIED" wording, which is the
+permitted form (README rule 5). The removed text is **not** in this repository; the intake kept the originals outside it
+(the session scratchpad, which is ephemeral). The unredacted versions still exist in the public branches of the handover
+pull requests (#231–#239, #241, #242) and in the owner's original uploads: **whether to rewrite or close those branches
+is the owner's decision** (nothing was changed or closed).
 
-| Priority for review | File and location                                                                                                                                               | Item                                                                                                                                                                                                                                                                                                           |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Highest             | `infrastructure-security-redesign-ui.md` (scope, INF-RUI-01/03/04/05/06); `smart-cellar-3d-chatgpt-continuation-20261216.md`; `redesign-2-chatgpt-ui-review.md` | Describe an **unresolved security exposure** (previews built before the separation may reach production credentials; some AI tasks fail open without a budget; legacy long-lived keys). The pull request is already public; merging it onto `main` makes the narrative a permanent part of the default branch. |
-| High                | `ratings-community-chatgpt-release-acceptance.md` (lines 29–32)                                                                                                 | Narrative of staging sign-in misconfiguration, mail-sender limits, an account behaviour trace and a qualitative production search-volume remark                                                                                                                                                                |
-| High                | `scanner-2-chatgpt-release-rate-limits-smart-scan.md` (about lines 174 and 265)                                                                                 | Mentions an unremediated database function with unexpected execute privilege and an earlier unexpected redeployment (no details)                                                                                                                                                                               |
-| Medium              | `scanner-2.md`; `smart-cellar-3d.md`; `wine-intelligence-release-project.md`; `ratings-community--wi-final-release.md`; `backup-recovery-sharp-edison.md`       | Hosted observations: migration histories of staging and production, allow-list sizes, last sign-in dates, test-user attempts, backup/RPO configuration, cold-start figure reference                                                                                                                            |
-| Medium              | `backup-recovery-sc3d-mega-sprint.md`; `smart-cellar-3d-chatgpt-continuation-20261216.md`                                                                       | Cloud-account design details (region, retention period, a $5 budget, relay time, a mention of ambient credentials); throwaway project name and cost                                                                                                                                                            |
-| Medium              | `smart-cellar-3d.md`; `smart-cellar-3d-chatgpt-continuation-20261216.md`                                                                                        | Legal and compliance gap list (processors' agreements, breach procedure, terms); the owner has decided legal material stays outside the repository                                                                                                                                                             |
-| Medium (commercial) | `product-strategy-growth-chatgpt-netherlands-partner-launch.md`                                                                                                 | Named partner and competitor prospects, proposed partner terms, brand and domain plans, a target-customer hypothesis                                                                                                                                                                                           |
-| Low                 | `ratings-community--wi-final-release.md` (line 4)                                                                                                               | An internal assistant-session identifier (not a credential)                                                                                                                                                                                                                                                    |
-| Low                 | `sommelier-intelligence-v1plus-ux.md`; `sommelier-intelligence-v1plus-consolidation.md`                                                                         | Evaluation spend figures; the location of a held-out evaluation salt (no value)                                                                                                                                                                                                                                |
-| Low                 | `ratings-community-chatgpt-release-acceptance.md` (lines 26, 281)                                                                                               | Personal working-style remarks about the owner                                                                                                                                                                                                                                                                 |
+| Category               | Meaning                                                                                                                                            |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `security-exposure`    | description of an unresolved exposure, its mechanism, credential kinds or handling plan                                                            |
+| `hosted-observation`   | state read from hosting, database, staging or production (migration histories, allow-lists, sign-in outcomes, switch states, backup configuration) |
+| `cloud-account-detail` | design or plan details of owner-held cloud and provider accounts (region, retention, budget, plan tier, relay times, project names and costs)      |
+| `legal-gap`            | enumerated legal and compliance gaps and lawyer-question counts                                                                                    |
+| `commercial-detail`    | named partner prospects, proposed partner terms, domain and target-segment specifics                                                               |
+| `personal-remark`      | working-style remarks about the owner                                                                                                              |
+| `internal-identifier`  | an internal assistant session identifier                                                                                                           |
+| `spend-figure`         | spend amounts from a local evaluation ledger                                                                                                       |
+
+Redactions per file (marker counts; a passage can carry more than one marker):
+
+| File                                                            | security-exposure | hosted-observation | cloud-account-detail | legal-gap | commercial-detail | personal-remark | internal-identifier | spend-figure | Total   |
+| --------------------------------------------------------------- | ----------------- | ------------------ | -------------------- | --------- | ----------------- | --------------- | ------------------- | ------------ | ------- |
+| `backup-recovery-sc3d-mega-sprint.md`                           |                   |                    | 10                   | 1         |                   |                 |                     |              | 11      |
+| `backup-recovery-sharp-edison.md`                               | 6                 | 5                  |                      |           |                   |                 |                     |              | 11      |
+| `infrastructure-security-redesign-ui.md`                        | 18                | 4                  |                      |           |                   |                 |                     |              | 22      |
+| `product-strategy-growth-chatgpt-netherlands-partner-launch.md` |                   |                    |                      |           | 22                |                 |                     |              | 22      |
+| `ratings-community--wi-final-release.md`                        | 4                 | 32                 | 3                    |           |                   |                 | 1                   |              | 40      |
+| `ratings-community-chatgpt-release-acceptance.md`               | 1                 | 29                 | 5                    |           |                   | 4               |                     |              | 39      |
+| `redesign-2-chatgpt-ui-review.md`                               | 13                |                    |                      |           |                   |                 |                     |              | 13      |
+| `scanner-2-chatgpt-release-rate-limits-smart-scan.md`           | 3                 | 10                 |                      |           |                   |                 |                     |              | 13      |
+| `scanner-2.md`                                                  | 1                 | 19                 |                      |           |                   |                 |                     |              | 20      |
+| `smart-cellar-3d-chatgpt-continuation-20261216.md`              | 8                 | 9                  | 15                   | 4         |                   | 1               |                     |              | 37      |
+| `smart-cellar-3d.md`                                            |                   | 8                  | 4                    | 3         |                   |                 |                     |              | 15      |
+| `sommelier-intelligence-v1plus-consolidation.md`                |                   |                    |                      |           |                   |                 |                     | 1            | 1       |
+| `sommelier-intelligence-v1plus-ux.md`                           |                   | 1                  | 2                    |           |                   |                 |                     | 1            | 4       |
+| `wine-intelligence-release-project.md`                          | 2                 | 24                 | 13                   |           |                   |                 |                     |              | 39      |
+| **Total**                                                       | 56                | 141                | 52                   | 8         | 22                | 5               | 1                   | 2            | **287** |
+
+**Judgement calls the owner may want to revisit.**
+
+- Some production-state phrases (for example whether a milestone is live, whether a source is public, which migration is
+  applied) were reduced to "owner-held; UNVERIFIED" although the owner may prefer to keep them as abstract gate status.
+  Phase 0 should re-add only gate-level facts, never values.
+- Kept on purpose: approved budget ceilings and estimates, product retention periods, environment-variable and secret
+  **names**, migration numbers, synthetic measurements, public risk IDs, the private branch names listed in the local-work
+  inventory, and competitor names that are public.
+- Possibly still under-redacted (not changed): generic "credential rotation" decision wording, a few CI counts and
+  emulation observations in the scanner handovers, environment remarks about a replaced container in the Sommelier
+  consolidation handover, and the founder's seven-day consumer-trial proposal in the PRD file.
+- Names of owner-held documents are kept, as are references to PR #229 findings (without exploit-style detail).
 
 The existing production observations on `main` that the BAK handover lists (BAK-120/121) are outside this intake and
 are handled by pull request #240 and the owner.
