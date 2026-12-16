@@ -71,35 +71,36 @@ and only with explicit owner GO.
 Seed tasks are kept as parents and split into atomic children: RAT-001 → RAT-001.x, RAT-002 → RAT-002.x and
 WIN-001 → WIN-001.x. Priorities are proposals.
 
-| Stable task ID | Title                                                                                                      | Priority | Status                                           | GitHub / code reference                                                              | Dependencies                    | Owner approval                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------- | ------------------------------------------- |
-| RAT-001        | Scanner/ratings activation acceptance (parent)                                                             | P1       | Open: milestone 1 done; C5 not activated         | #203 (merged), #204 (open)                                                           | Children                        | Per child                                   |
-| RAT-001.1      | Staging transactional e-mail so owner test accounts can be made (unblocks P4)                              | P1       | Open; plan only, in #204                         | #204 `docs/AUTH-EMAIL.md`, R-AUTH-1 (on #204's branch only)                          | INF (staging)                   | Yes: provider account, hosted SMTP settings |
-| RAT-001.2      | Bring #204 up to date with main, review and merge                                                          | P1       | Open; conflicts with main                        | #204 `ae8fcec1`                                                                      | RAT-001.3                       | Yes: merge                                  |
-| RAT-001.3      | CI-profile line in four activation checklists                                                              | P1       | Open                                             | #223                                                                                 | RAT-001.2; SCN (#198)           | No (docs), merge needs owner                |
-| RAT-001.4      | Explain or fix the "features: on" e2e failures                                                             | P1       | Open; owned by this workstream                   | `docs/sprints/sommelier-interactive-ux/RELEASE.md` "Dependency on Wine Intelligence" | CIQ, SOI                        | No (diagnosis); any fix merges with owner   |
-| RAT-001.5      | S2: staging real-label acceptance (B1–B4)                                                                  | P2       | Not started                                      | `C5-OWNER-CHECKLIST.md` §1–5, `OWNER-ACCEPTANCE.md` §B                               | RAT-001.1, RAT-001.4            | Owner performs it                           |
-| RAT-001.6      | S3: controlled production beta and evaluation                                                              | P2       | Built (#197), off                                | `C5-OWNER-CHECKLIST.md` §7                                                           | RAT-001.5, RAT-001.3            | Yes: explicit beta GO, named list           |
-| RAT-001.7      | C5a `scan_resolver`, then C5b `scan_record_text`, in production                                            | P2       | Not started; migration 0063 already applied      | `OWNER-ACCEPTANCE.md` §B7                                                            | RAT-001.6, RAT-001.3, OD-007    | Yes: separate GO each                       |
-| RAT-001.8      | Remove the production cold-start figure from `OWNER-ACCEPTANCE.md` §D (public-repo rule) and fix its label | P2       | Open; new                                        | `docs/sprints/ratings/OWNER-ACCEPTANCE.md:143`                                       | RAT-001.2 (same file)           | No                                          |
-| RAT-002        | Community hardening / activation (parent)                                                                  | P2       | Hardening on main and migrated; community closed | #192, 0062                                                                           | Children                        | Per child                                   |
-| RAT-002.1      | Disposition of #148 (superseded)                                                                           | P2       | Candidate obsolete; do not close without owner   | #148 `388d76e2`                                                                      | None                            | Yes: close                                  |
-| RAT-002.2      | Decide the form of the community's controlled phase                                                        | P2       | Open owner decision                              | #204 (`OWNER-ACCEPTANCE.md`), OD-008                                                 | None                            | Yes                                         |
-| RAT-002.3      | C2–C4: admin and moderation queue, weights, moderator, then staging rehearsal                              | P2       | Not started                                      | `OWNER-ACCEPTANCE.md` §C C2–C4                                                       | RAT-001.1, RAT-002.2            | Yes                                         |
-| RAT-002.4      | C7: open the community, R7–R10, rollback rehearsal                                                         | P2       | Not started                                      | `OWNER-ACCEPTANCE.md` §C C5–C8                                                       | RAT-002.3, RAT-001.3, RAT-001.4 | Yes: explicit C7 GO                         |
-| RAT-002.5      | 0062 review follow-ups: allowance order; NOT VALID edge                                                    | P3       | Accepted as negligible                           | `OWNER-ACCEPTANCE.md` §D                                                             | Next free migration number      | No (only if a migration is made)            |
-| RAT-002.6      | Correct `DESIGN.md:160` ("(wine unknown)" note)                                                            | P3       | Open; verified on main                           | `docs/sprints/ratings/DESIGN.md:160`                                                 | None                            | No                                          |
-| RAT-002.7      | #190 review P3: refused review requests also do the household read                                         | P3       | UNVERIFIED on current main                       | Ratings route/service                                                                | None                            | No                                          |
-| WIN-001        | Wine recognition / catalogue / performance (parent)                                                        | P2       | Milestone 1 live; rest is backlog                | #32, #167, #194                                                                      | Children                        | Per child                                   |
-| WIN-001.1      | Known UX P2 items on catalogue and record screens                                                          | P2       | Open; no GitHub issue                            | `OWNER-ACCEPTANCE.md` §D                                                             | RED (redesign 2)                | No                                          |
-| WIN-001.2      | Representative load test before a large commercial launch                                                  | P2       | Open; no GitHub issue                            | Owner condition 2026-12-07; `ACTIVATION.md` "Phase D outcome"                        | CST, APP, INF                   | Yes: timing, any cost                       |
-| WIN-001.3      | `provider_scope` is hard-coded to `"public"`, so the record-text fail-closed filter is cosmetic            | P3       | Open; verified on main                           | `apps/web/src/server/scans/repository.ts:111`, `packages/domain/src/record-text.ts`  | SCN                             | No                                          |
-| WIN-001.4      | Known UX P3 items                                                                                          | P3       | Open; no GitHub issue                            | `OWNER-ACCEPTANCE.md` §D                                                             | RED                             | No                                          |
-| WIN-001.5      | Load-sensitive unit timeouts                                                                               | P3       | Open; partly tracked                             | #166, #222                                                                           | CIQ                             | No                                          |
-| WIN-001.6      | `/admin` is English-only                                                                                   | P3       | Deliberately deferred                            | —                                                                                    | None                            | No                                          |
-| WIN-001.7      | Cheaper cold starts for catalogue search                                                                   | P3       | Deferred backlog (owner)                         | #194                                                                                 | None                            | No                                          |
-| WIN-001.8      | perf16: search at 16 concurrent under 250 ms                                                               | P3       | Deferred; growth target is an owner decision     | #167                                                                                 | WIN-001.2                       | Yes: target                                 |
-| WIN-001.9      | Shared Wine Intelligence & advanced recognition                                                            | P3       | Deferred, post-beta                              | #32                                                                                  | Release done                    | Yes: scope                                  |
+| Stable task ID | Title                                                                                                      | Priority | Status                                                                 | GitHub / code reference                                                              | Dependencies                    | Owner approval                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------- | ------------------------------------------- |
+| RAT-001        | Scanner/ratings activation acceptance (parent)                                                             | P1       | Open: milestone 1 done; C5 not activated                               | #203 (merged), #204 (open)                                                           | Children                        | Per child                                   |
+| RAT-001.1      | Staging transactional e-mail so owner test accounts can be made (unblocks P4)                              | P1       | Open; plan only, in #204                                               | #204 `docs/AUTH-EMAIL.md`, R-AUTH-1 (on #204's branch only)                          | INF (staging)                   | Yes: provider account, hosted SMTP settings |
+| RAT-001.2      | Bring #204 up to date with main, review and merge                                                          | P1       | Open; conflicts with main                                              | #204 `ae8fcec1`                                                                      | RAT-001.3                       | Yes: merge                                  |
+| RAT-001.3      | CI-profile line in four activation checklists                                                              | P1       | Open                                                                   | #223                                                                                 | RAT-001.2; SCN (#198)           | No (docs), merge needs owner                |
+| RAT-001.4      | Explain or fix the "features: on" e2e failures                                                             | P1       | Open; owned by this workstream                                         | `docs/sprints/sommelier-interactive-ux/RELEASE.md` "Dependency on Wine Intelligence" | CIQ, SOI                        | No (diagnosis); any fix merges with owner   |
+| RAT-001.5      | S2: staging real-label acceptance (B1–B4)                                                                  | P2       | Not started                                                            | `C5-OWNER-CHECKLIST.md` §1–5, `OWNER-ACCEPTANCE.md` §B                               | RAT-001.1, RAT-001.4            | Owner performs it                           |
+| RAT-001.6      | S3: controlled production beta and evaluation                                                              | P2       | Built (#197), off                                                      | `C5-OWNER-CHECKLIST.md` §7                                                           | RAT-001.5, RAT-001.3            | Yes: explicit beta GO, named list           |
+| RAT-001.7      | C5a `scan_resolver`, then C5b `scan_record_text`, in production                                            | P2       | Not started; migration 0063 already applied                            | `OWNER-ACCEPTANCE.md` §B7                                                            | RAT-001.6, RAT-001.3, OD-007    | Yes: separate GO each                       |
+| RAT-001.8      | Remove the production cold-start figure from `OWNER-ACCEPTANCE.md` §D (public-repo rule) and fix its label | P2       | Open; new                                                              | `docs/sprints/ratings/OWNER-ACCEPTANCE.md:143`                                       | RAT-001.2 (same file)           | No                                          |
+| RAT-001.9      | Confirm the repository secret `PRODUCTION_DB_URL` no longer exists (original sprint brief)                 | P2       | UNVERIFIED: the Actions secrets API is not reachable from this session | GitHub repository settings                                                           | INF                             | Owner checks (names only)                   |
+| RAT-002        | Community hardening / activation (parent)                                                                  | P2       | Hardening on main and migrated; community closed                       | #192, 0062                                                                           | Children                        | Per child                                   |
+| RAT-002.1      | Disposition of #148 (superseded)                                                                           | P2       | Candidate obsolete; do not close without owner                         | #148 `388d76e2`                                                                      | None                            | Yes: close                                  |
+| RAT-002.2      | Decide the form of the community's controlled phase                                                        | P2       | Open owner decision                                                    | #204 (`OWNER-ACCEPTANCE.md`), OD-008                                                 | None                            | Yes                                         |
+| RAT-002.3      | C2–C4: admin and moderation queue, weights, moderator, then staging rehearsal                              | P2       | Not started                                                            | `OWNER-ACCEPTANCE.md` §C C2–C4                                                       | RAT-001.1, RAT-002.2            | Yes                                         |
+| RAT-002.4      | C7: open the community, R7–R10, rollback rehearsal                                                         | P2       | Not started                                                            | `OWNER-ACCEPTANCE.md` §C C5–C8                                                       | RAT-002.3, RAT-001.3, RAT-001.4 | Yes: explicit C7 GO                         |
+| RAT-002.5      | 0062 review follow-ups: allowance order; NOT VALID edge                                                    | P3       | Accepted as negligible                                                 | `OWNER-ACCEPTANCE.md` §D                                                             | Next free migration number      | No (only if a migration is made)            |
+| RAT-002.6      | Correct `DESIGN.md:160` ("(wine unknown)" note)                                                            | P3       | Open; verified on main                                                 | `docs/sprints/ratings/DESIGN.md:160`                                                 | None                            | No                                          |
+| RAT-002.7      | #190 review P3: refused review requests also do the household read                                         | P3       | UNVERIFIED on current main                                             | Ratings route/service                                                                | None                            | No                                          |
+| WIN-001        | Wine recognition / catalogue / performance (parent)                                                        | P2       | Milestone 1 live; rest is backlog                                      | #32, #167, #194                                                                      | Children                        | Per child                                   |
+| WIN-001.1      | Known UX P2 items on catalogue and record screens                                                          | P2       | Open; no GitHub issue                                                  | `OWNER-ACCEPTANCE.md` §D                                                             | RED (redesign 2)                | No                                          |
+| WIN-001.2      | Representative load test before a large commercial launch                                                  | P2       | Open; no GitHub issue                                                  | Owner condition 2026-12-07; `ACTIVATION.md` "Phase D outcome"                        | CST, APP, INF                   | Yes: timing, any cost                       |
+| WIN-001.3      | `provider_scope` is hard-coded to `"public"`, so the record-text fail-closed filter is cosmetic            | P3       | Open; verified on main                                                 | `apps/web/src/server/scans/repository.ts:111`, `packages/domain/src/record-text.ts`  | SCN                             | No                                          |
+| WIN-001.4      | Known UX P3 items                                                                                          | P3       | Open; no GitHub issue                                                  | `OWNER-ACCEPTANCE.md` §D                                                             | RED                             | No                                          |
+| WIN-001.5      | Load-sensitive unit timeouts                                                                               | P3       | Open; partly tracked                                                   | #166, #222                                                                           | CIQ                             | No                                          |
+| WIN-001.6      | `/admin` is English-only                                                                                   | P3       | Deliberately deferred                                                  | —                                                                                    | None                            | No                                          |
+| WIN-001.7      | Cheaper cold starts for catalogue search                                                                   | P3       | Deferred backlog (owner)                                               | #194                                                                                 | None                            | No                                          |
+| WIN-001.8      | perf16: search at 16 concurrent under 250 ms                                                               | P3       | Deferred; growth target is an owner decision                           | #167                                                                                 | WIN-001.2                       | Yes: target                                 |
+| WIN-001.9      | Shared Wine Intelligence & advanced recognition                                                            | P3       | Deferred, post-beta                                                    | #32                                                                                  | Release done                    | Yes: scope                                  |
 
 ## Task detail
 
@@ -235,6 +236,15 @@ WIN-001 → WIN-001.x. Priorities are proposals.
   another conflict.
 - Complexity S. **P2** (public-repository rule in CLAUDE.md).
 
+### RAT-001.9 — `PRODUCTION_DB_URL` repository secret
+
+- The original sprint brief (2026-12-04) asked to verify that this GitHub repository secret was removed.
+- This session could not list repository secret names on 2026-12-16 (Actions API refused through the session proxy), and
+  no confirmed absence is recorded in the repository.
+- Remaining: the owner, or INF with access, checks the repository's Actions secrets by name and records only "absent" or
+  "present" (never a value). If present: the owner decides on removal and rotation.
+- Complexity S. **P2** (security hygiene; owned with INF).
+
 ### RAT-002.1 — Disposition of #148
 
 - **Evidence:**
@@ -349,6 +359,70 @@ Verified on main `96fdd277`, 2026-12-16:
   scan) are covered by the nightly e2e shards on main. All are green, including on 2026-12-16; that is with default
   switches only.
 
+## Addendum: completeness check (2026-12-16)
+
+A last pass over the whole session for knowledge not yet in this file.
+
+**The combined owner test session is the vehicle for RAT-001.5 and RAT-002.3.** Its procedure is
+`docs/sprints/ratings/OWNER-ACCEPTANCE.md` "The combined owner test session" (steps P1–P6, then sessions 1–4). Its state,
+as last known:
+
+| Step | Who                                                                                        | Last known state                                                                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P1   | Agent: the staging Preview build on branch `staging/sommelier`                             | Done 2026-12-04                                                                                                                                              |
+| P2   | Owner: staging sign-in settings                                                            | The owner fixed the sign-up and grant blockers on 2026-12-04, without widening database rights (owner instruction). Hosted state UNVERIFIED since 2026-12-10 |
+| P3   | Owner: the staging allow-list holds the two test addresses                                 | UNVERIFIED; at the last read not complete                                                                                                                    |
+| P4   | Owner: both test accounts signed in                                                        | Blocked on staging e-mail (RAT-001.1)                                                                                                                        |
+| P5   | Agent, read-only: isolation check, then the branch's `CELLR_ADMIN_USER_IDS` and a redeploy | Not started. It needs the owner's GO, because it changes a hosted variable on the staging branch                                                             |
+| P6   | Owner: consented photos, git-ignored                                                       | Not started                                                                                                                                                  |
+
+**Staging Preview configuration (names only; branch-scoped to `staging/sommelier`):**
+
+- `CELLR_FEATURES` is set to production's list for pass A. Pass B adds `scan_resolver,scan_record_text`.
+- `CELLR_SCAN_ALLOWANCE_FREE` is raised for that branch only (owner decision of 2026-12-04, documented in
+  `OWNER-ACCEPTANCE.md`); production keeps its default.
+- `SUPABASE_SERVICE_ROLE_KEY` points at the staging project.
+- X-Wines is `public` on **staging only**, with production's verified rights mirrored (owner option A of 2026-12-04).
+- Only this branch's Preview uses the staging database; every other Preview uses production's (see #214, INF).
+
+**Commitments made to the owner that the next agent inherits:**
+
+- **During the scanner passes:**
+  - watch staging AI usage, and report at once if the branch's AI budget runs out, because that would spoil pass A;
+  - read each pass's logs within the hour, because Preview request logs are kept for one hour.
+- **For each GO:** ask for C5a, C5b, the beta and C7 separately, each with its evidence.
+- **Afterwards, on staging:**
+  - return the branch's `CELLR_FEATURES` to production's list and redeploy;
+  - close the staging community and check that it is closed;
+  - write only counts and verdicts into the release record.
+- **Phase D close conditions (owner, 2026-12-07):**
+  - the stop criteria stay in force;
+  - #194 stays backlog;
+  - monitoring is an App Store readiness item;
+  - load tests come before a large commercial launch (WIN-001.2).
+
+**Switch rules that the activation steps rely on** (`packages/domain/src/features.ts`):
+
+- `scan_record_text`, `catalog_ratings`, `community_reviews`, `sommelier_interactive` and the `sommelier_*` parts are
+  NAMED_ONLY: `all` never turns them on.
+- `scan_record_text` needs `scan_resolver`.
+- `community_reviews` needs `catalog_ratings`.
+
+**Closed coordination:** with Smart Cellar 3D about #202 and #130. #202 merged on 2026-12-10 and #130 is on main.
+Nothing remains open between the workstreams except the migration numbering.
+
+**Standing owner instructions to carry over:**
+
+- No production change without an explicit GO.
+- Do not read secret environment variables. The one-time permission to read production's `CELLR_FEATURES` has been
+  used.
+- No synthetic results instead of real-label validation.
+- No widening of database rights without justification; the allow-list stays.
+- The scanner beta stays off until staging acceptance passes and the owner gives a GO.
+
+**Local and scratch state:** nothing is outside GitHub that a successor needs. The scratchpad's Phase D observations
+are deliberately not transferred, because the repository is public and the verdicts are already in `ACTIVATION.md`.
+
 ## Reconciliation
 
 - **Conflicting status claims and preferred source:**
@@ -409,17 +483,18 @@ Verified on main `96fdd277`, 2026-12-16:
 
 ## Submission summary
 
-- **Counts:** 24 tasks (children only; the three parents are not counted):
+- **Counts:** 25 tasks (children only; the three parents are not counted):
 
   | Priority | Count |
   | -------- | ----- |
   | P0       | 0     |
   | P1       | 4     |
-  | P2       | 10    |
+  | P2       | 11    |
   | P3       | 10    |
 
 - **By category:**
   - **Hard blockers for any further Wine Intelligence activation:** RAT-001.1–RAT-001.4.
+  - **Security check (owner or INF):** RAT-001.9.
   - **Desired functionality:** RAT-001.5–RAT-001.7, RAT-002.2–RAT-002.4, WIN-001.1, WIN-001.2.
   - **Optional improvements:** RAT-001.8, RAT-002.1, RAT-002.5–RAT-002.7, WIN-001.3–WIN-001.5.
   - **Deliberately deferred:** WIN-001.6–WIN-001.9.
@@ -427,6 +502,7 @@ Verified on main `96fdd277`, 2026-12-16:
 - **New tasks not tracked before (not in the seed or a GitHub issue):**
   - RAT-001.4 as a task;
   - RAT-001.8;
+  - RAT-001.9 (carried over from the original sprint brief, not verified);
   - RAT-002.6;
   - RAT-002.7;
   - WIN-001.1–WIN-001.5;
