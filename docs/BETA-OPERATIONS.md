@@ -112,6 +112,7 @@ change (a migration, a bulk admin action) and at least weekly during the beta, t
 checks it: `docs/BACKUP-RECOVERY.md` §9 (GO/NO-GO list, commands for Windows). Restores are tested into an isolated
 project only, never into production (§5, §7).
 
-**State on 2026-11-18:** the first production Storage backup has **not** been run. It is planned for **Saturday
-21 November 2026**. Until it has run and verified, the photos have no backup at all. The releases of 0037–0046 went out
-before it; migrations do not touch Storage files.
+**State:** the first production Storage backup was **not** run for milestone 1: the owner deliberately deferred it
+(B1.2) on 2026-11-30, R-BAK-1 in [`sprints/ratings/ACTIVATION.md`](sprints/ratings/ACTIVATION.md). The follow-up and
+its record are issue #161. Until a backup has run and verified, the photos have no backup at all; migrations do not
+touch Storage files.
