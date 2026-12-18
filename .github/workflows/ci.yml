@@ -51,8 +51,10 @@ jobs:
       - name: End-to-end suites together are the whole suite
         run: node apps/web/scripts/e2e-suites-check.mjs
       # Preview isolation (docs/review-environment/PREVIEW-ISOLATION.md): the real build, started as a preview, as a
-      # custom environment and without markers, each time configured with the production database's address, must
-      # stop while loading its configuration. No secret, no network: the address is the public one listed in code.
+      # custom environment, without markers and with the markers of a file pulled from Production, and `next dev` with
+      # and without those markers, each configured with the production database's address; a preview with an address no
+      # list approves; a preview with credentials in the address: each must stop while loading its configuration. No
+      # secret, no network: the address is the public one listed in code, the other one is reserved and never resolves.
       - name: Only a production build may have the production database
         run: node apps/web/scripts/preview-isolation-check.mjs
       # Next also type-checks the e2e files; this is what the e2e job used to catch on every pull request.

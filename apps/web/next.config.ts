@@ -1,12 +1,9 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import createNextIntlPlugin from "next-intl/plugin";
-import { assertBuildIsolation } from "./src/lib/database-isolation";
-
-// Preview isolation: only a Vercel production deployment may be built with the production database. Anything else,
-// `next dev` included, stops here, before a deployment or a development server exists (lib/database-isolation.ts,
-// docs/review-environment/PREVIEW-ISOLATION.md).
-assertBuildIsolation(process.env);
+import { assertConfigIsolation } from "./src/lib/database-isolation";
+import { APPROVED_STAGING_DATABASE_HOSTS } from "./src/server/staging-databases";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -79,4 +76,17 @@ const config: NextConfig = {
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
-export default withNextIntl(config);
+/**
+ * Preview isolation (lib/database-isolation.ts, docs/review-environment/PREVIEW-ISOLATION.md), judged here because
+ * this runs before a deployment or a development server exists, and after Next has loaded the `.env*` files:
+ *   - the development server (`next dev`) never gets the production database, whatever VERCEL and VERCEL_ENV say;
+ *   - every other phase (`next build`, `next start`) needs proof of a Vercel production build for any database but
+ *     the local stack or an approved staging project.
+ */
+export default function nextConfig(phase: string): NextConfig {
+  assertConfigIsolation(process.env, {
+    development: phase === PHASE_DEVELOPMENT_SERVER,
+    stagingHosts: APPROVED_STAGING_DATABASE_HOSTS,
+  });
+  return withNextIntl(config);
+}

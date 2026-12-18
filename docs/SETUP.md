@@ -180,8 +180,9 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
    Set these _before_ the build you care about (`NEXT_PUBLIC_*` values are compiled in).
 
    **Per environment** means two entries, never one entry ticked for both: Production gets the production
-   project's values, Preview gets the values of a separate **staging** project. A preview given the production
-   address refuses to build. Every variable, and which environment it belongs to:
+   project's values, Preview gets the values of a separate **staging** project. A preview builds only on a staging
+   project approved in `scripts/catalog-tools/approved-targets.json` (a reviewed pull request) and refuses any other
+   address, production's above all. Every variable, and which environment it belongs to:
    `docs/review-environment/PREVIEW-ISOLATION.md`. With one project and no staging yet, enter the three for
    Production only; previews then fail to build until staging exists, which is the safe direction.
 

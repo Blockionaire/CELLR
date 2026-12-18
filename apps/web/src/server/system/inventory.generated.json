@@ -407,6 +407,7 @@
     "apps/web/src/server/services.ts",
     "apps/web/src/server/smart-cellar/",
     "apps/web/src/server/sommelier/",
+    "apps/web/src/server/staging-databases.ts",
     "apps/web/src/server/stats/",
     "apps/web/src/server/system/",
     "apps/web/src/server/taste/",
@@ -510,8 +511,10 @@
     "VAPID_PUBLIC_KEY",
     "VAPID_SUBJECT",
     "VERCEL",
+    "VERCEL_DEPLOYMENT_ID",
     "VERCEL_ENV",
-    "VERCEL_TARGET_ENV"
+    "VERCEL_TARGET_ENV",
+    "VERCEL_URL"
   ],
   "externalHosts": ["api.github.com", "api.openai.com", "api.vercel.com", "doi.org", "github.com"],
   "dependencies": [
@@ -979,6 +982,7 @@
     { "from": "server/env.ts", "to": "lib/smart-cellar-placement-gate.ts" },
     { "from": "server/env.ts", "to": "lib/smart-cellar-renderer-gate.ts" },
     { "from": "server/env.ts", "to": "server/log.ts" },
+    { "from": "server/env.ts", "to": "server/staging-databases.ts" },
     { "from": "server/export/", "to": "server/db/" },
     { "from": "server/export/", "to": "server/smart-cellar/" },
     { "from": "server/feedback/", "to": "server/db/" },

@@ -57,6 +57,15 @@ describe("getPublicEnv (preview isolation at run time)", () => {
     expect(() => getPublicEnv()).toThrowError(/Preview isolation/);
   });
 
+  it("a preview with an address that cannot be read is refused too", async () => {
+    const getPublicEnv = await load({
+      VERCEL: "1",
+      VERCEL_ENV: "preview",
+      NEXT_PUBLIC_SUPABASE_URL: `https://isolation@${PRODUCTION_DATABASE_HOSTS[0]}`,
+    });
+    expect(() => getPublicEnv()).toThrowError(/Preview isolation/);
+  });
+
   it("a preview on another database is served", async () => {
     const getPublicEnv = await load({
       VERCEL: "1",

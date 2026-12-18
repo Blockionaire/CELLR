@@ -2,7 +2,7 @@ import { vercelProductionIn } from "./smart-cellar-release";
 import { PRODUCTION_DATABASE_HOSTS, hostOf } from "./smart-cellar-write-target";
 
 /**
- * WHICH DEPLOYMENT MAY TALK TO THE PRODUCTION DATABASE (preview isolation, owner decision 2026-12-13).
+ * WHICH DEPLOYMENT MAY TALK TO WHICH DATABASE (preview isolation, owner decision 2026-12-13).
  *
  * The rule: CELLR's production database is served by a Vercel PRODUCTION deployment and by nothing else. A preview
  * (every pull request gets one), a custom environment, or a build nobody marked as production must be given another
@@ -16,54 +16,90 @@ import { PRODUCTION_DATABASE_HOSTS, hostOf } from "./smart-cellar-write-target";
  * What it cannot do: it judges the database ADDRESS this app is configured with. It cannot see which project a secret
  * key belongs to, and code on a branch can remove the check. It is the second lock, not the first.
  *
- * Two moments, two degrees of strictness:
+ * Production's address is known by name (PRODUCTION_DATABASE_HOSTS), but a name can only ever be refused in the
+ * spellings someone thought of: a custom domain or a proxy in front of production is production too. So a build that
+ * is not production does not ask "is this production?" but "is this a database known NOT to be production?": the
+ * local stack, or an approved staging project (server/staging-databases.ts, from the reviewed list the catalogue tools
+ * use). Anything else fails closed.
  *
- *   - AT BUILD (next.config.ts): strict. The production address needs positive proof of a Vercel production
- *     deployment (lib/smart-cellar-release.ts: VERCEL "1", VERCEL_ENV "production", and VERCEL_TARGET_ENV
- *     "production" or unset). No markers at all is refused too. A refusal here fails the build: the deployment is
- *     never created, and whatever was live before stays live. The same file is loaded by `next dev`, and the same
- *     judgement holds there: a development machine is not a production deployment, so it works on the local stack
- *     or on staging and never on production (there is no exception and no switch for it).
+ * Three moments, three degrees of strictness:
+ *
+ *   - `next dev` (the development server; next.config.ts passes its phase): never the production database, whatever
+ *     VERCEL and VERCEL_ENV say. Next loads `.env*` files before its configuration, so a file pulled from Vercel's
+ *     Production environment brings production's markers along; on a development machine they prove nothing. Any
+ *     other database is the developer's business: the local stack, staging, or a project of their own.
+ *   - AT BUILD (next.config.ts, every other phase: `next build`, and `next start`): strict. A build that is not
+ *     PROVEN to be a Vercel production build (lib/smart-cellar-release.ts: VERCEL "1", VERCEL_ENV "production",
+ *     VERCEL_TARGET_ENV "production" or unset; and the deployment's own identity, VERCEL_DEPLOYMENT_ID or VERCEL_URL,
+ *     which a pulled file does not carry) must have the local stack or an approved staging project. Production's
+ *     address, another address and an address that cannot be read are refused. A refusal here fails the build: the
+ *     deployment is never created, and whatever was live before stays live.
  *   - AT RUN TIME (lib/public-env.ts, the one place the address is read): only a deployment that SAYS it is not
- *     production is refused. Missing markers are not judged here, on purpose. The two refusals do not cost the
- *     same: a strict check at build costs a failed deployment while the previous one keeps serving; a strict check
- *     while serving would cost production itself, for everyone, the moment a marker is absent where this code runs.
- *     The build already demanded the markers, and a deployment runs with the variables it was built with, so the
- *     strict check would add nothing on Vercel and could only ever take the real app down.
+ *     production is refused, and only for production's address or one that cannot be read. Missing markers are not
+ *     judged here, on purpose. The two refusals do not cost the same: a strict check at build costs a failed
+ *     deployment while the previous one keeps serving; a strict check while serving would cost production itself, for
+ *     everyone, the moment a marker is absent where this code runs. The build already demanded the proof, and a
+ *     deployment runs with the variables it was built with, so the strict check would add nothing on Vercel and could
+ *     only ever take the real app down.
  *
  * The production address is a public identifier, not a secret (PRODUCTION_DATABASE_HOSTS). Messages name no value.
  */
 export type IsolationEnv = Readonly<Record<string, string | undefined>>;
 
-/** What the configured database is. `test` is a hosted database that is not production (staging). */
-export type DatabaseKind = "production" | "test" | "local" | "unknown";
+/**
+ * What the configured database is.
+ *   - `production`: one of PRODUCTION_DATABASE_HOSTS.
+ *   - `staging`: an approved staging project (the hosts passed in, server/staging-databases.ts). A positive match.
+ *   - `local`: a loopback address, the local stack on this machine. A positive match.
+ *   - `other`: an address that can be read and is none of these: a developer's own project, or a name that may well
+ *     be production's under another spelling (a custom domain, a proxy). Never trusted outside production.
+ *   - `unreadable`: an address is set, but no host can be read from it (not a URL, not http(s), credentials in it).
+ *   - `unknown`: no address at all (unset, empty or blank).
+ */
+export type DatabaseKind = "production" | "staging" | "local" | "other" | "unreadable" | "unknown";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 /**
  * The host as DNS resolves it. A fully qualified name may end in a dot ("example.co." is "example.co"), and a URL
- * keeps that dot in its host: without this, production's address written with a trailing dot would pass for a test
- * database. The list of production hosts is a deny-list, so every spelling of a host must meet it.
+ * keeps that dot in its host: without this, production's address written with a trailing dot would not be recognised.
  */
-function resolvedHostOf(url: string | undefined): string | null {
+function resolvedHostOf(url: string): string | null {
   const host = hostOf(url)?.replace(/\.+$/, "");
   return host ? host : null;
 }
 
-export function databaseKindIn(env: IsolationEnv): DatabaseKind {
-  const host = resolvedHostOf(env.NEXT_PUBLIC_SUPABASE_URL);
-  if (host === null) return "unknown";
+/** The kind of database configured. `stagingHosts`: the approved staging projects' hosts (server/staging-databases.ts). */
+export function databaseKindIn(env: IsolationEnv, stagingHosts: readonly string[]): DatabaseKind {
+  const address = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!address) return "unknown";
+  const host = resolvedHostOf(address);
+  if (host === null) return "unreadable";
   // production first, as everywhere else: nothing can make it something else
   if (PRODUCTION_DATABASE_HOSTS.includes(host)) return "production";
-  return LOOPBACK.has(host) ? "local" : "test";
+  if (LOOPBACK.has(host)) return "local";
+  return stagingHosts.includes(host) ? "staging" : "other";
 }
 
-export type IsolationVerdict =
-  | { allowed: true }
-  /** `preview`: the deployment says it is not production. `unmarked`: nothing says it is production. */
-  | { allowed: false; reason: "preview" | "unmarked" };
+/**
+ * Why a deployment is refused.
+ *   - `preview`: it says it is not production, and it has production's address.
+ *   - `unmarked`: it has production's address, and nothing proves it is a Vercel production build.
+ *   - `development`: a development server (or a build run as development) with production's address.
+ *   - `unapproved`: not proven production, and its database is neither the local stack nor an approved staging project.
+ *   - `unreadable`: not proven production, and its database address is set but cannot be read.
+ */
+export type IsolationReason = "preview" | "unmarked" | "development" | "unapproved" | "unreadable";
+
+export type IsolationVerdict = { allowed: true } | { allowed: false; reason: IsolationReason };
 
 const ALLOWED: IsolationVerdict = Object.freeze({ allowed: true });
+const refuse = (reason: IsolationReason): IsolationVerdict => ({ allowed: false, reason });
+
+/** Set to something other than blank. */
+function filled(value: string | undefined): boolean {
+  return value !== undefined && value.trim() !== "";
+}
 
 /** A marker that names an environment other than production. Unset, empty or blank names nothing. */
 function namesNonProduction(value: string | undefined): boolean {
@@ -80,59 +116,142 @@ function declaresNonProduction(env: IsolationEnv): boolean {
   return namesNonProduction(env.VERCEL_ENV) || namesNonProduction(env.VERCEL_TARGET_ENV);
 }
 
-/** The strict judgement, for a build and for `next dev` (both load next.config.ts). */
-export function buildIsolationIn(env: IsolationEnv): IsolationVerdict {
-  if (databaseKindIn(env) !== "production") return ALLOWED;
-  if (vercelProductionIn(env)) return ALLOWED;
-  if (declaresNonProduction(env)) return { allowed: false, reason: "preview" };
-  // everything else, `next dev` on a developer's machine included: nothing says this is production
-  return { allowed: false, reason: "unmarked" };
+/**
+ * Positive proof of a Vercel production BUILD: the production markers, the deployment's own identity, and not a
+ * development run. `vercel env pull --environment=production` writes VERCEL "1" and VERCEL_ENV "production" into a
+ * file, but not the identity of a deployment (which exists only once Vercel builds one), so such a file is no proof.
+ */
+export function vercelProductionBuildIn(env: IsolationEnv): boolean {
+  if (!vercelProductionIn(env)) return false;
+  if (env.NODE_ENV === "development") return false;
+  return filled(env.VERCEL_DEPLOYMENT_ID) || filled(env.VERCEL_URL);
 }
 
-/** The judgement while serving: refuses only what declares itself not to be production. */
+/**
+ * `next dev`: never production's database, whatever the markers say; a database that cannot be read is refused too.
+ * Everything else is the developer's business (the local stack, staging, a project of their own).
+ */
+export function developmentIsolationIn(
+  env: IsolationEnv,
+  stagingHosts: readonly string[],
+): IsolationVerdict {
+  const kind = databaseKindIn(env, stagingHosts);
+  if (kind === "production") return refuse("development");
+  if (kind === "unreadable") return refuse("unreadable");
+  return ALLOWED;
+}
+
+/**
+ * The strict judgement, for a build and for `next start` (both load next.config.ts): outside a proven Vercel
+ * production build, only a positive match (the local stack, an approved staging project) is allowed.
+ */
+export function buildIsolationIn(
+  env: IsolationEnv,
+  stagingHosts: readonly string[],
+): IsolationVerdict {
+  const kind = databaseKindIn(env, stagingHosts);
+  // a missing address is somebody else's error (the build has no secrets, and reaches no database with it)
+  if (kind === "unknown") return ALLOWED;
+  // production may be given any database: refusing it here could only cost the real app its release
+  if (vercelProductionBuildIn(env)) return ALLOWED;
+  if (kind === "local" || kind === "staging") return ALLOWED;
+  if (kind === "production") {
+    if (declaresNonProduction(env)) return refuse("preview");
+    return refuse(env.NODE_ENV === "development" ? "development" : "unmarked");
+  }
+  return refuse(kind === "unreadable" ? "unreadable" : "unapproved");
+}
+
+/** What next.config.ts judges: the development server, or a build (`development` is its phase). */
+export function configIsolationIn(
+  env: IsolationEnv,
+  { development, stagingHosts }: { development: boolean; stagingHosts: readonly string[] },
+): IsolationVerdict {
+  return development
+    ? developmentIsolationIn(env, stagingHosts)
+    : buildIsolationIn(env, stagingHosts);
+}
+
+/**
+ * The judgement while serving: refuses only what declares itself not to be production, and only for production's
+ * address or one that cannot be read. Production itself (which declares nothing else) is never refused here.
+ */
 export function runtimeIsolationIn(env: IsolationEnv): IsolationVerdict {
-  if (databaseKindIn(env) !== "production") return ALLOWED;
-  return declaresNonProduction(env) ? { allowed: false, reason: "preview" } : ALLOWED;
+  if (!declaresNonProduction(env)) return ALLOWED;
+  // staging is not told apart here: only production's address and an unreadable one are refused while serving
+  const kind = databaseKindIn(env, []);
+  if (kind === "production") return refuse("preview");
+  if (kind === "unreadable") return refuse("unreadable");
+  return ALLOWED;
 }
 
-const MESSAGES = {
+const USE_ANOTHER =
+  "Use the local stack or the staging project: docs/review-environment/PREVIEW-ISOLATION.md.";
+
+const MESSAGES: Record<IsolationReason, string> = {
   preview:
     "Preview isolation: this deployment is not a production deployment, but it is configured with CELLR's " +
     "production database. Refused. Give the Preview environment the staging project's address and keys " +
     "(NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY): " +
     "docs/review-environment/PREVIEW-ISOLATION.md.",
   unmarked:
-    "Preview isolation: this build or development server is configured with CELLR's production database, and " +
-    "nothing marks it as a Vercel production deployment (VERCEL, VERCEL_ENV). Refused. Use the local stack or " +
-    "the staging project: docs/review-environment/PREVIEW-ISOLATION.md.",
-} as const;
+    "Preview isolation: this build is configured with CELLR's production database, and nothing proves it is a " +
+    "Vercel production build (VERCEL, VERCEL_ENV, and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL, which " +
+    "a file pulled from Vercel does not carry). Refused. " +
+    USE_ANOTHER,
+  development:
+    "Preview isolation: this development server (or development build) is configured with CELLR's production " +
+    "database. Refused, whatever VERCEL and VERCEL_ENV say: a development machine is never production. " +
+    USE_ANOTHER,
+  unapproved:
+    "Preview isolation: this build is not a Vercel production build, and its database is neither the local stack " +
+    "nor an approved staging project (scripts/catalog-tools/approved-targets.json). Refused: an address nobody " +
+    "approved may be production's under another name. Give it the staging project's address, or approve another " +
+    "staging project in a reviewed pull request: docs/review-environment/PREVIEW-ISOLATION.md.",
+  unreadable:
+    "Preview isolation: the database address (NEXT_PUBLIC_SUPABASE_URL) is set, but no host can be read from it " +
+    "(a plain http(s) address, without credentials in it). Refused outside production. " +
+    USE_ANOTHER,
+};
 
 export class PreviewIsolationError extends Error {
-  readonly reason: "preview" | "unmarked";
-  constructor(reason: "preview" | "unmarked") {
+  readonly reason: IsolationReason;
+  constructor(reason: IsolationReason) {
     super(MESSAGES[reason]);
     this.name = "PreviewIsolationError";
     this.reason = reason;
   }
 }
 
-/** Throws where a build or a development server may not be given the production database (next.config.ts). */
-export function assertBuildIsolation(env: IsolationEnv): void {
-  const verdict = buildIsolationIn(env);
-  if (!verdict.allowed) throw new PreviewIsolationError(verdict.reason);
-}
-
-/** Throws where a running deployment says it is not production and has the production database. */
-export function assertRuntimeIsolation(env: IsolationEnv): void {
-  const verdict = runtimeIsolationIn(env);
+function assertVerdict(verdict: IsolationVerdict): void {
   if (!verdict.allowed) throw new PreviewIsolationError(verdict.reason);
 }
 
 /**
- * The label a deployment shows so nobody mistakes it for the real thing: "staging" on a hosted database that is not
- * production. Nothing on production, and nothing on the local stack (a developer knows where they are, and the
- * end-to-end pictures stay as they are).
+ * Throws where the development server or a build may not be given this database (next.config.ts, which passes
+ * whether its phase is the development server, and the approved staging projects' hosts).
  */
-export function environmentLabelIn(env: IsolationEnv): "staging" | null {
-  return databaseKindIn(env) === "test" ? "staging" : null;
+export function assertConfigIsolation(
+  env: IsolationEnv,
+  context: { development: boolean; stagingHosts: readonly string[] },
+): void {
+  assertVerdict(configIsolationIn(env, context));
+}
+
+/** Throws where a running deployment says it is not production and has production's (or an unreadable) address. */
+export function assertRuntimeIsolation(env: IsolationEnv): void {
+  assertVerdict(runtimeIsolationIn(env));
+}
+
+/**
+ * The label a deployment shows so nobody mistakes it for the real thing: "staging" on an approved staging project,
+ * and only there (a positive match: a database this app cannot name is never called staging, so production reached
+ * under another name shows no label either). Nothing on production, nothing on the local stack (a developer knows
+ * where they are, and the end-to-end pictures stay as they are).
+ */
+export function environmentLabelIn(
+  env: IsolationEnv,
+  stagingHosts: readonly string[],
+): "staging" | null {
+  return databaseKindIn(env, stagingHosts) === "staging" ? "staging" : null;
 }

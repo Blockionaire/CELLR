@@ -15,77 +15,101 @@ request).
 
 ## 1. Four layers
 
-| #   | Layer                                                                                                                                                                                                                                                      | Where                                                                  | What it stops                                                                        |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 1   | **The credentials are not there.** Production's database address, keys and model key are defined for the Production environment only; Preview has staging's                                                                                                | Vercel → Project → Environment Variables (§3, set by the owner)        | Everything: code on a branch cannot use a key its deployment was never given         |
-| 2   | **The build refuses.** `next.config.ts` calls `assertBuildIsolation`: a build configured with the production database's address needs positive proof that it is a Vercel production deployment. A preview, a custom environment or an unmarked build fails | `apps/web/src/lib/database-isolation.ts`, `apps/web/next.config.ts`    | A variable that is ticked for Preview again by mistake: the deployment is never made |
-| 3   | **The server refuses.** `getPublicEnv()`, the one place the address is read, throws on a deployment that says it is not production. Missing markers are not judged here, so production itself can never be taken down by this check                        | `apps/web/src/lib/public-env.ts`                                       | A deployment that got past the build some other way                                  |
-| 4   | **The page says where you are.** A hosted database that is not production shows a "Staging" pill on every page. Nothing on production, nothing on the local stack                                                                                          | `apps/web/src/ui/environment-badge.tsx`, `apps/web/src/app/layout.tsx` | A person mistaking a preview for the real app, or the other way round                |
+| #   | Layer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Where                                                                                                           | What it stops                                                                                                                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **The credentials are not there.** Production's database address, keys and model key are defined for the Production environment only; Preview has staging's                                                                                                                                                                                                                                                                                                                                                     | Vercel → Project → Environment Variables (§3, set by the owner)                                                 | Everything: code on a branch cannot use a key its deployment was never given                                                                              |
+| 2   | **The build refuses.** `next.config.ts` calls `assertConfigIsolation` with its phase. The development server never gets the production address, whatever its markers say. Every other build needs positive proof of a Vercel production build (the markers and the deployment's own identity) for any database but the local stack or an approved staging project: a preview, a custom environment or an unmarked build with production's address, an address no list approves or one that cannot be read fails | `apps/web/src/lib/database-isolation.ts`, `apps/web/next.config.ts`, `apps/web/src/server/staging-databases.ts` | A variable that is ticked for Preview again by mistake, or production reached under another name (a custom domain, a proxy): the deployment is never made |
+| 3   | **The server refuses.** `getPublicEnv()`, the one place the address is read, throws on a deployment that says it is not production and has production's address or one that cannot be read. Missing markers are not judged here, so production itself can never be taken down by this check                                                                                                                                                                                                                     | `apps/web/src/lib/public-env.ts`                                                                                | A deployment that got past the build some other way                                                                                                       |
+| 4   | **The page says where you are.** An approved staging project shows a "Staging" pill on every page. Only that positive match: nothing on production, on the local stack, or on a database the app cannot name                                                                                                                                                                                                                                                                                                    | `apps/web/src/ui/environment-badge.tsx`, `apps/web/src/app/layout.tsx`                                          | A person mistaking a preview for the real app, or the other way round                                                                                     |
 
 Around them: Vercel Authentication stays on for every Preview (`docs/SETUP.md` §5.5), so a preview is not public.
 
 **What the code cannot do.** Layers 2 and 3 judge the database _address_ the app is configured with
-(`PRODUCTION_DATABASE_HOSTS`, a list in code). They cannot see which project a secret key belongs to, and a branch can
-delete the check from its own code. Layer 1 is the separation; the rest makes mistakes loud.
+(`PRODUCTION_DATABASE_HOSTS` and the approved staging projects, both lists in the repository). They cannot see which
+project a secret key belongs to, and a branch can delete the check from its own code. Layer 1 is the separation; the
+rest makes mistakes loud.
+
+**Why an allow-list.** Production's address can only be refused in the spellings someone listed, and the same project
+answers under other names too (a custom domain, a proxy). So outside a proven production build the question is not "is
+this production?" but "is this a database known _not_ to be production?": a loopback address (the local stack) or an
+approved staging project. The approved staging projects are the ones in `scripts/catalog-tools/approved-targets.json`,
+the reviewed list the catalogue tools already use (`apps/web/src/server/staging-databases.ts` turns each project ref
+into its API host; production can never be on that list, a test enforces it). Approving another hosted project for
+previews is a change to that file in a reviewed pull request, never a variable.
 
 ### 1.1 Why the build is strict and the server is not
 
 The two checks refuse at different prices, and each is as strict as its price allows.
 
 - **At build (layer 2), strict.** A refusal costs one failed deployment. Whatever was live before stays live, and the
-  red build says why. So the production address needs _positive proof_ of a Vercel production deployment, and
-  anything short of it is refused: a preview, a custom environment, half a marker, no marker.
-- **While serving (layer 3), only what declares itself non-production.** A refusal here costs every request of the
-  deployment it happens on. If this check also demanded positive proof, production itself would go dark for everyone
-  the moment a marker were absent where the code runs, and the only cure would be a rollback. The strict version
-  would buy nothing in return: a deployment runs with the variables it was built with, the build already demanded the
-  markers, and a deployment that declares itself a preview is refused in both places.
+  red build says why. So any database but the local stack or an approved staging project needs _positive proof_ of a
+  Vercel production build, and anything short of it is refused: a preview, a custom environment, half a marker, no
+  marker, or production's markers without the deployment's own identity (`VERCEL_DEPLOYMENT_ID` or `VERCEL_URL`,
+  which Vercel sets on the deployment it builds and a pulled file does not carry). The same holds for `next start`,
+  which loads the same configuration.
+- **While serving (layer 3), only what declares itself non-production**, and only for production's address or one
+  that cannot be read. A refusal here costs every request of the deployment it happens on. If this check also
+  demanded positive proof, production itself would go dark for everyone the moment a marker were absent where the
+  code runs, and the only cure would be a rollback. The strict version would buy nothing in return: a deployment runs
+  with the variables it was built with, the build already demanded the proof, and a deployment that declares itself a
+  preview is refused in both places.
 
-What layer 3 therefore does not catch: a server started **outside Vercel** (`next start` on some machine, with no
-markers at all) that was built against another database and is then handed the production address and key. That
-needs a person who holds production's secret key on that machine. Layer 1 and §1.2 are what prevent it; a check in the
+What layer 3 therefore does not catch: a server started **outside Vercel**, with no markers at all, that was built
+against another database and is then handed the production address and key without loading `next.config.ts` again
+(`next start` does load it, and meets layer 2; a server that only serves a finished build need not). That needs a
+person who holds production's secret key on that machine. Layer 1 and §1.2 are what prevent it; a check in the
 app cannot, because whoever holds the key does not need the app.
 
 ### 1.2 Development machines
 
-There is **no exception for `next dev`**. `next.config.ts` is loaded by the development server too, so a machine
-that is not a Vercel production deployment is refused the production address the same way a build is. Development
-runs on the local stack (`docs/SETUP.md` §7: no Docker, no account), and a hosted check runs on staging.
+There is **no exception for `next dev`**, and no marker makes one. `next.config.ts` knows its phase: the development
+server is refused the production address whatever `VERCEL` and `VERCEL_ENV` say. That matters because Next loads the
+`.env*` files before its configuration, and a file pulled from Vercel's Production environment carries production's
+markers; on a development machine they prove nothing. A local `next build` or `next start` with such a file is refused
+too: it has the markers but not the identity of a deployment Vercel built. Development runs on the local stack
+(`docs/SETUP.md` §7: no Docker, no account), and a hosted check runs on staging. `next dev` may also use a project of
+your own; a local `next build` or `next start` accepts only the local stack or an approved staging project.
 
 What keeps production's credentials off a development machine in the first place:
 
-| Measure                                                                                                                                                                                   | Where                                    |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Production's secret keys are entered as **Sensitive**: Vercel does not show or return a Sensitive value again, in the dashboard or through its API (which is what `vercel env pull` uses) | Vercel, set by the owner (§3.1, §3.6)    |
-| Vercel's **Development** environment (what `vercel env pull` and `vercel dev` read by default) holds no CELLR variable. Nobody runs `vercel env pull --environment=production`            | Vercel, checked in §5 (check 8); a habit |
-| `next dev` and `next build` refuse the production address                                                                                                                                 | layer 2                                  |
-| The local stack needs no hosted key at all; `.env.example` says so                                                                                                                        | `scripts/local-stack/`, `.env.example`   |
-| `.env*.local` is not committed, and every pull request is scanned for secrets                                                                                                             | `.gitignore`, CI job "Secret scan"       |
-| Tools that reach a hosted database directly refuse anything but the approved staging target                                                                                               | `scripts/catalog-tools/staging-guard.ts` |
-| An agent working on this repository is never given a production value: the owner enters values in the provider's dashboards himself                                                       | `CLAUDE.md`, §4                          |
+| Measure                                                                                                                                                                                                 | Where                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Production's secret keys are entered as **Sensitive**: Vercel does not show or return a Sensitive value again, in the dashboard or through its API (which is what `vercel env pull` uses)               | Vercel, set by the owner (§3.1, §3.6)    |
+| Vercel's **Development** environment (what `vercel env pull` and `vercel dev` read by default) holds no CELLR variable. Nobody runs `vercel env pull --environment=production`                          | Vercel, checked in §5 (check 8); a habit |
+| `next dev` refuses the production address whatever its markers say; `next build` and `next start` without proof of a Vercel production build accept only the local stack or an approved staging project | layer 2                                  |
+| The local stack needs no hosted key at all; `.env.example` says so                                                                                                                                      | `scripts/local-stack/`, `.env.example`   |
+| `.env*.local` is not committed, and every pull request is scanned for secrets                                                                                                                           | `.gitignore`, CI job "Secret scan"       |
+| Tools that reach a hosted database directly refuse anything but the approved staging target                                                                                                             | `scripts/catalog-tools/staging-guard.ts` |
+| An agent working on this repository is never given a production value: the owner enters values in the provider's dashboards himself                                                                     | `CLAUDE.md`, §4                          |
 
 None of this stops a person who copies production's key out of the provider's own dashboard by hand. That is why the
 number of places the key exists is kept at two: the provider and Vercel's Production environment.
 
 **Checked automatically.** Every pull request runs:
 
-- `apps/web/src/lib/database-isolation.test.ts` and `public-env.test.ts`: the rule, case by case;
+- `apps/web/src/lib/database-isolation.test.ts`, `next-config-isolation.test.ts`, `public-env.test.ts` and
+  `apps/web/src/server/staging-databases.test.ts`: the rule, case by case, and that `next.config.ts` passes its phase;
 - `node apps/web/scripts/preview-isolation-check.mjs` (CI job "Format · lint · types · unit tests"): the real
-  `next build`, started as a preview, as a custom environment and without markers, and `next dev`, each configured
-  with the production address, must stop while loading its configuration. No secret, no network.
+  `next build`, started as a preview, as a custom environment, without markers and with the markers of a file pulled
+  from Production, and `next dev` with and without those markers, each configured with the production address; a
+  preview with an address no list approves; and a preview with credentials in production's address. Each must stop
+  while loading its configuration with the expected reason, and print no production host. No secret, no network.
 
 And every Preview build on Vercel checks itself (layer 2): a red Vercel deployment with "Preview isolation" in its
-build log means a Preview variable points at production. Fix the variable; never the check.
+build log means a Preview variable points at production, or at a database nobody approved. Fix the variable; never
+the check.
 
 ## 2. Which database a deployment gets
 
-| Deployment                                            | Database                         | Label     |
-| ----------------------------------------------------- | -------------------------------- | --------- |
-| Production (a push to `main`)                         | production                       | none      |
-| Preview of any branch                                 | staging                          | "Staging" |
-| Preview of a branch with its own branch-scoped values | what that branch names (staging) | "Staging" |
-| `next dev`, the end-to-end suites, the demo           | the local stack on this machine  | none      |
-| `next dev` or a build given the production address    | none: refused (§1.2)             | —         |
+| Deployment                                                                                                                                       | Database                         | Label     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | --------- |
+| Production (a push to `main`)                                                                                                                    | production                       | none      |
+| Preview of any branch                                                                                                                            | staging                          | "Staging" |
+| Preview of a branch with its own branch-scoped values                                                                                            | what that branch names (staging) | "Staging" |
+| `next dev`, the end-to-end suites, the demo                                                                                                      | the local stack on this machine  | none      |
+| `next dev` on a project of your own                                                                                                              | that project                     | none      |
+| `next dev` or a build given the production address                                                                                               | none: refused (§1.2)             | —         |
+| A preview or a local build given any other hosted address (a project nobody approved, production under another name), or one that cannot be read | none: refused (§1)               | —         |
 
 Staging keeps production's migrations. A branch that adds a migration cannot be reviewed on a preview until that
 migration is on staging; it is tested on the local stack and in CI (`docs/MIGRATIONS.md`).
@@ -139,10 +163,11 @@ A feature that is being _tried_ before release gets its switch on one branch onl
 
 ### 3.5 Never on Vercel
 
-`AI_BASE_URL` and `CELLR_DEMO_ORIGINS` belong to the local stack and the local demo. `VERCEL`, `VERCEL_ENV` and
-`VERCEL_TARGET_ENV` are set by Vercel itself ("Automatically expose System Environment Variables" must stay on: the
-gates and layer 2 read them); `NODE_ENV` is set by Next. Switched off, that setting fails closed: the next Production
-build is refused as unmarked, and the deployment that was live stays live until the setting is back.
+`AI_BASE_URL` and `CELLR_DEMO_ORIGINS` belong to the local stack and the local demo. `VERCEL`, `VERCEL_ENV`,
+`VERCEL_TARGET_ENV`, `VERCEL_URL` and `VERCEL_DEPLOYMENT_ID` are set by Vercel itself ("Automatically expose System
+Environment Variables" must stay on: the gates and layer 2 read them); `NODE_ENV` is set by Next. Switched off, that
+setting fails closed: the next Production build is refused as unmarked, and the deployment that was live stays live
+until the setting is back.
 
 ### 3.6 A new variable
 
@@ -184,18 +209,18 @@ direction; nothing in production changes at any step.
 
 Once after §4, and again whenever a §3.1 variable was touched.
 
-| #   | Check                                                                                                                  | Expected                                                                                                                                                                                                       |
-| --- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The variable list, per environment (names and environments only)                                                       | No §3.1 or §3.2 credential is ticked for Preview with a production value; §3.2 names have no Preview entry                                                                                                     |
-| 2   | Push any commit to a pull request and open its new Preview                                                             | The build is green and every page shows the "Staging" pill                                                                                                                                                     |
-| 3   | Sign in on that Preview with an allow-listed staging address                                                           | Staging's `select count(*) from auth.users` or sign-in time changes; production's does not                                                                                                                     |
-| 4   | In the browser's network panel on the Preview                                                                          | Requests to Supabase, where there are any (pictures), go to the staging project's host; none goes to production's                                                                                              |
-| 5   | Add a bottle on the Preview                                                                                            | The row is in staging; production has no new row at that time                                                                                                                                                  |
-| 6   | The CI step "Only a production build may have the production database"                                                 | Green on the pull request                                                                                                                                                                                      |
-| 7   | Production itself, after the next release                                                                              | No pill; sign-in and the cellar work as before. A pill on production would mean its address is not in `PRODUCTION_DATABASE_HOSTS`: layers 2 and 3 could not recognise it, and the list needs a reviewed change |
-| 8   | The Development environment's variable list, and the Sensitive mark on production's secret keys (names and marks only) | Development holds no CELLR variable; production's secret keys are Sensitive                                                                                                                                    |
-| 9   | The build log of the new Preview and of the next Production build                                                      | Neither was refused as "unmarked": Vercel's system variables reach the build                                                                                                                                   |
-| 10  | A model call on the Preview (one label scan), then the provider's usage page                                           | The usage is on the test project, not on production's; the application budget counted it in staging                                                                                                            |
+| #   | Check                                                                                                                  | Expected                                                                                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The variable list, per environment (names and environments only)                                                       | No §3.1 or §3.2 credential is ticked for Preview with a production value; §3.2 names have no Preview entry                                                  |
+| 2   | Push any commit to a pull request and open its new Preview                                                             | The build is green and every page shows the "Staging" pill. A red build refused as "unapproved" means Preview's address is not the approved staging project |
+| 3   | Sign in on that Preview with an allow-listed staging address                                                           | Staging's `select count(*) from auth.users` or sign-in time changes; production's does not                                                                  |
+| 4   | In the browser's network panel on the Preview                                                                          | Requests to Supabase, where there are any (pictures), go to the staging project's host; none goes to production's                                           |
+| 5   | Add a bottle on the Preview                                                                                            | The row is in staging; production has no new row at that time                                                                                               |
+| 6   | The CI step "Only a production build may have the production database"                                                 | Green on the pull request                                                                                                                                   |
+| 7   | Production itself, after the next release                                                                              | No pill; sign-in and the cellar work as before. A pill on production would mean Production is configured with the staging project                           |
+| 8   | The Development environment's variable list, and the Sensitive mark on production's secret keys (names and marks only) | Development holds no CELLR variable; production's secret keys are Sensitive                                                                                 |
+| 9   | The build log of the new Preview and of the next Production build                                                      | Neither was refused as "unmarked": Vercel's system variables reach the build                                                                                |
+| 10  | A model call on the Preview (one label scan), then the provider's usage page                                           | The usage is on the test project, not on production's; the application budget counted it in staging                                                         |
 
 Checks 3 and 5 are read-only counts on production; nobody writes there to prove anything.
 
@@ -254,6 +279,10 @@ far as §3.4 is kept.
 - A branch that does not yet contain this change still gets staging through layer 1; it only lacks the pill and the
   checks until it merges `main`.
 - Work that validates against a hosted project of its own (a temporary validation project, a restore rehearsal) uses
-  that project's values on its own branch, branch-scoped, and is not affected.
+  that project's values on its own branch, branch-scoped. Its preview builds only once that project's ref is in
+  `scripts/catalog-tools/approved-targets.json` (a reviewed pull request); until then it is refused as "unapproved",
+  which is the safe direction. Approving a ref there does not by itself let the catalogue tools write to it: they also
+  ask the database whether it is that staging project. Or the work runs with `next dev` against that project.
 - Tools that talk to staging directly (`scripts/catalog-tools`, the manual staging workflow) have their own guard
-  (`staging-guard.ts`, `approved-targets.json`) and are unchanged.
+  (`staging-guard.ts`, `approved-targets.json`) and are unchanged. The app reads the same list
+  (`apps/web/src/server/staging-databases.ts`).
