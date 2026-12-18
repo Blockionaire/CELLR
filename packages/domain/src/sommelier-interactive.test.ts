@@ -169,7 +169,7 @@ describe("the part is built in code, one source per fact", () => {
   });
 });
 
-describe("a kept part is checked whole", () => {
+describe("a kept part: the envelope whole, each wine on its own", () => {
   const item = wine(1);
   const part = interactiveFor([item], { annotations: [annotationOf(item)], now: NOW })!;
   const broken: Array<[string, unknown]> = [
@@ -179,8 +179,6 @@ describe("a kept part is checked whole", () => {
     ["no time", { ...part, countedAt: undefined }],
     ["a time that is not one", { ...part, countedAt: "yesterday" }],
     ["no wines", { ...part, wines: [] }],
-    ["too many wines", { ...part, wines: Array.from({ length: 9 }, () => part.wines[0]) }],
-    ["a wine twice", { ...part, wines: [part.wines[0], part.wines[0]] }],
     [
       "a negative count",
       { ...part, wines: [{ ...part.wines[0], stock: { ...part.wines[0]!.stock, free: -1 } }] },
@@ -259,7 +257,63 @@ describe("a kept part is checked whole", () => {
 
   it("reads a sound part and nothing else", () => {
     expect(readInteractive(part)).toEqual(part);
+    // Each of these has one wine, unsound or in an unsound envelope: nothing sound is left, so no part.
     for (const [name, value] of broken) expect(readInteractive(value), name).toBeNull();
+  });
+
+  // Three sound wines, and the same three with the middle one made unsound in each way above.
+  const three = interactiveFor([wine(1), wine(2), wine(3)], { annotations: null, now: NOW })!;
+  const unsoundWines = broken
+    .map(([name, value]) => [name, (value as { wines?: unknown[] } | null)?.wines?.[0]] as const)
+    .filter(([, w]) => w !== undefined && w !== part.wines[0]);
+
+  it("one unsound wine costs only its own card the part; the others keep theirs, in order", () => {
+    expect(unsoundWines.length).toBeGreaterThan(10);
+    for (const [name, bad] of unsoundWines) {
+      const read = readInteractive({ ...three, wines: [three.wines[0], bad, three.wines[2]] });
+      expect(read, name).toEqual({ ...three, wines: [three.wines[0], three.wines[2]] });
+    }
+  });
+
+  it("some unsound: the sound ones stay; all unsound: no part", () => {
+    const [bad1, bad2, bad3] = unsoundWines.map(([, w]) => w);
+    expect(readInteractive({ ...three, wines: [bad1, bad2, three.wines[1]] })).toEqual({
+      ...three,
+      wines: [three.wines[1]],
+    });
+    expect(readInteractive({ ...three, wines: [bad1, bad2, bad3] })).toBeNull();
+  });
+
+  it("a wine named twice counts once (its first sound entry); at most eight wines", () => {
+    expect(readInteractive({ ...part, wines: [part.wines[0], part.wines[0]] })).toEqual(part);
+    expect(
+      readInteractive({ ...part, wines: Array.from({ length: 9 }, () => part.wines[0]) }),
+    ).toEqual(part);
+    const first = { ...part.wines[0]!, stock: { ...part.wines[0]!.stock, free: -1 } };
+    expect(readInteractive({ ...part, wines: [first, part.wines[0]] })).toEqual(part);
+    const ten = interactiveFor(
+      Array.from({ length: 10 }, (_, n) => wine(n + 1)),
+      { annotations: null, now: NOW },
+    )!;
+    // interactiveFor itself stops at eight; a kept part of ten (written by hand) is read as its first eight.
+    const two = interactiveFor([wine(9), wine(10)], { annotations: null, now: NOW })!;
+    const all = [...ten.wines, ...two.wines];
+    expect(all).toHaveLength(10);
+    const read = readInteractive({ ...ten, wines: all })!;
+    expect(read.wines).toEqual(all.slice(0, INTERACTIVE_WINES_MAX));
+    expect(InteractiveAnswerSchema.safeParse(read).success).toBe(true);
+  });
+
+  it("an unsound envelope drops the part, however sound its wines", () => {
+    for (const envelope of [
+      { ...three, v: 2 },
+      { ...three, countedAt: "yesterday" },
+      { ...three, countedAt: undefined },
+      { ...three, wines: [] },
+      { ...three, wines: "all of them" },
+      { v: 1, countedAt: three.countedAt },
+    ])
+      expect(readInteractive(envelope)).toBeNull();
   });
 
   it("keeps nothing beyond its shape", () => {
@@ -297,6 +351,19 @@ describe("a kept part is checked whole", () => {
       expect(kept, name).toEqual(answer);
       expect("interactive" in kept, name).toBe(false);
     }
+  });
+
+  it("an answer whose part has one unsound wine keeps the part without that wine", () => {
+    const [, bad] = unsoundWines[0]!;
+    const stored = {
+      ...answer,
+      interactive: { ...three, wines: [three.wines[0], bad, three.wines[2]] },
+    } as unknown as SommelierAnswer;
+    expect(isStoredAnswer(stored)).toBe(true);
+    expect(withoutInvalidInteractive(stored)).toEqual({
+      ...answer,
+      interactive: { ...three, wines: [three.wines[0], three.wines[2]] },
+    });
   });
 
   it("isStoredAnswer is as it was for an answer with a sound part", () => {
