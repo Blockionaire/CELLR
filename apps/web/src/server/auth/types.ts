@@ -7,5 +7,11 @@ export interface AuthGateway {
   verifyEmailOtp(email: string, code: string): Promise<{ userId: string }>;
   /** Exchanges a one-time sign-in token (made by the server after a right PIN) for a session (cookies). */
   verifyTokenHash(tokenHash: string): Promise<void>;
+  /** Ends the cookie session of this browser (local scope). */
   signOut(): Promise<void>;
+  /**
+   * Ends the session a native client's access token belongs to (local scope), so its refresh token stops working.
+   * The access token itself stays verifiable until it expires; see docs/mobile/NATIVE-AUTH-CONTRACT.md.
+   */
+  revokeSession(accessToken: string): Promise<void>;
 }

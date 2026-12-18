@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="1480" viewBox="0 0 1050 1480">
+  <!-- Invented wine label for the native client comparison (docs/mobile/CLIENT-COMPARISON-PROTOCOL.md).
+       No real producer. Print at A6 (105 x 148 mm). -->
+  <rect width="1050" height="1480" fill="#f4eedf"/>
+  <rect x="45" y="45" width="960" height="1390" fill="none" stroke="#5a1f2b" stroke-width="10"/>
+  <rect x="75" y="75" width="900" height="1330" fill="none" stroke="#5a1f2b" stroke-width="3"/>
+  <g font-family="Georgia, 'Times New Roman', serif" fill="#2b1a12" text-anchor="middle">
+    <text x="525" y="300" font-size="64" letter-spacing="10">DOMAINE DES ESSAIS</text>
+    <line x1="260" y1="350" x2="790" y2="350" stroke="#5a1f2b" stroke-width="4"/>
+    <text x="525" y="560" font-size="120" font-style="italic" fill="#5a1f2b">Cuvée</text>
+    <text x="525" y="720" font-size="128" letter-spacing="6" fill="#5a1f2b">PROTOCOLE</text>
+    <text x="525" y="920" font-size="150" font-weight="bold">2019</text>
+    <text x="525" y="1060" font-size="52" letter-spacing="4">CÔTES DU RHÔNE</text>
+    <text x="525" y="1130" font-size="36">Appellation Côtes du Rhône Contrôlée</text>
+    <text x="300" y="1290" font-size="40">75 cl</text>
+    <text x="750" y="1290" font-size="40">13,5 % vol</text>
+    <text x="525" y="1380" font-size="26" letter-spacing="3" fill="#7a6a5a">SYNTHETIC TEST LABEL · NOT A REAL WINE</text>
+  </g>
+</svg>

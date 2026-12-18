@@ -70,6 +70,18 @@ describe("checkOrigin (CSRF)", () => {
     });
     expect(() => checkOrigin(req)).not.toThrow();
   });
+  it.each(["Bearer", "Bearer ", "Bearer a b", "Bearer <script>", "Basic abc"])(
+    "does not exempt %j: only a well-formed token is token authentication",
+    (authorization) => {
+      const req = new Request("https://cellr.test/x", {
+        method: "DELETE",
+        headers: { authorization, host: "cellr.test" },
+      });
+      expect(() => checkOrigin(req)).toThrow(DomainError);
+      // the same header from our own origin is an ordinary browser request
+      expect(() => checkOrigin(post({}, { authorization }))).not.toThrow();
+    },
+  );
 });
 
 /** A server environment for the test (only the variables it names). */

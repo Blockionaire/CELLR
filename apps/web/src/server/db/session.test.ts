@@ -1,5 +1,30 @@
-import { describe, expect, it } from "vitest";
-import { identify, isTransientAuthError, parseBearer, userIdFromClaims } from "./session";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Both Supabase clients are stand-ins: what matters here is WHICH one a request is resolved with.
+const { createBearerClient, createCookieClient } = vi.hoisted(() => {
+  const signedIn = (sub: string) => ({
+    data: { claims: { sub, role: "authenticated", email: `${sub}@b.co` } },
+    error: null,
+  });
+  const bearerDb = {
+    auth: { getClaims: vi.fn(async (token: string) => signedIn(`bearer:${token}`)) },
+  };
+  const cookieDb = { auth: { getClaims: vi.fn(async () => signedIn("cookie-user")) } };
+  return {
+    createBearerClient: vi.fn(() => bearerDb),
+    createCookieClient: vi.fn(async () => cookieDb),
+  };
+});
+vi.mock("./clients", () => ({ createBearerClient, createCookieClient }));
+
+import {
+  claimsBearer,
+  identify,
+  isTransientAuthError,
+  parseBearer,
+  resolveSession,
+  userIdFromClaims,
+} from "./session";
 
 describe("parseBearer", () => {
   it("extracts a JWT", () => {
@@ -12,6 +37,56 @@ describe("parseBearer", () => {
       expect(parseBearer(h)).toBeNull();
     },
   );
+});
+
+describe("claimsBearer", () => {
+  it.each([
+    "Bearer abc.def.ghi",
+    "bearer x",
+    "Bearer",
+    "Bearer ",
+    "Bearer <script>",
+    " Bearer a b",
+  ])("%j names the Bearer scheme", (h) => {
+    expect(claimsBearer(h)).toBe(true);
+  });
+  it.each([null, undefined, "", "Basic abc", "Bearerish abc", "Token abc"])("%j does not", (h) => {
+    expect(claimsBearer(h)).toBe(false);
+  });
+});
+
+describe("resolveSession: which session a request is resolved with", () => {
+  beforeEach(() => {
+    createBearerClient.mockClear();
+    createCookieClient.mockClear();
+  });
+  const req = (authorization?: string) =>
+    new Request(
+      "https://cellr.test/api/v1/me",
+      authorization ? { headers: { authorization } } : {},
+    );
+
+  it("a well-formed bearer is resolved by that token alone", async () => {
+    expect(await resolveSession(req("Bearer abc.def.ghi"))).toMatchObject({
+      userId: "bearer:abc.def.ghi",
+      via: "bearer",
+    });
+    expect(createCookieClient).not.toHaveBeenCalled();
+  });
+  it.each(["Bearer", "Bearer <script>", "Bearer a b"])(
+    "a malformed bearer (%j) signs nobody in and never falls back to the cookie session",
+    async (authorization) => {
+      expect(await resolveSession(req(authorization))).toBeNull();
+      expect(createCookieClient).not.toHaveBeenCalled();
+      expect(createBearerClient).not.toHaveBeenCalled();
+    },
+  );
+  it("a browser request (no Authorization, or another scheme) uses its cookie session as before", async () => {
+    expect(await resolveSession(req())).toMatchObject({ userId: "cookie-user", via: "cookie" });
+    expect(await resolveSession(req("Basic abc"))).toMatchObject({ via: "cookie" });
+    expect(await resolveSession()).toMatchObject({ via: "cookie" });
+    expect(createBearerClient).not.toHaveBeenCalled();
+  });
 });
 
 describe("userIdFromClaims", () => {
