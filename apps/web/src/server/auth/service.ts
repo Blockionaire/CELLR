@@ -38,8 +38,13 @@ export function createAuthService(
       if (!token) throw new DomainError("PIN_INVALID");
       await gateway.verifyTokenHash(token.tokenHash);
     },
-    async signOut(): Promise<void> {
-      await gateway.signOut();
+    /**
+     * Ends this device's session: a native client's (the access token it presented) when there is one, else the
+     * browser's cookie session. A native caller is never signed out through cookies it does not have.
+     */
+    async signOut(accessToken?: string | null): Promise<void> {
+      if (accessToken) await gateway.revokeSession(accessToken);
+      else await gateway.signOut();
     },
   };
 }

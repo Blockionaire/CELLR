@@ -132,7 +132,7 @@ const components = [
     status: "implemented",
     summary: "Route handlers: auth, origin check, validation, error mapping",
     responsibility:
-      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services.",
+      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. Only a well-formed bearer token is exempt from the origin check; POST /auth/sign-out with a bearer ends that token's session (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
     inputs: ["HTTP requests with cookie or bearer token"],
     outputs: ["JSON responses", "Calls into services"],
     sources: [W + "server/http.ts", W + "app/api/v1/"],
@@ -158,7 +158,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [W + "server/context.ts", W + "server/me.ts", W + "server/db/"],
@@ -339,9 +339,9 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out.",
-    inputs: ["E-mail address, code or PIN"],
-    outputs: ["Session cookies"],
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its bearer token (Supabase Auth logout with the caller's own token, local scope, no service role).",
+    inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
+    outputs: ["Session cookies", "Ended native session"],
     sources: [W + "server/auth/"],
     routes: [
       "/api/v1/auth/otp/request",
@@ -1641,6 +1641,27 @@ const components = [
     sources: [],
   },
   {
+    id: "plan-native-client",
+    name: "Native iPhone client",
+    layer: "planned",
+    status: "planned",
+    summary: "Capacitor or Expo, chosen by a device comparison",
+    responsibility:
+      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md.",
+    inputs: ["Synthetic household", "Camera", "Keychain"],
+    outputs: ["Bearer API calls"],
+    sources: [],
+    risks: [
+      {
+        id: "R-NAT-1",
+        severity: "medium",
+        title: "A revoked native session's access token still works until it expires",
+        detail:
+          "Sign-out ends the session, so its refresh token stops working, but the access token already issued stays valid until its exp claim: with asymmetric signing keys getClaims verifies it locally and never sees the revocation. The window is the hosted JWT lifetime (an hour by default; the hosted value is not verified here). The client deletes its tokens on sign-out; a shorter lifetime or a server-side session check is a separate decision.",
+      },
+    ],
+  },
+  {
     id: "plan-quality-engine",
     name: "Sommelier quality engine",
     layer: "planned",
@@ -2009,7 +2030,7 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "supabase-auth",
     "external-call",
-    "OTP, magic link, sign-out",
+    "OTP, magic link, sign-out (cookie, or a native token's session)",
     web("server/auth/gateway.ts", "auth.signInWithOtp"),
   ),
   edge(
@@ -3264,6 +3285,12 @@ const edges: SystemEdge[] = [
   ),
 
   // Planned
+  planned("plan-native-client", "api-v1", "Authorization: Bearer on every call"),
+  planned(
+    "plan-native-client",
+    "supabase-auth",
+    "e-mail code, renewal and sign-out with the publishable key",
+  ),
   planned("data-sommelier", "plan-quality-engine", "ratings into evaluation"),
   planned("plan-quality-engine", "svc-sommelier", "better prompts / model choice"),
   planned("svc-bottle-library", "plan-bottle-art", "approved photos"),
@@ -3360,8 +3387,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.0",
-  reviewedOn: "2026-12-14",
+  version: "1.25.0",
+  reviewedOn: "2026-12-18",
   repository: "Blockionaire/CELLR",
   components,
   edges,

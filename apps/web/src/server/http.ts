@@ -2,6 +2,7 @@ import "server-only";
 import { z, ZodError, type ZodType } from "zod";
 import { DomainError, ERROR_HTTP_STATUS, isDomainError, type ApiErrorBody } from "@cellr/domain";
 import { requireContext, type RequestContext } from "./context";
+import { parseBearer } from "./db/session";
 import { getTrustedDemoOrigins } from "./env";
 import { baseHeaders, jsonResponse } from "./http-response";
 import { logError } from "./log";
@@ -32,11 +33,17 @@ export function errorResponse(error: unknown): Response {
   return jsonResponse(body, ERROR_HTTP_STATUS[domainError.code]);
 }
 
+/** The caller's well-formed bearer token (a native client), or null: a browser, or a header that does not parse. */
+export function bearerToken(request: Request): string | null {
+  return parseBearer(request.headers.get("authorization"));
+}
+
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
  * CSRF defence for cookie-authenticated requests: a state-changing request must come from our own
- * origin. Bearer-token callers (native apps) are not cookie-authenticated, so they are exempt.
+ * origin. Bearer-token callers (native apps) are not cookie-authenticated, so they are exempt, but only with a
+ * well-formed token: such a request is then resolved by that token alone, never by cookies (`resolveSession`).
  *
  * One exception, for the local demonstration only: a request that reached this server on a loopback host (the
  * Codespaces port forward delivers it as localhost) from exactly one of the trusted demo origins (this server's own
@@ -47,7 +54,7 @@ export function checkOrigin(
   demoOrigins: ReadonlySet<string> = getTrustedDemoOrigins(),
 ): void {
   if (SAFE_METHODS.has(request.method.toUpperCase())) return;
-  if (/^bearer\s/i.test(request.headers.get("authorization") ?? "")) return;
+  if (bearerToken(request)) return;
 
   const origin = request.headers.get("origin");
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
