@@ -28,6 +28,18 @@ describe("databaseKindIn", () => {
     );
   });
 
+  it("knows production written as a fully qualified name, with a trailing dot", () => {
+    // DNS resolves "host." to "host"; a deny-list must meet every spelling of the host
+    for (const host of PRODUCTION_DATABASE_HOSTS) {
+      expect(databaseKindIn({ NEXT_PUBLIC_SUPABASE_URL: `https://${host}.` })).toBe("production");
+      expect(databaseKindIn({ NEXT_PUBLIC_SUPABASE_URL: `https://${host}..:443/rest/v1` })).toBe(
+        "production",
+      );
+    }
+    expect(databaseKindIn({ NEXT_PUBLIC_SUPABASE_URL: "http://localhost.:54321" })).toBe("local");
+    expect(databaseKindIn({ NEXT_PUBLIC_SUPABASE_URL: "https://./" })).toBe("unknown");
+  });
+
   it("every production address in the list counts", () => {
     for (const host of PRODUCTION_DATABASE_HOSTS)
       expect(databaseKindIn({ NEXT_PUBLIC_SUPABASE_URL: `https://${host}` })).toBe("production");
@@ -61,6 +73,35 @@ describe("buildIsolationIn (strict)", () => {
       allowed: false,
       reason: "preview",
     });
+  });
+
+  it("a preview may not by writing production's address with a trailing dot", () => {
+    expect(
+      buildIsolationIn({ ...preview, NEXT_PUBLIC_SUPABASE_URL: `${PRODUCTION_URL}./` }),
+    ).toEqual({ allowed: false, reason: "preview" });
+    expect(
+      runtimeIsolationIn({ ...preview, NEXT_PUBLIC_SUPABASE_URL: `${PRODUCTION_URL}.` }),
+    ).toEqual({ allowed: false, reason: "preview" });
+  });
+
+  it("empty or blank markers are no proof of production (fails closed)", () => {
+    for (const blank of ["", "  "]) {
+      expect(
+        buildIsolationIn({
+          VERCEL: "1",
+          VERCEL_ENV: blank,
+          NODE_ENV: "production",
+          NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL,
+        }),
+      ).toEqual({ allowed: false, reason: "unmarked" });
+      expect(
+        buildIsolationIn({
+          ...production,
+          VERCEL_TARGET_ENV: blank,
+          NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL,
+        }),
+      ).toEqual({ allowed: false, reason: "unmarked" });
+    }
   });
 
   it("a custom environment may not, even when Vercel builds it as production", () => {
@@ -154,6 +195,34 @@ describe("runtimeIsolationIn", () => {
     expect(runtimeIsolationIn({ VERCEL: "1", NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL })).toEqual({
       allowed: true,
     });
+  });
+
+  it("never takes production down over an empty or blank marker", () => {
+    for (const blank of ["", "  "]) {
+      expect(
+        runtimeIsolationIn({
+          ...production,
+          VERCEL_TARGET_ENV: blank,
+          NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL,
+        }),
+      ).toEqual({ allowed: true });
+      expect(
+        runtimeIsolationIn({
+          VERCEL: "1",
+          VERCEL_ENV: blank,
+          NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL,
+        }),
+      ).toEqual({ allowed: true });
+    }
+    // a blank marker does not hide the other one's declaration
+    expect(
+      runtimeIsolationIn({
+        VERCEL: "1",
+        VERCEL_ENV: "",
+        VERCEL_TARGET_ENV: "preview",
+        NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL,
+      }),
+    ).toEqual({ allowed: false, reason: "preview" });
   });
 
   it("leaves every other database alone", () => {

@@ -40,8 +40,18 @@ export type DatabaseKind = "production" | "test" | "local" | "unknown";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
+/**
+ * The host as DNS resolves it. A fully qualified name may end in a dot ("example.co." is "example.co"), and a URL
+ * keeps that dot in its host: without this, production's address written with a trailing dot would pass for a test
+ * database. The list of production hosts is a deny-list, so every spelling of a host must meet it.
+ */
+function resolvedHostOf(url: string | undefined): string | null {
+  const host = hostOf(url)?.replace(/\.+$/, "");
+  return host ? host : null;
+}
+
 export function databaseKindIn(env: IsolationEnv): DatabaseKind {
-  const host = hostOf(env.NEXT_PUBLIC_SUPABASE_URL);
+  const host = resolvedHostOf(env.NEXT_PUBLIC_SUPABASE_URL);
   if (host === null) return "unknown";
   // production first, as everywhere else: nothing can make it something else
   if (PRODUCTION_DATABASE_HOSTS.includes(host)) return "production";
@@ -55,10 +65,19 @@ export type IsolationVerdict =
 
 const ALLOWED: IsolationVerdict = Object.freeze({ allowed: true });
 
-/** A Vercel deployment that itself says it is something other than production. */
+/** A marker that names an environment other than production. Unset, empty or blank names nothing. */
+function namesNonProduction(value: string | undefined): boolean {
+  const name = value?.trim();
+  return name !== undefined && name !== "" && name !== "production";
+}
+
+/**
+ * A Vercel deployment that itself says it is something other than production. An empty marker says nothing: the run
+ * time check refuses on this alone, so a blank variable must never read as "not production" and take production down.
+ * The strict build check does not depend on it, because it demands positive proof first.
+ */
 function declaresNonProduction(env: IsolationEnv): boolean {
-  if (env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production") return true;
-  return env.VERCEL_TARGET_ENV !== undefined && env.VERCEL_TARGET_ENV !== "production";
+  return namesNonProduction(env.VERCEL_ENV) || namesNonProduction(env.VERCEL_TARGET_ENV);
 }
 
 /** The strict judgement, for a build and for `next dev` (both load next.config.ts). */
