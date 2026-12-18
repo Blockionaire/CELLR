@@ -28,3 +28,21 @@ GitHub branch-tree snapshot on 2026-12-16. Hosted migration histories were NOT c
 - [ ] Separate merge, migration, feature activation and acceptance approvals.
 
 Queue owner: to be assigned by orchestrator. Status: UNVERIFIED for actual hosted application of every row.
+
+## Phase 0 sequencing — reviewed 2026-12-18
+
+The sequence below was cross-checked from the branch trees, relative to their common base with main. The files are evidence of proposed schema changes. The queue is frozen for execution pending OD-005.
+
+| Candidate | Source head                             | Decision                                                                                                 |
+| --------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 0064      | #198 `67ea6155`                         | Compare independently with each environment before choosing an integration path.                         |
+| 0065      | #130 on main                            | Layout CAS. A file in Git is not proof of application.                                                   |
+| 0066      | #131 `1124277a`, #143 `3db10190`        | One Shared Racks change inherited by both branches, #208 and #132. Count it once.                        |
+| 0067      | #208 `ea042433`                         | Recovery ledger above #143. Require ordered replay evidence before dependent rollout.                    |
+| 0068      | #132 `6114f948`                         | Depth above #143, separate from #208. Reconcile on the combined base. Keep exposure disabled.            |
+| 0069      | #225 `475a52f9` through #229 `f6d1d4d2` | One conversation migration inherited by all five layers. Order once. Check expiry and access separately. |
+
+1. Capture read-only histories privately for each target when authorised. Compare versions and content against Git. Treat drift and partial application as stop conditions.
+2. If neither 0064 nor 0065 has run, verify the ordered pair in isolation. If 0065 already exists without 0064, stop. Determine whether 0064 was applied anywhere before proposing a forward-only reconciliation. Do not silently backfill, rename applied files or use a blanket repair.
+3. Exclude old 0051–0053 from #94/#95/#97/#100/#104/#106 and 0056 from #148. Compare the latter with 0062 semantically. Never choose by filename alone.
+4. Test fresh installation and upgrade from the verified baseline, old-client compatibility, RLS, rollback and type generation. Re-run the architecture checks. Request staging and production approval separately for each operation. Sequence only selected changes. Reassess any skipped version before a later integration.
