@@ -1,0 +1,6 @@
+# Text files are LF in the repository and in every working copy, Windows included: prettier (endOfLine "lf")
+# and several tests compare bytes, so a CRLF checkout fails `pnpm format:check` and those tests locally.
+* text=auto eol=lf
+
+# Committed CSV evidence keeps the line endings it was recorded with (some are CRLF in the repository).
+*.csv -text
