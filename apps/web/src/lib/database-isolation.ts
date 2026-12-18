@@ -19,7 +19,7 @@ import { PRODUCTION_DATABASE_HOSTS, hostOf } from "./smart-cellar-write-target";
  * Production's address is known by name (PRODUCTION_DATABASE_HOSTS), but a name can only ever be refused in the
  * spellings someone thought of: a custom domain or a proxy in front of production is production too. So a build that
  * is not production does not ask "is this production?" but "is this a database known NOT to be production?": the
- * local stack, or an approved staging project (server/staging-databases.ts, from the reviewed list the catalogue tools
+ * local stack, or an approved staging project (lib/staging-databases.ts, from the reviewed list the catalogue tools
  * use). Anything else fails closed.
  *
  * Three moments, three degrees of strictness:
@@ -49,7 +49,7 @@ export type IsolationEnv = Readonly<Record<string, string | undefined>>;
 /**
  * What the configured database is.
  *   - `production`: one of PRODUCTION_DATABASE_HOSTS.
- *   - `staging`: an approved staging project (the hosts passed in, server/staging-databases.ts). A positive match.
+ *   - `staging`: an approved staging project (the hosts passed in, lib/staging-databases.ts). A positive match.
  *   - `local`: a loopback address, the local stack on this machine. A positive match.
  *   - `other`: an address that can be read and is none of these: a developer's own project, or a name that may well
  *     be production's under another spelling (a custom domain, a proxy). Never trusted outside production.
@@ -69,7 +69,7 @@ function resolvedHostOf(url: string): string | null {
   return host ? host : null;
 }
 
-/** The kind of database configured. `stagingHosts`: the approved staging projects' hosts (server/staging-databases.ts). */
+/** The kind of database configured. `stagingHosts`: the approved staging projects' hosts (lib/staging-databases.ts). */
 export function databaseKindIn(env: IsolationEnv, stagingHosts: readonly string[]): DatabaseKind {
   const address = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   if (!address) return "unknown";

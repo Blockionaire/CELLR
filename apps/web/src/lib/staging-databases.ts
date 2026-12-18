@@ -9,8 +9,9 @@ import approved from "../../../../scripts/catalog-tools/approved-targets.json" w
  * local stack, and shows the "Staging" pill only on such a host. Approving another staging project is a reviewed
  * change to that file, never a variable.
  *
- * Server and build only (next.config.ts, server/env.ts): the name of the staging project has no business in the
- * pages production sends to browsers, and the lint rules keep client code away from server/.
+ * Read by next.config.ts and server/env.ts only. It lives in lib/ and not in server/ because next.config.ts loads it
+ * in plain Node, where a `server-only` module cannot be imported. No client component may import it: the name of the
+ * staging project has no business in the pages production sends to browsers (staging-databases.test.ts checks that).
  */
 const PROJECT_REF = /^[a-z0-9]+$/;
 

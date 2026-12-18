@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import createNextIntlPlugin from "next-intl/plugin";
 import { assertConfigIsolation } from "./src/lib/database-isolation";
-import { APPROVED_STAGING_DATABASE_HOSTS } from "./src/server/staging-databases";
+import { APPROVED_STAGING_DATABASE_HOSTS } from "./src/lib/staging-databases";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },

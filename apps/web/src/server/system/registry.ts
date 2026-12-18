@@ -1054,15 +1054,10 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (server/staging-databases.ts, server and build only); only a positive match on that list is labelled Staging on every page.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (lib/staging-databases.ts, read by next.config.ts and server/env.ts only); only a positive match on that list is labelled Staging on every page.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
-    sources: [
-      W + "server/env.ts",
-      W + "server/log.ts",
-      W + "server/staging-databases.ts",
-      D + "features.ts",
-    ],
+    sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
     env: ["CELLR_FEATURES", "NODE_ENV"],
     foundation: true,
     risks: [

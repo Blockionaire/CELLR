@@ -14,7 +14,7 @@ import {
 import { PRODUCTION_DATABASE_HOSTS } from "./smart-cellar-write-target";
 
 // The rule is pure: the approved staging hosts are passed in. These are made up; the real list is
-// server/staging-databases.ts (tested there).
+// lib/staging-databases.ts (tested there).
 const STAGING_HOST = "abcdefghijklmnopqrst.supabase.co";
 const STAGING = [STAGING_HOST];
 const PRODUCTION_URL = `https://${PRODUCTION_DATABASE_HOSTS[0]}`;
