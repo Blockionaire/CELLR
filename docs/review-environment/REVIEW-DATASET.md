@@ -87,6 +87,12 @@ artifact (counts per table and per scenario).
 
 Known limits: a file a reviewer uploads in a review cellar (a label photo) is deleted from the database by a reset,
 but its object stays in staging's storage. Friends, recommendations and other things between people are not seeded.
+The proof before the commit counts the rows of the tables it names; it does not compare what is in them, and it
+does not look at other tables. What a reviewer's own activity left pointing at a review cellar follows the
+database's own rules on a reset or a removal: lines of AI usage and analytics, and a photo sent for the catalogue,
+stay with that link emptied (`on delete set null`); a community review published from a review tasting gives way,
+or stays detached when a moderator already decided on it. The rehearsal in CI (`scripts/db-review-seed.sh`) compares
+the other households, wines and bottles row by row, not only by count.
 
 ## How it is tested
 

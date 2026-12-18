@@ -32,7 +32,9 @@ import {
   type ReviewRows,
 } from "./review-rows";
 import { REVIEW_SCENARIOS } from "./review-scenarios";
-import { parseEmails } from "./review-seed";
+import { PRODUCTION_PROJECT_REFS } from "./lib";
+import { main as reviewSeed, parseEmails } from "./review-seed";
+import { approvedTargets } from "./target";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
 const MEMBERS = ["aaaaaaaa-0000-0000-0000-000000000001", "aaaaaaaa-0000-0000-0000-000000000002"];
@@ -456,6 +458,56 @@ describe("the rows, against the app's and the database's own rules", () => {
       for (const r of rows[table] as Row[]) expect(r.created_by ?? r.added_by ?? null).toBeNull();
     expect(rows.wines.every((w) => w.status === "provisional" && w.origin === "user_entered")).toBe(
       true,
+    );
+  });
+});
+
+describe("where the tool may run", () => {
+  // Every case is refused while the target is judged, before a connection is opened: no host here is ever contacted.
+  const hosted = (ref: string) => `postgresql://postgres:pw@db.${ref}.supabase.co:5432/postgres`;
+  const run = (...argv: string[]) => reviewSeed(argv);
+  const UNAPPROVED = "zzzzzzzzzzzzzzzzzzzz";
+
+  it("never production: not by its address, not by naming it as the staging project, in no mode", async () => {
+    expect(approvedTargets().staging_project_refs).not.toContain(UNAPPROVED);
+    for (const ref of PRODUCTION_PROJECT_REFS)
+      for (const mode of ["seed", "remove", "check"]) {
+        await expect(run("--mode", mode, "--db", hosted(ref))).rejects.toThrow(
+          /refusing the production project/,
+        );
+        await expect(
+          run("--mode", mode, "--db", hosted(UNAPPROVED), "--staging-project", ref),
+        ).rejects.toThrow(/refusing the production project/);
+      }
+  });
+
+  it("a hosted database only as an approved staging project, and only that project's own address", async () => {
+    await expect(run("--mode", "check", "--db", hosted(UNAPPROVED))).rejects.toThrow(
+      /local databases only, or --staging-project/,
+    );
+    await expect(
+      run("--mode", "check", "--db", hosted(UNAPPROVED), "--staging-project", UNAPPROVED),
+    ).rejects.toThrow(/not an approved staging project/);
+    for (const approved of approvedTargets().staging_project_refs)
+      await expect(
+        run("--mode", "seed", "--db", hosted(UNAPPROVED), "--staging-project", approved),
+      ).rejects.toThrow(/does not belong to project/);
+  });
+
+  it("no driver parameter can redirect the address that was judged", async () => {
+    await expect(
+      run(
+        "--mode",
+        "seed",
+        "--db",
+        "postgresql://postgres@localhost:54322/postgres?host=elsewhere",
+      ),
+    ).rejects.toThrow(/may not carry host/);
+  });
+
+  it("an unknown mode is refused before anything else", async () => {
+    await expect(run("--mode", "reset", "--db", hosted(UNAPPROVED))).rejects.toThrow(
+      /--mode seed\|remove\|check/,
     );
   });
 });

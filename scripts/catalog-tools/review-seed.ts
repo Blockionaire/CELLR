@@ -332,8 +332,12 @@ const sorted = (o: object) =>
 
 // ---- The command ---------------------------------------------------------------------------------------------------
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+/**
+ * The command. The mode is read, and the target judged (target.ts: a local database or an approved staging project,
+ * never production), before a connection is opened; the database's own mark is checked right after it is.
+ */
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+  const args = parseArgs([...argv]);
   const mode = str(args, "mode");
   if (mode !== "seed" && mode !== "remove" && mode !== "check")
     throw new Error("--mode seed|remove|check");
