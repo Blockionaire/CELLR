@@ -166,6 +166,12 @@ jobs:
         run: bash scripts/db-layout-cas-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
+      # The sommelier's history (0069): one question from many sessions, a follow-up racing a delete, today's writer
+      # next to the history's, and the migration on a database that already holds conversations of 0046.
+      - name: Sommelier history under concurrency (0069)
+        run: bash scripts/db-sommelier-conversations-concurrency.sh
+      - name: Upgrade rehearsal · existing sommelier conversations are not touched (0069)
+        run: bash scripts/db-sommelier-conversations-upgrade.sh
 
   e2e:
     name: End to end · shard ${{ matrix.shard }} of ${{ strategy.job-total }}

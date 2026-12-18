@@ -1,0 +1,187 @@
+import "server-only";
+import {
+  DomainError,
+  isConversationSummary,
+  isStoredAnswer,
+  withoutInvalidInteractive,
+  SOMMELIER_RATINGS,
+  type SavedSommelierMessage,
+  type SommelierConversationSummary,
+  type SommelierRating,
+  type SommelierSearchResult,
+} from "@cellr/domain";
+import type { Db } from "@/server/db/clients";
+import { mapDbError } from "@/server/db/errors";
+import type { HistoryCursor, SommelierHistoryRepository } from "./types";
+
+type Row = Record<string, unknown>;
+const isRow = (value: unknown): value is Row =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const rows = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
+const isRating = (value: unknown): value is SommelierRating =>
+  (SOMMELIER_RATINGS as readonly unknown[]).includes(value);
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+/**
+ * P0002 is what every history function raises for a conversation that is not the person's own live one in this
+ * household ('not_found', 'conversation_not_found'): one answer, whatever the reason.
+ */
+const mapError = (error: { code?: string | undefined; message?: string | undefined }) =>
+  error.code === "P0002" ? new DomainError("NOT_FOUND") : mapDbError(error);
+
+/** What the database returned is the conversation, or the read failed: a half-read conversation is never shown. */
+function summary(value: unknown): SommelierConversationSummary {
+  if (!isConversationSummary(value))
+    throw new DomainError("INTERNAL", undefined, { retryable: true });
+  const { id, title, titleSource, pinned, createdAt, lastActivityAt } = value;
+  return { id, title, titleSource, pinned, createdAt, lastActivityAt };
+}
+
+function cursor(value: unknown): HistoryCursor | null {
+  if (!isRow(value)) return null;
+  const { pinned, activity, id } = value;
+  return typeof pinned === "boolean" && typeof activity === "string" && typeof id === "string"
+    ? { pinned, activity, id }
+    : null;
+}
+
+/** The history (migration 0069), as the signed-in person: every call is one of the database's own functions. */
+export function createSommelierHistoryRepository(db: Db): SommelierHistoryRepository {
+  return {
+    async list(householdId, { limit, after }) {
+      const { data, error } = await db.rpc("sommelier_list_conversations", {
+        p_household_id: householdId,
+        ...(limit ? { p_limit: limit } : {}),
+        ...(after
+          ? { p_after_pinned: after.pinned, p_after_activity: after.activity, p_after_id: after.id }
+          : {}),
+      });
+      if (error) throw mapError(error);
+      const out = isRow(data) ? data : {};
+      return {
+        conversations: rows(out.conversations).filter(isConversationSummary).map(summary),
+        next: cursor(out.next),
+        total: typeof out.total === "number" ? out.total : null,
+        retentionDays: typeof out.retentionDays === "number" ? out.retentionDays : null,
+      };
+    },
+
+    async page(householdId, conversationId, { before, limit }) {
+      const { data, error } = await db.rpc("sommelier_get_conversation", {
+        p_household_id: householdId,
+        p_conversation_id: conversationId,
+        ...(before ? { p_skip: before } : {}),
+        ...(limit ? { p_limit: limit } : {}),
+      });
+      if (error) throw mapError(error);
+      const out = isRow(data) ? data : {};
+      // Each question with its answer, in order. A question whose answer cannot be drawn is left out with it. An
+      // `interactive` part that is no longer sound is taken off its answer; the answer (and the turn) stays.
+      const messages: SavedSommelierMessage[] = [];
+      for (const exchange of rows(out.messages)) {
+        const q = isRow(exchange.question) ? exchange.question : {};
+        const a = isRow(exchange.answer) ? exchange.answer : {};
+        if (typeof q.id !== "string" || typeof q.text !== "string") continue;
+        if (typeof a.id !== "string" || !isStoredAnswer(a.answer)) continue;
+        const asked = text(q.createdAt);
+        const answered = text(a.createdAt);
+        messages.push({
+          id: q.id,
+          role: "user",
+          text: q.text,
+          ...(asked ? { createdAt: asked } : {}),
+        });
+        messages.push({
+          id: a.id,
+          role: "assistant",
+          answer: withoutInvalidInteractive(a.answer),
+          rating: isRating(a.rating) ? a.rating : null,
+          ...(answered ? { createdAt: answered } : {}),
+        });
+      }
+      return {
+        conversation: summary(out.conversation),
+        messages,
+        nextBefore: typeof out.nextBefore === "number" ? out.nextBefore : null,
+      };
+    },
+
+    async search(householdId, query, limit) {
+      const { data, error } = await db.rpc("sommelier_search_conversations", {
+        p_household_id: householdId,
+        p_query: query,
+        ...(limit ? { p_limit: limit } : {}),
+      });
+      if (error) throw mapError(error);
+      const out: SommelierSearchResult[] = [];
+      for (const r of rows(isRow(data) ? data.results : null)) {
+        if (!isConversationSummary(r.conversation)) continue;
+        const matchedIn =
+          r.matchedIn === "title" || r.matchedIn === "question" || r.matchedIn === "answer"
+            ? r.matchedIn
+            : "title";
+        out.push({
+          conversation: summary(r.conversation),
+          matchedIn,
+          snippet: typeof r.snippet === "string" ? r.snippet : null,
+        });
+      }
+      return out;
+    },
+
+    async findExchange(householdId, questionId) {
+      const { data, error } = await db.rpc("sommelier_find_exchange", {
+        p_household_id: householdId,
+        p_question_id: questionId,
+      });
+      if (error) throw mapError(error);
+      if (!isRow(data)) return null;
+      const { conversationId, messageId, answer, conversation } = data;
+      if (typeof conversationId !== "string" || typeof messageId !== "string") return null;
+      if (!isStoredAnswer(answer)) return null;
+      // The kept answer is the answer to a retry, also when its `interactive` part is no longer sound: it comes back
+      // without that part, and the question is never asked (or paid for) a second time because of it.
+      return {
+        conversationId,
+        messageId,
+        answer: withoutInvalidInteractive(answer),
+        conversation: isConversationSummary(conversation) ? summary(conversation) : null,
+      };
+    },
+
+    async rename(householdId, conversationId, title) {
+      const { data, error } = await db.rpc("sommelier_rename_conversation", {
+        p_household_id: householdId,
+        p_conversation_id: conversationId,
+        p_title: title,
+      });
+      if (error) throw mapError(error);
+      return summary(data);
+    },
+
+    async pin(householdId, conversationId, pinned) {
+      const { data, error } = await db.rpc("sommelier_pin_conversation", {
+        p_household_id: householdId,
+        p_conversation_id: conversationId,
+        p_pinned: pinned,
+      });
+      if (error) throw mapError(error);
+      return summary(data);
+    },
+
+    async remove(conversationId) {
+      const { error } = await db.rpc("sommelier_delete_conversation", {
+        p_conversation_id: conversationId,
+      });
+      if (error) throw mapError(error);
+    },
+
+    async removeAll(householdId) {
+      const { data, error } = await db.rpc("sommelier_delete_all_conversations", {
+        p_household_id: householdId,
+      });
+      if (error) throw mapError(error);
+      return typeof data === "number" ? data : 0;
+    },
+  };
+}
