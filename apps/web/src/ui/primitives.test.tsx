@@ -159,6 +159,23 @@ describe("Range", () => {
       expect(control, control).toMatch(/\b(?:size-11|h-11)\b/);
   });
 
+  it("is laid out by its own width: the field moves up beside the label below 20rem; the order stays −, slider, +, field", () => {
+    // The group is the container its layout asks (`@container`), so the planner's width decides, not the screen's.
+    expect(html).toMatch(/<div role="group"[^>]*class="[^"]*@container/);
+    // Narrow: the field on the label's row, at its right; from 20rem: the fourth column of the controls' row.
+    const field = /<input type="text"[^>]*>/.exec(html)![0];
+    expect(field).toMatch(/\brow-start-1\b.*\bjustify-self-end\b/);
+    expect(field).toMatch(/@min-\[20rem\]:row-start-2/);
+    expect(field).toMatch(/@min-\[20rem\]:col-start-4/);
+    // The label leaves the field its room on the shared row.
+    expect(html).toMatch(/<span id="[^"]+" class="[^"]*pr-\[4\.5rem\][^"]*@min-\[20rem\]:pr-0/);
+    // What the keyboard and a screen reader meet is unchanged: −, slider, +, field.
+    const order = [...html.matchAll(/<(button|input) type="(button|range|text)"/g)].map(
+      (m) => m[2],
+    );
+    expect(order).toEqual(["button", "range", "button", "text"]);
+  });
+
   it("a typed value beyond the slider's top makes the slider reach it", () => {
     const grown = renderToStaticMarkup(
       <Range

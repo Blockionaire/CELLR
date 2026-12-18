@@ -135,11 +135,13 @@ function Bar({
           className="absolute top-1/2 h-2 min-w-1 -translate-y-1/2 rounded-full bg-bronze"
           style={{ left: barPlace(from), right: `calc(100% - ${barPlace(until)})` }}
         />
+        {/* Taller than the handle (40 px against 28): with the handle on this year, 6 px of it still show above and
+            below, so "now" is never hidden under the year being looked at. */}
         {now !== null && (
           <div
             aria-hidden="true"
             data-testid="interactive-window-now"
-            className="absolute top-1/2 h-5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink"
+            className="absolute top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink"
             style={{ left: barPlace(now) }}
           />
         )}

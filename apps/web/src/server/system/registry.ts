@@ -655,7 +655,7 @@ const components = [
       {
         name: "sommelier_interactive",
         kind: "feature",
-        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer whose part does not pass the schema is handed back without the part, and a part that would make the answer larger than the kept conversation accepts (migration 0046's check) is left off.",
+        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer's part is checked per wine: a wine that does not pass the schema is dropped, the rest is kept, and a part with no sound wine left (or a damaged envelope) is handed back without the part, and a part that would make the answer larger than the kept conversation accepts (migration 0046's check) is left off.",
       },
       {
         name: "CELLR_SOMMELIER",
@@ -1066,7 +1066,7 @@ const components = [
         severity: "high",
         title: "Which switches are on in production is unknown here",
         detail:
-          "CELLR_FEATURES, CELLR_SMART_CELLAR and the AI settings live in the hosting configuration. Code being present does not mean the feature is active (architecture review P0). Sprint 2 reports them from the running deployment.",
+          "CELLR_FEATURES, CELLR_SMART_CELLAR and the AI settings live in the hosting configuration. Code being present does not mean the feature is active (architecture review P0). Sprint 2 reports them from the running deployment. Since 1.24.0 the code can test an approved copy of production's feature switches end to end (server 3105, PROD-EQUIVALENT-CI.md), taken from a repository secret, E2E_PRODUCTION_PROFILE. Planned, not verified: whether that secret is set, and whether it equals the approved configuration, are hosted settings this register cannot see; and even when set, it would prove how the approved copy behaves, not what production runs (it is kept in step by procedure, not read from the deployment). Open.",
       },
     ],
   },
@@ -1480,7 +1480,7 @@ const components = [
         severity: "high",
         title: "A production change can be made without a recorded human decision",
         detail:
-          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
+          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). On 2026-12-13 the owner recorded that it followed the owner's explicit GO of 2026-12-04, given in an AI tool's project conversation: the change was authorised beforehand, but the authorisation was not recorded anywhere central and traceable, which is what this risk is about. Open until central governance measures are in place. Since 1.24.0 the code is ready to test an approved feature profile, held as a repository secret (E2E_PRODUCTION_PROFILE, PROD-EQUIVALENT-CI.md), and the procedure asks every activation to update it in the same change as its activation record. Planned, not verified: the secret is a hosted setting this register cannot see, and a secret keeps no readable history, so it is not an audit trail; nothing checks that production matches it. Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
       },
     ],
   },
@@ -1491,14 +1491,20 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment or without markers, and `next dev`, configured with the production database address must stop while loading its configuration: apps/web/scripts/preview-isolation-check.mjs, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment or without markers, and `next dev`, configured with the production database address must stop while loading its configuration: apps/web/scripts/preview-isolation-check.mjs, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
       ".github/workflows/ci.yml",
       ".github/workflows/staging-catalog.yml",
       ".github/workflows/production-catalog.yml",
+      // the production-equivalent e2e server (3105): its profile's validator, drift check and CI step
+      "apps/web/e2e/profiles/",
+      "apps/web/scripts/e2e-profile-check.ts",
     ],
+    // Not in `env` (that lists what the application reads): E2E_PRODUCTION_PROFILE is a repository secret, masked in
+    // logs and read in ci.yml's e2e job only, its value never in the repository; E2E_PROFILE_SOURCE=synthetic selects
+    // the committed synthetic profile on a manual run.
     risks: [
       {
         id: "R-CI-2",
@@ -3362,7 +3368,7 @@ const flows: SystemFlow[] = [
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
   version: "1.24.1",
-  reviewedOn: "2026-12-13",
+  reviewedOn: "2026-12-18",
   repository: "Blockionaire/CELLR",
   components,
   edges,
