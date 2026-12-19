@@ -65,8 +65,9 @@ jobs:
           git diff --exit-code -- apps/web/public/offline.html
 
   # The Expo proof client (apps/mobile-expo). Its lint, types and tests also run in `checks` (pnpm -r); this job adds
-  # the iOS JavaScript bundle, so a change that breaks Metro shows up on the pull request. Local only: no EAS, no Expo
-  # account, no EXPO_PUBLIC_* values (the app builds without them and says which are missing). Not a required check.
+  # the iOS JavaScript bundle, so a change that breaks Metro shows up on the pull request, and scans it for secrets.
+  # Local only: no EAS, no Expo account, no EXPO_PUBLIC_* values (the app builds without them and says which are
+  # missing). Not a required check.
   mobile-expo:
     name: Expo proof client · types · tests · iOS bundle
     runs-on: ubuntu-24.04
@@ -84,6 +85,12 @@ jobs:
       - run: pnpm --filter @cellr/mobile-expo test
       - name: iOS bundle · expo export --platform ios
         run: pnpm --filter @cellr/mobile-expo bundle:ios
+      # Hermes bytecode is binary and packs its strings end to end, so the patterns run over a plain export instead
+      # (contract §4, protocol B3).
+      - name: No server secrets in the iOS bundle
+        run: |
+          pnpm --filter @cellr/mobile-expo bundle:ios:plain
+          bash scripts/check-bundle-secrets.sh apps/mobile-expo/dist-plain
 
   design-visual:
     # Redesign 2.0: the design system gallery (/design) is photographed section by section, in both themes, on a
