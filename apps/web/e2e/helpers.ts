@@ -199,6 +199,23 @@ export async function choose(chip: Locator, pressed = true) {
 }
 
 /**
+ * Listens for a sheet (a native `<dialog>`, ui/sheet.tsx) closing; call it while the sheet is open, and await what
+ * it returns once the sheet has been told to close. A closed dialog is hidden at once, but tells the page so a
+ * moment later (its `close` event is queued), and a sheet opened again before that takes the late event for a new
+ * request to close and shuts again. Nobody presses that fast; a test does, so it waits for the event the page
+ * itself waits for. The listener is added after the page's own, so the page has heard it first.
+ */
+export async function heardClosing(dialog: Locator) {
+  const heard = await dialog.evaluateHandle((el) => ({
+    closed: new Promise<void>((done) => el.addEventListener("close", () => done(), { once: true })),
+  }));
+  return async () => {
+    await heard.evaluate((h) => h.closed);
+    await heard.dispose();
+  };
+}
+
+/**
  * Waits until no message (toast) is on the screen any more. A message fades in and, a few seconds later, out
  * (ui/toast.tsx), and while it fades its words are part of the page at a fraction of their colour: an audit that
  * falls in that moment reports them as low-contrast, though at rest they are not. A plain message leaves by itself
