@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { parseConfig, type RawEnv } from "./env";
+import { FORBIDDEN_HOST_SHA256, parseConfig, type RawEnv } from "./env";
+import { sha256Hex } from "./sha256";
 
 const LOCAL: RawEnv = {
   EXPO_PUBLIC_CELLR_ENV: "local",
@@ -108,4 +110,70 @@ describe("build-time configuration", () => {
       problems({ ...STAGING, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: legacyKey("anon") }),
     ).toEqual([]);
   });
+
+  it.each([
+    ["another vendor's secret key", ["sk", "dummy"].join("-")],
+    ["a word", "notakey"],
+    ["the prefix alone", "sb_publishable_"],
+    ["a legacy key of another role", legacyKey("authenticated")],
+    ["a JWT-shaped value without a role", ["header", globalThis.btoa("{}"), "signature"].join(".")],
+  ])("accepts nothing but a publishable key: refuses %s, without repeating it", (_, key) => {
+    const found = problems({ ...STAGING, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: key });
+    expect(found).toEqual([
+      "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not a publishable key (sb_publishable_…, or a legacy key whose role is anon). Only the publishable key may ship in a client.",
+    ]); // the exact sentence: the value is never echoed
+  });
 });
+
+describe("the forbidden-host guard", () => {
+  // A made-up host standing in for production's: the real list holds hashes only, never a production host.
+  const hashOf = (host: string) => createHash("sha256").update(host).digest("hex");
+  const forbidden = [hashOf("api.forbidden.test"), hashOf("auth.forbidden.test")];
+
+  it("refuses a listed host for the API and for Supabase, whatever the environment is called", () => {
+    expect(
+      problems2(
+        { ...STAGING, EXPO_PUBLIC_API_BASE_URL: "https://API.forbidden.test:8443" },
+        forbidden,
+      ),
+    ).toEqual([
+      "EXPO_PUBLIC_API_BASE_URL points at a host this client must never use (production).",
+    ]);
+    expect(
+      problems2({ ...LOCAL, EXPO_PUBLIC_SUPABASE_URL: "http://auth.forbidden.test" }, forbidden),
+    ).toEqual([
+      "EXPO_PUBLIC_SUPABASE_URL points at a host this client must never use (production).",
+    ]);
+  });
+
+  it("lets other hosts through, a subdomain of a listed one included (the list holds exact names)", () => {
+    expect(problems2(STAGING, forbidden)).toEqual([]);
+    expect(
+      problems2(
+        { ...STAGING, EXPO_PUBLIC_API_BASE_URL: "https://x.api.forbidden.test" },
+        forbidden,
+      ),
+    ).toEqual([]);
+  });
+
+  it("holds only well-formed SHA-256 hashes", () => {
+    for (const hash of FORBIDDEN_HOST_SHA256) expect(hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it.each([
+    "",
+    "abc",
+    "api.forbidden.test",
+    "x".repeat(55),
+    "y".repeat(64),
+    "z".repeat(200),
+    "café.test",
+  ])("hashes like node:crypto (%#)", (text) => {
+    expect(sha256Hex(text)).toBe(hashOf(text));
+  });
+});
+
+function problems2(raw: RawEnv, forbiddenHosts: readonly string[]): string[] {
+  const result = parseConfig(raw, forbiddenHosts);
+  return result.ok ? [] : result.problems;
+}

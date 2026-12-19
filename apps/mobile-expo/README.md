@@ -50,12 +50,17 @@ Keychain, only one reads the build-time configuration; AsyncStorage, the domain'
 Four build-time variables, named here and never valued in the repository. Everything prefixed `EXPO_PUBLIC_` is
 inlined into the bundle and readable by anyone who has the app, so only public values belong in them.
 
-| Variable                               | What                                                                                   |
-| -------------------------------------- | -------------------------------------------------------------------------------------- |
-| `EXPO_PUBLIC_CELLR_ENV`                | `local` or `staging`. Production is deliberately not accepted.                         |
-| `EXPO_PUBLIC_API_BASE_URL`             | The origin of the CELLR API of that environment (no path). `https`, except for `local` |
-| `EXPO_PUBLIC_SUPABASE_URL`             | The Supabase project of the same environment                                           |
-| `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key (public by design)                                      |
+| Variable                               | What                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_CELLR_ENV`                | `local` or `staging`. Production is deliberately not accepted.                                                                        |
+| `EXPO_PUBLIC_API_BASE_URL`             | The origin of the CELLR API of that environment (no path). `https`, except for `local`                                                |
+| `EXPO_PUBLIC_SUPABASE_URL`             | The Supabase project of the same environment                                                                                          |
+| `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key (public by design): `sb_publishable_…`, or a legacy key whose role is `anon`. Anything else is refused |
+
+Production is kept out twice. `production` is not an accepted environment name, and, whatever the name says, a host
+whose SHA-256 is in `FORBIDDEN_HOST_SHA256` (`src/config/env.ts`) is refused for either URL. That list holds hashes
+only, so no production host appears in this public repository, and it is **empty for now**. That is safe only while
+builds point at the local stack (protocol §1.1, E1).
 
 Copy [`.env.example`](.env.example) to `.env.local` in this directory and fill it in. `.env*` files are ignored by
 Git. Never put a service-role key, an `sb_secret_` key, any other server variable or a production URL in it: the
@@ -94,7 +99,9 @@ Which environment the phone can reach is the open part:
   on Windows at all. Neither has been tried from this app, and neither has a plain `http://` call to a LAN address
   from inside Expo Go.
 - **An approved non-production environment (protocol E2).** Its URL and publishable key go into `.env.local` on your
-  machine only. Using one is the owner's decision.
+  machine only. Using one is the owner's decision. **Gate:** before the first build against any hosted environment,
+  the hashes of production's API host and Supabase project host go into `FORBIDDEN_HOST_SHA256` (the command is in
+  `src/config/env.ts`).
 
 The App Store version of Expo Go runs one SDK. It is on SDK 58, which this app uses, and "will update to SDK 59 in
 early January" ([SDK 59 beta](https://expo.dev/changelog/sdk-59-beta)). From then on the app has to move to SDK 59

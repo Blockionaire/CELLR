@@ -8,9 +8,26 @@
  * (docs/mobile/NATIVE-AUTH-CONTRACT.md §4): the environment's API base URL, its Supabase project URL and its
  * publishable key. A service-role key, an `sb_secret_*` key or any other server variable never belongs here.
  */
+import { sha256Hex } from "./sha256";
 
-/** The environments a proof build may talk to. Production is deliberately not one of them. */
+/**
+ * The environments a proof build may talk to. Production is deliberately not one of them, but a label is only a
+ * label: FORBIDDEN_HOST_SHA256 below refuses production's hosts whatever the build calls itself.
+ */
 export const ENVIRONMENTS = ["local", "staging"] as const;
+
+/**
+ * SHA-256 (lowercase hex) of host names this client must never talk to, whatever EXPO_PUBLIC_CELLR_ENV says:
+ * production's API host and its Supabase project host. Only hashes, so no production host appears in this public
+ * repository. A hash keeps the name out of sight; it does not make it secret from someone who guesses it.
+ * Exact host names, lowercased, without scheme or port. To add one:
+ *   node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" <host>
+ *
+ * Empty for now, which is safe only while builds point at the local stack (protocol §1.1, E1): GATE, before the
+ * first build against any hosted environment (E2), the owner adds production's two hosts here (README, "Which
+ * environment").
+ */
+export const FORBIDDEN_HOST_SHA256: readonly string[] = [];
 export type Environment = (typeof ENVIRONMENTS)[number];
 
 export interface AppConfig {
@@ -32,26 +49,40 @@ export interface RawEnv {
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string | undefined;
 }
 
-/** A secret key has no place in a client. Names the kind, never echoes the value. */
-function looksLikeServerKey(key: string): string | null {
-  if (key.startsWith("sb_secret_")) return "a Supabase secret key";
-  // A legacy Supabase key is a JWT whose payload names its role; a service_role one bypasses row-level security.
-  const payload = key.split(".")[1];
-  if (payload && typeof globalThis.atob === "function") {
-    try {
-      const json = globalThis.atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
-      if (/"role"\s*:\s*"service_role"/.test(json)) return "a service-role key";
-    } catch {
-      // not a JWT: nothing to conclude
-    }
+/** The role a legacy Supabase key (a JWT) names in its payload, or null when the key is not such a JWT. */
+function legacyKeyRole(key: string): string | null {
+  const parts = key.split(".");
+  if (parts.length !== 3 || !parts[1] || typeof globalThis.atob !== "function") return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload: unknown = JSON.parse(
+      globalThis.atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")),
+    );
+    const role = (payload as { role?: unknown } | null)?.role;
+    return typeof role === "string" ? role : null;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+/**
+ * Only a publishable key may ship in a client: `sb_publishable_…`, or a legacy JWT whose role is `anon`. Anything
+ * else is refused, with the kind named when it is known and the value never echoed.
+ */
+function keyProblem(key: string): string | null {
+  if (/^sb_publishable_\S+$/.test(key)) return null;
+  if (key.startsWith("sb_secret_")) return "holds a Supabase secret key";
+  const role = legacyKeyRole(key);
+  if (role === "anon") return null;
+  if (role === "service_role") return "holds a service-role key";
+  return "is not a publishable key (sb_publishable_…, or a legacy key whose role is anon)";
 }
 
 function parseOrigin(
   name: string,
   value: string,
   environment: Environment | null,
+  forbiddenHosts: readonly string[],
 ): string | string[] {
   let url: URL;
   try {
@@ -68,11 +99,16 @@ function parseOrigin(
   if (url.search || url.hash) problems.push(`${name} must not carry a query or a fragment.`);
   if (url.pathname !== "/" && url.pathname !== "")
     problems.push(`${name} must be an origin, without a path.`);
+  if (forbiddenHosts.includes(sha256Hex(url.hostname.toLowerCase())))
+    problems.push(`${name} points at a host this client must never use (production).`);
   return problems.length > 0 ? problems : `${url.protocol}//${url.host}`;
 }
 
-/** Validates the raw values. Problems name variables, never values. */
-export function parseConfig(raw: RawEnv): ConfigResult {
+/** Validates the raw values. Problems name variables, never values. `forbiddenHosts` is for tests. */
+export function parseConfig(
+  raw: RawEnv,
+  forbiddenHosts: readonly string[] = FORBIDDEN_HOST_SHA256,
+): ConfigResult {
   const problems: string[] = [];
   const need = (name: keyof RawEnv): string | null => {
     const value = raw[name]?.trim();
@@ -88,7 +124,7 @@ export function parseConfig(raw: RawEnv): ConfigResult {
   const origin = (name: "EXPO_PUBLIC_API_BASE_URL" | "EXPO_PUBLIC_SUPABASE_URL"): string | null => {
     const value = need(name);
     if (!value) return null;
-    const parsed = parseOrigin(name, value, environment);
+    const parsed = parseOrigin(name, value, environment, forbiddenHosts);
     if (typeof parsed === "string") return parsed;
     problems.push(...parsed);
     return null;
@@ -97,10 +133,10 @@ export function parseConfig(raw: RawEnv): ConfigResult {
   const supabaseUrl = origin("EXPO_PUBLIC_SUPABASE_URL");
 
   const key = need("EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-  const forbidden = key ? looksLikeServerKey(key) : null;
-  if (forbidden)
+  const refused = key ? keyProblem(key) : null;
+  if (refused)
     problems.push(
-      `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY holds ${forbidden}. Only the publishable key may ship in a client.`,
+      `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ${refused}. Only the publishable key may ship in a client.`,
     );
 
   if (problems.length > 0 || !environment || !apiBaseUrl || !supabaseUrl || !key)
