@@ -47,7 +47,11 @@ export async function sendFriendNotice(notice: FriendNotice): Promise<void> {
     if (!real) return;
 
     const [phones, people] = await Promise.all([
-      db.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", notice.to),
+      db
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth")
+        .eq("user_id", notice.to)
+        .eq("active", true),
       db
         .from("profiles")
         .select("id, handle, display_name, locale")

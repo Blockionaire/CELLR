@@ -1070,6 +1070,7 @@
       "placementClosed": "Moving bottles here isn't switched on yet.",
       "sameCompartment": "Two bottles in one compartment can't trade places: a compartment has no order.",
       "exportVersionUnavailable": "That export version isn't available.",
+      "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view."
     }
   },

@@ -113,6 +113,8 @@ export const KNOWN_MESSAGES = {
   "Two bottles in one compartment can't trade places: a compartment has no order.":
     "sameCompartment",
   "That export version isn't available.": "exportVersionUnavailable",
+  "Notifications are already on for ten devices. Turn them off on one of them first.":
+    "pushDeviceLimit",
 } as const;
 
 /** Sentences with a part that changes, or a family of sentences that all mean the same to the person. */

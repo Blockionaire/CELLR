@@ -6,6 +6,9 @@ import fs from "node:fs";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const PUSH_TRANSPORT = fileURLToPath(new URL("./push-transport.cjs", import.meta.url));
 
 export const PUSH_DIR = path.join(os.tmpdir(), "cellr-push-receiver");
 export const PUSH_CERT = path.join(PUSH_DIR, "cert.pem");

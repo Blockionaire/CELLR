@@ -247,7 +247,7 @@ export function createSmartCellarService({
      * Two saves of one place at once are taken one after the other by the database; the later one is the result,
      * whole. There is no partial layout at any moment.
      *
-     * `expectedRevision` (sprint 3): the revision the person's draft started from. When given and no longer the
+     * `expectedRevision` (sprint 3): the revision the person's draft started from. Older clients use the revision just read. When no longer the
      * place's, nothing is saved (409). Checked twice: here first (it answers sooner and costs one read), and then by
      * the database, under the place's row lock (save_storage_layout_v2, migration 0065), so a save that lands between
      * this check and the database call no longer wins: it is 'stale' there too, the same 409. On a database without
@@ -455,7 +455,7 @@ export function createSmartCellarService({
           appearance: config.appearance,
           zones: config.structure.zones,
         },
-        expectedRevision || null,
+        expectedRevision || current.revision,
       );
       if (outcome !== "saved") throw refusal(outcome);
       return toUnitView(await place(householdId, id));

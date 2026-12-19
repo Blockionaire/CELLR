@@ -32,6 +32,13 @@ describe("mapDbError", () => {
     expect(mapDbError(input).code).toBe(code);
   });
 
+  it("a device allowance that is reached is a final conflict, not a retry", () => {
+    const error = mapDbError({ code: "23514", message: "push_device_limit" });
+    expect(error.code).toBe("CONFLICT");
+    expect(error.retryable).toBe(false);
+    expect(error.message).toMatch(/ten devices/);
+  });
+
   it("marks rate limiting as retryable and keeps the cause only for unexpected errors", () => {
     expect(mapDbError({ code: "54000" }).retryable).toBe(true);
     expect(mapDbError({ code: "XX000", message: "boom" }).cause).toBeDefined();

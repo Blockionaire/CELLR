@@ -5,6 +5,7 @@
 -- rolled back with it: what is tested is exactly what would be released, and the database is left as it was.
 -- The state as it is DEPLOYED (old index in force) is 99_smart_cellar_as_deployed.test.sql.
 begin;
+\ir _cellar_writer.sql
 \ir ../gated-migrations/smart_cellar_drop_legacy_slot_index.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; c1 uuid; c2 uuid;
@@ -25,7 +26,7 @@ begin
   -- ================================================================================================
   -- A place and a bottle made the way every app version so far makes them: nothing about them changed
   -- ================================================================================================
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellars (household_id, name) values (h1, 'Cellar') returning id into c1;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols) values (c1, h1, 'Rack', 3, 4) returning id into legacy;
   insert into public.cellar_locations (cellar_id, household_id, label, kind, grid_rows, grid_cols) values (c1, h1, 'Wall', 'wall', 6, 6) returning id into wall;
@@ -91,7 +92,7 @@ begin
 
   -- from here on: as it will be once the owner switches depth on (a later migration)
   update private.cellar_settings set depth_placement = true;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
 
   -- ================================================================================================
   -- What a place may be
@@ -260,11 +261,11 @@ begin
   -- ================================================================================================
   -- Who may do what
   -- ================================================================================================
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   perform test.rec('a member of the household can set a template and place a bottle at an index',
     test.affected(format('update public.cellar_locations set appearance = %L where id = %L', '{"v":1}', deep)) = 1
     and test.affected(format('insert into public.bottles (household_id, vintage_id, location_id, loc_row, loc_col, loc_index) values (%L, %L, %L, 2, 2, 2)', h1, v, deep)) = 1);
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   insert into public.cellars (household_id, name) values (h2, 'Theirs') returning id into c2;
   insert into public.cellar_locations (cellar_id, household_id, label) values (c2, h2, 'R') returning id into other;
   perform test.rec('another household sees none of these places',
@@ -279,11 +280,11 @@ begin
   perform test.rec('anon cannot read places or bottles',
     test.denied('select template from public.cellar_locations') and test.denied('select loc_index from public.bottles'));
   perform test.su();
-  perform test.rec('clients may write the new columns, and still not the identity ones',
-    has_column_privilege('authenticated', 'public.bottles', 'loc_index', 'insert')
-    and has_column_privilege('authenticated', 'public.bottles', 'loc_index', 'update')
-    and has_column_privilege('authenticated', 'public.cellar_locations', 'cell_capacity', 'update')
-    and has_column_privilege('authenticated', 'public.cellar_locations', 'slot_semantics', 'insert')
+  perform test.rec('clients cannot write the new columns or the identity ones',
+    not has_column_privilege('authenticated', 'public.bottles', 'loc_index', 'insert')
+    and not has_column_privilege('authenticated', 'public.bottles', 'loc_index', 'update')
+    and not has_column_privilege('authenticated', 'public.cellar_locations', 'cell_capacity', 'update')
+    and not has_column_privilege('authenticated', 'public.cellar_locations', 'slot_semantics', 'insert')
     and not has_column_privilege('authenticated', 'public.cellar_locations', 'household_id', 'update')
     and not has_column_privilege('authenticated', 'public.cellar_locations', 'id', 'update')
     and not has_column_privilege('anon', 'public.bottles', 'loc_index', 'select'));

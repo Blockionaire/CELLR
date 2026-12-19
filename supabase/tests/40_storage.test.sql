@@ -23,12 +23,18 @@ begin
     (select count(*) from storage.buckets where allowed_mime_types && array['image/heic', 'image/heif', 'image/svg+xml', 'text/html']) = 0);
 
   -- ---- household-scoped buckets ------------------------------------------------------------------
-  perform test.as_user(1);
-  perform test.rec('a member can upload into their household folder',
+  perform test.as_service();
+  perform test.rec('the server stores a household photo',
     test.affected(format('insert into storage.objects (bucket_id, name, owner) values (%L, %L, %L)', 'bottle-images', h1 || '/img1/original.jpg', test.uid(1))) = 1);
-  perform test.rec('...and read it back', test.count_of('select 1 from storage.objects where bucket_id = ''bottle-images''') = 1);
-  perform test.rec('...and use the tasting bucket the same way',
+  perform test.rec('...and stores a tasting image',
     test.affected(format('insert into storage.objects (bucket_id, name, owner) values (%L, %L, %L)', 'tasting-images', h1 || '/t1.jpg', test.uid(1))) = 1);
+  perform test.as_user(1);
+  perform test.rec('members read both stored photos',
+    test.count_of('select 1 from storage.objects where bucket_id in (''bottle-images'', ''tasting-images'')') = 2);
+  perform test.rec('members cannot upload or replace processed photos',
+    test.denied(format('insert into storage.objects (bucket_id, name) values (''bottle-images'', %L)', h1 || '/new.jpg'))
+    and test.denied(format('insert into storage.objects (bucket_id, name) values (''tasting-images'', %L)', h1 || '/new.jpg'))
+    and test.affected('update storage.objects set name = name where bucket_id in (''bottle-images'', ''tasting-images'')') = 0);
   perform test.rec('cannot upload into another household''s folder',
     test.denied(format('insert into storage.objects (bucket_id, name, owner) values (%L, %L, %L)', 'bottle-images', h2 || '/img1/original.jpg', test.uid(1))));
   perform test.rec('a non-uuid first path segment is refused cleanly (no cast error)',
@@ -56,9 +62,14 @@ begin
   perform test.rec('leaving the household revokes access to its files', test.count_of('select 1 from storage.objects where bucket_id = ''tasting-images''') = 0);
 
   -- ---- avatars -----------------------------------------------------------------------------------
-  perform test.as_user(1);
-  perform test.rec('a user can write their own avatar',
+  perform test.as_service();
+  perform test.rec('the server stores an avatar',
     test.affected(format('insert into storage.objects (bucket_id, name, owner) values (%L, %L, %L)', 'user-avatars', test.uid(1) || '/avatar.webp', test.uid(1))) = 1);
+  perform test.as_user(1);
+  perform test.rec('a user can read but cannot upload or replace their own avatar',
+    test.count_of('select 1 from storage.objects where bucket_id = ''user-avatars''') = 1
+    and test.denied(format('insert into storage.objects (bucket_id, name) values (''user-avatars'', %L)', test.uid(1) || '/new.jpg'))
+    and test.affected('update storage.objects set name = name where bucket_id = ''user-avatars''') = 0);
   perform test.rec('a user cannot write someone else''s avatar folder',
     test.denied(format('insert into storage.objects (bucket_id, name, owner) values (%L, %L, %L)', 'user-avatars', test.uid(2) || '/avatar.webp', test.uid(1))));
   perform test.as_user(2);

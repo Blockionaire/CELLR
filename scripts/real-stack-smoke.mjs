@@ -56,9 +56,14 @@ async function newUser(label) {
 const asUser = (u, path, init = {}) =>
   fetch(`${URL}${path}`, {
     ...init,
-    headers: { apikey: ANON, authorization: `Bearer ${u.token}`, ...init.headers },
+    headers: {
+      apikey: u === writer ? SERVICE : ANON,
+      authorization: `Bearer ${u.token}`,
+      ...init.headers,
+    },
   });
 
+const writer = { token: SERVICE };
 const rpc = async (u, fn, args) =>
   json(
     await asUser(u, `/rest/v1/rpc/${fn}`, {
@@ -97,17 +102,19 @@ check(
 
 const mine = `${h1}/img1/original.jpg`;
 check(
-  "a member uploads a JPEG into their household folder",
-  (await upload(one, mine, jpeg, "image/jpeg")).ok,
+  "a member cannot upload a processed photo directly",
+  !(await upload(one, mine, jpeg, "image/jpeg")).ok,
 );
+check("the server uploads a processed photo", (await upload(writer, mine, jpeg, "image/jpeg")).ok);
 check(
   "a PNG is refused (MIME allow-list)",
-  !(await upload(one, `${h1}/img1/x.png`, jpeg, "image/png")).ok,
+  !(await upload(writer, `${h1}/img1/x.png`, jpeg, "image/png")).ok,
 );
 check(
   "a file over 4 MB is refused",
-  !(await upload(one, `${h1}/img1/big.jpg`, new Uint8Array(4 * 1024 * 1024 + 1024), "image/jpeg"))
-    .ok,
+  !(
+    await upload(writer, `${h1}/img1/big.jpg`, new Uint8Array(4 * 1024 * 1024 + 1024), "image/jpeg")
+  ).ok,
 );
 check(
   "nobody uploads into another household's folder",
@@ -168,7 +175,7 @@ const vintage = (await rest(one, "POST", "wine_vintages", { wine_id: wine?.id, y
 const cellar = (await rest(one, "POST", "cellars", { household_id: h1, name: "Smoke" })).body[0];
 const place = async (label, extra = {}) =>
   (
-    await rest(one, "POST", "cellar_locations", {
+    await rest(extra.template ? writer : one, "POST", "cellar_locations", {
       cellar_id: cellar?.id,
       household_id: h1,
       label,
@@ -212,7 +219,7 @@ check(
 check(
   "REST: more than one bottle per cell is refused while that is switched off, for a direct write too",
   refusedWith(
-    await rest(one, "PATCH", `cellar_locations?id=eq.${rack?.id}`, {
+    await rest(writer, "PATCH", `cellar_locations?id=eq.${rack?.id}`, {
       template: "rack_double_depth",
       slot_semantics: "depth",
       cell_capacity: 2,
@@ -223,7 +230,7 @@ check(
 check(
   "REST: ...so an index above 1 has nowhere to go",
   refusedWith(
-    await rest(one, "PATCH", `bottles?id=eq.${b1?.id}`, { loc_index: 2 }),
+    await rest(writer, "PATCH", `bottles?id=eq.${b1?.id}`, { loc_index: 2 }),
     "slot_out_of_bounds",
   ),
 );
@@ -257,7 +264,14 @@ const zone = (zone_index, from_row, to_row, target_temp_c) => ({
   purpose: "storage",
   target_temp_c,
 });
-const zones = await rest(one, "POST", "cellar_location_zones", [
+check(
+  "REST: a member cannot edit a template, an index or a zone directly",
+  (await rest(one, "PATCH", `cellar_locations?id=eq.${cooler?.id}`, { template: "cooler_dual" }))
+    .status === 403 &&
+    (await rest(one, "PATCH", `bottles?id=eq.${b1?.id}`, { loc_index: 1 })).status === 403 &&
+    (await rest(one, "POST", "cellar_location_zones", zone(1, 1, 8, 8))).status === 403,
+);
+const zones = await rest(writer, "POST", "cellar_location_zones", [
   zone(1, 1, 3, 8),
   zone(2, 4, 8, 12.5),
 ]);
@@ -266,7 +280,7 @@ check(
   zones.status === 201,
   JSON.stringify(zones),
 );
-const gap = await rest(one, "PATCH", `cellar_location_zones?id=eq.${zones.body[0]?.id}`, {
+const gap = await rest(writer, "PATCH", `cellar_location_zones?id=eq.${zones.body[0]?.id}`, {
   to_row: 2,
 });
 const after = await rest(one, "GET", `cellar_location_zones?id=eq.${zones.body[0]?.id}`);
@@ -275,7 +289,7 @@ check(
   refusedWith(gap, "zones_not_a_split") && after.body[0]?.to_row === 3,
   JSON.stringify({ gap, after }),
 );
-const fewer = await rest(one, "PATCH", `cellar_locations?id=eq.${cooler?.id}`, { grid_rows: 6 });
+const fewer = await rest(writer, "PATCH", `cellar_locations?id=eq.${cooler?.id}`, { grid_rows: 6 });
 check(
   "REST: fewer shelves under zones that no longer fit is refused (what an older app would send)",
   refusedWith(fewer, "zones_not_a_split"),
@@ -283,7 +297,7 @@ check(
 );
 check(
   "REST: shelves and zones change together through save_storage_layout",
-  (await rpc(one, "save_storage_layout", {
+  (await rpc(writer, "save_storage_layout", {
     p_household: h1,
     p_location: cooler?.id,
     p_kind: "fridge",
@@ -306,49 +320,53 @@ check(
     (await rest(two, "GET", `cellar_locations?id=eq.${cooler?.id}`)).body.length === 0,
 );
 check(
-  "REST: ...changes none of them (0 rows)",
+  "REST: layout and zone writes require the server",
   (
     await rest(two, "PATCH", `cellar_locations?id=eq.${cooler?.id}`, {
       template: "rack_generic",
       slot_semantics: "depth",
     })
-  ).body.length === 0 &&
+  ).status === 403 &&
     (
       await rest(two, "PATCH", `cellar_location_zones?location_id=eq.${cooler?.id}`, {
         target_temp_c: 5,
       })
-    ).body.length === 0 &&
-    (await rest(two, "DELETE", `cellar_location_zones?location_id=eq.${cooler?.id}`)).body
-      .length === 0,
+    ).status === 403 &&
+    (await rest(two, "DELETE", `cellar_location_zones?location_id=eq.${cooler?.id}`)).status ===
+      403,
 );
 check(
-  "REST: ...cannot add a zone to our place, and the functions answer not_found",
+  "REST: ...cannot add a zone to our place, and cannot call the write functions",
   (await rest(two, "POST", "cellar_location_zones", zone(3, 7, 8, 5))).status >= 400 &&
-    (await rpc(two, "save_storage_layout", {
-      p_household: h1,
-      p_location: cooler?.id,
-      p_kind: "rack",
-      p_template: null,
-      p_slot_semantics: null,
-      p_rows: 2,
-      p_cols: 2,
-      p_cell_capacity: 1,
-      p_appearance: null,
-      p_zones: [],
-    })) === "not_found" &&
-    (await rpc(two, "swap_bottles_v2", {
-      p_household: h1,
-      p_a: b1?.id,
-      p_a_location: rack?.id,
-      p_a_row: 2,
-      p_a_col: 2,
-      p_a_index: 1,
-      p_b: b2?.id,
-      p_b_location: rack?.id,
-      p_b_row: 3,
-      p_b_col: 3,
-      p_b_index: 1,
-    })) === "not_found",
+    (
+      await rpc(two, "save_storage_layout", {
+        p_household: h1,
+        p_location: cooler?.id,
+        p_kind: "rack",
+        p_template: null,
+        p_slot_semantics: null,
+        p_rows: 2,
+        p_cols: 2,
+        p_cell_capacity: 1,
+        p_appearance: null,
+        p_zones: [],
+      })
+    ).code === "42501" &&
+    (
+      await rpc(two, "swap_bottles_v2", {
+        p_household: h1,
+        p_a: b1?.id,
+        p_a_location: rack?.id,
+        p_a_row: 2,
+        p_a_col: 2,
+        p_a_index: 1,
+        p_b: b2?.id,
+        p_b_location: rack?.id,
+        p_b_row: 3,
+        p_b_col: 3,
+        p_b_index: 1,
+      })
+    ).code === "42501",
 );
 check(
   "REST: anonymous reads no zones and calls none of the functions",
@@ -376,7 +394,7 @@ const deep = await place("Deep", {
   cell_capacity: 2,
 });
 const back = (
-  await rest(one, "POST", "bottles", {
+  await rest(writer, "POST", "bottles", {
     household_id: h1,
     vintage_id: vintage?.id,
     location_id: deep?.id,
@@ -436,7 +454,7 @@ check(
     p_b_row: 2,
     p_b_col: 2,
   })) === "stale" &&
-    (await rpc(one, "swap_bottles_v2", {
+    (await rpc(writer, "swap_bottles_v2", {
       p_household: h1,
       p_a: back?.id,
       p_a_location: deep?.id,
@@ -454,7 +472,7 @@ check(
 check(
   "REST: a deep rack with bottles in it is not turned into bins",
   refusedWith(
-    await rest(one, "PATCH", `cellar_locations?id=eq.${deep?.id}`, {
+    await rest(writer, "PATCH", `cellar_locations?id=eq.${deep?.id}`, {
       template: "diamond_bins",
       slot_semantics: "ordinal",
     }),
@@ -464,7 +482,7 @@ check(
 sql("update private.cellar_settings set depth_placement = false");
 
 // ---- The Smart Cellar API's schema check (sprint 1C), against the real gateway and PostgREST ----------------------
-// What the app asks, as a member, to tell whether the database can be read and written in the new terms: zero-row
+// What the server asks to tell whether the database can be read and written in the new terms: zero-row
 // reads of the new columns and table, and the data API's description of itself (never a call of the function that
 // writes). Where the gateway does not describe the API to a member (hosted Supabase since 2026), the app says
 // "unverified" and never "ready"; either answer is accepted here, and which one this stack gave is printed.
@@ -480,7 +498,7 @@ for (const [table, columns] of [
     String(probe.status),
   );
 }
-const described = await asUser(one, "/rest/v1/", {
+const described = await asUser(writer, "/rest/v1/", {
   headers: { accept: "application/openapi+json" },
 });
 const description = await json(described);
@@ -504,21 +522,21 @@ if (described.ok && description?.paths) {
     ...(fn?.post?.parameters ?? []).flatMap((p) => Object.keys(p?.schema?.properties ?? {})),
   ]);
   check(
-    "schema check: described to a member, save_storage_layout is there with every parameter of 0045 (writes: ready)",
+    "schema check: described to the server, save_storage_layout is there with every parameter of 0045 (writes: ready)",
     LAYOUT_PARAMS.every((name) => names.has(name)),
     JSON.stringify([...names]),
   );
 } else {
   check(
-    "schema check: the gateway does not describe the data API to a member (writes: unverified, never ready)",
+    "schema check: the gateway does not describe the data API to the server (writes: unverified, never ready)",
     [401, 403, 404].includes(described.status) || description?.code === "PGRST126",
     `${described.status} ${JSON.stringify(description).slice(0, 200)}`,
   );
 }
-console.log(`INFO  the data API's description, asked by a member: HTTP ${described.status}`);
+console.log(`INFO  the data API's description, asked by the server: HTTP ${described.status}`);
 // What a save on a database without 0045 meets: PostgREST refuses a function it cannot match before anything runs.
 const unmatched = await json(
-  await asUser(one, "/rest/v1/rpc/save_storage_layout", {
+  await asUser(writer, "/rest/v1/rpc/save_storage_layout", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ cellr_smoke_unmatched: true }),
