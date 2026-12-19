@@ -63,6 +63,8 @@ export const isLocalHost = (host: string): boolean => LOCAL_HOSTS.has(host);
  * - a remote one only with `--staging-project <ref>`, where that ref is in the approved list, is not production, and
  *   the URL itself names that project (`db.<ref>.supabase.co`, or a Supabase pooler with user `postgres.<ref>`).
  * Any URL that mentions a production ref is refused. The database is then asked who it is (`assertTargetIdentity`).
+ * A refusal names no host and no project ref: the run logs of the staging workflow are readable by anyone who can
+ * read the repository, and the address refused is by definition not the approved one.
  */
 export function assertSafeTarget(
   url: string,
@@ -87,7 +89,7 @@ export function assertSafeTarget(
   const ref = args["staging-project"];
   if (typeof ref !== "string")
     throw new Error(
-      `refusing ${host}: local databases only, or --staging-project <ref> for an approved staging project`,
+      "refusing: local databases only, or --staging-project <ref> for an approved staging project",
     );
   if (!/^[a-z0-9]{8,40}$/.test(ref))
     throw new Error("--staging-project must be a Supabase project ref");
@@ -95,12 +97,14 @@ export function assertSafeTarget(
     throw new Error("refusing the production project: these tools never write to production");
   if (!approved.staging_project_refs.includes(ref))
     throw new Error(
-      `project ${ref} is not an approved staging project (scripts/catalog-tools/approved-targets.json)`,
+      "the project named with --staging-project is not an approved staging project " +
+        "(scripts/catalog-tools/approved-targets.json)",
     );
   const names =
     host === `db.${ref}.supabase.co` ||
     (host.endsWith(".pooler.supabase.com") && user === `postgres.${ref}`);
-  if (!names) throw new Error(`the database URL does not belong to project ${ref}`);
+  if (!names)
+    throw new Error("the database URL does not belong to the project named with --staging-project");
   return { local: false, ref };
 }
 

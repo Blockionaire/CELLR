@@ -28,7 +28,8 @@ export interface RunContext {
 export function runProblems(ctx: RunContext, staging: string, confirm: string): string[] {
   const out: string[] = [];
   if (confirm !== staging)
-    out.push(`the confirmation "${confirm}" is not the configured staging project`);
+    // what was typed is not printed: a ref typed by mistake is some other project's
+    out.push("the confirmation typed is not the configured staging project");
   if (ctx.ci) {
     if (ctx.event !== "workflow_dispatch") out.push(`started by ${ctx.event ?? "?"}, not by hand`);
     if (ctx.ref !== "refs/heads/main") out.push(`runs ${ctx.ref ?? "?"}, not the reviewed main`);

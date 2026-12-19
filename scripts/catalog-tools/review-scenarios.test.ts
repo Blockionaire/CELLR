@@ -581,7 +581,7 @@ describe("where the tool may run", () => {
     for (const approved of approvedTargets().staging_project_refs)
       await expect(
         run("--mode", "seed", "--db", hosted(UNAPPROVED), "--staging-project", approved),
-      ).rejects.toThrow(/does not belong to project/);
+      ).rejects.toThrow(/does not belong to the project named/);
   });
 
   it("no driver parameter can redirect the address that was judged", async () => {

@@ -73,14 +73,35 @@ describe("where the catalog tools may connect", () => {
         { "staging-project": STAGING },
         approved,
       ),
-    ).toThrow(/does not belong to project/);
+    ).toThrow(/does not belong to the project named/);
     expect(() =>
       assertSafeTarget(
         "postgresql://postgres@staging.example.org/db",
         { "staging-project": STAGING },
         approved,
       ),
-    ).toThrow(/does not belong to project/);
+    ).toThrow(/does not belong to the project named/);
+  });
+  it("a refusal names no host and no project ref (the staging workflow's run logs are public)", () => {
+    const other = "yyyyyyyyyyyyyyyyyyyy";
+    const refusals: Array<[string, Record<string, string>]> = [
+      // no project named; a project that is not approved; an approved project's name with another project's address
+      [`postgresql://postgres@db.${other}.supabase.co/postgres`, {}],
+      [`postgresql://postgres@db.${other}.supabase.co/postgres`, { "staging-project": other }],
+      [`postgresql://postgres@db.${other}.supabase.co/postgres`, { "staging-project": STAGING }],
+      [`postgresql://postgres.${other}@aws-0-eu.pooler.supabase.com/postgres`, {}],
+    ];
+    for (const [url, args] of refusals) {
+      let message = "";
+      try {
+        assertSafeTarget(url, args, approved);
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message, url).not.toBe("");
+      for (const secret of [other, STAGING, "supabase.co", "supabase.com"])
+        expect(message, url).not.toContain(secret);
+    }
   });
   it("always refuses the production project, whatever the flags or the approved list say", () => {
     const evil = { staging_project_refs: [STAGING, PROD] };
