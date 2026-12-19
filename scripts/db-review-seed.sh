@@ -14,10 +14,13 @@
 #      makes it their active household. The check says "changed". Seeded again: every row is back, with the SAME
 #      ids, and the reviewer is still in that household. This is the reset. A change no count can see (one bottle's
 #      price) is "changed" too.
-#   5. The reviewer's OWN household values a vintage of a review wine (the schema allows it): deleting the review
-#      vintage would delete that valuation. Seed and remove refuse, naming the key; the check reports it; nothing
-#      changes. The same valuation written WHILE a seed runs (not yet committed when the seed starts): the seed waits
-#      for it, sees it and refuses, and the valuation is still there.
+#   5. The reviewer's OWN household values a vintage of a review wine: deleting the review vintage would delete that
+#      valuation. A database without migration 0074 allows such a row. With 0074 the database refuses it itself:
+#      the rehearsal shows that refusal first, and then puts the row in the way a row from before 0074 would be
+#      there (that one trigger off for the write, every other rule and the foreign keys on), because the tool has
+#      to hold on its own. Seed and remove refuse, naming the key; the check reports it; nothing changes. The same
+#      valuation written WHILE a seed runs (not yet committed when the seed starts): the seed waits for it, sees it
+#      and refuses, and the valuation is still there.
 #   6. A household in the review namespace that this tool did not make: every mode refuses, nothing changes.
 #   7. Removed: the namespace is empty.
 #   After every step the rest of the database (the load set: every household, wine, bottle and member outside the
@@ -150,10 +153,22 @@ rehearse() {
   su "insert into public.households (id, name, created_by) values ('$own', 'Eigen huishouden', test.uid(1))" >/dev/null
   su "insert into public.household_members (household_id, user_id, role) values ('$own', test.uid(1), 'owner') on conflict do nothing" >/dev/null
   vintage="$(su "select v.id from public.wine_vintages v join public.wines w on w.id = v.wine_id where w.owner_household_id = '$SMALL' order by v.id limit 1")"
-  # Since 0074 the household-scope trigger refuses such a row; it stands for one written before 0074 (or past the
-  # trigger), so it is written with triggers off for its own transaction only (session_replication_role, superuser).
-  valuation="set local session_replication_role = replica; insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$own', '$vintage', 1000, 2000, 'EUR')"
-  su "begin; $valuation; commit;" >/dev/null
+  valuation="insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$own', '$vintage', 1000, 2000, 'EUR')"
+  # Since 0074 the household-scope trigger refuses such a row: where it is there, that refusal is shown first. The
+  # row stands for one written before 0074, so it goes in with THAT trigger off and nothing else. Not with
+  # session_replication_role: that also puts the foreign key's trigger to sleep, and with it the lock on the review
+  # vintage that a seed running at the same time has to wait for (the seed then runs past the write below).
+  local scoped
+  scoped="$(su "select count(*) from pg_trigger where tgname = 'catalog_scope' and tgrelid = 'public.vintage_valuations'::regclass and not tgisinternal")"
+  scope() { if [ "$scoped" = 1 ]; then su "alter table public.vintage_valuations $1 trigger catalog_scope" >/dev/null; fi; }
+  if [ "$scoped" = 1 ]; then
+    if su "$valuation" >"$WORK/out" 2>&1; then fail "the database let another household value a review vintage"; fi
+    grep -q "catalog_scope_mismatch" "$WORK/out" || fail "wrong refusal by the database: $(cat "$WORK/out")"
+    [ "$(su "select count(*) from public.vintage_valuations where household_id = '$own'")" = 0 ] || fail "the refused valuation is there"
+  fi
+  scope disable
+  su "$valuation" >/dev/null
+  scope enable
   start="$(outside)"; reviewed="$(inside)"
   for mode in seed remove; do
     if REVIEW_MEMBER_EMAILS="user1@example.test" tool --mode "$mode" >"$WORK/out" 2>&1; then fail "$mode ran while another household's valuation points at a review vintage"; fi
@@ -165,11 +180,13 @@ rehearse() {
   [ "$(inside)" = "$reviewed" ] && [ "$(outside)" = "$start" ] || fail "a refused run changed something"
   # the same valuation, written by someone else while the seed runs: committed only after the seed has begun
   su "delete from public.vintage_valuations where household_id = '$own'" >/dev/null
+  scope disable
   psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -c "begin; $valuation; select pg_sleep(6); commit;" >"$WORK/writer" 2>&1 &
   local writer=$!
   sleep 1
   if REVIEW_MEMBER_EMAILS="user1@example.test" tool --mode seed >"$WORK/out" 2>&1; then fail "the seed ran past a valuation written while it ran"; fi
   wait "$writer" || fail "the concurrent write failed: $(cat "$WORK/writer")"
+  scope enable
   grep -q "point at review rows" "$WORK/out" || fail "wrong refusal: $(cat "$WORK/out")"
   [ "$(su "select count(*) from public.vintage_valuations where household_id = '$own'")" = 1 ] || fail "the valuation written meanwhile is gone"
   su "delete from public.vintage_valuations where household_id = '$own'" >/dev/null
