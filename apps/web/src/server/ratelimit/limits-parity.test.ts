@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { LIMITS } from "./service";
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
+/** Only a `create [or replace] function` statement defines it; a later grant or revoke on it does not. */
+const DEFINES = /^\s*create\s+(?:or\s+replace\s+)?function\s+private\.app_rate_limits\(\)/im;
 
 /** The rows of private.app_rate_limits() as the latest migration that defines it writes them. */
 function databaseLimits() {
@@ -12,11 +14,11 @@ function databaseLimits() {
     .filter((f) => f.endsWith(".sql"))
     .sort()
     .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf8"))
-    .filter((sql) => /function private\.app_rate_limits\(\)/.test(sql));
+    .filter((sql) => DEFINES.test(sql));
   const sql = defining.at(-1);
   if (!sql) throw new Error("no migration defines private.app_rate_limits()");
   const body =
-    /function private\.app_rate_limits\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/.exec(sql)?.[1] ?? "";
+    new RegExp(`${DEFINES.source}[\\s\\S]*?\\$\\$([\\s\\S]*?)\\$\\$`, "im").exec(sql)?.[1] ?? "";
   return [...body.matchAll(/\('([a-z_]+)',\s*(\d+),\s*(\d+)\)/g)].map((m) => ({
     bucket: m[1] ?? "",
     limit: Number(m[2]),
@@ -32,5 +34,16 @@ describe("app budgets", () => {
       .map(({ bucket, limit, windowSeconds }) => ({ bucket, limit, windowSeconds }))
       .sort(byBucket);
     expect(databaseLimits().sort(byBucket)).toEqual(app);
+  });
+
+  it("takes only a definition as the defining migration, not a later grant or revoke", () => {
+    expect(DEFINES.test("create function private.app_rate_limits()\n  returns table")).toBe(true);
+    expect(DEFINES.test("create or replace function private.app_rate_limits() returns")).toBe(true);
+    expect(
+      DEFINES.test("revoke all on function private.app_rate_limits() from public, anon;"),
+    ).toBe(false);
+    expect(
+      DEFINES.test("grant execute on function private.app_rate_limits() to service_role;"),
+    ).toBe(false);
   });
 });
