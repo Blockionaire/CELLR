@@ -1,0 +1,200 @@
+# CELLR Expo proof client
+
+The Expo (React Native) candidate of the client comparison in
+[`docs/mobile/CLIENT-COMPARISON-PROTOCOL.md`](../../docs/mobile/CLIENT-COMPARISON-PROTOCOL.md). It is a proof, not a
+product: it shows that the native auth contract
+([`docs/mobile/NATIVE-AUTH-CONTRACT.md`](../../docs/mobile/NATIVE-AUTH-CONTRACT.md)) and the `/api/v1` data path work
+from React Native, with as little else as possible.
+
+**Status:** unit-tested, and its iOS JavaScript bundle builds. It has **not** run on a device or against a real
+Supabase Auth yet. Nothing here was built with EAS, and no Expo project, account or credential belongs to it.
+
+## What it does
+
+| Step                  | How                                                                                                                                                                                                                                                           | Where                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Sign in               | The e-mail code, straight against Supabase Auth with the publishable key: `signInWithOtp`, then `verifyOtp`. Never through `/api/v1/auth/otp/*`, which answer with cookies.                                                                                   | `src/auth/supabase-gateway.ts`, `src/app/sign-in.tsx`     |
+| Keep the session      | Access token, refresh token, expiry and user id in the iOS Keychain (`expo-secure-store`, readable only while the phone is unlocked, never copied to another device). Bound to the environment it was issued for. Never AsyncStorage, a file or a log.        | `src/device/secure-storage.ts`, `src/auth/token-store.ts` |
+| First launch          | Keychain items can survive deleting an app. A marker file in the app's own sandbox does not, so when it is missing every Keychain item of the app is deleted before any is read.                                                                              | `src/auth/install-marker.ts`                              |
+| Renew                 | One renewal at a time, however many callers ask (refresh tokens are single-use). Before a call when fewer than 60 seconds are left, and once more after a 401. The new pair is written to the Keychain before it is used. A refused renewal ends the session. | `src/auth/session.ts`                                     |
+| Call the API          | `Authorization: Bearer` on every `/api/v1` call, `credentials: "omit"`, no cookies. On a 401: renew once, retry once.                                                                                                                                         | `src/api/client.ts`                                       |
+| Show the cellar       | `GET /api/v1/me`, then `GET /api/v1/cellar`: a read-only list of the active household's wines. The types come from `@cellr/domain`.                                                                                                                           | `src/api/cellar.ts`, `src/app/index.tsx`                  |
+| Sign out              | `POST /api/v1/auth/sign-out` with the bearer token. On a 401 (the server could not verify the token and ended nothing) it renews once and asks once more. Then it **always** wipes: the Keychain item, the tokens in memory and every cached API answer.      | `src/auth/sign-out.ts`, `src/runtime.ts`                  |
+| Leave nothing behind  | The cache of API answers lives in memory only, its keys start with the person and the household, and the session manager clears it on every sign-out, on a session that ends by itself and before another account is taken on.                                | `src/api/query-cache.ts`, `src/auth/session.ts`           |
+| Configuration problem | A build without valid configuration shows which variables are wrong, by name, and does nothing else. A value that looks like a secret or service-role key is refused.                                                                                         | `src/config/env.ts`                                       |
+
+Out of scope, on purpose: the camera and scanner, adding a bottle, the 3D rack, push notifications and the PIN.
+
+The boundaries are lint errors, not guidelines (`eslint.config.js`): only one file may import Supabase, only one the
+Keychain, only one reads the build-time configuration; AsyncStorage, the domain's server-only engines, anything from
+`apps/web` and `console` are refused.
+
+### Against the contract as written
+
+- **Renewal** is done by this client's session manager, not by supabase-js (`autoRefreshToken: false`). Two renewers
+  for one single-use refresh token is how a session gets ended by accident. The contract's rules are kept: renew
+  before a call inside the last minute, once more on a 401, single-flight, Keychain first.
+- **Sign-out** goes through the API route, as the revision of the contract asks, and handles its 401.
+- `GET /api/v1/me/pin` is not called: the PIN is out of scope.
+- **"Not on the list yet"** is as the contract says (§3.1 step 3, S5): it is shown for exactly the answer Supabase
+  Auth gives when the sign-up allow-list refuses a new address (`500`, `unexpected_failure`,
+  `Database error saving new user`), with the web's own wording from `@cellr/domain`. Any other failure to send a code
+  gets the general error, and no CELLR route is called. That the hosted Auth gives this answer is unverified until E2.
+
+## Configuration
+
+Four build-time variables, named here and never valued in the repository. Everything prefixed `EXPO_PUBLIC_` is
+inlined into the bundle and readable by anyone who has the app, so only public values belong in them.
+
+| Variable                               | What                                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_CELLR_ENV`                | `local` or `staging`. Production is deliberately not accepted.                         |
+| `EXPO_PUBLIC_API_BASE_URL`             | The origin of the CELLR API of that environment (no path). `https`, except for `local` |
+| `EXPO_PUBLIC_SUPABASE_URL`             | The Supabase project of the same environment                                           |
+| `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key (public by design)                                      |
+
+Copy [`.env.example`](.env.example) to `.env.local` in this directory and fill it in. `.env*` files are ignored by
+Git. Never put a service-role key, an `sb_secret_` key, any other server variable or a production URL in it: the
+repository is public and so is the bundle.
+
+## Run it on an iPhone with Expo Go (free)
+
+Expo Go is a development aid: it runs the JavaScript from your computer inside Expo's own app. The App Store version
+is free and needs no Apple Developer membership, no EAS build and no `eas` command
+([Expo's own account of free and paid](https://expo.dev/blog/apple-developer-program-explained-free-vs-paid)). It is
+**not** the packaged build the device comparison measures (protocol §7.1). These steps have not been run on a device
+yet.
+
+1. On the iPhone, install **Expo Go** from the App Store and sign in to it with your Expo account.
+2. On the computer, in `apps/mobile-expo`, run `npx expo login` once and sign in with the **same** Expo account.
+   Expo requires this for a physical iPhone: "Expo Go opens your project only when Expo CLI and Expo Go are signed
+   in to the same Expo account" ([Start developing](https://docs.expo.dev/get-started/start-developing/)). This
+   signs the computer in; it creates no project and starts no build. Do not run `eas` commands: linking the app to
+   the account is a later step.
+3. Put the computer and the iPhone on the same Wi-Fi network.
+4. In the repository root: `pnpm install`.
+5. Create `apps/mobile-expo/.env.local` (see above). Without it the app still opens and shows which variables are
+   missing, which is enough to see that the toolchain works.
+6. Start the development server: `pnpm --filter @cellr/mobile-expo start`. Allow Node through the Windows firewall
+   for private networks when Windows asks.
+7. Scan the QR code in the terminal with the iPhone's Camera app, or pick the project from the list in Expo Go. The
+   app loads over the local network. Leave `--tunnel` alone: it serves the app from a public URL through a third
+   party.
+8. Sign in with an e-mail address that is on the environment's list, type the code from the e-mail, and the active
+   household's cellar appears. Pull down to refresh; **Sign out** returns to the sign-in screen.
+
+Which environment the phone can reach is the open part:
+
+- **Local stack (protocol E1).** `scripts/local-stack` binds to `127.0.0.1`, so the phone cannot reach it as it is:
+  the API port and the fake Auth port have to be forwarded to the computer's LAN address, and the stack has to run
+  on Windows at all. Neither has been tried from this app, and neither has a plain `http://` call to a LAN address
+  from inside Expo Go.
+- **An approved non-production environment (protocol E2).** Its URL and publishable key go into `.env.local` on your
+  machine only. Using one is the owner's decision.
+
+The App Store version of Expo Go runs one SDK. It is on SDK 58, which this app uses, and "will update to SDK 59 in
+early January" ([SDK 59 beta](https://expo.dev/changelog/sdk-59-beta)). From then on the app has to move to SDK 59
+before it opens in Expo Go again (`npx expo install expo@^59 --fix`, then the checks below). The other route to an
+iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership: it is not used here.
+
+## Versions, and why
+
+| Package                                                                                                                    | Version                   | Why                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `expo`                                                                                                                     | 58.1.4 (SDK 58)           | The current stable SDK on 2026-12-18 (`docs.expo.dev/versions/latest` is v58; SDK 59 is in beta), and the one Expo Go runs. |
+| `react-native`, `react`                                                                                                    | 0.88.2, 19.3.0            | The versions SDK 58 is built for. `react` is the same version as the web app, so the workspace holds one copy.              |
+| `expo-router`                                                                                                              | 58.1.1                    | File-based routes in `src/app`, with protected routes for the signed-in / signed-out split.                                 |
+| `expo-secure-store`                                                                                                        | 58.0.4                    | The iOS Keychain.                                                                                                           |
+| `expo-file-system`                                                                                                         | 58.0.18                   | The install marker (an empty file).                                                                                         |
+| `expo-constants`, `expo-linking`, `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` | the versions SDK 58 names | Peer dependencies Expo Router requires. Declared here so that pnpm does not pick a newer one than Expo Go carries.          |
+| `@supabase/supabase-js`                                                                                                    | 2.117.3                   | The same version as the web app. Used for Supabase Auth only.                                                               |
+| `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; nothing is persisted.                                                      |
+| `vitest`                                                                                                                   | 5.0.3                     | The same test runner and version as the rest of the repository. See "Checks" for why not Expo's Jest preset.                |
+| `typescript`, `eslint`                                                                                                     | 6.0.3, 9.39.5             | The same versions as the rest of the workspace.                                                                             |
+
+All versions are exact, as everywhere in this repository. `pnpm --filter @cellr/mobile-expo doctor` (`expo install
+--check`) says whether they still match the SDK.
+
+## Monorepo setup
+
+Followed from Expo's own documentation:
+
+- [Work with monorepos](https://docs.expo.dev/guides/monorepos/). The app is a workspace package under `apps/*` and is
+  installed from the repository root. There is **no `metro.config.js`**: "Expo configures Metro automatically for
+  monorepos" since SDK 52. pnpm's default isolated `node_modules` is kept (no `nodeLinker: hoisted`): "Starting with
+  SDK 54, Expo supports isolated dependencies". One version of `react` and of `react-native` in the workspace, as that
+  page requires.
+- [Expo Router, manual installation](https://docs.expo.dev/router/installation/): `"main": "expo-router/entry"`, a
+  deep-linking `scheme` and the `expo-router` plugin in `app.json`. Routes live in `src/app`
+  ([top-level src directory](https://docs.expo.dev/router/reference/src-directory/)), and the signed-in and
+  signed-out screens are [protected routes](https://docs.expo.dev/router/advanced/protected/) (`Stack.Protected`).
+- [Environment variables](https://docs.expo.dev/guides/environment-variables/): `EXPO_PUBLIC_` names, read with
+  plain dot notation (anything else "will not be inlined"), from `.env.local`, and "never store sensitive secrets"
+  in them.
+- [SecureStore](https://docs.expo.dev/versions/latest/sdk/securestore/): the Keychain, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`,
+  and the fact that its data can "persist across app uninstallations", which is why the install marker exists.
+- [ESLint](https://docs.expo.dev/guides/using-eslint/): the flat config with `eslint-config-expo/flat`.
+
+Not followed, on purpose: Supabase's React Native quickstart keeps the session in AsyncStorage, which the contract
+forbids for tokens. This client gives supabase-js no storage at all. That guide's URL polyfill is not installed
+either: Expo provides `URL` on native itself.
+
+Three things in the repository root exist because of this app:
+
+- `pnpm.overrides` in the root `package.json`, in two groups:
+  - Three pins: `react-native-reanimated`, `react-native-worklets` and `@react-native/metro-config`. The app does
+    not use them itself. They are peer dependencies that pnpm installs on its own (`autoInstallPeers`), and the pins
+    keep them on the versions that belong to SDK 58 and React Native 0.88.
+  - Seven removals (`"-"`), so that the web app and the tools install exactly what they installed before this app
+    existed. pnpm links an **optional** peer dependency as soon as any package in the workspace brings it in. With
+    Expo in the workspace, that gave `@react-three/fiber` in the web app `expo` and `react-native`, gave `next`
+    the React Compiler plugin and gave `vite` `terser`. None of them is used there. If the web app ever needs one
+    of these (the React Compiler, for example), remove its line.
+  - Keep the lockfile's other entries as they are when you change these: resolve from the existing `pnpm-lock.yaml`
+    and check that only this app's part of it moved.
+- `.expo/` and `expo-env.d.ts` in the root `.gitignore`, because Prettier reads only that file.
+- The architecture inventory reads this app's environment variable names and runtime dependencies
+  (`apps/web/scripts/architecture/inventory-builder.ts`); the register's component is `app-expo-proof`.
+
+## Checks
+
+From the repository root, `pnpm lint`, `pnpm typecheck` and `pnpm test` include this app. On its own:
+
+```bash
+pnpm --filter @cellr/mobile-expo lint
+pnpm --filter @cellr/mobile-expo typecheck
+pnpm --filter @cellr/mobile-expo test
+pnpm --filter @cellr/mobile-expo bundle:ios   # expo export --platform ios: the JavaScript bundle, into dist/
+```
+
+The unit tests run under Vitest, like the rest of the repository, not under Expo's documented `jest-expo` preset.
+They cover plain TypeScript and load no React Native module, so they do not need it. And `jest-expo` brings jsdom's
+type definitions into the workspace, where they reach every package that uses Vitest and add browser types to code
+that is checked as Node only (`scripts/storage-backup` stopped type-checking). A test that renders a screen will
+need [`jest-expo`](https://docs.expo.dev/develop/unit-testing/) after all, together with a fix for that.
+
+The tests cover the token store, the single-flight renewal, sign-out and what it leaves behind, the API client's
+401 handling, the configuration and the error mapping. They use stand-ins for the Keychain, Supabase Auth and the
+network, so they prove this client's rules, not Supabase's behaviour.
+
+## Not done yet, by protocol step
+
+| Step | Protocol asks                          | This proof                                                                                                 | To do                                                                                                                                                                                                                                                                          |
+| ---- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T0   | Fresh install opens on sign-in         | Sign-in is what a device without a session shows; the install marker wipes old Keychain items first.       | Run on a device with a packaged build.                                                                                                                                                                                                                                         |
+| T1   | Cold start, measured                   | Nothing.                                                                                                   | A development or internal-distribution build (EAS, with the owner), then the measurement. Not possible in Expo Go.                                                                                                                                                             |
+| T2   | Sign in with the e-mail code           | Built. Error mapping follows the web's.                                                                    | Run it. On E2: the unlisted address, and that the hosted Auth answers it as the local stand-in does.                                                                                                                                                                           |
+| T3   | Bearer on every call, images by header | Bearer and no cookies on every call. No image is shown yet.                                                | An image with the `Authorization` header in its source.                                                                                                                                                                                                                        |
+| T4   | Token renewal, one at a time           | Built and unit-tested: one renewal for parallel 401s, Keychain first, a refused renewal signs out cleanly. | The debug switch _expire access token_. Device runs (a) to (c). On E2: the reused refresh token.                                                                                                                                                                               |
+| T5   | Scan                                   | Out of scope.                                                                                              | Camera, upload, proposal.                                                                                                                                                                                                                                                      |
+| T6   | One saved bottle after a retry         | Out of scope: the API client only reads.                                                                   | Writes with `idempotencyKey`, the debug switch _drop next write response_.                                                                                                                                                                                                     |
+| T7   | Placement in the 3D rack, frames       | Out of scope.                                                                                              | The rack in a GL view, the frame recorder.                                                                                                                                                                                                                                     |
+| T8   | Still signed in after a restart        | The session is restored from the Keychain at launch.                                                       | Run it, including a reboot.                                                                                                                                                                                                                                                    |
+| T9   | Storage audit                          | No cookie is sent or stored by this client's calls; tokens are written to the Keychain only.               | The debug switch _storage dump_. The secret patterns of `scripts/check-bundle-secrets.sh` over the bundle in CI (B3): over a plain bundle (`expo export --no-bytecode`), because Hermes bytecode packs its strings end to end and one pattern then matches across two of them. |
+| T10  | Sign out, then the other account       | Built and unit-tested: after sign-out the Keychain, memory and caches hold nothing of the first account.   | Run it with both fixture households. On E2: the refused refresh token and how long the access token stays valid (R-NAT-1).                                                                                                                                                     |
+| T11  | Offline                                | (a) only: without a network the session is kept and the screen says it is offline.                         | (b) and (c) come with writes.                                                                                                                                                                                                                                                  |
+| T12  | Reinstall is signed out                | The install marker, unit-tested.                                                                           | Run it with a packaged build. Expo Go cannot show it: the sandbox belongs to Expo Go, not to this app.                                                                                                                                                                         |
+| T13  | Crash and hang logs                    | Nothing.                                                                                                   | After a device run.                                                                                                                                                                                                                                                            |
+
+Also open: Dutch copy (the proof is English only), a retry of a sign-out the server never heard of (register risk
+R-NAT-3), linking the app to the owner's Expo account, and a bundle check in CI.

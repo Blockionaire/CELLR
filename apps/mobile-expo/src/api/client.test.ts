@@ -1,0 +1,248 @@
+import { describe, expect, it, vi, type Mock } from "vitest";
+import { ENVIRONMENTS } from "../config/env";
+import { createSessionManager } from "../auth/session";
+import { createTokenStore } from "../auth/token-store";
+import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
+import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
+import { ApiError, createApiClient, type Fetch } from "./client";
+
+const BASE = "http://192.168.1.20:3000";
+
+/** A session that hands out access-1 until it is renewed, then access-2. */
+function fakeSession() {
+  let current = "access-1";
+  return {
+    accessToken: vi.fn(async () => current),
+    renew: vi.fn(async (_rejected?: string) => (current = "access-2")),
+  };
+}
+
+const sentHeaders = (fetch: Mock<Fetch>, call = 0) =>
+  (fetch.mock.calls[call]![1] as RequestInit).headers as Record<string, string>;
+
+describe("a call to /api/v1", () => {
+  it("goes to the build's base URL with the bearer token, and never with cookies", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, { ok: true }));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+
+    expect(await api.get("/cellar")).toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://192.168.1.20:3000/api/v1/cellar");
+    expect(init.method).toBe("GET");
+    expect(init.credentials).toBe("omit");
+    expect(sentHeaders(fetch)).toEqual({
+      accept: "application/json",
+      authorization: "Bearer access-1",
+    });
+    expect(Object.keys(sentHeaders(fetch))).not.toContain("cookie");
+  });
+
+  it("sends a header the server's bearer parser accepts", async () => {
+    const fetch = vi.fn(async () => jsonResponse(200, {}));
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me");
+    // apps/web/src/server/db/session.ts, parseBearer
+    expect(sentHeaders(fetch).authorization).toMatch(/^Bearer\s+([A-Za-z0-9._~+/=-]+)$/i);
+  });
+
+  it("renews once and retries once on a 401", async () => {
+    const session = fakeSession();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [] }));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    expect(await api.get("/cellar")).toEqual({ items: [] });
+    expect(session.renew).toHaveBeenCalledTimes(1);
+    expect(session.renew).toHaveBeenCalledWith("access-1"); // names the token that was refused
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sentHeaders(fetch, 1).authorization).toBe("Bearer access-2");
+  });
+
+  it("does not loop when the renewed token is refused too", async () => {
+    const session = fakeSession();
+    const fetch = vi.fn(async () => jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    await expect(api.get("/cellar")).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+    expect(session.renew).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not renew for any other failure", async () => {
+    const session = fakeSession();
+    const fetch = vi.fn(async () =>
+      jsonResponse(404, {
+        error: { code: "NOT_FOUND", message: "Create or join a household first." },
+      }),
+    );
+    const error = await createApiClient({ baseUrl: BASE, session, fetch })
+      .get("/cellar")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      code: "NOT_FOUND",
+      serverMessage: "Create or join a household first.",
+      retryable: false,
+    });
+    expect(session.renew).not.toHaveBeenCalled();
+  });
+
+  it("reads a failure without a body by its status", async () => {
+    const fetch = vi.fn(async () => jsonResponse(503));
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
+    ).rejects.toMatchObject({ code: "INTERNAL", retryable: true });
+  });
+
+  it("answers nothing for a 204", async () => {
+    const fetch = vi.fn(async () => jsonResponse(204));
+    expect(
+      await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/x"),
+    ).toBeUndefined();
+  });
+
+  it("calls an unreachable server a network failure, which can be retried", async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError("Network request failed");
+    });
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
+    ).rejects.toMatchObject({ code: "NETWORK", retryable: true });
+  });
+
+  it("gives up on a request that takes too long", async () => {
+    const fetch = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, timeoutMs: 5 });
+    await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
+  });
+
+  it("passes the screen's own cancellation through as it is", async () => {
+    const controller = new AbortController();
+    const fetch = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new Error("cancelled by screen")));
+        }),
+    );
+    const call = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me", {
+      signal: controller.signal,
+    });
+    await settle();
+    controller.abort();
+    await expect(call).rejects.toThrow("cancelled by screen");
+  });
+
+  it("sends nothing when nobody is signed in", async () => {
+    const fetch = vi.fn();
+    const session = {
+      accessToken: vi.fn(async () => {
+        throw new SignedOutError();
+      }),
+      renew: vi.fn(),
+    };
+    await expect(
+      createApiClient({ baseUrl: BASE, session, fetch }).get("/me"),
+    ).rejects.toBeInstanceOf(SignedOutError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows offline, not signed out, when the token cannot be renewed for lack of an answer", async () => {
+    const session = {
+      accessToken: vi.fn(async () => {
+        throw new RenewalError("unavailable");
+      }),
+      renew: vi.fn(),
+    };
+    await expect(
+      createApiClient({ baseUrl: BASE, session, fetch: vi.fn() }).get("/me"),
+    ).rejects.toMatchObject({ code: "NETWORK", retryable: true });
+  });
+
+  it("lets the end of the session through when the renewal after a 401 is refused", async () => {
+    const session = {
+      accessToken: vi.fn(async () => "access-1"),
+      renew: vi.fn(async () => {
+        throw new SessionEndedError();
+      }),
+    };
+    const fetch = vi.fn(async () => jsonResponse(401));
+    await expect(
+      createApiClient({ baseUrl: BASE, session, fetch }).get("/me"),
+    ).rejects.toBeInstanceOf(SessionEndedError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops waiting for a renewal that hangs, without abandoning it", async () => {
+    const gate = deferred<string>();
+    const session = { accessToken: vi.fn(() => gate.promise), renew: vi.fn() };
+    const fetch = vi.fn(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch, timeoutMs: 5 });
+    await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
+    expect(fetch).not.toHaveBeenCalled();
+    gate.resolve("access-2"); // the renewal finishes later; nothing breaks
+    await settle();
+  });
+});
+
+describe("with the real session manager (protocol T4)", () => {
+  function realSession(refresh: Mock<(...args: [string]) => Promise<TokenSet>>) {
+    const store = createTokenStore({
+      storage: fakeStorage(),
+      environment: "local",
+      environments: ENVIRONMENTS,
+      binding: "local|a|b",
+    });
+    return createSessionManager({ store, refresh, now: () => 5_000 });
+  }
+
+  it("five calls refused together cause exactly one renewal, and all five succeed", async () => {
+    const gate = deferred<TokenSet>();
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(() => gate.promise);
+    const session = realSession(refresh);
+    await session.adopt(tokens(1)); // not about to expire on the device's clock, but the server refuses it
+
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const sent = (init.headers as Record<string, string>).authorization;
+      return sent === "Bearer access-2"
+        ? jsonResponse(200, { sent })
+        : jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+    });
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    const calls = ["/me", "/cellar", "/a", "/b", "/c"].map((path) => api.get(path));
+    await settle();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    gate.resolve(tokens(2));
+
+    expect(await Promise.all(calls)).toEqual(Array(5).fill({ sent: "Bearer access-2" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(10); // five refused, five retried
+  });
+
+  it("a 401 that arrives after the others were already renewed does not renew again", async () => {
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
+    const session = realSession(refresh);
+    await session.adopt(tokens(1));
+
+    const slow = deferred<Response>();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockImplementationOnce(() => slow.promise) // sent with access-1, answered last
+      .mockResolvedValueOnce(jsonResponse(401))
+      .mockResolvedValue(jsonResponse(200, { ok: true }));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    const late = api.get("/slow");
+    expect(await api.get("/fast")).toEqual({ ok: true });
+    slow.resolve(jsonResponse(401));
+    expect(await late).toEqual({ ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});

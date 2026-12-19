@@ -1,0 +1,12 @@
+# Expo's local state and generated types
+.expo/
+expo-env.d.ts
+# `expo export` output (the bundling check)
+dist/
+# Native projects are generated (continuous native generation), never committed
+ios/
+android/
+# Build-time values live in the build environment, never in Git
+.env
+.env.*
+!.env.example

@@ -1,0 +1,491 @@
+import { describe, expect, it, vi, type Mock } from "vitest";
+import { ENVIRONMENTS } from "../config/env";
+import { deferred, fakeStorage, settle, tokens, type FakeStorage } from "../test/fakes";
+import { createSessionManager, RENEW_MARGIN_SECONDS, WipeIncompleteError } from "./session";
+import { createTokenStore } from "./token-store";
+import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "./tokens";
+
+const KEY = "cellr.session.local";
+const BINDING = "local|http://192.168.1.20:3000|http://192.168.1.20:54321";
+const NOW = 5_000;
+
+function setup(
+  options: {
+    storage?: FakeStorage;
+    refresh?: Mock<(...args: [string]) => Promise<TokenSet>>;
+    cleaners?: (() => void | Promise<void>)[];
+    beforeFirstRead?: () => Promise<void>;
+  } = {},
+) {
+  const storage = options.storage ?? fakeStorage();
+  const store = createTokenStore({
+    storage,
+    environment: "local",
+    environments: ENVIRONMENTS,
+    binding: BINDING,
+  });
+  const refresh =
+    options.refresh ?? vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
+  const clock = { now: NOW };
+  const session = createSessionManager({
+    store,
+    refresh,
+    now: () => clock.now,
+    ...(options.cleaners ? { cleaners: options.cleaners } : {}),
+    ...(options.beforeFirstRead ? { beforeFirstRead: options.beforeFirstRead } : {}),
+  });
+  return { storage, store, refresh, clock, session };
+}
+
+/** A refresh call that always fails with `error`, typed as the real one. */
+const failing = (error: unknown) =>
+  vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => {
+    throw error;
+  });
+
+/** What the Keychain holds right now, or null. */
+const stored = (storage: FakeStorage): TokenSet | null => {
+  const raw = storage.items.get(KEY);
+  if (!raw) return null;
+  const { binding: _binding, ...rest } = JSON.parse(raw) as TokenSet & { binding: string };
+  return rest;
+};
+
+/** Signed in with access-1, which expires in ten seconds: any call renews first. */
+async function signedInAboutToExpire(options: Parameters<typeof setup>[0] = {}) {
+  const ctx = setup(options);
+  await ctx.session.adopt(tokens(1, { expiresAt: NOW + 10 }));
+  return ctx;
+}
+
+describe("restoring the session at launch", () => {
+  it("starts as restoring and becomes signed out when the Keychain is empty", async () => {
+    const { session } = setup();
+    expect(session.getSnapshot()).toEqual({ status: "restoring", userId: null });
+    await session.restore();
+    expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+  });
+
+  it("picks up the stored session without asking Auth anything", async () => {
+    const first = setup();
+    await first.session.adopt(tokens(1));
+
+    const { session, refresh } = setup({ storage: first.storage });
+    await session.restore();
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    expect(await session.accessToken()).toBe("access-1");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("runs the fresh-install wipe before the first read", async () => {
+    const storage = fakeStorage();
+    const beforeFirstRead = vi.fn(async () => {
+      expect(storage.calls).toEqual([]);
+    });
+    const { session } = setup({ storage, beforeFirstRead });
+    await session.restore();
+    expect(beforeFirstRead).toHaveBeenCalledTimes(1);
+    expect(storage.calls).toEqual([`get ${KEY}`]);
+  });
+
+  it("reads nothing when that wipe failed", async () => {
+    const first = setup();
+    await first.session.adopt(tokens(1));
+    first.storage.calls.length = 0;
+
+    const { session } = setup({
+      storage: first.storage,
+      beforeFirstRead: async () => {
+        throw new Error("keychain delete failed");
+      },
+    });
+    await session.restore();
+    expect(session.getSnapshot().status).toBe("signedOut");
+    expect(first.storage.calls).toEqual([]);
+  });
+
+  it("is signed out, and deletes nothing, when the Keychain cannot be read", async () => {
+    const first = setup();
+    await first.session.adopt(tokens(1));
+    first.storage.failing.get = true;
+
+    const { session } = setup({ storage: first.storage });
+    await session.restore();
+    expect(session.getSnapshot().status).toBe("signedOut");
+    expect(stored(first.storage)).toEqual(tokens(1));
+  });
+
+  it("reads the Keychain once, however often it is asked", async () => {
+    const { session, storage } = setup();
+    await Promise.all([session.restore(), session.restore()]);
+    await session.restore();
+    expect(storage.calls).toEqual([`get ${KEY}`]);
+  });
+
+  it("does not overwrite a sign-in that finished while it was still reading", async () => {
+    const storage = fakeStorage();
+    const gate = deferred<void>();
+    const { session } = setup({ storage, beforeFirstRead: () => gate.promise });
+    const restoring = session.restore();
+    await session.adopt(tokens(7, { userId: "user-b" }));
+    gate.resolve();
+    await restoring;
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    expect(await session.accessToken()).toBe("access-7");
+  });
+});
+
+describe("signing in", () => {
+  it("writes the session to the Keychain before anyone is told about it", async () => {
+    const { session, storage } = setup();
+    const seen: (TokenSet | null)[] = [];
+    session.subscribe(() => seen.push(stored(storage)));
+    await session.adopt(tokens(1));
+    expect(seen).toEqual([tokens(1)]);
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+  });
+
+  it("stays signed out when the Keychain refuses the write", async () => {
+    const { session, storage } = setup();
+    await session.restore();
+    storage.failing.set = true;
+    await expect(session.adopt(tokens(1))).rejects.toThrow("keychain write failed");
+    expect(session.getSnapshot().status).toBe("signedOut");
+    await expect(session.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("wipes the previous account, cleaners included, before the next one is stored", async () => {
+    const order: string[] = [];
+    const { session, storage } = setup({
+      cleaners: [() => void order.push(`clean (keychain: ${stored(storage)?.userId ?? "empty"})`)],
+    });
+    await session.adopt(tokens(1));
+    await session.adopt(tokens(5, { userId: "user-b" }));
+    expect(order).toEqual(["clean (keychain: empty)"]);
+    expect(stored(storage)).toEqual(tokens(5, { userId: "user-b" }));
+    expect(session.getSnapshot().userId).toBe("user-b");
+  });
+});
+
+describe("the access token for a call", () => {
+  it("is the stored one while it has a minute or more left", async () => {
+    const { session, refresh } = setup();
+    await session.adopt(tokens(1, { expiresAt: NOW + RENEW_MARGIN_SECONDS }));
+    expect(await session.accessToken()).toBe("access-1");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("is renewed first when less than a minute is left", async () => {
+    const { session, refresh } = setup();
+    await session.adopt(tokens(1, { expiresAt: NOW + RENEW_MARGIN_SECONDS - 1 }));
+    expect(await session.accessToken()).toBe("access-2");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith("refresh-1");
+  });
+
+  it("is refused when nobody is signed in", async () => {
+    const { session } = setup();
+    await session.restore();
+    await expect(session.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+    await expect(session.renew()).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("falls back to a token that has not expired yet when Auth does not answer", async () => {
+    const refresh = failing(new RenewalError("unavailable"));
+    const { session } = await signedInAboutToExpire({ refresh });
+    expect(await session.accessToken()).toBe("access-1");
+  });
+
+  it("does not fall back to a token that has expired", async () => {
+    const refresh = failing(new RenewalError("unavailable"));
+    const { session, clock } = await signedInAboutToExpire({ refresh });
+    clock.now = NOW + 10;
+    await expect(session.accessToken()).rejects.toMatchObject({ kind: "unavailable" });
+  });
+});
+
+describe("renewal is single-flight", () => {
+  it("sends one request to Auth for any number of callers at once", async () => {
+    const gate = deferred<TokenSet>();
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(() => gate.promise);
+    const { session } = await signedInAboutToExpire({ refresh });
+
+    const callers = [
+      session.accessToken(),
+      session.accessToken(),
+      session.renew(),
+      session.renew("access-1"),
+      session.accessToken(),
+    ];
+    await settle();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    gate.resolve(tokens(2));
+    expect(await Promise.all(callers)).toEqual(Array(5).fill("access-2"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives every waiting caller the same failure, from the same single request", async () => {
+    const gate = deferred<TokenSet>();
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(() => gate.promise);
+    const { session } = await signedInAboutToExpire({ refresh });
+
+    const callers = [session.renew(), session.renew(), session.renew()];
+    gate.reject(new RenewalError("unavailable"));
+    const results = await Promise.allSettled(callers);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not renew again for a 401 on a token the session has already moved on from", async () => {
+    const { session, refresh } = await signedInAboutToExpire();
+    expect(await session.renew("access-1")).toBe("access-2");
+    // four more calls were answered 401 for the old token, but only now get to say so
+    expect(await session.renew("access-1")).toBe("access-2");
+    expect(await session.renew("access-1")).toBe("access-2");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a new request for the next renewal, with the new refresh token", async () => {
+    const refresh = vi
+      .fn<(...args: [string]) => Promise<TokenSet>>()
+      .mockResolvedValueOnce(tokens(2))
+      .mockResolvedValueOnce(tokens(3));
+    const { session } = await signedInAboutToExpire({ refresh });
+    expect(await session.renew()).toBe("access-2");
+    expect(await session.renew("access-2")).toBe("access-3");
+    expect(refresh.mock.calls).toEqual([["refresh-1"], ["refresh-2"]]);
+  });
+
+  it("can try again after a failed renewal: the failure is not kept", async () => {
+    const refresh = vi
+      .fn<(...args: [string]) => Promise<TokenSet>>()
+      .mockRejectedValueOnce(new RenewalError("unavailable"))
+      .mockResolvedValueOnce(tokens(2));
+    const { session } = await signedInAboutToExpire({ refresh });
+    await expect(session.renew()).rejects.toMatchObject({ kind: "unavailable" });
+    expect(await session.renew()).toBe("access-2");
+    expect(refresh.mock.calls).toEqual([["refresh-1"], ["refresh-1"]]);
+  });
+});
+
+describe("what a renewal does with its answer", () => {
+  it("writes the new pair to the Keychain before any caller gets it", async () => {
+    const { session, storage } = await signedInAboutToExpire();
+    const token = await session.accessToken();
+    expect(token).toBe("access-2");
+    expect(stored(storage)).toEqual(tokens(2));
+
+    // and in that order: the write is the last Keychain call before the token came back
+    expect(storage.calls.at(-1)).toBe(`set ${KEY}`);
+  });
+
+  it("does not hand out the new token while the Keychain write is still running", async () => {
+    const { session, storage } = await signedInAboutToExpire();
+    const gate = deferred<void>();
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = async (key, value) => {
+      await gate.promise;
+      await setItem(key, value);
+    };
+
+    let handedOut: string | null = null;
+    const pending = session.renew().then((t) => (handedOut = t));
+    await settle();
+    expect(handedOut).toBeNull();
+    gate.resolve();
+    await pending;
+    expect(handedOut).toBe("access-2");
+  });
+
+  it("keeps the tokens when Auth does not answer (offline, 5xx, rate limit)", async () => {
+    const refresh = failing(new RenewalError("unavailable"));
+    const { session, storage } = await signedInAboutToExpire({ refresh });
+    await expect(session.renew()).rejects.toMatchObject({ kind: "unavailable" });
+    expect(session.getSnapshot().status).toBe("signedIn");
+    expect(stored(storage)).toEqual(tokens(1, { expiresAt: NOW + 10 }));
+  });
+
+  it("keeps the tokens on an error it does not recognise: signing out is never the guess", async () => {
+    const refresh = failing(new TypeError("something else"));
+    const { session, storage } = await signedInAboutToExpire({ refresh });
+    await expect(session.renew()).rejects.toMatchObject({ kind: "unavailable" });
+    expect(stored(storage)).not.toBeNull();
+  });
+
+  it("ends the session and wipes everything when Auth refuses", async () => {
+    const cleaner = vi.fn();
+    const refresh = failing(new RenewalError("refused"));
+    const { session, storage } = await signedInAboutToExpire({ refresh, cleaners: [cleaner] });
+
+    await expect(session.accessToken()).rejects.toBeInstanceOf(SessionEndedError);
+    expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+    expect(stored(storage)).toBeNull();
+    expect(cleaner).toHaveBeenCalledTimes(1);
+    await expect(session.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("fails closed when the new pair cannot be written to the Keychain", async () => {
+    const { session, storage } = await signedInAboutToExpire();
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = async () => {
+      storage.setItem = setItem;
+      throw new Error("keychain write failed");
+    };
+    await expect(session.renew()).rejects.toBeInstanceOf(SessionEndedError);
+    expect(session.getSnapshot().status).toBe("signedOut");
+    expect(stored(storage)).toBeNull();
+  });
+
+  it("ends the session if Auth answers with another person's tokens", async () => {
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () =>
+      tokens(2, { userId: "user-b" }),
+    );
+    const { session, storage } = await signedInAboutToExpire({ refresh });
+    await expect(session.renew()).rejects.toBeInstanceOf(SessionEndedError);
+    expect(stored(storage)).toBeNull();
+  });
+});
+
+describe("a wipe", () => {
+  it("clears memory at once, then the Keychain, then every cleaner", async () => {
+    const order: string[] = [];
+    const { session, storage } = setup({
+      cleaners: [
+        () => void order.push("first"),
+        async () => {
+          await Promise.resolve();
+          order.push("second");
+        },
+      ],
+    });
+    await session.adopt(tokens(1));
+
+    const wiping = session.wipe();
+    // synchronously: no request started from here on can pick the old token up
+    expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+    await expect(session.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+
+    await wiping;
+    expect(stored(storage)).toBeNull();
+    expect(order).toEqual(["first", "second"]);
+  });
+
+  it("throws away a renewal that was in flight: its tokens are never stored or used", async () => {
+    const gate = deferred<TokenSet>();
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(() => gate.promise);
+    const { session, storage } = await signedInAboutToExpire({ refresh });
+
+    const call = session.accessToken();
+    await settle();
+    await session.wipe();
+    gate.resolve(tokens(2));
+
+    await expect(call).rejects.toBeInstanceOf(SignedOutError);
+    await settle();
+    expect(stored(storage)).toBeNull();
+    expect(session.getSnapshot().status).toBe("signedOut");
+    await expect(session.accessToken()).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("removes a pair whose Keychain write was already under way when the wipe came", async () => {
+    const { session, storage } = await signedInAboutToExpire();
+    const gate = deferred<void>();
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = async (key, value) => {
+      await gate.promise; // the wipe's delete overtakes this write
+      await setItem(key, value);
+    };
+
+    const call = session.renew();
+    await settle();
+    await session.wipe();
+    gate.resolve();
+
+    await expect(call).rejects.toBeInstanceOf(SignedOutError);
+    expect(stored(storage)).toBeNull();
+  });
+
+  it("does not let an in-flight renewal of the previous account touch the next one", async () => {
+    const gate = deferred<TokenSet>();
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(() => gate.promise);
+    const { session, storage } = await signedInAboutToExpire({ refresh });
+
+    const old = session.renew();
+    await settle();
+    await session.wipe();
+    await session.adopt(tokens(8, { userId: "user-b" }));
+    gate.resolve(tokens(2)); // user-a's renewal answers only now
+
+    await expect(old).rejects.toBeInstanceOf(SignedOutError);
+    await settle();
+    expect(stored(storage)).toEqual(tokens(8, { userId: "user-b" }));
+    expect(await session.accessToken()).toBe("access-8");
+  });
+
+  it("an in-flight renewal that fails after the wipe changes nothing either", async () => {
+    const gate = deferred<TokenSet>();
+    const cleaner = vi.fn();
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(() => gate.promise);
+    const { session } = await signedInAboutToExpire({ refresh, cleaners: [cleaner] });
+
+    const old = session.renew();
+    await settle();
+    await session.wipe();
+    await session.adopt(tokens(8, { userId: "user-b" }));
+    gate.reject(new RenewalError("refused")); // would end the session, if it were still user-a's
+
+    await expect(old).rejects.toBeInstanceOf(SignedOutError);
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    expect(cleaner).toHaveBeenCalledTimes(1); // the wipe's own run, nothing after it
+  });
+
+  it("reports a Keychain item it could not delete, and still clears everything else", async () => {
+    const cleaner = vi.fn();
+    const { session, storage } = setup({ cleaners: [cleaner] });
+    await session.adopt(tokens(1));
+    storage.failing.delete = true;
+
+    await expect(session.wipe()).rejects.toBeInstanceOf(WipeIncompleteError);
+    expect(session.getSnapshot().status).toBe("signedOut");
+    expect(cleaner).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the remaining cleaners when one of them fails", async () => {
+    const last = vi.fn();
+    const { session, storage } = setup({
+      cleaners: [
+        () => {
+          throw new Error("cache would not clear");
+        },
+        last,
+      ],
+    });
+    await session.adopt(tokens(1));
+    await expect(session.wipe()).rejects.toBeInstanceOf(WipeIncompleteError);
+    expect(last).toHaveBeenCalledTimes(1);
+    expect(stored(storage)).toBeNull();
+  });
+
+  it("is safe to run twice", async () => {
+    const cleaner = vi.fn();
+    const { session } = setup({ cleaners: [cleaner] });
+    await session.adopt(tokens(1));
+    await Promise.all([session.wipe(), session.wipe()]);
+    expect(session.getSnapshot().status).toBe("signedOut");
+    expect(cleaner).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells subscribers once per change, and not at all after they unsubscribe", async () => {
+    const { session } = setup();
+    const listener = vi.fn();
+    const unsubscribe = session.subscribe(listener);
+    await session.adopt(tokens(1));
+    await session.wipe();
+    await session.wipe(); // already signed out: nothing changed
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    await session.adopt(tokens(1));
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+});

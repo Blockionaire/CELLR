@@ -1,0 +1,244 @@
+import type { TokenStore } from "./token-store";
+import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "./tokens";
+
+/**
+ * THE ONE OWNER OF THE SESSION ON THIS DEVICE (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.2–§3.5).
+ *
+ * - The token pair lives in memory here and in the Keychain (through the token store); nowhere else.
+ * - Renewal is single-flight: however many callers ask at once, one request goes to Supabase Auth. Refresh tokens
+ *   are single-use; presenting one twice outside Auth's short reuse interval ends the whole session.
+ * - A renewed pair is written to the Keychain BEFORE anyone gets to use it.
+ * - A refused renewal (4xx) means the session is over: everything is wiped. No answer, a 5xx or a rate limit keeps
+ *   the tokens, and the caller shows offline.
+ * - A wipe is final for whatever was in flight: a renewal that finishes after it is thrown away, never stored.
+ *
+ * supabase-js does not renew on its own in this client (`autoRefreshToken: false` in supabase-gateway.ts): two
+ * renewers for one refresh token is how a session gets ended by accident. The contract's rules are met here instead:
+ * renew before a call when fewer than 60 seconds are left, and once more on a 401 (api/client.ts).
+ */
+
+/** Renew before a call when the access token has less than this left (contract §3.4). */
+export const RENEW_MARGIN_SECONDS = 60;
+
+export type SessionStatus = "restoring" | "signedOut" | "signedIn";
+
+export interface SessionSnapshot {
+  status: SessionStatus;
+  userId: string | null;
+}
+
+/** Something that holds data of the signed-in person and must forget it when the session ends. */
+export type Cleaner = () => void | Promise<void>;
+
+/** The session is gone from memory, but part of the wipe failed (the Keychain item may still exist). */
+export class WipeIncompleteError extends Error {
+  readonly failures: readonly unknown[];
+  constructor(failures: readonly unknown[]) {
+    super("The session was not removed completely.");
+    this.name = "WipeIncompleteError";
+    this.failures = failures;
+  }
+}
+
+export interface SessionManager {
+  getSnapshot(): SessionSnapshot;
+  subscribe(listener: () => void): () => void;
+  /** Reads the stored session, once per launch. Never throws: a store that cannot be read means signed out. */
+  restore(): Promise<void>;
+  /** Takes a freshly issued session (after the e-mail code). Any earlier session is wiped first. */
+  adopt(tokens: TokenSet): Promise<void>;
+  /** A token good for at least a minute, renewing first when needed. */
+  accessToken(): Promise<string>;
+  /**
+   * Renews now. `rejected` is the access token the API just answered 401 to: when the session has already moved on
+   * from it, the current token is returned and no second renewal is made.
+   */
+  renew(rejected?: string): Promise<string>;
+  /** Forgets the session everywhere on this device and runs every cleaner. Safe to call twice. */
+  wipe(): Promise<void>;
+}
+
+export function createSessionManager(options: {
+  store: TokenStore;
+  /** Exchanges a refresh token for a new pair. Rejects with a RenewalError that says why. */
+  refresh: (refreshToken: string) => Promise<TokenSet>;
+  /** Runs before the Keychain is first read (the fresh-install wipe). A failure means: do not read. */
+  beforeFirstRead?: () => Promise<void>;
+  /** Run on every wipe, after the Keychain item is gone: query caches, the Auth client, anything household-scoped. */
+  cleaners?: readonly Cleaner[];
+  /** Seconds since the epoch. */
+  now?: () => number;
+}): SessionManager {
+  const { store, refresh, beforeFirstRead, cleaners = [] } = options;
+  const now = options.now ?? (() => Math.floor(Date.now() / 1000));
+
+  let tokens: TokenSet | null = null;
+  let snapshot: SessionSnapshot = { status: "restoring", userId: null };
+  /** Goes up whenever the session changes hands (adopt, wipe). Work started under an older number is discarded. */
+  let generation = 0;
+  let inflight: Promise<string> | null = null;
+  let restoring: Promise<void> | null = null;
+  let wiping: Promise<void> | null = null;
+  const listeners = new Set<() => void>();
+
+  const publish = (next: SessionSnapshot) => {
+    if (next.status === snapshot.status && next.userId === snapshot.userId) return;
+    snapshot = next;
+    for (const listener of [...listeners]) listener();
+  };
+
+  const wipe = (): Promise<void> => {
+    // Memory first, synchronously: from here on no request can pick up the old token.
+    generation += 1;
+    tokens = null;
+    inflight = null;
+    publish({ status: "signedOut", userId: null });
+
+    const previous = wiping;
+    const run = (async () => {
+      await previous?.catch(() => {});
+      const failures: unknown[] = [];
+      try {
+        await store.clear();
+      } catch (error) {
+        failures.push(error);
+      }
+      for (const clean of cleaners) {
+        try {
+          await clean();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length > 0) throw new WipeIncompleteError(failures);
+    })();
+    const tracked = run.finally(() => {
+      if (wiping === tracked) wiping = null;
+    });
+    // A caller that does not await still must not cause an unhandled rejection.
+    tracked.catch(() => {});
+    wiping = tracked;
+    return tracked;
+  };
+
+  /** For the paths where the session ended by itself: the caller hears SessionEndedError, not the wipe's details. */
+  const wipeQuietly = () => wipe().catch(() => {});
+
+  const renew = (rejected?: string): Promise<string> => {
+    const current = tokens;
+    if (!current) return Promise.reject(new SignedOutError());
+    if (rejected !== undefined && current.accessToken !== rejected)
+      return Promise.resolve(current.accessToken);
+    if (inflight) return inflight;
+
+    const started = generation;
+    const run = (async (): Promise<string> => {
+      let next: TokenSet;
+      try {
+        next = await refresh(current.refreshToken);
+      } catch (error) {
+        if (started !== generation) throw new SignedOutError();
+        if (error instanceof RenewalError && error.kind === "refused") {
+          await wipeQuietly();
+          throw new SessionEndedError();
+        }
+        // Anything else is "no answer": the tokens stay, and a later call tries again.
+        throw error instanceof RenewalError ? error : new RenewalError("unavailable");
+      }
+      // Signed out (or signed in as someone else) while Auth was answering: this pair is nobody's now.
+      if (started !== generation) throw new SignedOutError();
+      if (next.userId !== current.userId) {
+        await wipeQuietly();
+        throw new SessionEndedError();
+      }
+      try {
+        await store.save(next); // the Keychain first, then use
+      } catch {
+        // The old refresh token is spent and the new pair cannot be kept: fail closed rather than run on a session
+        // that would not survive a restart.
+        if (started === generation) await wipeQuietly();
+        throw new SessionEndedError();
+      }
+      if (started !== generation) {
+        // A wipe ran while the Keychain was being written; its delete may have come first.
+        await store.clear().catch(() => {});
+        throw new SignedOutError();
+      }
+      tokens = next;
+      return next.accessToken;
+    })();
+    const tracked = run.finally(() => {
+      if (inflight === tracked) inflight = null;
+    });
+    inflight = tracked;
+    return tracked;
+  };
+
+  return {
+    getSnapshot: () => snapshot,
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    restore() {
+      restoring ??= (async () => {
+        const started = generation;
+        let stored: TokenSet | null = null;
+        try {
+          await beforeFirstRead?.();
+          stored = await store.load();
+        } catch {
+          stored = null; // unreadable now; nothing is deleted, the next launch tries again
+        }
+        if (started !== generation) return; // a sign-in or a wipe got there first
+        tokens = stored;
+        publish(
+          stored
+            ? { status: "signedIn", userId: stored.userId }
+            : { status: "signedOut", userId: null },
+        );
+      })();
+      return restoring;
+    },
+
+    async adopt(next) {
+      if (tokens) await wipe();
+      else await wiping?.catch(() => {});
+      generation += 1;
+      const started = generation;
+      await store.save(next);
+      if (started !== generation) {
+        await store.clear().catch(() => {});
+        throw new SignedOutError();
+      }
+      tokens = next;
+      publish({ status: "signedIn", userId: next.userId });
+    },
+
+    async accessToken() {
+      const current = tokens;
+      if (!current) throw new SignedOutError();
+      if (current.expiresAt - now() >= RENEW_MARGIN_SECONDS) return current.accessToken;
+      try {
+        return await renew();
+      } catch (error) {
+        // Auth did not answer, but the token in hand has not expired yet: the API may still take it.
+        if (
+          error instanceof RenewalError &&
+          error.kind === "unavailable" &&
+          tokens === current &&
+          current.expiresAt > now()
+        )
+          return current.accessToken;
+        throw error;
+      }
+    },
+
+    renew,
+    wipe,
+  };
+}

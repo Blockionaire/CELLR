@@ -15,6 +15,11 @@ test-results
 .DS_Store
 .cache
 
+# Expo proof client (apps/mobile-expo): Expo's local state and generated types. Listed here as well as in the app's
+# own .gitignore, because Prettier reads only this file.
+.expo/
+expo-env.d.ts
+
 # Scan eval: your own label photos, their expected values and the results never leave your machine
 eval/scan/photos/
 eval/scan/expected.json

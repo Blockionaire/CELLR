@@ -51,6 +51,18 @@
       "sharp",
       "supabase",
       "unrs-resolver"
-    ]
+    ],
+    "overrides": {
+      "@react-native/metro-config": "0.88.2",
+      "react-native-reanimated": "4.7.1",
+      "react-native-worklets": "0.13.3",
+      "@react-three/fiber>expo": "-",
+      "@react-three/fiber>expo-asset": "-",
+      "@react-three/fiber>expo-file-system": "-",
+      "@react-three/fiber>expo-gl": "-",
+      "@react-three/fiber>react-native": "-",
+      "next>babel-plugin-react-compiler": "-",
+      "vite>terser": "-"
+    }
   }
 }

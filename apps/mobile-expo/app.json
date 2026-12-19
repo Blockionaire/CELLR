@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "CELLR Proof",
+    "slug": "cellr-expo-proof",
+    "version": "0.0.1",
+    "scheme": "cellrproof",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "platforms": ["ios"],
+    "ios": {
+      "supportsTablet": false,
+      "config": { "usesNonExemptEncryption": false }
+    },
+    "plugins": ["expo-router", ["expo-secure-store", { "faceIDPermission": false }]]
+  }
+}

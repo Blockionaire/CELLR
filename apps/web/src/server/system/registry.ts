@@ -26,6 +26,8 @@ const D = "packages/domain/src/";
 const M = "supabase/migrations/";
 const ev = (path: string, contains: string): Evidence => ({ path, contains });
 const web = (path: string, contains: string) => ev(W + path, contains);
+const X = "apps/mobile-expo/";
+const expo = (path: string, contains: string) => ev(X + "src/" + path, contains);
 const SERVICES = "server/services.ts";
 
 // ---- Components ----------------------------------------------------------------------------------------------------
@@ -83,6 +85,50 @@ const components = [
         name: "sommelier_interactive",
         kind: "feature",
         note: 'The Sommelier chat draws an answer\'s `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Its quantity planner and drinking-window timeline work in the browser from the part alone, through the domain\'s own functions (pourNeedFor, stockOutcome, drinkTimeline, windowPosition): moving a control makes no request. Of its two actions, "Heb ik genoeg?" only opens that planner; "Waarom deze wijn?" (the newest model answer only) sends one ordinary follow-up through the chat\'s own POST /api/v1/sommelier, its words naming the wine (server/sommelier/service-why.test.ts). Neither writes anything. Tonight never draws it.',
+      },
+    ],
+  },
+  {
+    id: "app-expo-proof",
+    name: "Expo proof client (iPhone)",
+    layer: "client",
+    status: "implemented",
+    summary: "React Native candidate of the client comparison: sign-in, read-only cellar, sign-out",
+    responsibility:
+      "The Expo (React Native) candidate of the native client comparison, a workspace package of its own that is not deployed with the web app. It proves the native auth contract and the data path and nothing more: sign-in with the e-mail code straight against Supabase Auth with the publishable key (auth/supabase-gateway.ts, the only file that talks to Supabase, and to Auth only), where exactly the answer Auth gives for an address the sign-up allow-list refuses gets the web's SIGNUP_CLOSED sentence ('not on the list yet') and no CELLR route is called for it (auth/auth-errors.ts); the session (access token, refresh token, expiry, user id and the environment they belong to) in the iOS Keychain through expo-secure-store and nowhere else (device/secure-storage.ts, auth/token-store.ts), wiped on the first launch after an install (auth/install-marker.ts); one renewal at a time, written to the Keychain before it is used (auth/session.ts; supabase-js neither stores nor renews here); /api/v1 with Authorization: Bearer and no cookies, renewing once and retrying once on a 401 (api/client.ts); a read-only list of the active household's cellar; and sign-out through the API, which on a 401 renews once and asks again, and then always wipes the Keychain item, the tokens in memory and the in-memory cache of API answers (auth/sign-out.ts, runtime.ts). Its lint rules keep those boundaries (eslint.config.js): no AsyncStorage, no domain engines, no import from the web app, no logging. Built with unit tests and a JavaScript bundle only: it has not run on a device or against a real Supabase Auth, and it has no scanner, no bottle add, no 3D rack, no push and no PIN (docs/mobile/CLIENT-COMPARISON-PROTOCOL.md, apps/mobile-expo/README.md). Also uses @supabase/supabase-js and @tanstack/react-query, which the web app's components own here. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md.",
+    inputs: ["E-mail address and code", "JSON from /api/v1", "Build-time public configuration"],
+    outputs: [
+      "Bearer API calls",
+      "Sign-in and renewal calls to Supabase Auth",
+      "A session in the Keychain",
+    ],
+    sources: [X],
+    env: [
+      "EXPO_PUBLIC_CELLR_ENV",
+      "EXPO_PUBLIC_API_BASE_URL",
+      "EXPO_PUBLIC_SUPABASE_URL",
+      "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ],
+    packages: [
+      "expo",
+      "expo-router",
+      "expo-secure-store",
+      "expo-file-system",
+      "expo-constants",
+      "expo-linking",
+      "expo-status-bar",
+      "react-native",
+      "react-native-gesture-handler",
+      "react-native-safe-area-context",
+      "react-native-screens",
+    ],
+    risks: [
+      {
+        id: "R-NAT-3",
+        severity: "low",
+        title: "A sign-out the server never hears of leaves the refresh token valid",
+        detail:
+          "Sign-out always wipes the device, also when the API cannot be reached, answers with an error or refuses the token twice. The device's copies are gone, but Supabase Auth still honours that refresh token until the session expires there. Nothing retries the server call later. See also R-NAT-1 for the access token.",
       },
     ],
   },
@@ -1657,7 +1703,7 @@ const components = [
     status: "planned",
     summary: "Capacitor or Expo, chosen by a device comparison",
     responsibility:
-      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md.",
+      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md. The Expo candidate's first proof exists as app-expo-proof; the Capacitor candidate, the device comparison and the chosen client are not built.",
     inputs: ["Synthetic household", "Camera", "Keychain"],
     outputs: ["Bearer API calls"],
     sources: [],
@@ -1749,6 +1795,32 @@ const edges: SystemEdge[] = [
     "request",
     "fetch /api/v1",
     web("lib/api.ts", "fetch(`/api/v1${path}`"),
+  ),
+  edge(
+    "app-expo-proof",
+    "api-v1",
+    "request",
+    "GET /me and /cellar, POST /auth/sign-out, each with Authorization: Bearer and no cookies",
+    expo("api/client.ts", "doFetch(`${baseUrl}/api/v1${path}`"),
+    expo("api/client.ts", "authorization: bearer(accessToken)"),
+    expo("auth/sign-out.ts", "/api/v1/auth/sign-out"),
+  ),
+  edge(
+    "app-expo-proof",
+    "supabase-auth",
+    "external-call",
+    "e-mail code and renewal with the publishable key, from the device; which project is build-time configuration",
+    expo("auth/supabase-gateway.ts", "auth().signInWithOtp("),
+    expo("auth/supabase-gateway.ts", "auth().verifyOtp("),
+    expo("auth/supabase-gateway.ts", "auth().refreshSession("),
+  ),
+  edge(
+    "app-expo-proof",
+    "domain-rules",
+    "request",
+    "the API's response types, error sentences and input schemas",
+    expo("app/sign-in.tsx", 'import { EmailSchema, OtpCodeSchema } from "@cellr/domain"'),
+    expo("ui/copy.ts", 'import { ERROR_MESSAGES } from "@cellr/domain"'),
   ),
   edge(
     "app-pwa",
@@ -3405,7 +3477,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.2",
+  version: "1.26.0",
   reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,
