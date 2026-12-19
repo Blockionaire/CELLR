@@ -170,6 +170,9 @@ pnpm --filter @cellr/mobile-expo test
 pnpm --filter @cellr/mobile-expo bundle:ios   # expo export --platform ios: the JavaScript bundle, into dist/
 ```
 
+CI runs the same four in a job of its own, `mobile-expo` (_Expo proof client · types · tests · iOS bundle_), which
+installs only this app and its workspace dependencies. No EAS and no Expo account; not a required check.
+
 The unit tests run under Vitest, like the rest of the repository, not under Expo's documented `jest-expo` preset.
 They cover plain TypeScript and load no React Native module, so they do not need it. And `jest-expo` brings jsdom's
 type definitions into the workspace, where they reach every package that uses Vitest and add browser types to code
@@ -200,4 +203,5 @@ network, so they prove this client's rules, not Supabase's behaviour.
 | T13  | Crash and hang logs                    | Nothing.                                                                                                   | After a device run.                                                                                                                                                                                                                                                            |
 
 Also open: Dutch copy (the proof is English only), a retry of a sign-out the server never heard of (register risk
-R-NAT-3), linking the app to the owner's Expo account, and a bundle check in CI.
+R-NAT-3), linking the app to the owner's Expo account, and the secret patterns over the bundle in CI (T9): CI
+builds the bundle but does not scan it.
