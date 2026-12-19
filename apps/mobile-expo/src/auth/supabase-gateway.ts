@@ -13,20 +13,30 @@ import { RenewalError, type TokenSet } from "./tokens";
  * makes (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.1). No table, bucket or function is ever reached from the device:
  * data goes through /api/v1.
  *
- * supabase-js is used as a stateless caller here. It persists nothing (`persistSession: false`: its default store
- * on React Native would be AsyncStorage, which the contract forbids for tokens) and renews nothing on its own
- * (`autoRefreshToken: false`: the session manager is the one renewer). What it still holds in memory after a call
- * is dropped by `reset()`, which every wipe runs.
+ * supabase-js is used as a stateless caller here: EVERY CALL GETS A CLIENT OF ITS OWN, thrown away afterwards. A
+ * client that lives on keeps state that breaks the contract's renewal rules (§3.4), whatever its options:
+ *
+ * - `verifyOtp` and `refreshSession` store the session they get, in memory even with `persistSession: false`.
+ *   `refreshSession({ refresh_token })` first loads that stored session, and when it is within supabase-js's
+ *   90-second margin of expiry (EXPIRY_MARGIN_MS) renews it by itself, then renews again with the token passed in.
+ *   The session manager renews when fewer than 60 seconds are left, so that is nearly every renewal: one refresh
+ *   token presented twice, and Auth ends the session.
+ * - A refused renewal is cached per refresh token for a cooldown (`lastRefreshFailure`): the same call repeated
+ *   within it gets the old answer without reaching Auth.
+ *
+ * A storage adapter that remembers nothing would cure the first but not the second, so a fresh client it is: it has
+ * no stored session to renew, no failure to replay and no renewal in flight to join; single-flight is the session
+ * manager's job (session.ts). `persistSession: false` keeps its store in memory (the default store on React Native
+ * would be AsyncStorage, which the contract forbids for tokens) and `autoRefreshToken: false` starts no timer.
+ * Covered with the real supabase-js against a fake Auth in supabase-gateway.renewal.test.ts.
  */
 export interface AuthGateway {
   /** Sends the e-mail code. Rejects with a SignInError. */
   sendCode(email: string): Promise<void>;
   /** Exchanges the code for a session. Rejects with a SignInError. */
   verifyCode(email: string, code: string): Promise<TokenSet>;
-  /** Exchanges a refresh token for a new pair. Rejects with a RenewalError. */
+  /** Exchanges a refresh token for a new pair: exactly one call to Auth. Rejects with a RenewalError. */
   refresh(refreshToken: string): Promise<TokenSet>;
-  /** Forgets the Auth client and whatever session it holds in memory. */
-  reset(): void;
 }
 
 function toTokenSet(session: Session): TokenSet | null {
@@ -44,14 +54,15 @@ function toTokenSet(session: Session): TokenSet | null {
 export function createSupabaseAuthGateway(options: {
   supabaseUrl: string;
   publishableKey: string;
+  /** For tests only: the fetch supabase-js uses. */
+  fetch?: typeof fetch;
 }): AuthGateway {
-  let client: SupabaseClient | null = null;
-  const auth = () => {
-    client ??= createClient(options.supabaseUrl, options.publishableKey, {
+  /** A new client for one call (see above): it starts with no session, no cached failure and nothing in flight. */
+  const auth = (): SupabaseClient["auth"] =>
+    createClient(options.supabaseUrl, options.publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    });
-    return client.auth;
-  };
+      ...(options.fetch ? { global: { fetch: options.fetch } } : {}),
+    }).auth;
   /** A call that threw instead of answering: treated as "no answer". */
   const settled = async <T>(
     call: () => Promise<{ data: T; error: AuthError | null }>,
@@ -90,10 +101,6 @@ export function createSupabaseAuthGateway(options: {
       // An answer without a usable session is not a refusal: keep what we have and try again later.
       if (!tokens) throw new RenewalError("unavailable");
       return tokens;
-    },
-
-    reset() {
-      client = null;
     },
   };
 }

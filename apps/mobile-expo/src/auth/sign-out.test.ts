@@ -2,12 +2,12 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { cellarKey, meKey } from "../api/cellar";
 import { ENVIRONMENTS } from "../config/env";
-import { createQueryCacheCleaner } from "../api/query-cache";
 import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
 import { createSessionManager } from "./session";
 import { createServerSignOut, signOut, type EndServerSession } from "./sign-out";
 import { createTokenStore } from "./token-store";
 import { RenewalError, SignedOutError, type TokenSet } from "./tokens";
+import { wipeCleaners } from "../wipe";
 
 const KEY = "cellr.session.local";
 const NOW = 5_000;
@@ -26,7 +26,10 @@ function server(...statuses: number[]) {
   return { fetch, sent, endServerSession: createServerSignOut({ baseUrl: BASE, fetch }) };
 }
 
-/** The app as it is wired in runtime.ts: Keychain, session, query cache and Auth client, with the same cleaners. */
+/**
+ * The app as it is wired in runtime.ts: Keychain, session and query cache, with the cleaners runtime.ts uses
+ * (wipe.ts), plus one probe standing in for any cleaner added later.
+ */
 function app(refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2))) {
   const storage = fakeStorage();
   const store = createTokenStore({
@@ -39,14 +42,14 @@ function app(refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () 
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
-  const resetAuthClient = vi.fn();
+  const probeCleaner = vi.fn();
   const session = createSessionManager({
     store,
     refresh,
     now: () => NOW,
-    cleaners: [createQueryCacheCleaner(queryClient), resetAuthClient],
+    cleaners: [...wipeCleaners(queryClient), probeCleaner],
   });
-  return { storage, session, queryClient, resetAuthClient, refresh };
+  return { storage, session, queryClient, probeCleaner, refresh };
 }
 
 /** Household A, signed in, with its cellar in the query cache. */
@@ -71,7 +74,7 @@ const cached = (client: QueryClient) =>
 
 describe("sign-out", () => {
   it("tells the server with the bearer token, then leaves nothing of the account on the device", async () => {
-    const { session, storage, queryClient, resetAuthClient } = await signedInAsA();
+    const { session, storage, queryClient, probeCleaner } = await signedInAsA();
     const fetch = vi.fn(async () => jsonResponse(204));
     const endServerSession = createServerSignOut({ baseUrl: "http://192.168.1.20:3000", fetch });
 
@@ -93,8 +96,8 @@ describe("sign-out", () => {
     // cached answers
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
     expect(cached(queryClient)).not.toContain("Château Fictif");
-    // the Auth client and whatever it held
-    expect(resetAuthClient).toHaveBeenCalledTimes(1);
+    // every other cleaner
+    expect(probeCleaner).toHaveBeenCalledTimes(1);
   });
 
   it("tells the server before it wipes: the token is still there to be sent", async () => {
@@ -120,7 +123,7 @@ describe("sign-out", () => {
       async () => Promise.reject(new Error("sign-out answered 500")),
     ],
   ])("wipes all the same when %s", async (_, endServerSession) => {
-    const { session, storage, queryClient, resetAuthClient } = await signedInAsA();
+    const { session, storage, queryClient, probeCleaner } = await signedInAsA();
 
     const result = await signOut({ session, endServerSession });
 
@@ -128,7 +131,7 @@ describe("sign-out", () => {
     expect(storage.items.size).toBe(0);
     expect(session.getSnapshot().status).toBe("signedOut");
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
-    expect(resetAuthClient).toHaveBeenCalledTimes(1);
+    expect(probeCleaner).toHaveBeenCalledTimes(1);
   });
 
   it("does not wait for a server that never answers", async () => {
@@ -270,7 +273,7 @@ describe("sign-out when the server answers 401 (it could not verify the token, a
     const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => {
       throw new RenewalError("refused");
     });
-    const { session, storage, queryClient, resetAuthClient } = await signedInAsA(refresh);
+    const { session, storage, queryClient, probeCleaner } = await signedInAsA(refresh);
     const { fetch, endServerSession } = server(401, 204);
 
     const result = await signOut({ session, endServerSession });
@@ -279,7 +282,7 @@ describe("sign-out when the server answers 401 (it could not verify the token, a
     expect(fetch).toHaveBeenCalledTimes(1); // nothing left to ask with
     expect(storage.items.size).toBe(0);
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
-    expect(resetAuthClient).toHaveBeenCalled();
+    expect(probeCleaner).toHaveBeenCalled();
   });
 
   it("wipes all the same when Supabase Auth cannot be reached for the renewal", async () => {
@@ -373,10 +376,10 @@ describe("the next account on the same phone (protocol T10)", () => {
   });
 
   it("signing in over a session that was never signed out wipes it first, caches included", async () => {
-    const { session, queryClient, resetAuthClient } = await signedInAsA();
+    const { session, queryClient, probeCleaner } = await signedInAsA();
     await session.adopt(tokens(9, { userId: "user-b" }));
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
-    expect(resetAuthClient).toHaveBeenCalledTimes(1);
+    expect(probeCleaner).toHaveBeenCalledTimes(1);
     expect(session.getSnapshot().userId).toBe("user-b");
   });
 });

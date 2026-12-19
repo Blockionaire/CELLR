@@ -12,9 +12,11 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  *   the tokens, and the caller shows offline.
  * - A wipe is final for whatever was in flight: a renewal that finishes after it is thrown away, never stored.
  *
- * supabase-js does not renew on its own in this client (`autoRefreshToken: false` in supabase-gateway.ts): two
- * renewers for one refresh token is how a session gets ended by accident. The contract's rules are met here instead:
- * renew before a call when fewer than 60 seconds are left, and once more on a 401 (api/client.ts).
+ * supabase-js must not renew on its own: two renewers for one refresh token is how a session gets ended by accident.
+ * `autoRefreshToken: false` stops only its timer. A client that kept a session would still renew it by itself inside
+ * `refreshSession` when it is within 90 seconds of expiry, before renewing the token it was given, so the gateway
+ * gives every call a fresh client with no session in it (supabase-gateway.ts). The contract's rules are met here
+ * instead: renew before a call when fewer than 60 seconds are left, and once more on a 401 (api/client.ts).
  */
 
 /** Renew before a call when the access token has less than this left (contract §3.4). */

@@ -1,5 +1,5 @@
 import { createApiClient, type ApiClient } from "./api/client";
-import { createQueryCacheCleaner, queryClient } from "./api/query-cache";
+import { queryClient } from "./api/query-cache";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
 import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-out";
@@ -8,13 +8,11 @@ import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
 import { installMarkerFile } from "./device/install-marker-file";
 import { keychainStorage } from "./device/secure-storage";
+import { wipeCleaners } from "./wipe";
 
 /**
- * The app's wiring: one of everything, built once from the build-time configuration.
- *
- * WHAT A WIPE CLEARS is decided here (`cleaners`): the session manager runs them on sign-out and whenever a session
- * ends by itself. A new cache that can hold anything of a person or a household (images, a queued upload, a file)
- * must be given a cleaner here in the same change (contract §3.5, protocol T10).
+ * The app's wiring: one of everything, built once from the build-time configuration. What a wipe clears is decided
+ * in wipe.ts.
  */
 export interface Runtime {
   config: AppConfig;
@@ -41,7 +39,7 @@ export function createRuntime(config: AppConfig): Runtime {
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
-    cleaners: [createQueryCacheCleaner(queryClient), () => auth.reset()],
+    cleaners: wipeCleaners(queryClient),
   });
   const api = createApiClient({ baseUrl: config.apiBaseUrl, session });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });

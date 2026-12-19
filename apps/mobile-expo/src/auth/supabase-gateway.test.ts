@@ -144,13 +144,11 @@ describe("the Supabase Auth gateway", () => {
     await expect(gateway.refresh("refresh-0")).rejects.toMatchObject({ kind: "unavailable" });
   });
 
-  it("drops the client, and the session it holds in memory, on reset", async () => {
+  it("builds a new client for every call, so none carries a session or a failure into the next", async () => {
     const { gateway } = setup();
     await gateway.sendCode("a@cellr.test");
-    await gateway.sendCode("a@cellr.test");
-    expect(createClient).toHaveBeenCalledTimes(1);
-    gateway.reset();
-    await gateway.sendCode("b@cellr.test");
-    expect(createClient).toHaveBeenCalledTimes(2);
+    await gateway.verifyCode("a@cellr.test", "123456");
+    await gateway.refresh("refresh-1");
+    expect(createClient).toHaveBeenCalledTimes(3);
   });
 });

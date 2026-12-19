@@ -19,7 +19,7 @@ Supabase Auth yet. Nothing here was built with EAS, and no Expo project, account
 | Renew                 | One renewal at a time, however many callers ask (refresh tokens are single-use). Before a call when fewer than 60 seconds are left, and once more after a 401. The new pair is written to the Keychain before it is used. A refused renewal ends the session. | `src/auth/session.ts`                                     |
 | Call the API          | `Authorization: Bearer` on every `/api/v1` call, `credentials: "omit"`, no cookies. On a 401: renew once, retry once.                                                                                                                                         | `src/api/client.ts`                                       |
 | Show the cellar       | `GET /api/v1/me`, then `GET /api/v1/cellar`: a read-only list of the active household's wines. The types come from `@cellr/domain`.                                                                                                                           | `src/api/cellar.ts`, `src/app/index.tsx`                  |
-| Sign out              | `POST /api/v1/auth/sign-out` with the bearer token. On a 401 (the server could not verify the token and ended nothing) it renews once and asks once more. Then it **always** wipes: the Keychain item, the tokens in memory and every cached API answer.      | `src/auth/sign-out.ts`, `src/runtime.ts`                  |
+| Sign out              | `POST /api/v1/auth/sign-out` with the bearer token. On a 401 (the server could not verify the token and ended nothing) it renews once and asks once more. Then it **always** wipes: the Keychain item, the tokens in memory and every cached API answer.      | `src/auth/sign-out.ts`, `src/wipe.ts`                     |
 | Leave nothing behind  | The cache of API answers lives in memory only, its keys start with the person and the household, and the session manager clears it on every sign-out, on a session that ends by itself and before another account is taken on.                                | `src/api/query-cache.ts`, `src/auth/session.ts`           |
 | Configuration problem | A build without valid configuration shows which variables are wrong, by name, and does nothing else. A value that looks like a secret or service-role key is refused.                                                                                         | `src/config/env.ts`                                       |
 
@@ -31,9 +31,13 @@ Keychain, only one reads the build-time configuration; AsyncStorage, the domain'
 
 ### Against the contract as written
 
-- **Renewal** is done by this client's session manager, not by supabase-js (`autoRefreshToken: false`). Two renewers
-  for one single-use refresh token is how a session gets ended by accident. The contract's rules are kept: renew
-  before a call inside the last minute, once more on a 401, single-flight, Keychain first.
+- **Renewal** is done by this client's session manager, not by supabase-js. Two renewers for one single-use refresh
+  token is how a session gets ended by accident. `autoRefreshToken: false` stops only supabase-js's timer: a client
+  that kept a session would still renew it by itself inside `refreshSession` when it is within 90 seconds of expiry,
+  and then renew the token it was given as well. So every Auth call gets a fresh supabase-js client that holds no
+  session (`src/auth/supabase-gateway.ts`), and `supabase-gateway.renewal.test.ts` runs the real supabase-js against a
+  fake Auth to prove one `/token` call per renewal. The contract's rules are kept: renew before a call inside the
+  last minute, once more on a 401, single-flight, Keychain first.
 - **Sign-out** goes through the API route, as the revision of the contract asks, and handles its 401.
 - `GET /api/v1/me/pin` is not called: the PIN is out of scope.
 - **"Not on the list yet"** is as the contract says (§3.1 step 3, S5): it is shown for exactly the answer Supabase
