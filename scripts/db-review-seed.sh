@@ -150,8 +150,10 @@ rehearse() {
   su "insert into public.households (id, name, created_by) values ('$own', 'Eigen huishouden', test.uid(1))" >/dev/null
   su "insert into public.household_members (household_id, user_id, role) values ('$own', test.uid(1), 'owner') on conflict do nothing" >/dev/null
   vintage="$(su "select v.id from public.wine_vintages v join public.wines w on w.id = v.wine_id where w.owner_household_id = '$SMALL' order by v.id limit 1")"
-  valuation="insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$own', '$vintage', 1000, 2000, 'EUR')"
-  su "$valuation" >/dev/null
+  # Since 0074 the household-scope trigger refuses such a row; it stands for one written before 0074 (or past the
+  # trigger), so it is written with triggers off for its own transaction only (session_replication_role, superuser).
+  valuation="set local session_replication_role = replica; insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$own', '$vintage', 1000, 2000, 'EUR')"
+  su "begin; $valuation; commit;" >/dev/null
   start="$(outside)"; reviewed="$(inside)"
   for mode in seed remove; do
     if REVIEW_MEMBER_EMAILS="user1@example.test" tool --mode "$mode" >"$WORK/out" 2>&1; then fail "$mode ran while another household's valuation points at a review vintage"; fi
