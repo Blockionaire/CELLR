@@ -13,8 +13,12 @@
 #   4. A reviewer uses a cellar (adds a bottle and a wine, opens a bottle, renames a place and the household) and
 #      makes it their active household. The check says "changed". Seeded again: every row is back, with the SAME
 #      ids, and the reviewer is still in that household. This is the reset.
-#   5. A household in the review namespace that this tool did not make: every mode refuses, nothing changes.
-#   6. Removed: the namespace is empty.
+#   5. The reviewer's OWN household values a vintage of a review wine (the schema allows it): deleting the review
+#      vintage would delete that valuation. Seed and remove refuse, naming the key; the check reports it; nothing
+#      changes. The same valuation written WHILE a seed runs (not yet committed when the seed starts): the seed waits
+#      for it, sees it and refuses, and the valuation is still there.
+#   6. A household in the review namespace that this tool did not make: every mode refuses, nothing changes.
+#   7. Removed: the namespace is empty.
 #   After every step the rest of the database (the load set: every household, wine, bottle and member outside the
 #   namespace) is compared row by row with how it started.
 # Never point it at a real database: it builds its own.   bash scripts/db-review-seed.sh
@@ -134,7 +138,36 @@ rehearse() {
   [ "$(outside)" = "$start" ] || fail "the reset changed rows outside the namespace"
   ok "after a session the reset brings every row back (same ids); the reviewer stays where they were"
 
-  # ---- 5. a household in the namespace that is not this tool's
+  # ---- 5. another household's row points at a review row
+  local own="aaaaaaaa-1111-4111-8111-000000000001" vintage reviewed valuation
+  su "insert into public.households (id, name, created_by) values ('$own', 'Eigen huishouden', test.uid(1))" >/dev/null
+  su "insert into public.household_members (household_id, user_id, role) values ('$own', test.uid(1), 'owner') on conflict do nothing" >/dev/null
+  vintage="$(su "select v.id from public.wine_vintages v join public.wines w on w.id = v.wine_id where w.owner_household_id = '$SMALL' order by v.id limit 1")"
+  valuation="insert into public.vintage_valuations (household_id, vintage_id, low_cents, high_cents, currency) values ('$own', '$vintage', 1000, 2000, 'EUR')"
+  su "$valuation" >/dev/null
+  start="$(outside)"; reviewed="$(inside)"
+  for mode in seed remove; do
+    if REVIEW_MEMBER_EMAILS="user1@example.test" tool --mode "$mode" >"$WORK/out" 2>&1; then fail "$mode ran while another household's valuation points at a review vintage"; fi
+    grep -q "1 row(s) outside the review namespace point at review rows" "$WORK/out" && grep -q "public.vintage_valuations -> public.wine_vintages" "$WORK/out" || fail "wrong refusal: $(cat "$WORK/out")"
+  done
+  tool --mode check >"$WORK/out" 2>&1 || fail "check failed"
+  grep -q "1 row(s) outside the namespace point at review rows" "$WORK/out" || fail "the check did not report it: $(cat "$WORK/out")"
+  [ "$(su "select count(*) from public.vintage_valuations where household_id = '$own'")" = 1 ] || fail "the valuation is gone"
+  [ "$(inside)" = "$reviewed" ] && [ "$(outside)" = "$start" ] || fail "a refused run changed something"
+  # the same valuation, written by someone else while the seed runs: committed only after the seed has begun
+  su "delete from public.vintage_valuations where household_id = '$own'" >/dev/null
+  psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -c "begin; $valuation; select pg_sleep(6); commit;" >"$WORK/writer" 2>&1 &
+  local writer=$!
+  sleep 1
+  if REVIEW_MEMBER_EMAILS="user1@example.test" tool --mode seed >"$WORK/out" 2>&1; then fail "the seed ran past a valuation written while it ran"; fi
+  wait "$writer" || fail "the concurrent write failed: $(cat "$WORK/writer")"
+  grep -q "point at review rows" "$WORK/out" || fail "wrong refusal: $(cat "$WORK/out")"
+  [ "$(su "select count(*) from public.vintage_valuations where household_id = '$own'")" = 1 ] || fail "the valuation written meanwhile is gone"
+  su "delete from public.vintage_valuations where household_id = '$own'" >/dev/null
+  start="$(outside)"
+  ok "a valuation of a review vintage in another household: seed and remove refuse, also when it is written during the run"
+
+  # ---- 6. a household in the namespace that is not this tool's
   su "insert into public.households (id, name, created_by) values ('eeeeeeee-0000-4000-8000-0000000000fe', 'Not ours', test.uid(2))" >/dev/null
   local with_foreign; with_foreign="$(inside)"
   for mode in seed remove check; do
@@ -145,7 +178,7 @@ rehearse() {
   su "delete from public.households where id = 'eeeeeeee-0000-4000-8000-0000000000fe'" >/dev/null
   ok "a foreign household in the namespace: every mode refuses"
 
-  # ---- 6. removed
+  # ---- 7. removed
   tool --mode remove >"$WORK/out" 2>&1 || fail "remove failed: $(cat "$WORK/out")"
   [ "$(review_households)" = 0 ] || fail "review households are left"
   [ "$(su "select count(*) from public.wines where owner_household_id::text like '$NS'") $(su "select count(*) from public.bottles where household_id::text like '$NS'")" = "0 0" ] || fail "review rows are left"

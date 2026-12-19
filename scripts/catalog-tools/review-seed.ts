@@ -10,24 +10,35 @@
  *   remove  the review households are deleted with all they hold. Nothing else.
  *   check   read-only: what is there, against what a fresh seed holds.
  *
- * WHAT IT MAY TOUCH. Only households whose id is in the review namespace (review-model.ts) and what belongs to
- * them. Before anything is deleted, every household found there must be one this tool made (made by nobody); after
- * the work and before the commit, everything OUTSIDE the namespace is counted again and must be as it was. Either
- * failing undoes the whole transaction.
+ * WHAT IT MAY TOUCH. Only households whose id is in the review namespace (review-model.ts) and what belongs to them
+ * (review-fence.ts says what that is, from the database's own foreign keys). In one transaction, before anything is
+ * deleted:
+ *   1. the review rows every foreign key can point at are locked, so nothing new can point at them or be added to a
+ *      review household until the commit;
+ *   2. every household found in the namespace must be one this tool made (made by nobody);
+ *   3. no row OUTSIDE the namespace may point at a review row, by any key of the database: a reviewer's valuation,
+ *      bottle or tasting of a review vintage in their own household would otherwise be deleted or emptied with it;
+ *   4. everything outside the namespace that the work could reach (every row of the tables it writes, the profiles
+ *      and the accounts) is fingerprinted row by row.
+ * After the work and before the commit the fingerprints are taken again and must be the same, and everyone who was
+ * in a review household must be in it again. Any of these failing undoes the whole transaction. (So does any other
+ * change to those rows while it runs, by someone using the project at that moment: then run it again.)
  *
  * WHERE IT MAY RUN. A local database or an approved staging project that itself says it is staging (target.ts);
  * never production, whatever the flags. On staging it runs from .github/workflows/staging-catalog.yml only.
  *
  * WHO GETS THE CELLARS. The people named in REVIEW_MEMBER_EMAILS (their accounts must exist), or, when that is
- * empty, everyone on the project's sign-up allow-list who has an account. They become owners of every review
- * household and switch to one in the app; nobody's active household is changed. No address is ever printed or
- * written to a file: the output is counts.
+ * empty, everyone on the project's sign-up allow-list who has an account (the list and who is on it read in one
+ * statement). They become owners of every review household and switch to one in the app; nobody's active household
+ * is changed, and whoever was in a review household is put back in it. No address is ever printed or written to a
+ * file: the output is counts.
  */
 import { writeFileSync } from "node:fs";
 import type { Client } from "pg";
 import { isEntryPoint, parseArgs, str } from "./lib";
 import {
   REVIEW_HOUSEHOLD_LIKE,
+  REVIEW_HOUSEHOLD_PREFIX,
   REVIEW_NAME_PREFIX,
   isReviewHouseholdId,
   reviewHouseholdId,
@@ -40,11 +51,24 @@ import {
   type ReviewRows,
   type ScenarioCounts,
 } from "./review-rows";
+import {
+  SCHEMA_QUERIES,
+  buildFence,
+  changedTables,
+  crossingsQuery,
+  fingerprintQuery,
+  lockQuery,
+  schemaFrom,
+  type Fence,
+  type ForeignKeyRow,
+} from "./review-fence";
 import { REVIEW_SCENARIOS } from "./review-scenarios";
 import { connectToTargetForTransactions } from "./target";
 
 /** Two runs at once would delete each other's rows: the second waits for the first (released at commit). */
 const LOCK = "select pg_advisory_xact_lock(hashtext('cellr-review-seed'))";
+/** Rows the app holds are waited for this long, then the run stops (and changes nothing). */
+const LOCK_TIMEOUT = "set local lock_timeout = '15s'";
 
 // ---- Who reviews ---------------------------------------------------------------------------------------------------
 
@@ -105,6 +129,19 @@ export async function resolveMembers(client: Client, emails: readonly string[]):
 
 // ---- The fences ----------------------------------------------------------------------------------------------------
 
+/** What belongs to the namespace, read from the database's own foreign keys (review-fence.ts). */
+export async function readFence(client: Client): Promise<Fence> {
+  const keys = await client.query<ForeignKeyRow>(SCHEMA_QUERIES.foreignKeys);
+  const columns = await client.query<{ name: string; columns: string[] }>(SCHEMA_QUERIES.columns);
+  return buildFence(schemaFrom(keys.rows, columns.rows));
+}
+
+/** Locks every review row a key can point at, households first (until the commit). */
+async function lockNamespace(client: Client, fence: Fence): Promise<void> {
+  for (const table of fence.targets)
+    await client.query(lockQuery(fence, table), [REVIEW_HOUSEHOLD_LIKE]);
+}
+
 /** The households in the namespace. Every one must be this tool's: made by nobody, with an id of the exact shape. */
 async function reviewHouseholds(client: Client): Promise<string[]> {
   const found = await client.query<{ id: string; ours: boolean }>(
@@ -119,34 +156,124 @@ async function reviewHouseholds(client: Client): Promise<string[]> {
   return found.rows.map((r) => r.id);
 }
 
-/** Everything outside the review namespace, counted. Compared before and after: it must not move. */
-export async function outsideCounts(client: Client): Promise<Record<string, number>> {
-  const r = await client.query<{ counts: Record<string, number> }>(
-    `select jsonb_build_object(
-       'households',        (select count(*) from public.households        where id::text not like $1),
-       'household_members', (select count(*) from public.household_members where household_id::text not like $1),
-       'cellar_locations',  (select count(*) from public.cellar_locations  where household_id::text not like $1),
-       'bottles',           (select count(*) from public.bottles           where household_id::text not like $1),
-       'tastings',          (select count(*) from public.tastings          where household_id::text not like $1),
-       'vintage_insights',  (select count(*) from public.vintage_insights  where household_id::text not like $1),
-       'wishlist_items',    (select count(*) from public.wishlist_items    where household_id::text not like $1),
-       'producers',         (select count(*) from public.producers where owner_household_id is null or owner_household_id::text not like $1),
-       'wines',             (select count(*) from public.wines     where owner_household_id is null or owner_household_id::text not like $1),
-       'wine_vintages',     (select count(*) from public.wine_vintages v join public.wines w on w.id = v.wine_id
-                              where w.owner_household_id is null or w.owner_household_id::text not like $1),
-       'users',             (select count(*) from auth.users),
-       'profiles',          (select count(*) from public.profiles)
-     ) as counts`,
-    [REVIEW_HOUSEHOLD_LIKE],
-  );
-  return r.rows[0]!.counts;
+export interface Crossing {
+  key: string;
+  path: string;
+  n: number;
 }
 
-function assertUntouched(before: Record<string, number>, after: Record<string, number>): void {
-  const moved = Object.keys(before).filter((k) => before[k] !== after[k]);
-  if (moved.length > 0)
+/** Rows outside the namespace that point at a review row, per key (names of tables and keys only, never data). */
+export async function outsideReferences(client: Client, fence: Fence): Promise<Crossing[]> {
+  const found = await client.query<Crossing>(crossingsQuery(fence), [REVIEW_HOUSEHOLD_LIKE]);
+  return found.rows;
+}
+
+async function assertNothingPointsIn(client: Client, fence: Fence): Promise<void> {
+  const found = await outsideReferences(client, fence);
+  if (found.length === 0) return;
+  const total = found.reduce((a, c) => a + c.n, 0);
+  throw new Error(
+    `refusing: ${total} row(s) outside the review namespace point at review rows, and deleting would change them (` +
+      found.map((c) => `${c.n} by ${c.path} [${c.key}]`).join("; ") +
+      "). Move or delete those rows first; nothing was changed",
+  );
+}
+
+/** Every table whose rows outside the namespace are fingerprinted: all the work writes, the people, the accounts. */
+export const FINGERPRINTED = [
+  ...REVIEW_TABLES.map((t) => `public.${t}`),
+  "public.profiles",
+  "auth.users",
+] as const;
+
+const ROW_TEXT: Readonly<Record<string, (alias: string) => string>> = {
+  // a profile's last-change moment moves when its active household is put back, and an active household inside the
+  // namespace is the seed's to put back: that is compared on its own (assertBackInPlace)
+  "public.profiles": (r) =>
+    `((to_jsonb(${r}) - 'updated_at') || jsonb_build_object('active_household_id', ` +
+    `case when ${r}.active_household_id::text like $1 then null else ${r}.active_household_id end))::text`,
+  // who has an account (a sign-in writes to the row itself; nothing here ever does)
+  "auth.users": (r) => `${r}.id::text || ':' || coalesce(${r}.email, '')`,
+};
+
+/** Everything outside the review namespace the work could reach, fingerprinted. Compared before and after. */
+export async function outsideFingerprint(
+  client: Client,
+  fence: Fence,
+): Promise<Record<string, string>> {
+  const r = await client.query<{ fingerprint: Record<string, string> }>(
+    fingerprintQuery(fence, FINGERPRINTED, ROW_TEXT),
+    [REVIEW_HOUSEHOLD_LIKE],
+  );
+  return r.rows[0]!.fingerprint;
+}
+
+function assertUntouched(before: Record<string, string>, after: Record<string, string>): void {
+  const changed = changedTables(before, after);
+  if (changed.length > 0)
     throw new Error(
-      `refusing to commit: rows outside the review namespace changed (${moved.join(", ")})`,
+      `refusing to commit: rows outside the review namespace changed (${changed.join(", ")}); ` +
+        "if someone was using the project at this moment, run it again",
+    );
+}
+
+// ---- The people looking at a review cellar --------------------------------------------------------------------------
+
+interface InPlace {
+  id: string;
+  household: string;
+}
+
+/**
+ * Locks the profiles of the reviewers, of everyone in a review household, and of everyone looking at one (until the
+ * commit), and says who is looking at which. Nobody can switch them meanwhile: the switch would wait for the commit.
+ * (Nobody can switch INTO a review household either: its row is already locked, lockNamespace.)
+ */
+async function lockPeople(client: Client, reviewers: readonly string[]): Promise<InPlace[]> {
+  const found = await client.query<{ id: string; household: string | null }>(
+    `select p.id::text as id, p.active_household_id::text as household from public.profiles p
+      where p.id = any($2::uuid[]) or p.active_household_id::text like $1
+         or exists (select 1 from public.household_members m where m.user_id = p.id and m.household_id::text like $1)
+      order by p.id
+      for update of p`,
+    [REVIEW_HOUSEHOLD_LIKE, reviewers],
+  );
+  return found.rows.filter(
+    (r): r is InPlace => r.household !== null && r.household.startsWith(REVIEW_HOUSEHOLD_PREFIX),
+  );
+}
+
+/** Who was looking at a review cellar is looking at it again, if they are still one of its members. */
+async function putBack(client: Client, before: readonly InPlace[]): Promise<void> {
+  if (before.length === 0) return;
+  // only where the delete emptied it: a value someone else wrote is never overwritten
+  await client.query(
+    `update public.profiles p set active_household_id = a.household
+       from unnest($1::uuid[], $2::uuid[]) a(id, household)
+      where p.id = a.id and p.active_household_id is null
+        and exists (select 1 from public.household_members m where m.household_id = a.household and m.user_id = a.id)`,
+    [before.map((p) => p.id), before.map((p) => p.household)],
+  );
+}
+
+/** Exactly the people put back look at a review cellar, each at the one they were at. */
+async function assertBackInPlace(client: Client, before: readonly InPlace[]): Promise<void> {
+  const r = await client.query<{ expected: string[]; actual: string[] }>(
+    `select array(select a.id::text || '>' || a.household::text from unnest($2::uuid[], $3::uuid[]) a(id, household)
+                   where exists (select 1 from public.household_members m
+                                  where m.household_id = a.household and m.user_id = a.id)
+                   order by 1) as expected,
+            array(select p.id::text || '>' || p.active_household_id::text from public.profiles p
+                   where p.active_household_id::text like $1 order by 1) as actual`,
+    [REVIEW_HOUSEHOLD_LIKE, before.map((p) => p.id), before.map((p) => p.household)],
+  );
+  const { expected, actual } = r.rows[0]!;
+  const wrong =
+    actual.filter((p) => !expected.includes(p)).length +
+    expected.filter((p) => !actual.includes(p)).length;
+  if (wrong > 0)
+    throw new Error(
+      `refusing to commit: ${wrong} person(s) would not be looking at the review household they were looking at`,
     );
 }
 
@@ -174,6 +301,7 @@ async function inTransaction<T>(client: Client, work: () => Promise<T>): Promise
   await client.query("begin");
   try {
     await client.query(LOCK);
+    await client.query(LOCK_TIMEOUT);
     const out = await work();
     // deferred checks (a place's zones) are asked now, so a refusal undoes the work instead of failing the commit
     await client.query("set constraints all immediate");
@@ -191,6 +319,8 @@ export interface SeedReport {
   households_written: number;
   members: { count: number; source: Members["source"] | null; without_account: number };
   rows: Record<string, number>;
+  /** How many foreign keys into the namespace were asked for rows outside it (none had one). */
+  keys_checked: number;
   outside_untouched: true;
 }
 
@@ -201,31 +331,25 @@ export async function seedReview(
 ): Promise<SeedReport> {
   const scenarios = options.scenarios ?? REVIEW_SCENARIOS;
   return inTransaction(client, async () => {
+    const fence = await readFence(client);
+    await lockNamespace(client, fence);
     const existing = await reviewHouseholds(client);
     const members = await resolveMembers(client, options.emails);
     if (members.ids.length === 0)
       throw new Error(
         "no reviewer has an account yet: sign in once on the staging preview with an allow-listed address, then run this again",
       );
-    const before = await outsideCounts(client);
-    // who was looking at a review cellar: deleting it would send them back to their own household
-    const active = await client.query<{ id: string; household: string }>(
-      `select id, active_household_id::text as household from public.profiles where active_household_id::text like $1`,
-      [REVIEW_HOUSEHOLD_LIKE],
-    );
-    await client.query("delete from public.households where id = any($1::uuid[])", [existing]);
+    const inPlace = await lockPeople(client, members.ids);
+    await assertNothingPointsIn(client, fence);
+    const before = await outsideFingerprint(client, fence);
 
+    await client.query("delete from public.households where id = any($1::uuid[])", [existing]);
     const rows = buildReviewRows(scenarios, { now: options.now, members: members.ids });
     for (const table of REVIEW_TABLES) await insertRows(client, table, rows[table]);
+    await putBack(client, inPlace);
 
-    for (const p of active.rows)
-      await client.query(
-        `update public.profiles set active_household_id = $2
-          where id = $1 and exists (select 1 from public.household_members m where m.household_id = $2 and m.user_id = $1)`,
-        [p.id, p.household],
-      );
-    // a reviewer's active household is not a count: it is compared on its own
-    assertUntouched(before, await outsideCounts(client));
+    await assertBackInPlace(client, inPlace);
+    assertUntouched(before, await outsideFingerprint(client, fence));
     return {
       mode: "seed" as const,
       households_removed: existing.length,
@@ -236,6 +360,7 @@ export async function seedReview(
         without_account: members.without_account,
       },
       rows: Object.fromEntries(REVIEW_TABLES.map((t) => [t, rows[t].length])),
+      keys_checked: fence.crossings.length,
       outside_untouched: true as const,
     };
   });
@@ -244,16 +369,23 @@ export async function seedReview(
 /** Deletes the review households and all they hold. */
 export async function removeReview(client: Client): Promise<SeedReport> {
   return inTransaction(client, async () => {
+    const fence = await readFence(client);
+    await lockNamespace(client, fence);
     const existing = await reviewHouseholds(client);
-    const before = await outsideCounts(client);
+    // nobody is put back: whoever was in a review household is in none afterwards (the app shows their own)
+    await lockPeople(client, []);
+    await assertNothingPointsIn(client, fence);
+    const before = await outsideFingerprint(client, fence);
     await client.query("delete from public.households where id = any($1::uuid[])", [existing]);
-    assertUntouched(before, await outsideCounts(client));
+    await assertBackInPlace(client, []);
+    assertUntouched(before, await outsideFingerprint(client, fence));
     return {
       mode: "remove" as const,
       households_removed: existing.length,
       households_written: 0,
       members: { count: 0, source: null, without_account: 0 },
       rows: {},
+      keys_checked: fence.crossings.length,
       outside_untouched: true as const,
     };
   });
@@ -274,6 +406,8 @@ export interface CheckReport {
   }>;
   /** Households in the namespace that no scenario defines (a scenario that was removed from the code). */
   unknown_households: number;
+  /** Rows outside the namespace that point at review rows: while there are any, seed and remove refuse. */
+  outside_references: number;
   all_present: boolean;
   all_as_seeded: boolean;
 }
@@ -321,11 +455,13 @@ export async function checkReview(
       actual,
     });
   }
+  const outside = await outsideReferences(client, await readFence(client));
   const known = new Set(scenarios.map((s) => reviewHouseholdId(s.n)));
   return {
     mode: "check",
     scenarios: report,
     unknown_households: existing.filter((id) => !known.has(id)).length,
+    outside_references: outside.reduce((a, c) => a + c.n, 0),
     all_present: report.every((s) => s.present),
     all_as_seeded: report.every((s) => s.as_seeded),
   };
@@ -368,6 +504,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
         console.log(
           `review check: ${report.unknown_households} household(s) of a scenario no longer defined`,
         );
+      if (report.outside_references > 0)
+        console.log(
+          `review check: ${report.outside_references} row(s) outside the namespace point at review rows; seed and remove refuse until they are gone`,
+        );
     } else {
       const total = Object.values(report.rows).reduce((a, b) => a + b, 0);
       console.log(
@@ -379,7 +519,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
                 : "") +
               ")"
             : "") +
-          "; nothing outside the review namespace changed",
+          `; nothing outside the review namespace changed (${report.keys_checked} keys into it checked)`,
       );
     }
   } finally {

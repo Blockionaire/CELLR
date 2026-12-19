@@ -74,10 +74,23 @@ artifact (counts per table and per scenario).
   and writes households with those ids and what belongs to them, nothing else.
 - **Only its own households.** Before anything is deleted, every household found in the namespace must be one the
   tool made (made by nobody; the app always records who made a household). Otherwise every mode refuses.
-- **Proof before the commit.** Inside the transaction, everything outside the namespace is counted before and after
-  (households, members, places, bottles, tastings, profiles, wishlists, producers, wines, vintages, users, profiles).
-  If anything moved, the transaction is undone. A person adding a bottle to their own staging household in that very
-  second makes a run fail this way; run it again.
+- **Nothing outside may hang from it.** A reviewer is also a member of their own household, and nothing in the schema
+  stops them from valuing, tasting or keeping a bottle of a review wine there. Deleting the review vintage would delete
+  or empty that row. So before anything is deleted, every foreign key of the database that points at a table holding
+  review rows (read from the database's own catalogue at run time, so a key a later migration adds is included: about
+  75 today) is asked whether a row outside the namespace uses it, whatever the key does on delete. Any such row stops
+  seed and remove, naming the key; nothing is changed. A row of no household counts as part of a review record when it
+  would be deleted with it and points at nothing of another household (a vintage of a review wine, a favourite, a link
+  from a review wine to the catalogue); see [`review-fence.ts`](../../scripts/catalog-tools/review-fence.ts).
+- **Nothing new meanwhile.** First of all, the review rows those keys point at are locked until the commit, review
+  households first. A row that would point at one waits for the commit, so no new crossing can appear between the
+  check and the delete, and nothing can be added to a review household while it is written. So are the profiles of
+  the reviewers and of everyone in or looking at a review cellar.
+- **Proof before the commit.** Inside the transaction, every row outside the namespace of every table the tool writes,
+  the profiles and the accounts is fingerprinted, row by row (an md5 of each row's content, so a changed or swapped row
+  is seen, not only one more or less), before and after. Everyone who was looking at a review cellar must be in it
+  again, and nobody else in one. If anything differs, the transaction is undone. A person changing a bottle in their
+  own staging household in that very second makes a run fail this way; run it again.
 - **Never production.** The tool connects through the same gate as every catalogue tool: a local database, or an
   approved staging project that itself says it is staging. A database without that mark is production and is refused.
 - **No schema change, no setting, no secret.** It writes rows through the tables' own triggers and checks, so a row
@@ -88,12 +101,13 @@ artifact (counts per table and per scenario).
 
 Known limits: a file a reviewer uploads in a review cellar (a label photo) is deleted from the database by a reset,
 but its object stays in staging's storage. Friends, recommendations and other things between people are not seeded.
-The proof before the commit counts the rows of the tables it names; it does not compare what is in them, and it
-does not look at other tables. What a reviewer's own activity left pointing at a review cellar follows the
-database's own rules on a reset or a removal: lines of AI usage and analytics, and a photo sent for the catalogue,
-stay with that link emptied (`on delete set null`); a community review published from a review tasting gives way,
-or stays detached when a moderator already decided on it. The rehearsal in CI (`scripts/db-review-seed.sh`) compares
-the other households, wines and bottles row by row, not only by count.
+The fingerprints cover the tables the tool writes, the profiles and the accounts; a change a trigger made in another
+table would not be seen there (none does today: the rehearsal compares the rest row by row). What a reviewer's own
+activity left IN a review household follows the database's own rules on a reset or a removal: lines of AI usage and
+analytics, and a photo sent for the catalogue, carry the review household and stay with that link emptied
+(`on delete set null`). What it left outside and pointing in stops the run instead, naming the key: a community
+review published from a review tasting is one (it belongs to no household); the author deletes it in the app (a
+moderated one is then detached), and the run goes through.
 
 ## How it is tested
 
@@ -104,9 +118,12 @@ the other households, wines and bottles row by row, not only by count.
 - `bash scripts/db-review-seed.sh` (CI job _Database_): the real tool against throwaway databases built like staging,
   with the load set of 202 households, on the full schema and on the schema before migration 0065 (a project not yet
   given the newest migrations). Refusals, seeding, row-level security (a reviewer sees the cellars, nobody else
-  does), a review session and the reset (every row back
-  with the same id), a foreign household in the namespace, removal; after every step the rest of the database is
-  compared row by row with how it started.
+  does), a review session and the reset (every row back with the same id), a
+  valuation of a review vintage in the reviewer's own household (seed and remove refuse; also when it is written while
+  a seed runs, not committed yet when the seed starts), a foreign household in the namespace, removal; after every
+  step the rest of the database is compared row by row with how it started.
+- `review-fence.test.ts` (CI's unit tests): which keys are asked, which rows of no household go with a review record,
+  the locks, and the statements, on a small catalogue of the same shape.
 - By hand: `REVIEW_CELLARS=1 pnpm exec playwright test review-cellars --project=desktop --workers=1` in `apps/web`
   seeds the local stack with the same tool and opens every cellar in the real app on a phone-sized screen
   (`e2e/review-cellars.spec.ts`): Home proposes a bottle where there is a reliable window and asks its question where
