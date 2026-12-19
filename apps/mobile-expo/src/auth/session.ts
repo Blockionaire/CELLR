@@ -11,6 +11,10 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  * - A refused renewal (4xx) means the session is over: everything is wiped. No answer, a 5xx or a rate limit keeps
  *   the tokens, and the caller shows offline.
  * - A wipe is final for whatever was in flight: a renewal that finishes after it is thrown away, never stored.
+ * - Every Keychain access goes through one queue, in the order it was asked for, and a write runs only if the
+ *   generation that asked for it is still the current one when its turn comes. So a wipe's delete always comes after
+ *   any write asked for before it, and a slow write of an ended session can neither overwrite nor delete the next
+ *   person's session.
  * - A session's generation (`epoch()`) goes up whenever it changes hands. A request belongs to the generation it
  *   started in: a 401 for a token of an ended generation is never answered with the next person's token, and the API
  *   client neither retries nor resolves a request whose generation has ended (api/client.ts).
@@ -92,6 +96,21 @@ export function createSessionManager(options: {
   let wiping: Promise<void> | null = null;
   const listeners = new Set<() => void>();
 
+  /** The one queue for the Keychain: each access starts when the previous one has finished, whatever its outcome. */
+  let keychain: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(access: () => Promise<T>): Promise<T> => {
+    const run = keychain.then(access, access);
+    keychain = run.catch(() => {});
+    return run;
+  };
+  /** Writes this generation's pair; skipped (false) when the generation ended before the write's turn came. */
+  const saveFor = (owner: number, next: TokenSet): Promise<boolean> =>
+    inOrder(async () => {
+      if (owner !== generation) return false;
+      await store.save(next);
+      return true;
+    });
+
   const publish = (next: SessionSnapshot) => {
     if (next.status === snapshot.status && next.userId === snapshot.userId) return;
     snapshot = next;
@@ -111,7 +130,8 @@ export function createSessionManager(options: {
       await previous?.catch(() => {});
       const failures: unknown[] = [];
       try {
-        await store.clear();
+        // Queued after every write asked for before this wipe, so none of them can land after it.
+        await inOrder(() => store.clear());
       } catch (error) {
         failures.push(error);
       }
@@ -167,18 +187,16 @@ export function createSessionManager(options: {
         throw new SessionEndedError();
       }
       try {
-        await store.save(next); // the Keychain first, then use
+        await saveFor(started, next); // the Keychain first, then use
       } catch {
         // The old refresh token is spent and the new pair cannot be kept: fail closed rather than run on a session
         // that would not survive a restart.
         if (started === generation) await wipeQuietly();
         throw new SessionEndedError();
       }
-      if (started !== generation) {
-        // A wipe ran while the Keychain was being written; its delete may have come first.
-        await store.clear().catch(() => {});
-        throw new SignedOutError();
-      }
+      // Ended while the Keychain was being written: the wipe that ended it deletes after this write (one queue), so
+      // nothing is cleared here, which could be the next person's session by now.
+      if (started !== generation) throw new SignedOutError();
       tokens = next;
       issued.add(next.accessToken);
       return next.accessToken;
@@ -206,7 +224,7 @@ export function createSessionManager(options: {
         let stored: TokenSet | null = null;
         try {
           await beforeFirstRead?.();
-          stored = await store.load();
+          stored = await inOrder(() => store.load());
         } catch {
           stored = null; // unreadable now; nothing is deleted, the next launch tries again
         }
@@ -227,11 +245,9 @@ export function createSessionManager(options: {
       else await wiping?.catch(() => {});
       generation += 1;
       const started = generation;
-      await store.save(next);
-      if (started !== generation) {
-        await store.clear().catch(() => {});
-        throw new SignedOutError();
-      }
+      await saveFor(started, next);
+      // A wipe came during the write: it deletes after it (one queue); nothing to clear here.
+      if (started !== generation) throw new SignedOutError();
       tokens = next;
       issued = new Set([next.accessToken]);
       publish({ status: "signedIn", userId: next.userId });

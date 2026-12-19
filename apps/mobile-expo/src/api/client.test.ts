@@ -124,6 +124,26 @@ describe("a call to /api/v1", () => {
     await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
   });
 
+  it("gives up on a body that never comes after the headers did, and aborts the request", async () => {
+    // Expo's fetch resolves at the headers; the body follows. The deadline covers both.
+    let signal: AbortSignal | undefined;
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      return { status: 200, ok: true, json: () => new Promise(() => {}) } as Response;
+    });
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch, timeoutMs: 5 });
+    await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK", retryable: true });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("a success whose body cannot be read (cut off) is a retryable failure, not an empty success", async () => {
+    const fetch = vi.fn(async () => jsonResponse(200));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const error = await api.get("/cellar").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "NETWORK", retryable: true });
+  });
+
   it("passes the screen's own cancellation through as it is", async () => {
     const controller = new AbortController();
     const fetch = vi.fn(
@@ -283,6 +303,21 @@ describe("with the real session manager (protocol T4)", () => {
     await session.wipe();
     await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
     late.resolve(jsonResponse(200, { items: ["A's wine"] }));
+    await expect(call).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("A's body that arrives after B signed in is not handed to anyone (the headers came before)", async () => {
+    const session = realSession(vi.fn(async () => tokens(2)));
+    await session.adopt(tokens(1));
+    const body = deferred<unknown>();
+    const fetch = vi.fn<Fetch>(
+      async () => ({ status: 200, ok: true, json: () => body.promise }) as Response,
+    );
+    const call = createApiClient({ baseUrl: BASE, session, fetch }).get("/cellar");
+    await settle(); // A's headers are in, its body is on its way
+    await session.wipe();
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    body.resolve({ items: ["A's wine"] });
     await expect(call).rejects.toBeInstanceOf(SignedOutError);
   });
 });
