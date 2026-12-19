@@ -331,7 +331,7 @@ test.describe("the invitation on the review", () => {
   }) => {
     await arrive(page, "phwhere");
     void request;
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, {
       content: wineLabel({
         producer: `Domaine Onder ${Date.now().toString(36)}`,
