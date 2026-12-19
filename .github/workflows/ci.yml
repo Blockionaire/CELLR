@@ -178,6 +178,15 @@ jobs:
         run: bash scripts/db-layout-cas-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
+      # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against
+      # throwaway databases built like staging, on the full schema and on the schema before migration 0065. Seeding,
+      # the reset, row-level security, refusals; the rest of the database is compared row by row after every step.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Review cellars · seed, reset and remove touch nothing else
+        run: bash scripts/db-review-seed.sh
 
   e2e:
     name: End to end · shard ${{ matrix.shard }} of ${{ strategy.job-total }}
