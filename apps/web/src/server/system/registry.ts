@@ -1054,7 +1054,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; every judgement and the Supabase clients read one normalised address (databaseAddressIn in lib/smart-cellar-write-target.ts removes invisible characters at either end, which the environment schema would otherwise trim after the judgement), so the clients connect to exactly the address that was judged; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (lib/staging-databases.ts, read by next.config.ts and server/env.ts only); only a positive match on that list is labelled Staging on every page.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1459,7 +1459,7 @@ const components = [
     inputs: ["Git pushes", "Environment variables"],
     outputs: ["Running deployment", "Scheduled calls"],
     sources: ["apps/web/vercel.json"],
-    env: ["VERCEL", "VERCEL_ENV", "VERCEL_TARGET_ENV"],
+    env: ["VERCEL", "VERCEL_ENV", "VERCEL_TARGET_ENV", "VERCEL_URL", "VERCEL_DEPLOYMENT_ID"],
     risks: [
       {
         id: "R-HOST-1",
@@ -1467,6 +1467,13 @@ const components = [
         title: "Hosting configuration is not verifiable here",
         detail:
           "Environment variables, protection, regions and the cron's real runs live in Vercel. Sprint 2 added a deployment-status check (it needs a Vercel read token) and the external heartbeat (it needs its secrets).",
+      },
+      {
+        id: "R-HOST-2",
+        severity: "high",
+        title: "The separation of Preview and Production rests on hosted variables",
+        detail:
+          "Production's database address, keys and model key must be defined for the Production environment only, and Preview must be given the staging project's (docs/review-environment/PREVIEW-ISOLATION.md, section 3). That is set by hand in Vercel and cannot be read from here. The code makes one mistake loud: a deployment that is not production fails to build unless its database ADDRESS is the local stack or an approved staging project (scripts/catalog-tools/approved-targets.json), and refuses to serve production's address. It cannot see which project a secret key belongs to, a branch can remove the check from its own code, and a deployment keeps the variables it was built with. Whether the variables are separated, whether Git Fork Protection is on and whether older preview deployments were removed is the owner's check (section 5 and 6).",
       },
       {
         id: "R-GOV-1",
@@ -1484,7 +1491,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment, without markers or with the markers of a file pulled from Production, and `next dev` with and without those markers, configured with the production database address; a preview with an address no list approves; a preview with credentials in the address; production's address behind invisible characters, on a preview and on `next dev`: each must stop while loading its configuration with the expected reason, and print no production host: apps/web/scripts/preview-isolation-check.mjs, started with Node itself on every platform, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -3360,8 +3367,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.0",
-  reviewedOn: "2026-12-14",
+  version: "1.24.4",
+  reviewedOn: "2026-12-18",
   repository: "Blockionaire/CELLR",
   components,
   edges,
