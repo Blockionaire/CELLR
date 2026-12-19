@@ -141,7 +141,7 @@ either: Expo provides `URL` on native itself.
 
 Three things in the repository root exist because of this app:
 
-- `pnpm.overrides` in the root `package.json`, in two groups:
+- `pnpm.overrides` in the root `package.json`, in three groups:
   - Three pins: `react-native-reanimated`, `react-native-worklets` and `@react-native/metro-config`. The app does
     not use them itself. They are peer dependencies that pnpm installs on its own (`autoInstallPeers`), and the pins
     keep them on the versions that belong to SDK 58 and React Native 0.88.
@@ -150,6 +150,9 @@ Three things in the repository root exist because of this app:
     Expo in the workspace, that gave `@react-three/fiber` in the web app `expo` and `react-native`, gave `next`
     the React Compiler plugin and gave `vite` `terser`. None of them is used there. If the web app ever needs one
     of these (the React Compiler, for example), remove its line.
+  - One security pin: `cross-spawn` on its patched 7.x release. The Expo CLI brings it in as a production
+    dependency, where the dependency audit in CI blocks the advisories against the older 7.0 line. Remove the pin
+    once Expo's own packages ask for a fixed version.
   - Keep the lockfile's other entries as they are when you change these: resolve from the existing `pnpm-lock.yaml`
     and check that only this app's part of it moved.
 - `.expo/` and `expo-env.d.ts` in the root `.gitignore`, because Prettier reads only that file.

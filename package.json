@@ -53,6 +53,7 @@
       "unrs-resolver"
     ],
     "overrides": {
+      "cross-spawn": "7.1.2",
       "@react-native/metro-config": "0.88.2",
       "react-native-reanimated": "4.7.1",
       "react-native-worklets": "0.13.3",
