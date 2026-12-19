@@ -489,3 +489,44 @@ describe("a wipe", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("a request belongs to the generation it started in", () => {
+  it("refuses a 401 for A's token once B has signed in, instead of handing out B's token", async () => {
+    const { session, refresh } = setup();
+    await session.adopt(tokens(1)); // A: access-1
+    await session.wipe();
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+
+    await expect(session.renew("access-1")).rejects.toBeInstanceOf(SignedOutError);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("still answers a 401 for an earlier token of the same session with the current one", async () => {
+    const { session, refresh } = await signedInAboutToExpire();
+    expect(await session.accessToken()).toBe("access-2"); // renewed
+    expect(await session.renew("access-1")).toBe("access-2");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a restored token is the restored session's own", async () => {
+    const storage = fakeStorage();
+    const first = setup({ storage });
+    await first.session.adopt(tokens(1));
+    const second = setup({ storage });
+    await second.session.restore();
+    await second.session.renew("access-1");
+    expect(second.refresh).toHaveBeenCalledWith("refresh-1");
+  });
+
+  it("goes up on every sign-in and wipe, not on a renewal", async () => {
+    const { session } = await signedInAboutToExpire();
+    const signedIn = session.epoch();
+    await session.accessToken(); // renews
+    expect(session.epoch()).toBe(signedIn);
+    await session.wipe();
+    expect(session.epoch()).toBeGreaterThan(signedIn);
+    const afterWipe = session.epoch();
+    await session.adopt(tokens(3));
+    expect(session.epoch()).toBeGreaterThan(afterWipe);
+  });
+});

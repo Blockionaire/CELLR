@@ -1,5 +1,5 @@
 import type { ErrorCode } from "@cellr/domain";
-import { RenewalError } from "../auth/tokens";
+import { RenewalError, SignedOutError } from "../auth/tokens";
 
 /**
  * The client's only way to CELLR's data: /api/v1 with `Authorization: Bearer`, never cookies
@@ -7,6 +7,10 @@ import { RenewalError } from "../auth/tokens";
  *
  * On a 401 the session is renewed once and the call retried once (§3.4). The renewal is the session manager's
  * single-flight one, so five calls that are refused together cause one renewal.
+ *
+ * A request belongs to the session generation it started in (`epoch()`). When that generation has ended by the time
+ * an answer comes (sign-out, or another account signed in), the request is neither retried nor resolved: it rejects
+ * with SignedOutError, so nothing of one account is ever sent or answered under the next one's token.
  */
 
 /** A failed API call, with a code the UI can word. `NETWORK`: the server was never reached. */
@@ -28,6 +32,8 @@ export class ApiError extends Error {
 export interface ApiSession {
   accessToken(): Promise<string>;
   renew(rejected?: string): Promise<string>;
+  /** The session's generation (session.ts): changes on every sign-in and wipe, not on a renewal. */
+  epoch(): number;
 }
 
 export interface ApiClient {
@@ -115,12 +121,21 @@ export function createApiClient(options: {
   };
 
   async function request<T>(method: string, path: string, signal?: AbortSignal): Promise<T> {
+    const started = session.epoch();
+    /** Throws when the generation this request started in has ended. */
+    const stillOurs = () => {
+      if (session.epoch() !== started) throw new SignedOutError();
+    };
     let accessToken = await token(() => session.accessToken());
+    stillOurs();
     let response = await send(method, path, accessToken, signal);
+    stillOurs(); // an answer for someone signed out since: not retried, not read
     if (response.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
+      stillOurs();
       response = await send(method, path, accessToken, signal);
+      stillOurs();
     }
 
     if (response.status === 204) return undefined as T;
