@@ -1,5 +1,5 @@
 import { DeleteAccountSchema, UpdateProfileSchema } from "@cellr/domain";
-import { authed, bearerToken, readJson } from "@/server/http";
+import { authed, readJson, verifiedBearer } from "@/server/http";
 import { getAuthService, servicesFor } from "@/server/services";
 
 /** GET → who am I, my households and which one is active. */
@@ -17,7 +17,9 @@ export const DELETE = authed(async ({ request, ctx }) => {
   await servicesFor(ctx).account.delete(email);
   // The sign-in is gone but the session cookie would still pass for a while: clear it, so the next page is the
   // sign-in page and not a half-empty app. A native caller's token session is ended instead of cookies it never had.
-  // (The account is already deleted; if this fails, there is nothing to undo.)
-  const bearer = ctx.via === "bearer" ? bearerToken(request) : null;
-  await (await getAuthService()).signOut(bearer).catch(() => {});
+  // Best effort: the account is already deleted (which removes its sessions in Supabase Auth too), so if this fails
+  // there is nothing to undo.
+  const auth = await getAuthService();
+  const token = verifiedBearer(request, ctx);
+  await (token ? auth.signOutNative(token) : auth.signOut()).catch(() => {});
 });

@@ -2,12 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { DomainError, ERROR_MESSAGES } from "@cellr/domain";
 
-vi.mock("./context", () => ({
-  requireContext: vi.fn(async (request?: Request) => {
-    if (request?.headers.get("x-test-anon")) throw new DomainError("UNAUTHENTICATED");
-    return { userId: "u1", email: "a@b.co", db: {}, via: "cookie" as const };
-  }),
-}));
+// Stands in for resolveSession: a well-formed bearer is resolved by the token, anything else by the cookie session
+// (x-test-via forces the answer, to test what authed does if that ever stops being true).
+vi.mock("./context", async () => {
+  const { parseBearer } = await import("./db/session");
+  return {
+    requireContext: vi.fn(async (request?: Request) => {
+      if (request?.headers.get("x-test-anon")) throw new DomainError("UNAUTHENTICATED");
+      const forced = request?.headers.get("x-test-via") as "cookie" | "bearer" | null | undefined;
+      const via =
+        forced ?? (parseBearer(request?.headers.get("authorization")) ? "bearer" : "cookie");
+      return { userId: "u1", email: "a@b.co", db: {}, via };
+    }),
+  };
+});
 
 import {
   authed,
@@ -63,21 +71,19 @@ describe("checkOrigin (CSRF)", () => {
       DomainError,
     );
   });
-  it("exempts bearer-token callers (not cookie-authenticated)", () => {
-    const req = new Request("https://cellr.test/x", {
-      method: "DELETE",
-      headers: { authorization: "Bearer abc.def.ghi" },
-    });
-    expect(() => checkOrigin(req)).not.toThrow();
-  });
-  it.each(["Bearer", "Bearer ", "Bearer a b", "Bearer <script>", "Basic abc"])(
-    "does not exempt %j: only a well-formed token is token authentication",
+  // The bearer exemption is granted by `authed` alone (below), never by checkOrigin: the sign-in routes and the admin
+  // forms call it too, and a bearer header changes nothing about whom they act for. Every header here is a well-formed
+  // bearer, the kind checkOrigin used to exempt (a malformed one never was; see the route wrappers below).
+  it.each(["Bearer abc.def.ghi", "bearer x", "BEARER   tok-en_~+/=", "  Bearer x  "])(
+    "exempts no bearer token, however well-formed: %j",
     (authorization) => {
-      const req = new Request("https://cellr.test/x", {
-        method: "DELETE",
-        headers: { authorization, host: "cellr.test" },
-      });
-      expect(() => checkOrigin(req)).toThrow(DomainError);
+      for (const headers of [
+        { authorization, host: "cellr.test" },
+        { authorization, host: "cellr.test", origin: "https://evil.test" },
+      ]) {
+        const req = new Request("https://cellr.test/x", { method: "DELETE", headers });
+        expect(() => checkOrigin(req), JSON.stringify(headers)).toThrow(DomainError);
+      }
       // the same header from our own origin is an ordinary browser request
       expect(() => checkOrigin(post({}, { authorization }))).not.toThrow();
     },
@@ -296,5 +302,49 @@ describe("route wrappers", () => {
     const handler = open<{ id: string }>(async () => ({ ok: true }));
     expect((await handler(post({}), ctxFor())).status).toBe(200);
     expect((await handler(post({}, { origin: "https://evil.test" }), ctxFor())).status).toBe(403);
+  });
+});
+
+describe("route wrappers: who is exempt from the origin check", () => {
+  const ctxFor = () => ({ params: Promise.resolve({}) });
+  const crossSite = (authorization: string, extra: Record<string, string> = {}) =>
+    post({}, { authorization, origin: "https://evil.test", ...extra });
+  const native = (authorization: string) =>
+    new Request("https://cellr.test/x", { method: "POST", headers: { authorization } });
+
+  it("authed: a native client with a well-formed bearer and no Origin is resolved by its token", async () => {
+    const res = await authed(async ({ ctx }) => ({ via: ctx.via }))(
+      native("Bearer abc.def.ghi"),
+      ctxFor(),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ via: "bearer" });
+  });
+  it("authed: a malformed bearer is no token authentication, so it is origin-checked", async () => {
+    const run = vi.fn();
+    for (const authorization of ["Bearer a b", "Bearer <script>", "Bearer"]) {
+      expect((await authed(async () => run())(crossSite(authorization), ctxFor())).status).toBe(
+        403,
+      );
+      expect((await authed(async () => run())(native(authorization), ctxFor())).status).toBe(403);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+  it("authed: the exemption needs the token to be what resolved the request", async () => {
+    const run = vi.fn();
+    const res = await authed(async () => run())(
+      crossSite("Bearer abc.def.ghi", { "x-test-via": "cookie" }),
+      ctxFor(),
+    );
+    expect(res.status).toBe(403);
+    expect(run).not.toHaveBeenCalled();
+  });
+  it("open: a bearer header, well-formed or not, never exempts a sign-in route", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    for (const authorization of ["Bearer abc.def.ghi", "Bearer x"]) {
+      expect((await open(run)(crossSite(authorization), ctxFor())).status).toBe(403);
+      expect((await open(run)(native(authorization), ctxFor())).status).toBe(403);
+    }
+    expect(run).not.toHaveBeenCalled();
   });
 });

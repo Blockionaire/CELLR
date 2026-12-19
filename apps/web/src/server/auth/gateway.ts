@@ -27,16 +27,24 @@ export function mapAuthError(error: AuthError, step: "send" | "verify"): DomainE
 }
 
 /**
- * What a failed revocation of a native session comes to. A 4xx means the token's session is already gone (expired,
- * revoked, the account deleted) or the token was never good: nothing is left to end, so signing out succeeded, as
- * supabase-js treats its own sign-out. A rate limit, or an auth server that did not answer, is ours and retryable.
+ * What a failed revocation of a native session comes to. The token was verified just before (the route is `authed`),
+ * so only Auth saying that the token's session, or its user, no longer exists means there is nothing left to end:
+ * signed out. Anything else is not:
+ *  - a token Auth itself will not take (`bad_jwt`: it expired in between, or its signing key changed) is a 401, so the
+ *    client renews and retries (contract §3.4);
+ *  - a rate limit, or an auth server that did not answer, is retryable;
+ *  - any other refusal (a wrong key on our side, a request Auth calls invalid) is our error, never "signed out".
  */
 export function mapRevokeError(error: AuthError): DomainError | null {
   const status = error.status ?? 0;
-  if (error.code === "over_request_rate_limit" || status === 429) {
+  const code = error.code ?? "";
+  if (code === "session_not_found" || code === "user_not_found") return null;
+  if (code === "over_request_rate_limit" || status === 429) {
     return new DomainError("RATE_LIMITED", undefined, { retryable: true });
   }
-  if (status >= 400 && status < 500) return null;
+  if (code === "bad_jwt") return new DomainError("UNAUTHENTICATED");
+  if (status >= 400 && status < 500)
+    return new DomainError("INTERNAL", undefined, { cause: error });
   return new DomainError("INTERNAL", undefined, { cause: error, retryable: true });
 }
 

@@ -11,7 +11,8 @@ export interface AuthGateway {
   signOut(): Promise<void>;
   /**
    * Ends the session a native client's access token belongs to (local scope), so its refresh token stops working.
-   * The access token itself stays verifiable until it expires; see docs/mobile/NATIVE-AUTH-CONTRACT.md.
+   * The token must already be verified (`verifiedBearer`). Resolves only when Auth ended the session or says it no
+   * longer exists. The access token itself stays verifiable until it expires; see docs/mobile/NATIVE-AUTH-CONTRACT.md.
    */
   revokeSession(accessToken: string): Promise<void>;
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { z, ZodError, type ZodType } from "zod";
 import { DomainError, ERROR_HTTP_STATUS, isDomainError, type ApiErrorBody } from "@cellr/domain";
 import { requireContext, type RequestContext } from "./context";
-import { parseBearer } from "./db/session";
+import { claimsBearer, parseBearer } from "./db/session";
 import { getTrustedDemoOrigins } from "./env";
 import { baseHeaders, jsonResponse } from "./http-response";
 import { logError } from "./log";
@@ -38,12 +38,31 @@ export function bearerToken(request: Request): string | null {
   return parseBearer(request.headers.get("authorization"));
 }
 
+/**
+ * The caller names the Bearer scheme, well-formed or not: a native client (or something posing as one), which is
+ * resolved by its token or by nobody, never by the cookie session (`resolveSession`).
+ */
+export function namesBearer(request: Request): boolean {
+  return claimsBearer(request.headers.get("authorization"));
+}
+
+/**
+ * The bearer token this request was resolved by, or null for a cookie session. Only a context that `resolveSession`
+ * built from the token itself (`via: "bearer"`, so the token has just been verified) yields one: whatever is done
+ * with it is done with a verified token, never with whatever the header happened to say.
+ */
+export function verifiedBearer(request: Request, ctx: RequestContext): string | null {
+  return ctx.via === "bearer" ? bearerToken(request) : null;
+}
+
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
  * CSRF defence for cookie-authenticated requests: a state-changing request must come from our own
- * origin. Bearer-token callers (native apps) are not cookie-authenticated, so they are exempt, but only with a
- * well-formed token: such a request is then resolved by that token alone, never by cookies (`resolveSession`).
+ * origin. It exempts nobody, whatever the Authorization header says. The one exemption, for a native client's bearer
+ * token, is granted by `authed` alone, because there the request is then resolved by that token and never by cookies.
+ * The sign-in routes (`open`) and the admin forms get none: they write session cookies, send mail or act on the
+ * admin's cookie session, so a bearer header changes nothing about whom they act for.
  *
  * One exception, for the local demonstration only: a request that reached this server on a loopback host (the
  * Codespaces port forward delivers it as localhost) from exactly one of the trusted demo origins (this server's own
@@ -54,7 +73,6 @@ export function checkOrigin(
   demoOrigins: ReadonlySet<string> = getTrustedDemoOrigins(),
 ): void {
   if (SAFE_METHODS.has(request.method.toUpperCase())) return;
-  if (bearerToken(request)) return;
 
   const origin = request.headers.get("origin");
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
@@ -170,7 +188,10 @@ export function created(body: unknown): Response {
   return jsonResponse(body, 201);
 }
 
-/** Route that needs no session (sign-in itself). Still origin-checked. */
+/**
+ * Route that needs no session (sign-in itself). Always origin-checked, a bearer header included: these routes write
+ * session cookies or send mail, and a token in the header is not what they act on.
+ */
 export function open<P = Record<string, never>>(
   handler: (args: { request: Request; params: P }) => Promise<unknown>,
 ): (request: Request, context: RouteContext<P>) => Promise<Response> {
@@ -191,14 +212,24 @@ export function uuidParam(value: string): string {
   return parsed.data;
 }
 
-/** Route that requires a signed-in user (cookie session or bearer token). */
+/**
+ * Route that requires a signed-in user (cookie session or bearer token).
+ *
+ * A request with a well-formed bearer token (a native client, which sends no Origin) skips the origin check: it is
+ * resolved by that token alone, verified by `resolveSession`, never by cookies, so a cross-site page has no session
+ * to ride on. Every other request, a malformed bearer included, is origin-checked before anything else.
+ */
 export function authed<P = Record<string, never>>(
   handler: (args: { request: Request; params: P; ctx: RequestContext }) => Promise<unknown>,
 ): (request: Request, context: RouteContext<P>) => Promise<Response> {
   return async (request, context) => {
     try {
-      checkOrigin(request);
+      const viaToken = bearerToken(request) !== null;
+      if (!viaToken) checkOrigin(request);
       const ctx = await requireContext(request);
+      // The exemption holds only for a request its token resolved. resolveSession never resolves a well-formed
+      // bearer by cookies; this keeps the exemption honest should that ever change.
+      if (viaToken && ctx.via !== "bearer") throw new DomainError("FORBIDDEN");
       return toResponse(await handler({ request, params: await context.params, ctx }));
     } catch (error) {
       return errorResponse(error);

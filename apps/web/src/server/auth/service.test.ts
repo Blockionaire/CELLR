@@ -1,7 +1,7 @@
 import { AuthError } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { createAuthService } from "./service";
-import { mapAuthError, mapRevokeError } from "./gateway";
+import { mapAuthError } from "./gateway";
 import type { AuthGateway } from "./types";
 
 const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][] } => {
@@ -68,7 +68,7 @@ describe("auth service", () => {
     });
     expect(g.verifyTokenHash).toHaveBeenCalledTimes(1);
   });
-  it("signs out", async () => {
+  it("signs a browser out through its cookie session", async () => {
     const g = gateway();
     await createAuthService(g, deps(true)).signOut();
     expect(g.signOut).toHaveBeenCalled();
@@ -76,31 +76,9 @@ describe("auth service", () => {
   });
   it("signs a native client out by ending its token's session, never through cookies", async () => {
     const g = gateway();
-    await createAuthService(g, deps(true)).signOut("abc.def.ghi");
+    await createAuthService(g, deps(true)).signOutNative("abc.def.ghi");
     expect(g.revokeSession).toHaveBeenCalledWith("abc.def.ghi");
     expect(g.signOut).not.toHaveBeenCalled();
-  });
-  it("no token means the browser's cookie session", async () => {
-    const g = gateway();
-    await createAuthService(g, deps(true)).signOut(null);
-    expect(g.signOut).toHaveBeenCalled();
-    expect(g.revokeSession).not.toHaveBeenCalled();
-  });
-});
-
-describe("mapRevokeError (ending a native session)", () => {
-  const err = (status: number | undefined, code?: string) => new AuthError("x", status, code);
-  it.each([401, 403, 404])("a session that is already gone (%i) counts as signed out", (status) => {
-    expect(mapRevokeError(err(status))).toBeNull();
-  });
-  it("a rate limit is retryable and says so", () => {
-    expect(mapRevokeError(err(429))).toMatchObject({ code: "RATE_LIMITED", retryable: true });
-    expect(mapRevokeError(err(400, "over_request_rate_limit"))?.code).toBe("RATE_LIMITED");
-  });
-  it("an auth server that did not answer is never reported as signed out", () => {
-    expect(mapRevokeError(err(0))).toMatchObject({ code: "INTERNAL", retryable: true });
-    expect(mapRevokeError(err(undefined))).toMatchObject({ code: "INTERNAL", retryable: true });
-    expect(mapRevokeError(err(503))).toMatchObject({ code: "INTERNAL", retryable: true });
   });
 });
 

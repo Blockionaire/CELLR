@@ -132,7 +132,7 @@ const components = [
     status: "implemented",
     summary: "Route handlers: auth, origin check, validation, error mapping",
     responsibility:
-      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. Only a well-formed bearer token is exempt from the origin check; POST /auth/sign-out with a bearer ends that token's session (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
+      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
     inputs: ["HTTP requests with cookie or bearer token"],
     outputs: ["JSON responses", "Calls into services"],
     sources: [W + "server/http.ts", W + "app/api/v1/"],
@@ -339,7 +339,7 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its bearer token (Supabase Auth logout with the caller's own token, local scope, no service role).",
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
     inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
     outputs: ["Session cookies", "Ended native session"],
     sources: [W + "server/auth/"],
@@ -1344,7 +1344,8 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary: "E-mail OTP, JWT, user admin",
-    responsibility: "Issues and verifies sessions; deletes users on request (service role).",
+    responsibility:
+      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1, P3).",
     inputs: ["Sign-in requests"],
     outputs: ["Signed JWTs"],
     sources: ["supabase/config.toml", "supabase/templates/"],
@@ -1655,9 +1656,17 @@ const components = [
       {
         id: "R-NAT-1",
         severity: "medium",
-        title: "A revoked native session's access token still works until it expires",
+        title:
+          "A revoked native session's access token still works until it expires, after sign-out and after account deletion",
         detail:
-          "Sign-out ends the session, so its refresh token stops working, but the access token already issued stays valid until its exp claim: with asymmetric signing keys getClaims verifies it locally and never sees the revocation. The window is the hosted JWT lifetime (an hour by default; the hosted value is not verified here). The client deletes its tokens on sign-out; a shorter lifetime or a server-side session check is a separate decision.",
+          "Sign-out (POST /api/v1/auth/sign-out) ends the session, so its refresh token stops working, but the access token already issued stays valid until its exp claim: with asymmetric signing keys getClaims verifies it locally and never sees the revocation. The same holds after DELETE /api/v1/me: deleting the user removes its sessions in Supabase Auth, yet a token issued before still verifies until exp, and the API then resolves a user id that no longer exists (what each route does with it is not reviewed here). The window is the hosted JWT lifetime (an hour by default; the hosted value is not verified here). The client deletes its tokens on sign-out and deletion; a shorter lifetime or a server-side session check is a separate decision.",
+      },
+      {
+        id: "R-NAT-2",
+        severity: "low",
+        title: "Anyone can learn whether an address is on the guest list",
+        detail:
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
       },
     ],
   },
@@ -3387,7 +3396,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.0",
+  version: "1.25.1",
   reviewedOn: "2026-12-18",
   repository: "Blockionaire/CELLR",
   components,
