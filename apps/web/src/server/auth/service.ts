@@ -38,8 +38,17 @@ export function createAuthService(
       if (!token) throw new DomainError("PIN_INVALID");
       await gateway.verifyTokenHash(token.tokenHash);
     },
+    /** Ends this browser's cookie session. */
     async signOut(): Promise<void> {
       await gateway.signOut();
+    },
+    /**
+     * Ends the session of a native client's access token, so its refresh token stops working. Only for a token that
+     * `resolveSession` has just verified for this request (`verifiedBearer` in an `authed` route): anything else would
+     * send Supabase Auth a logout for whatever string a caller made up.
+     */
+    async signOutNative(accessToken: string): Promise<void> {
+      await gateway.revokeSession(accessToken);
     },
   };
 }
