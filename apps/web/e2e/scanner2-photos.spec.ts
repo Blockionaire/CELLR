@@ -1,5 +1,14 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
-import { apiClient, arrive, bearer, chooseFile, makeJpeg, sql, uniqueEmail } from "./helpers";
+import {
+  apiClient,
+  arrive,
+  bearer,
+  chooseFile,
+  makeJpeg,
+  settled,
+  sql,
+  uniqueEmail,
+} from "./helpers";
 import { programModel, wineLabel } from "./scan-helpers";
 import { uniqueSize, type ApiRequest } from "./scanner2-kit";
 
@@ -349,6 +358,9 @@ test.describe("the invitation on the review", () => {
     await expect(page.getByTestId("scan-review")).toBeVisible({ timeout: 20_000 });
     const invite = page.getByTestId("scan-photo-invite");
     await expect(invite).toBeVisible();
+    // Where things are, once they are there: the review's parts rise into place (`.reveal`: 10 px over 460 ms, one
+    // after the other), and measured on the way the invitation is still a few pixels under where it comes to rest.
+    await settled(page.getByTestId("scan-review"));
     const wine = (await page.getByTestId("scan-review-wine").boundingBox())!;
     const box = (await invite.boundingBox())!;
     const add = (await page.getByRole("button", { name: "Add 1 bottle" }).boundingBox())!;
