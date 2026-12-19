@@ -60,7 +60,8 @@ quotes one still opens the same wine. A reviewer who was looking at a review cel
 To name the reviewers instead, add the secret `REVIEW_MEMBER_EMAILS` to the `cellr-staging` GitHub environment
 (addresses separated by commas); the allow-list is then not used. A named address without an account is counted in
 the log and skipped; run `review-seed` again after that person has signed in. If the allow-list is empty (sign-up
-open to anyone) and nobody is named, the seed refuses: it will not hand the cellars to everyone. Test addresses of
+open to anyone) and nobody is named, the seed refuses: it will not hand the cellars to everyone. The length of the
+list and who is on it are read in one statement, so a list emptied at that moment cannot slip through. Test addresses of
 the load set (`…​.test`) are never reviewers. No address is ever printed: logs and the run's artifact hold counts.
 
 **What a run leaves behind.** A line of counts in the log and `review-seed.json` / `review-check.json` in the run's

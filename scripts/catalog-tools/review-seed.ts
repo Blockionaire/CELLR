@@ -83,20 +83,24 @@ export async function resolveMembers(client: Client, emails: readonly string[]):
       without_account: emails.length - found.rows.length,
     };
   }
-  // An empty list means sign-up is open to anyone: then "everyone who may sign up" is not a list of reviewers.
-  const listed = await client.query<{ n: number }>(
-    "select count(*)::int as n from private.allowed_signups",
+  // An empty list means sign-up is open to anyone (is_signup_allowed then says yes to every address): then "everyone
+  // who may sign up" is not a list of reviewers. How long the list is and who is on it are read in ONE statement, so
+  // at one moment: a list emptied between two reads can never make everyone a reviewer. (is_signup_allowed is a
+  // stable function: it reads with the statement's snapshot.)
+  const found = await client.query<{ listed: number; ids: string[] }>(
+    `select l.n as listed,
+            array(select u.id::text from auth.users u join public.profiles p on p.id = u.id
+                   where l.n > 0 and private.is_signup_allowed(u.email) and lower(u.email) !~ $1
+                   order by u.id) as ids
+       from (select count(*)::int as n from private.allowed_signups) l`,
+    [RESERVED_ADDRESS],
   );
-  if (listed.rows[0]!.n === 0)
+  const { listed, ids } = found.rows[0]!;
+  if (listed === 0)
     throw new Error(
       "the sign-up allow-list is empty, so it names no reviewer: set REVIEW_MEMBER_EMAILS in the cellr-staging environment",
     );
-  const found = await client.query<{ id: string }>(
-    `select u.id from auth.users u join public.profiles p on p.id = u.id
-      where private.is_signup_allowed(u.email) and lower(u.email) !~ $1 order by u.id`,
-    [RESERVED_ADDRESS],
-  );
-  return { ids: found.rows.map((r) => r.id), source: "allow-list", without_account: 0 };
+  return { ids, source: "allow-list", without_account: 0 };
 }
 
 // ---- The fences ----------------------------------------------------------------------------------------------------
