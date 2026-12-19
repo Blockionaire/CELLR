@@ -3,21 +3,12 @@ import { noticeKey } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
+import { registerPhone } from "@/server/privileged/push-registration";
 import type { PushRepository } from "./types";
 
-export function createPushRepository(db: Db): PushRepository {
+export function createPushRepository(db: Db, userId: string): PushRepository {
   return {
-    async add({ endpoint, keys }) {
-      const { error } = await db
-        .from("push_subscriptions")
-        .upsert(
-          { endpoint, p256dh: keys.p256dh, auth: keys.auth },
-          { onConflict: "user_id,endpoint", ignoreDuplicates: true },
-        );
-      if (error && isMissingTable(error)) return null;
-      if (error) throw mapDbError(error);
-      return true;
-    },
+    add: (subscription) => registerPhone(userId, subscription),
 
     async remove(endpoint) {
       const { error } = await db.from("push_subscriptions").delete().eq("endpoint", endpoint);

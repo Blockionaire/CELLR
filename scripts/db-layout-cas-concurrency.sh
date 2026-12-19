@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smart Cellar 3D, migration 0065 under real concurrency: separate database sessions at the same moment, as signed-in
-# members of one household (role `authenticated`, row level security on), committing for real.
+# members of one household (test writer role, row level security on), committing for real.
 #
 #   0. CONTROL, with save_storage_layout (0045, no revision): two saves made from one revision, released at the same
 #      moment, BOTH succeed (last write wins). This is the race 0065 closes; the control shows the checks below can
@@ -21,6 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/lib/temp-cluster.sh"
 # shellcheck source=lib/session-order.sh
 source "$ROOT/scripts/lib/session-order.sh"
+SESSION_ACTOR=as_user
 OUT="$(mktemp -d)"
 cleanup() { stop_temp_cluster; rm -rf "$OUT"; }
 trap cleanup EXIT
@@ -29,9 +30,9 @@ ROUNDS="${ROUNDS:-150}"
 
 su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
 # One request of a signed-in member, waiting first at the barrier (the gate of scripts/lib/session-order.sh, held by
-# its own session until every request is waiting): one transaction, as `authenticated`, like one PostgREST call.
-at_barrier() { psql "$PGURL" -X -qtA -c "begin; select pg_advisory_xact_lock_shared($SESSION_GATE_KEY); select test.as_user($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
-as() { psql "$PGURL" -X -qtA -c "begin; select test.as_user($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
+# its own session until every request is waiting): one transaction, as the test writer, like one PostgREST call.
+at_barrier() { psql "$PGURL" -X -qtA -c "begin; select pg_advisory_xact_lock_shared($SESSION_GATE_KEY); select test.$SESSION_ACTOR($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
+as() { psql "$PGURL" -X -qtA -c "begin; select test.$SESSION_ACTOR($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
 # release N: once N requests wait at the closed gate, open it: they all go at once. (gate_close comes first, so no
 # request can pass before the gate is there.)
 release() {
@@ -50,6 +51,8 @@ su "select test.mk_users(2)" >/dev/null
 H=$(psql "$PGURL" -X -qtA -c "begin; select test.as_user(1); select public.create_household('CAS'); commit;" | tail -1)
 CODE=$(psql "$PGURL" -X -qtA -c "begin; select test.as_user(1); select public.create_invite('$H'); commit;" | tail -1)
 as 2 "select public.join_household('$CODE')" >/dev/null
+psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_cellar_writer.sql"
+SESSION_ACTOR=as_cellar_writer
 V=$(su "with p as (insert into public.producers (name, status, origin) values ('Race Estate', 'canonical', 'verified') returning id),
              w as (insert into public.wines (producer_id, name, wine_type, status, origin) select id, 'Cuvée Race', 'red', 'canonical', 'verified' from p returning id)
         insert into public.wine_vintages (wine_id, year) select id, 2019 from w returning id")

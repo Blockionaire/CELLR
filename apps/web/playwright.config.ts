@@ -5,6 +5,7 @@ import webpush from "web-push";
 import {
   ensureCertificate,
   PUSH_CERT,
+  PUSH_TRANSPORT,
   PUSH_DIR,
 } from "../../scripts/local-stack/push-receiver.mjs";
 import { resolveProfile } from "./e2e/profiles/production-profile";
@@ -77,6 +78,9 @@ const APP_ENV: Record<string, string> = {
   // System › Health's readiness endpoint (e2e/system-health.spec.ts knows it too)
   CELLR_HEALTH_READY_TOKEN: "local-stack-ready-token-000000000000",
   NODE_EXTRA_CA_CERTS: PUSH_CERT,
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require="${PUSH_TRANSPORT}"`]
+    .filter(Boolean)
+    .join(" "),
   // A web server inherits the runner's environment (Playwright starts it with process.env plus `env`): the approved
   // profile's raw value reaches none of them. Only 3105 gets the profile, and only as its switches.
   E2E_PRODUCTION_PROFILE: "",

@@ -510,10 +510,10 @@ describe("saving a layout", () => {
     const revision = "2026-11-29T10:00:00.123456+00:00";
     const { repo, writes } = fakeRepo([place({ revision })]);
     await service(repo).saveLayout("p-1", config("rack_classic"), revision);
-    // none at all (an older client, or a basic place just made): no comparison, as before
+    // Older clients also compare the version the server validated.
     await service(repo).saveLayout("p-1", config("rack_classic"), null);
     await service(repo).saveLayout("p-1", config("rack_classic"));
-    expect(writes.map((w) => w.expectedRevision)).toEqual([revision, null, null]);
+    expect(writes.map((w) => w.expectedRevision)).toEqual([revision, revision, revision]);
   });
 
   it("a revision that differs from the place's only below the millisecond is still another revision", async () => {

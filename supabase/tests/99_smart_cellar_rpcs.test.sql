@@ -6,6 +6,7 @@
 -- rolled back with it: what is tested is exactly what would be released, and the database is left as it was.
 -- The state as it is DEPLOYED (old index in force) is 99_smart_cellar_as_deployed.test.sql.
 begin;
+\ir _cellar_writer.sql
 \ir ../gated-migrations/smart_cellar_drop_legacy_slot_index.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; c1 uuid; c2 uuid;
@@ -26,7 +27,7 @@ begin
   perform test.su();
   update private.cellar_settings set depth_placement = true;     -- as it will be once depth is switched on
 
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellars (household_id, name) values (h1, 'Cellar') returning id into c1;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols) values (c1, h1, 'Rack', 3, 4) returning id into legacy;
   insert into public.cellar_locations (cellar_id, household_id, label, template, slot_semantics, grid_rows, grid_cols, cell_capacity)
@@ -136,7 +137,7 @@ begin
     return new;
   end $f$;
   execute format('create trigger refuse_m before update on public.bottles for each row when (new.id = %L) execute function pg_temp.refuse_m()', m);
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   begin
     r := public.swap_bottles_v2(h1, a, legacy, two, two, one, m, deep, one, one, two);
   exception when others then r := 'error';
@@ -148,11 +149,11 @@ begin
   drop trigger refuse_m on public.bottles;
 
   -- who
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   r := public.swap_bottles_v2(h1, a, legacy, two, two, one, m, deep, one, one, two);
   perform test.rec('another member of the household can swap', r = 'swapped');
   r := public.swap_bottles_v2(h1, m, legacy, two, two, one, a, deep, one, one, two);
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   insert into public.cellars (household_id, name) values (h2, 'Theirs') returning id into c2;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols) values (c2, h2, 'R', 2, 2) returning id into theirs;
   insert into public.bottles (household_id, vintage_id, location_id, loc_row, loc_col) values (h2, v, theirs, 1, 1) returning id into x;
@@ -162,7 +163,7 @@ begin
   perform test.rec('...nor one of theirs with one of ours', r = 'not_found');
   r := public.swap_bottles_v2(h1, x, theirs, one, one, one, a, legacy, two, two, one);
   perform test.rec('...nor by naming our household', r = 'not_found');
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   perform test.rec('nothing of ours moved', exists (select 1 from public.bottles where id = a and location_id = legacy and loc_row = 2 and loc_col = 2 and loc_index = 1)
     and exists (select 1 from public.bottles where id = m and location_id = deep and loc_index = 2));
 
@@ -236,7 +237,7 @@ begin
   -- the switch
   perform test.su();
   update private.cellar_settings set depth_placement = false;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.save_storage_layout(h1, cooler, 'fridge', 'cooler_single', 'depth', 6::smallint, 7::smallint, two, null, null);
   perform test.rec('more than one bottle per cell while that is switched off: depth_not_enabled, nothing changed', r = 'depth_not_enabled'
     and test.val(format('select cell_capacity from public.cellar_locations where id = %L', cooler)) = '1');
@@ -246,17 +247,17 @@ begin
   update private.cellar_settings set depth_placement = true;
 
   -- who
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   r := public.save_storage_layout(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 5::smallint, one, null, zones2);
   perform test.rec('a member of the household can save a layout with zones', r = 'saved');
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   r := public.save_storage_layout(h1, cooler, 'fridge', 'cooler_dual', 'depth', 2::smallint, 2::smallint, one, null, '[]');
   perform test.rec('another household cannot: not_found', r = 'not_found');
   r := public.save_storage_layout(h2, cooler, 'fridge', 'cooler_dual', 'depth', 2::smallint, 2::smallint, one, null, '[]');
   perform test.rec('...nor by naming its own household for our place', r = 'not_found');
   r := public.save_storage_layout(h1, theirs, 'rack', null, null, 2::smallint, 2::smallint, one, null, null);
   perform test.rec('...and a place is not saved under a household it does not belong to', r = 'not_found');
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   perform test.rec('our place is as the member left it',
     test.val(format('select grid_rows || ''x'' || grid_cols from public.cellar_locations where id = %L', cooler)) = '8x5'
     and test.count_of(format('select 1 from public.cellar_location_zones where location_id = %L', cooler)) = 2);
@@ -272,8 +273,10 @@ begin
     (select count(*) from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
       where ns.nspname = 'public' and p.proname in ('swap_bottles', 'swap_bottles_v2', 'save_storage_layout')
         and not p.prosecdef and exists (select 1 from unnest(p.proconfig) c where c = 'search_path=""')) = 3);
-  perform test.rec('...and only signed-in people may call them', (
-    select bool_and(has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute'))
+  perform test.rec('...only the original swap is executable by signed-in people', (
+    select bool_and((p.proname = 'swap_bottles') = has_function_privilege('authenticated', p.oid, 'execute')
+                   and (p.proname = 'swap_bottles' or has_function_privilege('service_role', p.oid, 'execute'))
+                   and not has_function_privilege('anon', p.oid, 'execute'))
       from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace
      where ns.nspname = 'public' and p.proname in ('swap_bottles', 'swap_bottles_v2', 'save_storage_layout')));
 end $$;

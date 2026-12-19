@@ -34,7 +34,7 @@ gate_open() {
 
 # held U "BEFORE" ["AFTER"]: one transaction of member U that stops at the gate between BEFORE and AFTER.
 held() {
-  PGAPPNAME=cellr_held psql "$PGURL" -X -qtA -c "begin; select test.as_user($1); $2; select pg_advisory_xact_lock_shared($SESSION_GATE_KEY); ${3:+$3;} commit;" 2>&1 | grep -v '^$' || true
+  PGAPPNAME=cellr_held psql "$PGURL" -X -qtA -c "begin; select test.${SESSION_ACTOR:-as_user}($1); $2; select pg_advisory_xact_lock_shared($SESSION_GATE_KEY); ${3:+$3;} commit;" 2>&1 | grep -v '^$' || true
 }
 
 parked() {   # $1 = the background job's pid

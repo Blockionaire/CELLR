@@ -1,4 +1,5 @@
 import "server-only";
+import { isPushEndpoint } from "./endpoint";
 import webpush from "web-push";
 import type { PushEnv } from "@/server/env";
 
@@ -19,6 +20,7 @@ export async function sendPush(
   subscription: { endpoint: string; p256dh: string; auth: string },
   message: PushMessage,
 ): Promise<PushOutcome> {
+  if (!isPushEndpoint(subscription.endpoint)) return "failed";
   try {
     await webpush.sendNotification(
       {

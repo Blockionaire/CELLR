@@ -15,7 +15,7 @@ function phone() {
   return {
     id,
     subscription: {
-      endpoint: `https://localhost:54331/push/${id}`,
+      endpoint: `https://web.push.apple.com/push/${id}`,
       keys: {
         p256dh: ecdh.getPublicKey().toString("base64url"),
         auth: randomBytes(16).toString("base64url"),

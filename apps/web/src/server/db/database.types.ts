@@ -3763,10 +3763,6 @@ export type Database = {
         Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
         Returns: boolean;
       };
-      consume_rate_limit: {
-        Args: { p_bucket: string; p_limit: number; p_window_seconds: number };
-        Returns: boolean;
-      };
       create_household: { Args: { p_currency?: string; p_name: string }; Returns: string };
       create_invite: {
         Args: { p_household: string; p_max_uses?: number; p_ttl_hours?: number };
