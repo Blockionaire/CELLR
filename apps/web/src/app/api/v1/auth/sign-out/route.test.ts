@@ -69,7 +69,15 @@ describe("POST /api/v1/auth/sign-out", () => {
   });
 
   it("a malformed bearer from our own origin is a 401 and never ends the cookie session", async () => {
-    for (const authorization of ["Bearer <script>", "Bearer a b", "Bearer"]) {
+    for (const authorization of [
+      "Bearer <script>",
+      "Bearer a b",
+      "Bearer",
+      "BeArEr: good.token.x",
+      ", Bearer good.token.x",
+      "Basic abc, Bearer good.token.x",
+      "Bearer good.token.x, Basic abc",
+    ]) {
       const res = await call({ authorization, host: "cellr.test", origin: "https://cellr.test" });
       expect(res.status, authorization).toBe(401);
     }

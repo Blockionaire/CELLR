@@ -9,8 +9,8 @@ const browser = open(async () => {
 
 /**
  * A native client ends the session of the access token it presents. `authed` verifies the token first, as on every
- * API call: a token that does not verify (expired, unknown, malformed) is a 401, so the client renews and retries,
- * and nothing is sent to Supabase Auth for it. A malformed bearer never falls back to the cookie session.
+ * API call. A rejected token is a 401. A malformed header gets the origin check first (403 on failure),
+ * then a 401. Neither case can end a cookie session.
  */
 const native = authed(async ({ request, ctx }) => {
   const token = verifiedBearer(request, ctx);

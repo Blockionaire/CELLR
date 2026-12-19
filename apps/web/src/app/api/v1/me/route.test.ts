@@ -20,8 +20,9 @@ const { signOut, signOutNative, deleteAccount, createBearerClient, createCookieC
       })),
     };
   });
+const getAuthService = vi.fn(async () => ({ signOut, signOutNative }));
 vi.mock("@/server/services", () => ({
-  getAuthService: async () => ({ signOut, signOutNative }),
+  getAuthService,
   servicesFor: () => ({ account: { delete: deleteAccount } }),
 }));
 vi.mock("@/server/db/clients", () => ({ createBearerClient, createCookieClient }));
@@ -55,6 +56,15 @@ describe("DELETE /api/v1/me ends the session it was called with", () => {
     expect(res.status).toBe(204);
     expect(signOut).toHaveBeenCalled();
     expect(signOutNative).not.toHaveBeenCalled();
+  });
+
+  it("a failure initialising the auth service after deletion still returns 204", async () => {
+    getAuthService.mockRejectedValueOnce(new Error("auth unavailable"));
+    const res = await del({ authorization: "Bearer good.token.x" }, "native-user@b.co");
+    expect(res.status).toBe(204);
+    expect(deleteAccount).toHaveBeenCalledBefore(getAuthService);
+    expect(signOutNative).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it("ending the session is best effort: the account is already gone, so a failure there is still a 204", async () => {

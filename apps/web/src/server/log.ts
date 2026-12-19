@@ -7,14 +7,22 @@ type Fields = Record<string, string | number | boolean | null | undefined>;
  * pass ids and codes only.
  */
 export function logError(event: string, error: unknown, fields: Fields = {}): void {
-  const err =
-    error instanceof Error
-      ? {
-          name: error.name,
-          message: error.message,
-          cause: error.cause instanceof Error ? error.cause.message : undefined,
-        }
-      : { message: String(error) };
+  // SDKs may throw directly, bypassing our error mappers. Never stringify arbitrary values or
+  // copy messages, stacks, names or nested causes from upstream errors.
+  const source = error && typeof error === "object" ? error : {};
+  const name = "name" in source ? source.name : undefined;
+  const code = "code" in source ? source.code : undefined;
+  const status = "status" in source ? source.status : undefined;
+  const err = {
+    name: name === "AuthError" || name === "DomainError" ? name : "Error",
+    code: typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/i.test(code) ? code : undefined,
+    status:
+      typeof status === "number" &&
+      Number.isInteger(status) &&
+      (status === 0 || (status >= 100 && status < 600))
+        ? status
+        : undefined,
+  };
   console.error(JSON.stringify({ level: "error", event, ...fields, error: err }));
 }
 

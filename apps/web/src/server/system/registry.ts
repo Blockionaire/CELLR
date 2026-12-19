@@ -339,7 +339,7 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
     inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
     outputs: ["Session cookies", "Ended native session"],
     sources: [W + "server/auth/"],
@@ -1054,7 +1054,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Error details are limited to a fixed name, code and status, without upstream messages or causes. Feature switches fail closed.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -3396,8 +3396,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.1",
-  reviewedOn: "2026-12-18",
+  version: "1.25.2",
+  reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,
   edges,

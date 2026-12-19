@@ -19,7 +19,12 @@ export const DELETE = authed(async ({ request, ctx }) => {
   // sign-in page and not a half-empty app. A native caller's token session is ended instead of cookies it never had.
   // Best effort: the account is already deleted (which removes its sessions in Supabase Auth too), so if this fails
   // there is nothing to undo.
-  const auth = await getAuthService();
   const token = verifiedBearer(request, ctx);
-  await (token ? auth.signOutNative(token) : auth.signOut()).catch(() => {});
+  try {
+    const auth = await getAuthService();
+    if (token) await auth.signOutNative(token);
+    else await auth.signOut();
+  } catch {
+    // Even initialising the sign-out service can fail after deletion has succeeded.
+  }
 });

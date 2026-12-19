@@ -20,7 +20,9 @@ export function parseBearer(header: string | null | undefined): string | null {
  * (Basic from a password-protected preview, say) are not ours and are ignored.
  */
 export function claimsBearer(header: string | null | undefined): boolean {
-  return /^Bearer(\s|$)/i.test(header?.trim() ?? "");
+  // Headers may join repeated fields with commas, including an empty first value. Check each scheme
+  // even when punctuation replaces the space after Bearer. Only parseBearer can accept a token.
+  return /(?:^|,)\s*Bearer\b/i.test(header ?? "");
 }
 
 type Claims = { sub?: string; email?: string; role?: string } | null | undefined;

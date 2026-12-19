@@ -73,7 +73,16 @@ describe("resolveSession: which session a request is resolved with", () => {
     });
     expect(createCookieClient).not.toHaveBeenCalled();
   });
-  it.each(["Bearer", "Bearer <script>", "Bearer a b"])(
+  it.each([
+    "Bearer",
+    "Bearer <script>",
+    "Bearer a b",
+    "bEaReR: abc",
+    "Bearer=abc",
+    ", Bearer abc",
+    "Basic abc,\tBEARER xyz",
+    "Bearer abc, Bearer xyz",
+  ])(
     "a malformed bearer (%j) signs nobody in and never falls back to the cookie session",
     async (authorization) => {
       expect(await resolveSession(req(authorization))).toBeNull();

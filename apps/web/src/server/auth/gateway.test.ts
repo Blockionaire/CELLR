@@ -1,4 +1,5 @@
 import { AuthApiError, AuthError, AuthRetryableFetchError } from "@supabase/supabase-js";
+import { errorResponse } from "@/server/http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // revokeSession as Supabase Auth's answers reach it. The Supabase clients are stand-ins: the logout call returns
@@ -28,6 +29,7 @@ describe("revokeSession (ending a verified native session)", () => {
 
   it("logs out this one session (local scope) with a client authorised by the caller's own token", async () => {
     await expect(revoke()).resolves.toBeUndefined();
+    expect(createCookieClient).not.toHaveBeenCalled();
     expect(createBearerClient).toHaveBeenCalledWith("good.token.x");
     expect(adminSignOut).toHaveBeenCalledWith("good.token.x", "local");
   });
@@ -57,6 +59,42 @@ describe("revokeSession (ending a verified native session)", () => {
   ])("any other refusal (%s) is our error, never 'signed out'", async (_why, error) => {
     answers(error);
     await expect(revoke()).rejects.toMatchObject({ code: "INTERNAL", retryable: false });
+  });
+
+  it.each([400, 503])(
+    "logs only safe metadata for an unexpected Auth response (%i)",
+    async (status) => {
+      const upstream = new AuthApiError("private message", status, "unexpected_failure");
+      upstream.cause = new Error("private cause");
+      answers(upstream);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const response = await revoke().catch(errorResponse);
+        expect(response).toMatchObject({ status: 500 });
+        expect(logged).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(logged.mock.calls[0]![0])).toEqual({
+          level: "error",
+          event: "api_error",
+          error: { name: "AuthError", code: "unexpected_failure", status },
+        });
+      } finally {
+        logged.mockRestore();
+      }
+    },
+  );
+
+  it("does not log upstream text even if the SDK throws instead of returning an error", async () => {
+    adminSignOut.mockRejectedValueOnce(
+      new Error("private message", { cause: new Error("private cause") }),
+    );
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await revoke().catch(errorResponse);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(logged.mock.calls[0]![0]).error).toEqual({ name: "Error" });
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("a rate limit is retryable and says so", async () => {
