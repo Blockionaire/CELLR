@@ -938,6 +938,7 @@
     { "from": "lib/database-isolation.ts", "to": "lib/smart-cellar-write-target.ts" },
     { "from": "lib/label-flatten.ts", "to": "lib/warp-math.ts" },
     { "from": "lib/public-env.ts", "to": "lib/database-isolation.ts" },
+    { "from": "lib/public-env.ts", "to": "lib/smart-cellar-write-target.ts" },
     { "from": "lib/smart-cellar-advice-gate.ts", "to": "lib/smart-cellar-renderer-gate.ts" },
     { "from": "lib/smart-cellar-builder-gate.ts", "to": "lib/smart-cellar-gate.ts" },
     { "from": "lib/smart-cellar-builder-gate.ts", "to": "lib/smart-cellar-renderer-gate.ts" },
