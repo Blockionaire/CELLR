@@ -1763,7 +1763,7 @@ const components = [
         title:
           "A second direct-client hardening pass is open before the publishable key is distributed",
         detail:
-          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. A follow-up pass reviews the remaining paths a signed-in session can call directly. Until it lands the key stays server-side only.",
+          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. The follow-up pass (SEC-2) is under way: 0076 fixes in place what the live app keeps working with (scan outcomes and tastings need a current membership, raw source snapshots are no longer readable, recommendations end with the friendship, a friend request spends its budget first, merge_wines no longer tells unknown from unseen wines), and 0077 adds service-role calls that act as the verified person. Until the closing step (0078) lands and is applied, the key stays server-side only.",
       },
     ],
   },
@@ -3576,7 +3576,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.28.0",
+  version: "1.28.1",
   reviewedOn: "2026-12-20",
   repository: "Blockionaire/CELLR",
   components,

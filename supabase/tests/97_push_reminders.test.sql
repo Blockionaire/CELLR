@@ -1,12 +1,18 @@
 begin;
 do $$
-declare cp uuid; cw uuid; v uuid; s1 uuid;
+declare cp uuid; cw uuid; v uuid; v2 uuid; h uuid; s1 uuid;
 begin
   perform test.mk_users(2);
   perform test.as_service();
   insert into public.producers (name, status, origin) values ('Canon', 'canonical', 'verified') returning id into cp;
   insert into public.wines (producer_id, name, wine_type, status, origin) values (cp, 'Shared Wine', 'red', 'canonical', 'verified') returning id into cw;
   insert into public.wine_vintages (wine_id, year) values (cw, 2016) returning id into v;
+  insert into public.wine_vintages (wine_id, year) values (cw, 2017) returning id into v2;
+  perform test.su();
+  -- person 1 holds a bottle of the 2016 (reminders are about the wines in their cellar), none of the 2017
+  perform test.as_user(1);
+  h := public.create_household('Reminders');
+  insert into public.bottles (household_id, vintage_id) values (h, v);
   perform test.su();
 
   -- ---- push subscriptions -------------------------------------------------------------------------------------
@@ -66,6 +72,8 @@ begin
   perform test.rec('...once', test.denied(format('insert into public.drink_notices (vintage_id, kind) values (%L, ''peak'')', v)));
   perform test.rec('only the two kinds', test.denied(format('insert into public.drink_notices (vintage_id, kind) values (%L, ''whenever'')', v)));
   perform test.rec('not for someone else', test.denied(format('insert into public.drink_notices (user_id, vintage_id, kind) values (%L, %L, ''ending'')', test.uid(2), v)));
+  perform test.rec('...nor for a vintage no household of theirs holds a bottle of (20261226000076)',
+    test.denied(format('insert into public.drink_notices (vintage_id, kind) values (%L, ''peak'')', v2)));
   perform test.rec('...nor for a vintage that does not exist', test.denied(format('insert into public.drink_notices (vintage_id, kind) values (%L, ''ending'')', gen_random_uuid())));
   perform test.rec('they cannot be rewritten', test.denied(format('update public.drink_notices set sent_at = now() where vintage_id = %L', v)));
 

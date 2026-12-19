@@ -21,6 +21,8 @@ apply_schema "$ROOT"
 
 if [ "${1:-}" = "--check" ]; then
   if diff -q "$TMP" "$OUTFILE" >/dev/null 2>&1; then echo "database.types.ts is up to date"; rm -f "$TMP"; exit 0; fi
+  # what the migrations generate, against the committed file (so a CI failure shows the change to make)
+  diff -u "$OUTFILE" "$TMP" >&2 || true
   echo "database.types.ts is stale — run: pnpm db:types" >&2; rm -f "$TMP"; exit 1
 fi
 mkdir -p "$(dirname "$OUTFILE")"; mv "$TMP" "$OUTFILE"; echo "wrote ${OUTFILE#"$ROOT"/}"
