@@ -1,5 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
-import { apiClient, arrive, audit, makeJpeg, sql, STACK, chooseFile } from "./helpers";
+import {
+  apiClient,
+  arrive,
+  audit,
+  makeJpeg,
+  messagesGone,
+  settled,
+  sql,
+  STACK,
+  chooseFile,
+} from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -22,16 +33,6 @@ const label = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** Each test's photo has a size nobody else uses: that is how the fake model knows which answer to give. */
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 410 + worker * 41 + counter * 3 + (Date.now() % 89),
-    height: 540 + counter * 7 + worker * 13,
-  };
-};
 async function program(
   size: { width: number; height: number },
   plan: { content?: unknown; sequence?: unknown[]; status?: number },
@@ -77,7 +78,7 @@ test.describe("scanning a label", () => {
       },
       201,
     );
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label({ producer: "CHATEAU MARGAUX" }) });
 
     await page.goto("/scan");
@@ -123,7 +124,7 @@ test.describe("scanning a label", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "scannew");
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, {
       content: label({
         producer: "Bollinger",
@@ -204,7 +205,7 @@ test.describe("scanning a label", () => {
         { producer: "Château Margaux", name, type, countryCode: "FR" },
         201,
       );
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, {
       content: label({ wine_name: null, appellation: null, region: null, wine_type: null }),
     });
@@ -253,7 +254,7 @@ test.describe("scanning a label", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "scandown");
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { status: 500 });
     await page.goto("/scan");
     await takePhoto(page, await makeJpeg(page, size));
@@ -283,7 +284,7 @@ test.describe("scanning a label", () => {
     request,
   }) => {
     await furnish(page, request, "scannot");
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, {
       content: label({ is_wine_label: false, producer: null, wine_name: null }),
     });
@@ -300,7 +301,7 @@ test.describe("scanning a label", () => {
     request,
   }) => {
     await furnish(page, request, "scannet");
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label() });
     await page.goto("/scan");
     let dropped = false;
@@ -368,7 +369,7 @@ test.describe("scanning a label", () => {
       await page.emulateMedia({ colorScheme: scheme });
       await expect.poll(() => audit(page)).toEqual([]);
     }
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label() });
     await takePhoto(page, await makeJpeg(page, size));
     await expect(page.getByRole("heading", { name: "We found it" })).toBeVisible();
@@ -403,8 +404,8 @@ test.describe("several bottles in a row", () => {
       },
       201,
     );
-    const first = uniqueSize();
-    const second = uniqueSize();
+    const first = await uniqueSize();
+    const second = await uniqueSize();
     await program(first, { content: label() });
     await program(second, { content: label({ vintage: 2016 }) });
 
@@ -475,7 +476,7 @@ test.describe("the same wine, several bottles", () => {
       },
       201,
     );
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label() });
     let sent = 0;
     await page.route("**/api/v1/scans", (route) => {
@@ -537,7 +538,7 @@ test.describe("a batch of different wines", () => {
       appellation: "Bandol",
       text_seen: "DOMAINE TEMPIER BANDOL 2019",
     });
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await program(sizes[0]!, { content: label() });
     await program(sizes[1]!, { content: tempier });
     await program(sizes[2]!, { content: tempier });
@@ -641,6 +642,10 @@ test.describe("a batch of different wines", () => {
     );
     expect(tempiers!.n).toBe(1);
     expect(sent).toBe(4);
+    // The audit is of the summary as it stands: drawn, and the last "Added 1 bottle…" message gone. That message
+    // leaves about now, and one caught half faded reads as low-contrast text (it is not, at rest).
+    await settled(summary);
+    await messagesGone(page);
     expect(await audit(page)).toEqual([]);
   });
 
@@ -649,7 +654,7 @@ test.describe("a batch of different wines", () => {
     request,
   }) => {
     await furnish(page, request, "batchsafe");
-    const [first, second] = [uniqueSize(), uniqueSize()];
+    const [first, second] = [await uniqueSize(), await uniqueSize()];
     await program(first, { content: label() });
     await program(second, { content: label({ vintage: 2016 }) });
     let calls = 0;
