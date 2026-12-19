@@ -90,7 +90,7 @@ describe("build-time configuration", () => {
   });
 
   it("refuses a Supabase secret key, without repeating it", () => {
-    const secret = ["sb", "secret", "0123456789abcdef"].join("_");
+    const secret = ["sb", "secret", "dummy"].join("_");
     const found = problems({ ...STAGING, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: secret });
     expect(found).toEqual([
       "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY holds a Supabase secret key. Only the publishable key may ship in a client.",
