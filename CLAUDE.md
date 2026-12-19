@@ -38,4 +38,8 @@ How-to, and exactly what is detected, enforced or left to judgement: `docs/sprin
 - Live health (`server/health/`, migration 0047) is an overlay; the register never reads it and it never decides
   structure.
 - Existing migrations are immutable (`docs/MIGRATIONS.md`); a change is a new migration.
+- Only Vercel's Production environment has production's database and keys; every Preview runs on staging
+  (`docs/review-environment/PREVIEW-ISOLATION.md`). A new variable is placed in that document's tables in the same
+  pull request; a credential is never one entry for Production and Preview together. Never weaken or bypass the
+  isolation check (`apps/web/src/lib/database-isolation.ts`) to get a build through: fix the variable.
 - No merge, deploy, production migration or credential change without the owner's explicit approval.

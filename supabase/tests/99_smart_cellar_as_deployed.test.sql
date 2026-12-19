@@ -5,6 +5,7 @@
 -- supabase/migrations: that is deliberate. It may only be changed in the pull request that releases the gated
 -- migration with the owner's written approval, as the README of that folder says.
 begin;
+\ir _cellar_writer.sql
 do $$
 declare h1 uuid; cp uuid; cw uuid; v uuid; c1 uuid; rack uuid; deep uuid; bins uuid; cooler uuid;
         a uuid; b uuid; k uuid; r text; n bigint;
@@ -32,7 +33,7 @@ begin
   insert into public.producers (name, status, origin) values ('P', 'canonical', 'verified') returning id into cp;
   insert into public.wines (producer_id, name, wine_type, status, origin) values (cp, 'W', 'red', 'canonical', 'verified') returning id into cw;
   insert into public.wine_vintages (wine_id, year) values (cw, 2019) returning id into v;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellars (household_id, name) values (h1, 'Cellar') returning id into c1;
 
   -- ---- what every app version does, on this schema ---------------------------------------------------------------
@@ -78,7 +79,7 @@ begin
   -- ---- and if the switch were turned on while the old index is still there: still one bottle per cell --------------
   perform test.su();
   update private.cellar_settings set depth_placement = true;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellar_locations (cellar_id, household_id, label, template, slot_semantics, grid_rows, grid_cols, cell_capacity)
     values (c1, h1, 'Deep', 'rack_double_depth', 'depth', 3, 4, 2) returning id into deep;
   insert into public.cellar_locations (cellar_id, household_id, label, template, slot_semantics, grid_rows, grid_cols, cell_capacity)

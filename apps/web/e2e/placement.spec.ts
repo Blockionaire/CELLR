@@ -402,7 +402,7 @@ test.describe("the API (preview, real database)", () => {
         })
       ).status(),
     ).toBe(404);
-    // swap_bottles_v2 straight through PostgREST with their household and bottles: not found, nothing moves
+    // swap_bottles_v2 straight through PostgREST requires the server, nothing moves
     const rpc = await fetch("http://localhost:54321/rest/v1/rpc/swap_bottles_v2", {
       method: "POST",
       headers: {
@@ -424,7 +424,8 @@ test.describe("the API (preview, real database)", () => {
         p_b_index: 1,
       }),
     });
-    expect(await rpc.json()).toBe("not_found");
+    expect(rpc.status).toBe(403);
+    expect((await rpc.json()).code).toBe("42501");
     expect(await spotOf(theirs.placed[0]!)).toMatchObject({ loc_row: 1, loc_col: 1 });
     expect(householdId).not.toBe(theirs.householdId);
   });

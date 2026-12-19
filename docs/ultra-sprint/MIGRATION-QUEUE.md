@@ -2,19 +2,32 @@
 
 GitHub branch-tree snapshot on 2026-12-16. Hosted migration histories were NOT checked in this inventory. The queue is a candidate sequence only; read `../MIGRATIONS.md`, actual branch files and all relevant runbooks. Never modify previously applied migrations or use `--include-all` to bypass ordering.
 
-| Version | Actual filename observed                           | Source            | Repository state |
-| ------- | -------------------------------------------------- | ----------------- | ---------------- |
-| 0064    | `20261214000064_rate_limit_visibility.sql`         | #198              | Open branch      |
-| 0065    | `20261215000065_smart_cellar_layout_cas.sql`       | #130              | On main          |
-| 0066    | `20261216000066_shared_racks.sql`                  | #131 / #143 stack | Draft branch     |
-| 0067    | `20261217000067_privacy_recovery_ledger.sql`       | #208              | Draft branch     |
-| 0068    | `20261218000068_smart_cellar_depth_additive.sql`   | #132              | Draft branch     |
-| 0069    | `20261219000069_sommelier_multi_conversations.sql` | #225              | Open branch      |
+## Update 2026-12-19 — hosted state and the direct-client release
+
+Hosted production and staging both hold 0001–0063 (checked read-only with `migration list`; observations stay with the owner). 0064–0069 are applied nowhere hosted. The next release is the direct-client hardening of `../MIGRATIONS.md` §2a:
+
+1. Merge PR (a), "SEC (a): expand": only 0070, no app code.
+2. Apply 0065 and 0070, staging first, then production.
+3. Merge #250 (the app and 0071–0075), only once 0070 is applied on production.
+4. Apply 0071–0075, staging first, then production.
+
+Each step needs the owner's go. Once 0070 is applied, `db push` refuses any version older than the newest applied one without `--include-all`, which is forbidden. So 0064 (#198) and 0066–0069 must be renumbered above `20261225000075` before they can ship. This supersedes the 0064/0065 pairing in Phase 0 step 2 below: 0065 ships with 0070, and 0064 follows later under a new version.
+
+| Version   | Actual filename observed                           | Source            | Repository state                                  |
+| --------- | -------------------------------------------------- | ----------------- | ------------------------------------------------- |
+| 0064      | `20261214000064_rate_limit_visibility.sql`         | #198              | Open branch; renumber above 0075 before it ships  |
+| 0065      | `20261215000065_smart_cellar_layout_cas.sql`       | #130              | On main; ships with 0070 (§2a step 2)             |
+| 0066      | `20261216000066_shared_racks.sql`                  | #131 / #143 stack | Draft branch; renumber above 0075 before it ships |
+| 0067      | `20261217000067_privacy_recovery_ledger.sql`       | #208              | Draft branch; renumber above 0075 before it ships |
+| 0068      | `20261218000068_smart_cellar_depth_additive.sql`   | #132              | Draft branch; renumber above 0075 before it ships |
+| 0069      | `20261219000069_sommelier_multi_conversations.sql` | #225              | Open branch; renumber above 0075 before it ships  |
+| 0070      | `20261220000070_direct_client_expand.sql`          | PR (a)            | Draft PR; §2a step 2                              |
+| 0071–0075 | `20261221000071_…` to `20261225000075_…`           | #250              | Draft PR; §2a step 4                              |
 
 ## Known discrepancies
 
 - #132 description still says 0067 for depth; its actual branch has 0068. #208 uses 0067.
-- 0065 is already on main; 0064 is still on an open branch. Do not apply 0065 ahead of a verified coordinated plan.
+- 0065 is already on main; 0064 is still on an open branch. 0065 ships with 0070 by `../MIGRATIONS.md` §2a (update of 2026-12-19 above).
 - #148 carries an older community-hardening migration on its branch; main contains 0062. Compare semantics and provenance before deciding whether #148 is superseded. Do not introduce an old migration simply to merge a PR.
 - Older Sommelier 3.0 branches may contain conflicting legacy migration proposals. Reconcile against current main and current architecture decisions; no blanket merge.
 

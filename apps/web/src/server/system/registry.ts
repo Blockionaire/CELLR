@@ -244,7 +244,7 @@ const components = [
     status: "gated",
     summary: "Templates, cells, zones; read/write per deployment",
     responsibility:
-      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch.",
+      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch. Layouts, zones, indexed moves and swaps are written with the service role after the server has checked the template and the person's membership; a member's session cannot write them directly (migration 0073).",
     inputs: ["Household scope", "Storage config"],
     outputs: [
       "Storage unit views",
@@ -830,13 +830,14 @@ const components = [
     status: "gated",
     summary: "Push subscriptions, drink-window notices",
     responsibility:
-      "Registers a device for Web Push and sends drink-window reminders; switched off when the VAPID keys are not configured.",
+      "Registers up to ten active devices per person and checks the Web Push provider on registration and delivery. Sends drink-window reminders, switched off when the VAPID keys are not configured.",
     inputs: ["Push subscription", "Wines with windows"],
     outputs: ["Web Push messages", "drink_notices"],
     sources: [
       W + "server/push/service.ts",
       W + "server/push/repository.ts",
       W + "server/push/send.ts",
+      W + "server/push/endpoint.ts",
       W + "server/push/types.ts",
     ],
     env: ["VAPID_PRIVATE_KEY", "VAPID_SUBJECT"],
@@ -938,7 +939,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
+      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The database fixes bucket names, windows and default budgets. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
     inputs: ["Task and person"],
     outputs: ["Allow or RATE_LIMITED"],
     sources: [W + "server/ratelimit/"],
@@ -950,7 +951,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, push runs, PINs, account deletion, admin reads and decisions.",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions.",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1054,7 +1055,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Error details are limited to a fixed name, code and status, without upstream messages or causes. Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Error details are limited to a fixed name, code and status, without upstream messages or causes. Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; every judgement and the Supabase clients read one normalised address (databaseAddressIn in lib/smart-cellar-write-target.ts removes invisible characters at either end, which the environment schema would otherwise trim after the judgement), so the clients connect to exactly the address that was judged; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (lib/staging-databases.ts, read by next.config.ts and server/env.ts only); only a positive match on that list is labelled Staging on every page.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1460,7 +1461,7 @@ const components = [
     inputs: ["Git pushes", "Environment variables"],
     outputs: ["Running deployment", "Scheduled calls"],
     sources: ["apps/web/vercel.json"],
-    env: ["VERCEL", "VERCEL_ENV", "VERCEL_TARGET_ENV"],
+    env: ["VERCEL", "VERCEL_ENV", "VERCEL_TARGET_ENV", "VERCEL_URL", "VERCEL_DEPLOYMENT_ID"],
     risks: [
       {
         id: "R-HOST-1",
@@ -1468,6 +1469,13 @@ const components = [
         title: "Hosting configuration is not verifiable here",
         detail:
           "Environment variables, protection, regions and the cron's real runs live in Vercel. Sprint 2 added a deployment-status check (it needs a Vercel read token) and the external heartbeat (it needs its secrets).",
+      },
+      {
+        id: "R-HOST-2",
+        severity: "high",
+        title: "The separation of Preview and Production rests on hosted variables",
+        detail:
+          "Production's database address, keys and model key must be defined for the Production environment only, and Preview must be given the staging project's (docs/review-environment/PREVIEW-ISOLATION.md, section 3). That is set by hand in Vercel and cannot be read from here. The code makes one mistake loud: a deployment that is not production fails to build unless its database ADDRESS is the local stack or an approved staging project (scripts/catalog-tools/approved-targets.json), and refuses to serve production's address. It cannot see which project a secret key belongs to, a branch can remove the check from its own code, and a deployment keeps the variables it was built with. Whether the variables are separated, whether Git Fork Protection is on and whether older preview deployments were removed is the owner's check (section 5 and 6).",
       },
       {
         id: "R-GOV-1",
@@ -1485,7 +1493,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging, including a row of another household that points at a review vintage, also one written while a seed runs), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging, including a row of another household that points at a review vintage, also one written while a seed runs), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment, without markers or with the markers of a file pulled from Production, and `next dev` with and without those markers, configured with the production database address; a preview with an address no list approves; a preview with credentials in the address; production's address behind invisible characters, on a preview and on `next dev`: each must stop while loading its configuration with the expected reason, and print no production host: apps/web/scripts/preview-isolation-check.mjs, started with Node itself on every platform, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1676,6 +1684,14 @@ const components = [
         title: "Anyone can learn whether an address is on the guest list",
         detail:
           "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+      },
+      {
+        id: "R-NAT-3",
+        severity: "medium",
+        title:
+          "A second direct-client hardening pass is open before the publishable key is distributed",
+        detail:
+          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. A follow-up pass reviews the remaining paths a signed-in session can call directly. Until it lands the key stays server-side only.",
       },
     ],
   },
@@ -1900,7 +1916,7 @@ const edges: SystemEdge[] = [
     "composition-root",
     "rate-limiter",
     "one limiter per request",
-    "createRateLimiter(createRateLimitRepository(ctx.db))",
+    "createRateLimiter(createRateLimitRepository(ctx.userId))",
   ),
   wired("composition-root", "runtime-config", "feature switches", "const features = getFeatures()"),
 
@@ -1991,6 +2007,42 @@ const edges: SystemEdge[] = [
     "drinkWindows: () => insights.windows()",
   ),
 
+  edge(
+    "privileged-ops",
+    "svc-smart-cellar",
+    "data-write",
+    "checked placement, swap and layout writes",
+    web("server/privileged/cellar-writes.ts", "createSmartCellarRepository(await forMember"),
+  ),
+  edge(
+    "svc-households",
+    "privileged-ops",
+    "data-write",
+    "store a processed avatar",
+    web("server/households/avatar.ts", "uploadProcessedImage(ctx,"),
+  ),
+  edge(
+    "svc-images",
+    "privileged-ops",
+    "data-write",
+    "store processed photos in a member folder",
+    web("server/images/repository.ts", "uploadProcessedImage(ctx,"),
+  ),
+  edge(
+    "svc-push",
+    "privileged-ops",
+    "data-write",
+    "register a phone for the session user",
+    web("server/push/repository.ts", "registerPhone(userId,"),
+  ),
+  edge(
+    "privileged-ops",
+    "data-identity",
+    "data-read",
+    "verify household membership before uploads and cellar writes",
+    web("server/privileged/processed-images.ts", '.from("household_members")'),
+    web("server/privileged/cellar-writes.ts", '.from("household_members")'),
+  ),
   // Smart Cellar
   edge(
     "svc-smart-cellar",
@@ -2033,7 +2085,7 @@ const edges: SystemEdge[] = [
     "svc-households",
     "supabase-storage",
     "data-write",
-    "user-avatars",
+    "read and remove user-avatars",
     web("server/households/avatar.ts", 'AVATAR_BUCKET = "user-avatars"'),
   ),
   wired(
@@ -2071,7 +2123,7 @@ const edges: SystemEdge[] = [
     "svc-images",
     "supabase-storage",
     "data-write",
-    "bottle-images",
+    "read and remove bottle-images",
     web("server/images/repository.ts", 'BUCKET = "bottle-images"'),
   ),
   edge(
@@ -2514,7 +2566,7 @@ const edges: SystemEdge[] = [
     "svc-push",
     "data-ops",
     "data-write",
-    "push subscriptions, notices",
+    "unsubscribe and record notices",
     web("server/push/repository.ts", '.from("push_subscriptions")'),
   ),
   edge(
@@ -2594,10 +2646,10 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "rate-limiter",
-    "supabase-postgres",
+    "privileged-ops",
     "data-write",
-    "consume_rate_limit",
-    web("server/ratelimit/repository.ts", '.rpc("consume_rate_limit"'),
+    "spend the signed-in person's budget",
+    web("server/ratelimit/repository.ts", "consumeAppRateLimit"),
   ),
   edge(
     "privileged-ops",
@@ -2617,7 +2669,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-storage",
     "data-write",
-    "bottle-submissions, bottle-art, catalog-labels",
+    "processed photos and avatars, bottle-submissions, bottle-art, catalog-labels",
+    web("server/privileged/processed-images.ts", "db.storage.from(bucket).upload"),
     web("server/privileged/bottle-library.ts", 'PHOTOS = "bottle-submissions"'),
     // a failed send or a withdrawal: only files in the person's own folder
     web("server/privileged/bottle-library.ts", "db.storage.from(PHOTOS).remove(own)"),
@@ -2630,7 +2683,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-postgres",
     "data-write",
-    "scan plans and batch sessions, with the answer kept per photo while a batch is open: private tables, read and written only through service-role functions",
+    "app rate limits, scan plans and batch sessions with per-photo answers while a batch is open",
+    web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
     web("server/privileged/scan-sessions.ts", 'call("scan_plan_of"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_start"'),
@@ -2646,7 +2700,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-ops",
     "data-write",
-    "AI usage and budget holds",
+    "AI usage, budget holds and device registration",
+    web("server/privileged/push-registration.ts", '.from("push_subscriptions")'),
     web("server/privileged/ai-usage.ts", '.from("ai_usage")'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold"'),
   ),
@@ -3236,7 +3291,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "svc-cellar",
     "request",
-    "wines with a drink window",
+    "validated storage edits and wines with a drink window",
+    web("server/privileged/cellar-writes.ts", "createCellarRepository(db).updateStorage"),
     web("server/privileged/drink-reminders.ts", 'from "@/server/cellar/service"'),
   ),
   edge(
@@ -3413,7 +3469,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.4",
+  version: "1.26.2",
   reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,

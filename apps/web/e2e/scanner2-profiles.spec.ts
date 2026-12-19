@@ -84,7 +84,7 @@ async function makeWine(call: Call, plan: { delayMs?: number; status?: number } 
     id: "",
     producer: `${letters()} ${letters()}`.replace(/^./, (l) => l.toUpperCase()),
     name: word,
-    size: uniqueSize(),
+    size: await uniqueSize(),
   };
   const made = await call<{ id: string }>(
     "post",
@@ -207,7 +207,7 @@ test.describe("Bulk Scan: profiles of the wines just added", () => {
 
     const asked = watchProfiles(page);
     // photo 4 is the first wine again, with a size of its own (another photo of the same label)
-    const again: Wine = { ...a, size: uniqueSize() };
+    const again: Wine = { ...a, size: await uniqueSize() };
     await programModel(again.size, { content: labelOf(a) });
     await addBatch(page, [a, b, c, again]);
 

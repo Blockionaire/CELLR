@@ -5,6 +5,7 @@
 -- the trigger that keeps it moving, and who may call the function. A real two-connection race is in
 -- scripts/db-layout-cas-concurrency.sh (one transaction cannot hold two sessions).
 begin;
+\ir _cellar_writer.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; c1 uuid; cooler uuid; rack uuid; deep uuid; theirs uuid;
         a uuid; r text; r2 text; rev timestamptz; rev2 timestamptz; t0 timestamptz; same boolean; n int;
@@ -22,18 +23,18 @@ begin
   insert into public.wines (producer_id, name, wine_type, status, origin) values (cp, 'W', 'red', 'canonical', 'verified') returning id into cw;
   insert into public.wine_vintages (wine_id, year) values (cw, 2019) returning id into v;
 
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellars (household_id, name) values (h1, 'Cellar') returning id into c1;
   insert into public.cellar_locations (cellar_id, household_id, label, kind, grid_rows, grid_cols)
     values (c1, h1, 'Cooler', 'fridge', 8, 5) returning id into cooler;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols)
     values (c1, h1, 'Rack', 3, 4) returning id into rack;
   insert into public.bottles (household_id, vintage_id, location_id, loc_row, loc_col) values (h1, v, rack, 3, 4) returning id into a;
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   insert into public.cellars (household_id, name) values (h2, 'Theirs') returning id into theirs;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols)
     values (theirs, h2, 'Their rack', 2, 2) returning id into theirs;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
 
   -- ================================================================================================
   -- 1. Expected = current: saved, and the revision moves
@@ -67,10 +68,10 @@ begin
   --    (the case the app's own check cannot catch; with two real sessions: scripts/db-layout-cas-concurrency.sh)
   -- ================================================================================================
   rev := (select updated_at from public.cellar_locations where id = cooler);                  -- A reads
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   r := public.save_storage_layout_v2(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 5::smallint, one, '{"v":1,"door":"solid"}', zones_other, rev);
   perform test.rec('3. B, a member, saves from the same revision first: saved', r = 'saved');
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.save_storage_layout_v2(h1, cooler, 'fridge', 'cooler_single', 'depth', 8::smallint, 5::smallint, one, '{"v":1,"door":"glass"}', '[]', rev);
   perform test.rec('...A then saves with the revision A read: stale, and B''s layout is what is there, whole', r = 'stale'
     and test.val(format('select template || ''/'' || (appearance ->> ''door'') from public.cellar_locations where id = %L', cooler)) = 'cooler_dual/solid'
@@ -108,7 +109,7 @@ begin
   -- semantics_change needs bottles in a place more than one deep: the switch on for a moment (rolled back)
   perform test.su();
   update private.cellar_settings set depth_placement = true;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellar_locations (cellar_id, household_id, label, template, slot_semantics, grid_rows, grid_cols, cell_capacity)
     values (c1, h1, 'Deep', 'rack_double_depth', 'depth', 2, 2, 2) returning id into deep;
   insert into public.bottles (household_id, vintage_id, location_id, loc_row, loc_col, loc_index) values (h1, v, deep, 1, 1, 2);
@@ -119,22 +120,22 @@ begin
     and test.val(format('select template from public.cellar_locations where id = %L', deep)) = 'rack_double_depth');
   perform test.su();
   update private.cellar_settings set depth_placement = false;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
 
   -- ================================================================================================
   -- 5. Another household's place: 'not_found', as 0045 (whatever revision is named)
   -- ================================================================================================
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   rev := (select updated_at from public.cellar_locations where id = theirs);
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.save_storage_layout_v2(h1, theirs, 'rack', null, null, two, two, one, null, null, rev);
   perform test.rec('5. a place of another household, with its real revision: not_found', r = 'not_found');
   r := public.save_storage_layout_v2(h2, theirs, 'rack', null, null, two, two, one, null, null, rev);
   perform test.rec('...also when naming that household', r = 'not_found');
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   r := public.save_storage_layout_v2(h1, cooler, 'fridge', 'cooler_single', 'depth', 2::smallint, 2::smallint, one, null, '[]', null);
   perform test.rec('...and someone of another household cannot save ours: not_found, and ours is as it was', r = 'not_found');
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   perform test.rec('...ours is as it was',
     test.val(format('select grid_rows || ''x'' || grid_cols from public.cellar_locations where id = %L', cooler)) = '8x5');
 
@@ -149,7 +150,7 @@ begin
   alter table public.cellar_locations enable trigger locations_updated_moving;
   perform test.rec('PostgREST''s form of a revision keeps all six digits',
     (select to_json(updated_at) #>> '{}' from public.cellar_locations where id = cooler) = '2026-11-29T10:00:00.123456+00:00');
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.save_storage_layout_v2(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 5::smallint, one, null, null, '2026-11-29T10:00:00.123+00:00');
   perform test.rec('...a revision cut to milliseconds (as a JavaScript Date would) is NOT that revision: stale', r = 'stale');
   r := public.save_storage_layout_v2(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 5::smallint, one, null, null, '2026-11-29T12:00:00.123456+02:00');
@@ -175,7 +176,7 @@ begin
   update public.cellar_locations set updated_at = '2999-01-01 00:00:00.5+00' where id = cooler;
   alter table public.cellar_locations enable trigger locations_updated;
   alter table public.cellar_locations enable trigger locations_updated_moving;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   update public.cellar_locations set label = 'Rack renamed' where id = rack;
   perform test.rec('an ordinary update gets now(), exactly as before 0065',
     (select updated_at from public.cellar_locations where id = rack) = now());
@@ -192,14 +193,14 @@ begin
   -- ================================================================================================
   -- A zone written DIRECTLY (the data API grants it to members) moves the place's revision (E6)
   -- ================================================================================================
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.save_storage_layout(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 5::smallint, one, null, zones2);
   rev := (select updated_at from public.cellar_locations where id = cooler);
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   update public.cellar_location_zones set target_temp_c = 9 where location_id = cooler and zone_index = 1;
   perform test.rec('a member changes a zone''s temperature directly: the place''s revision moves',
     (select updated_at from public.cellar_locations where id = cooler) > rev);
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.save_storage_layout_v2(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 5::smallint, one, null, zones2, rev);
   perform test.rec('...so a draft made before it is stale, and the zone change is not overwritten', r = 'stale'
     and test.val(format('select target_temp_c from public.cellar_location_zones where location_id = %L and zone_index = 1', cooler)) = '9.0');
@@ -215,7 +216,7 @@ begin
     test.error_of(format('delete from public.cellar_locations where id = %L', cooler)) = ''
     and test.count_of(format('select 1 from public.cellar_location_zones where location_id = %L', cooler)) = 0);
   -- a save through _v2 writes the place row ONCE, however many zones it replaces; and the revision still moves
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellar_locations (cellar_id, household_id, label, kind, grid_rows, grid_cols)
     values (c1, h1, 'Cooler 2', 'fridge', 8, 5) returning id into cooler;
   rev := (select updated_at from public.cellar_locations where id = cooler);
@@ -245,14 +246,14 @@ begin
   perform test.rec('it runs as the caller (SECURITY INVOKER) with a pinned search_path',
     (select not p.prosecdef and exists (select 1 from unnest(p.proconfig) c where c = 'search_path=""')
        from pg_proc p where p.oid = 'public.save_storage_layout_v2(uuid,uuid,public.location_kind,text,text,smallint,smallint,smallint,jsonb,jsonb,timestamptz)'::regprocedure));
-  perform test.rec('...only signed-in people may call it',
-    (select has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
+  perform test.rec('...the service role alone may call it',
+    (select has_function_privilege('service_role', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
        from pg_proc p where p.oid = 'public.save_storage_layout_v2(uuid,uuid,public.location_kind,text,text,smallint,smallint,smallint,jsonb,jsonb,timestamptz)'::regprocedure));
   perform test.rec('...nobody but the database runs the revision trigger''s function',
     not has_function_privilege('authenticated', 'private.keep_location_revision_moving()', 'execute')
     and not has_function_privilege('service_role', 'private.keep_location_revision_moving()', 'execute'));
-  perform test.rec('save_storage_layout (0045) is still there, with its ten arguments, unchanged in who may call it',
-    (select p.pronargs = 10 and not p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')
+  perform test.rec('save_storage_layout (0045) is still there, with its ten arguments, restricted to the server',
+    (select p.pronargs = 10 and not p.prosecdef and has_function_privilege('service_role', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
        from pg_proc p where p.oid = 'public.save_storage_layout(uuid,uuid,public.location_kind,text,text,smallint,smallint,smallint,jsonb,jsonb)'::regprocedure));
 end $$;
 rollback;

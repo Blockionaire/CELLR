@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { arrive, sql, STACK, chooseFile } from "./helpers";
+import { photoSize } from "./photo-size";
 
 /**
  * Sprint S: database-first recognition, on the phone. A NEW photo of a known catalogue wine is read on the phone
@@ -19,11 +20,8 @@ const word = () => {
   return w[0] + w.slice(1).toLowerCase();
 };
 
-/** Each photo has a size nobody else uses: that is how the fake model knows which answer to give. */
-const uniqueSize = () => {
-  const worker = test.info().parallelIndex;
-  return { width: 1100 + worker * 7 + (Date.now() % 50), height: 1500 + worker * 3 };
-};
+/** A photo size no other test has: the stack hands them out, a block of its own for this file (photo-size.ts). */
+const uniqueSize = () => photoSize("lettered");
 
 /** A photographed label: lettering on paper on a dark background (rendered, so no photo is kept in the repo). */
 async function labelPhoto(size: { width: number; height: number }, lines: string[]) {
@@ -108,7 +106,7 @@ test("a new photo of a known catalogue wine is recognised from its label text, w
   const { producer, name, wineId } = await catalogueWine();
   const { householdId } = await arrive(page, "textfirst");
   await openScan(page);
-  const size = uniqueSize();
+  const size = await uniqueSize();
   // the model is not programmed for this photo: if it were asked, the scan would not say "label text"
   // The vintage is printed with a word beside it. Printed alone on its line, the on-device reader (tesseract,
   // sparse-text mode) reads "2019" right or wrong depending on where the digits fall on the pixel grid, and that
@@ -192,7 +190,7 @@ test("a reserve bottling of the same name is not guessed: the vision model reads
   const { producer, name } = await catalogueWine();
   const { householdId } = await arrive(page, "textreserve");
   await openScan(page);
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await program(size, {
     is_wine_label: true,
     producer,
@@ -223,7 +221,7 @@ test("without the on-device reader the photo goes straight to the vision model",
   const { householdId } = await arrive(page, "textoff");
   await page.route("**/ocr/**", (route) => route.abort());
   await page.goto("/scan");
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await program(size, {
     is_wine_label: true,
     producer,
