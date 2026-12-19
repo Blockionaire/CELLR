@@ -183,6 +183,19 @@ export async function settled(locator: Locator) {
 }
 
 /**
+ * Waits until an element that `motion` brings in (`initial={{ opacity: 0, y: … }}`) has arrived: fully there and no
+ * longer moved. `settled` cannot wait for this. The library steps the move itself, frame by frame, starting with the
+ * first frame the browser draws after the element is there, so the browser knows of no animation to wait for, and on
+ * a page that is slow to draw the move starts late: the element then stands at its starting offset long after every
+ * CSS animation around it has ended. At rest the library writes `opacity: 1` and `transform: none`; until then the
+ * element is lower (or elsewhere) than where it will be, and a measurement of its place is one of a moving thing.
+ */
+export async function arrived(locator: Locator) {
+  await expect(locator).toHaveCSS("opacity", "1");
+  await expect(locator).toHaveCSS("transform", "none");
+}
+
+/**
  * Presses a choice that shows its state (a chip: `aria-pressed`) and waits until it shows the new one.
  *
  * The cellar's filters and sort change inside a React transition that moves the cards with a view transition

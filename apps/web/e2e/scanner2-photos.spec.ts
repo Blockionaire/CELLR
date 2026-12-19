@@ -2,6 +2,7 @@ import { expect, test, type BrowserContextOptions, type Page } from "@playwright
 import {
   apiClient,
   arrive,
+  arrived,
   bearer,
   chooseFile,
   makeJpeg,
@@ -358,9 +359,11 @@ test.describe("the invitation on the review", () => {
     await expect(page.getByTestId("scan-review")).toBeVisible({ timeout: 20_000 });
     const invite = page.getByTestId("scan-photo-invite");
     await expect(invite).toBeVisible();
-    // Where things are, once they are there: the review's parts rise into place (`.reveal`: 10 px over 460 ms, one
-    // after the other), and measured on the way the invitation is still a few pixels under where it comes to rest.
+    // Where things are, once they are there. The review's parts rise into place (`.reveal`: 10 px over 460 ms, one
+    // after the other) and the invitation arrives by itself (photo-invite.tsx: 8 px upward on a spring, from the
+    // first frame drawn). Measured on the way it is still a few pixels under where it comes to rest.
     await settled(page.getByTestId("scan-review"));
+    await arrived(invite);
     const wine = (await page.getByTestId("scan-review-wine").boundingBox())!;
     const box = (await invite.boundingBox())!;
     const add = (await page.getByRole("button", { name: "Add 1 bottle" }).boundingBox())!;
