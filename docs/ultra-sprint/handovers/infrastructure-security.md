@@ -1,27 +1,28 @@
-# Infrastructure & security — workstream handover
+# Infrastructure and security — Phase 0 reconstruction
 
-**Status: PENDING — placeholder with preliminary GitHub pointers, not a completed handover.**
+INF • SUBMITTED • 2026-12-18 • code baseline `96fdd277`, intake `64cfb9b7`. Reconstructed from repository evidence, issue #184 and the [review environment handover](infrastructure-security-redesign-ui.md). Preserve its sixteen INF-RUI records. No assertion here about hosted configuration, deployment, migration, credentials or user acceptance. All are UNVERIFIED.
 
-- Workstream ID: INF
-- Session ID: to be filled
-- Seed inventory: 2026-12-16, main `f776f7a2a18cbdb6015b14d1d9244731d77a3f6e`
-- Session verification date / inspected branch SHAs: UNVERIFIED
-- Evidence and access limits: initial GitHub inventory only; local work and hosted status not verified.
+## What is ready for review
 
-## Starting scope
+#214 (`f4d0ddb6`) proposes the isolation check and #215 (`9142f0de`, draft) proposes the synthetic dataset. Both require integration review against current main and a single owner of the [register](../../../apps/web/src/server/system/registry.ts). Recheck conflicts before work. Never publish configuration values, identifying screenshots, counts or private evidence here.
 
-Preview isolation, staging review environment, database function review and public-launch security gates.
+## Acceptance and sequence
 
-Starting GitHub references: #184, #214, #215. Check all relevant open and closed PRs, issues, sprint docs, code and session history. These references are not exhaustive.
+| ID        | Priority | Action and acceptance                                                                                                                                                                                                                                   | Dependency and permission                                                                                              |
+| --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| INF-001   | P0       | Reconcile INF-RUI-01 through 09 and 15. Confirm separation privately, prove the platform supplies build context, then verify positive staging and negative production-target cases. An unknown target must fail closed. Review old previews separately. | OD-003. Guard tests before #214 integration. No old deployment removal or credential action without separate approval. |
+| INF-002   | P1       | Reconcile INF-RUI-10 through 14. After isolation, review #215, demonstrate manual seed, reset and removal for synthetic households. Confirm visible environment label and protected phone sign-in.                                                      | INF-001 and OD-003. Separate approval for each hosted operation.                                                       |
+| INF-003-A | P0       | Trace #184's database review item through migration history, scripts and runbooks. Record whether the repository explains it.                                                                                                                           | Local evidence first.                                                                                                  |
+| INF-003-B | P0       | Compare provenance, owner, definition and effective privileges privately, separately for each authorised environment.                                                                                                                                   | A, OD-014 read scope. No definition or grants in public evidence.                                                      |
+| INF-003-C | P0       | Classify impact and require independent disposition.                                                                                                                                                                                                    | B. Stop public exposure until accepted.                                                                                |
+| INF-003-D | P0       | Owner chooses retention, remediation via a new migration or an explicit exception. Require staging proof and rollback before any release.                                                                                                               | C, OD-014 and OD-005. Never edit migration history.                                                                    |
+| INF-003-E | P2       | Evaluate drift detection against an allow-listed fixture and an unrecognised fixture.                                                                                                                                                                   | D. Exclude platform-managed objects by documented provenance.                                                          |
+| INF-004   | P1       | Prove two synthetic accounts can sign in, access only the intended household, sign out and repeat on phone. Privately verify isolation before and after the action.                                                                                     | INF-001, OD-003. No real data, messages or paid calls in preparation.                                                  |
 
-## Candidate tasks to reconcile
+Keep the Sommelier staging branch fixed. Its sign-in check and the general review environment have different purposes. Follow [P2–P5](../../sprints/ratings/OWNER-ACCEPTANCE.md) and [D1–D3](../../sprints/sommelier-3-mega/STAGING_PREVIEW.md). Do not assign access failures to a provider without evidence.
 
-| Seed ID | Title                                      | Proposed priority | Initial evidence / next step                                             |
-| ------- | ------------------------------------------ | ----------------- | ------------------------------------------------------------------------ |
-| INF-001 | Preview isolation                          | P1                | #214, #184: Open PR; verify staged isolation and owner release sequence. |
-| INF-002 | Synthetic review cellars / staging sign-in | P1                | #215, #184: Draft PR; reconcile owner actions and verify staging access. |
-| INF-003 | Hosted DB function security review         | P1                | #184: Issue open; exact current evidence owner-held.                     |
+## Boundaries
 
-## Session handover required
+BAK owns the database plus Storage rehearsal (#161 and #184). INF-RUI-16 stays on hold until the owner reconciles preservation, validation and teardown evidence. TST owns WebKit coverage. CST owns delivery probes. RED uses the environment only after INF-001 and INF-002. The [scanner closeout](../../sprints/scanner-2/CLOSURE.md) remains a release input.
 
-Replace or expand this placeholder using [HANDOVER-TEMPLATE.md](../HANDOVER-TEMPLATE.md). Preserve existing task IDs or explicitly map them to new atomic child IDs. Cover scope/history, complete task inventory, evidence and status dimensions, exact remaining work, acceptance, risks, dependencies, migration/flag details, owner decisions, local-only work, superseded tasks, contradictions and submission counts. Mark unknowns UNVERIFIED. The session may mark SUBMITTED, never VALIDATED. Do not edit the central backlog or another workstream's file.
+Four primary groups, with five ordered checks under INF-003. Acceptance evidence belongs to the owner. This reconstruction supersedes the missing-session placeholder for planning only.

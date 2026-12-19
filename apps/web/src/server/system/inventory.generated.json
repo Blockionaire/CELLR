@@ -423,6 +423,7 @@
     "e2e-3d",
     "e2e-profile",
     "e2e-result",
+    "e2e-webkit-scanner",
     "migration-integrity",
     "secrets",
     "supabase-stack"
@@ -455,6 +456,7 @@
         "e2e-3d",
         "e2e-profile",
         "e2e-result",
+        "e2e-webkit-scanner",
         "migration-integrity",
         "secrets",
         "supabase-stack"
@@ -993,6 +995,7 @@
     { "from": "server/health/", "to": "server/privileged/" },
     { "from": "server/households/", "to": "server/db/" },
     { "from": "server/http.ts", "to": "server/context.ts" },
+    { "from": "server/http.ts", "to": "server/db/" },
     { "from": "server/http.ts", "to": "server/env.ts" },
     { "from": "server/http.ts", "to": "server/http-response.ts" },
     { "from": "server/http.ts", "to": "server/log.ts" },

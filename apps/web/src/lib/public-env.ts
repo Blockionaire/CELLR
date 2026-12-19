@@ -3,7 +3,10 @@ import { databaseAddressIn } from "./smart-cellar-write-target";
 import { assertRuntimeIsolation } from "./database-isolation";
 
 /**
- * Environment values that are safe to be public (they ship in the browser bundle anyway).
+ * Environment values that Supabase designs to be public (the project URL and the publishable key). Today they are NOT
+ * in the browser bundle: they are read from the whole `process.env` object at run time, never as the literal member
+ * reference Next.js would inline, and only the proxy and the server use them. A native app would be the first place
+ * the key is distributed (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1).
  * Kept free of `server-only` so the proxy and tests can use it. Secrets live in src/server/**.
  */
 const PublicEnvSchema = z.object({

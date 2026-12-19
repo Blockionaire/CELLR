@@ -132,7 +132,7 @@ const components = [
     status: "implemented",
     summary: "Route handlers: auth, origin check, validation, error mapping",
     responsibility:
-      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services.",
+      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
     inputs: ["HTTP requests with cookie or bearer token"],
     outputs: ["JSON responses", "Calls into services"],
     sources: [W + "server/http.ts", W + "app/api/v1/"],
@@ -158,7 +158,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [W + "server/context.ts", W + "server/me.ts", W + "server/db/"],
@@ -339,9 +339,9 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out.",
-    inputs: ["E-mail address, code or PIN"],
-    outputs: ["Session cookies"],
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
+    inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
+    outputs: ["Session cookies", "Ended native session"],
     sources: [W + "server/auth/"],
     routes: [
       "/api/v1/auth/otp/request",
@@ -1054,7 +1054,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; every judgement and the Supabase clients read one normalised address (databaseAddressIn in lib/smart-cellar-write-target.ts removes invisible characters at either end, which the environment schema would otherwise trim after the judgement), so the clients connect to exactly the address that was judged; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (lib/staging-databases.ts, read by next.config.ts and server/env.ts only); only a positive match on that list is labelled Staging on every page.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Error details are limited to a fixed name, code and status, without upstream messages or causes. Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; every judgement and the Supabase clients read one normalised address (databaseAddressIn in lib/smart-cellar-write-target.ts removes invisible characters at either end, which the environment schema would otherwise trim after the judgement), so the clients connect to exactly the address that was judged; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (lib/staging-databases.ts, read by next.config.ts and server/env.ts only); only a positive match on that list is labelled Staging on every page.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1344,7 +1344,8 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary: "E-mail OTP, JWT, user admin",
-    responsibility: "Issues and verifies sessions; deletes users on request (service role).",
+    responsibility:
+      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1, P3).",
     inputs: ["Sign-in requests"],
     outputs: ["Signed JWTs"],
     sources: ["supabase/config.toml", "supabase/templates/"],
@@ -1501,6 +1502,8 @@ const components = [
       // the production-equivalent e2e server (3105): its profile's validator, drift check and CI step
       "apps/web/e2e/profiles/",
       "apps/web/scripts/e2e-profile-check.ts",
+      // CI's Playwright reporter: names every test that passed only on its retry (job summary, warning, artifact)
+      "apps/web/e2e/retry-reporter.ts",
     ],
     // Not in `env` (that lists what the application reads): E2E_PRODUCTION_PROFILE is a repository secret, masked in
     // logs and read in ci.yml's e2e job only, its value never in the repository; E2E_PROFILE_SOURCE=synthetic selects
@@ -1519,6 +1522,13 @@ const components = [
         title: "End-to-end tests do not run on pull requests",
         detail:
           "The browser suite runs on main, nightly and on demand; a pull request is merged on unit, build and database checks.",
+      },
+      {
+        id: "R-CI-3",
+        severity: "low",
+        title: "A green end-to-end job can still hold a retried test, and WebKit is evidence only",
+        detail:
+          "CI gives a failed browser test one more attempt, and a pass on that retry leaves the job green. Since 1.24.1 the retry reporter (apps/web/e2e/retry-reporter.ts) names each such test in the job's summary, as a warning on the run and in test-results/retry-report.json, but nothing fails on it and nothing counts it across runs: a test that needs its retry often is found only by someone reading the summaries. The Scanner 2.0 specs run in Playwright's WebKit only when a run is started by hand with the webkit_scanner input (job e2e-webkit-scanner, never on a pull request, a push or the nightly run), and the end-to-end result does not wait for that job: it is WebKit on Linux with the service worker blocked, not Safari on an iPhone.",
       },
     ],
   },
@@ -1646,6 +1656,35 @@ const components = [
     inputs: ["Health history", "Dependency graph"],
     outputs: ["Incidents, alerts, audit trail"],
     sources: [],
+  },
+  {
+    id: "plan-native-client",
+    name: "Native iPhone client",
+    layer: "planned",
+    status: "planned",
+    summary: "Capacitor or Expo, chosen by a device comparison",
+    responsibility:
+      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md.",
+    inputs: ["Synthetic household", "Camera", "Keychain"],
+    outputs: ["Bearer API calls"],
+    sources: [],
+    risks: [
+      {
+        id: "R-NAT-1",
+        severity: "medium",
+        title:
+          "A revoked native session's access token still works until it expires, after sign-out and after account deletion",
+        detail:
+          "Sign-out (POST /api/v1/auth/sign-out) ends the session, so its refresh token stops working, but the access token already issued stays valid until its exp claim: with asymmetric signing keys getClaims verifies it locally and never sees the revocation. The same holds after DELETE /api/v1/me: deleting the user removes its sessions in Supabase Auth, yet a token issued before still verifies until exp, and the API then resolves a user id that no longer exists (what each route does with it is not reviewed here). The window is the hosted JWT lifetime (an hour by default; the hosted value is not verified here). The client deletes its tokens on sign-out and deletion; a shorter lifetime or a server-side session check is a separate decision.",
+      },
+      {
+        id: "R-NAT-2",
+        severity: "low",
+        title: "Anyone can learn whether an address is on the guest list",
+        detail:
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+      },
+    ],
   },
   {
     id: "plan-quality-engine",
@@ -2016,7 +2055,7 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "supabase-auth",
     "external-call",
-    "OTP, magic link, sign-out",
+    "OTP, magic link, sign-out (cookie, or a native token's session)",
     web("server/auth/gateway.ts", "auth.signInWithOtp"),
   ),
   edge(
@@ -3271,6 +3310,12 @@ const edges: SystemEdge[] = [
   ),
 
   // Planned
+  planned("plan-native-client", "api-v1", "Authorization: Bearer on every call"),
+  planned(
+    "plan-native-client",
+    "supabase-auth",
+    "e-mail code, renewal and sign-out with the publishable key",
+  ),
   planned("data-sommelier", "plan-quality-engine", "ratings into evaluation"),
   planned("plan-quality-engine", "svc-sommelier", "better prompts / model choice"),
   planned("svc-bottle-library", "plan-bottle-art", "approved photos"),
@@ -3367,8 +3412,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.4",
-  reviewedOn: "2026-12-18",
+  version: "1.25.3",
+  reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,
   edges,

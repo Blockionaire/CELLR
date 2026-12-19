@@ -18,6 +18,10 @@ on:
         type: choice
         options: ["approved", "synthetic"]
         default: "approved"
+      webkit_scanner:
+        description: "Also run the Scanner 2.0 specs in WebKit, as a job of its own (evidence, not part of the end-to-end result)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -283,6 +287,40 @@ jobs:
         if: always()
         with:
           name: playwright-results-3d-${{ matrix.shard }}
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          retention-days: 7
+
+  e2e-webkit-scanner:
+    name: End to end · scanner · WebKit
+    # By hand only (Actions → CI → Run workflow → "webkit_scanner"): never on a pull request, a push or the nightly run.
+    # The Scanner 2.0 specs at the iPhone's size in Playwright's WebKit (playwright.webkit-scanner.config.ts), with the
+    # e2e job's set-up: the same build, local stack and test servers; only the browser that is installed differs.
+    # Evidence, not a gate: e2e-result below does not wait for it, so the end-to-end result means what it meant. This
+    # is WebKit on Linux, not Safari on an iPhone: no camera, no permission prompts, and the service worker is blocked.
+    # No secret is given to this job: without a profile the sixth server (3105) is not started, and no scanner spec
+    # asks for it.
+    if: github.event_name == 'workflow_dispatch' && inputs.webkit_scanner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cellr/web exec playwright install --with-deps webkit
+      - run: pnpm build
+      - name: No server secrets in the browser bundle
+        run: bash scripts/check-bundle-secrets.sh
+      - run: pnpm --filter @cellr/web exec playwright test -c playwright.webkit-scanner.config.ts
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-results-webkit-scanner
           path: |
             apps/web/test-results
             apps/web/playwright-report

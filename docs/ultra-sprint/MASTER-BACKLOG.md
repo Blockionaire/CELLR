@@ -1,4 +1,8 @@
-# Master backlog — preliminary inventory
+# Master backlog — Phase 0
+
+Use the [70 work packages](WORK-PACKAGES.md) for scheduling and the [integration plan](PHASE-0.md) for sequencing, source conflicts and GitHub dispositions. The baseline after #243 is `f839f46f`. The original seed below preserves historical IDs. Current priorities and assignments take precedence over seed status.
+
+## Original inventory
 
 **NOT validated / NOT execution authorisation.** Source: GitHub inspection on 2026-12-16; `main` baseline `f776f7a2a18cbdb6015b14d1d9244731d77a3f6e`. The snapshot had 22 open PRs (10 draft) and 20 open issues. This is a seed of 24 grouped items, not an exhaustive task count. Priorities are proposed, and all runtime/hosted state is unverified. Session handovers may split these groups into atomic tasks; maintain stable IDs and link duplicates. No task is implicitly authorised.
 
@@ -35,10 +39,10 @@ GitHub code/PR evidence is authoritative for repository state, not hosted deploy
 
 ## Coordinator checklist
 
-- [ ] All handovers collected or missing coverage documented.
-- [ ] Every open PR and issue dispositioned: keep, integrate, revise, defer, superseded or investigate (no closing until approved).
-- [ ] All local-only work preserved via separately authorised transfer plan.
-- [ ] All duplicate tasks mapped to one primary owner.
-- [ ] Atomic acceptance criteria, dependency graph and priorities validated.
-- [ ] Migration and release sequencing rechecked at pinned baseline.
-- [ ] Owner approves sprint scope, budget and release gates separately.
+- [x] Intake registered. INF and TST reconstructed, with explicit evidence limits.
+- [x] Disposition recorded for all 34 other open PRs and 20 issues at intake review. No issue or source PR closed by this reconciliation.
+- [x] Preservation confirmed by owner. Private transfers and historical branch handling need separate decisions.
+- [x] All 576 records routed to a single primary package each. Preserve source-specific acceptance checks.
+- [x] Branch migration filenames and dependencies checked. Hosted history remains unverified.
+- [ ] Review the first execution scope and evidence gates with the owner before implementation.
+- [ ] Validate each selected change on the integrated tree before any requested release approval.

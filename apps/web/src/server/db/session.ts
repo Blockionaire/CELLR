@@ -14,6 +14,17 @@ export function parseBearer(header: string | null | undefined): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * The header names the Bearer scheme, well-formed or not. A malformed bearer is still an attempt at token
+ * authentication: it signs nobody in and never falls back to the cookie session (see resolveSession). Other schemes
+ * (Basic from a password-protected preview, say) are not ours and are ignored.
+ */
+export function claimsBearer(header: string | null | undefined): boolean {
+  // Headers may join repeated fields with commas, including an empty first value. Check each scheme
+  // even when punctuation replaces the space after Bearer. Only parseBearer can accept a token.
+  return /(?:^|,)\s*Bearer\b/i.test(header ?? "");
+}
+
 type Claims = { sub?: string; email?: string; role?: string } | null | undefined;
 
 /** Only a signed JWT for a real, signed-in user counts — not the publishable key, not an anon token. */
@@ -65,15 +76,22 @@ export async function identify(
 /**
  * Resolves who is calling. `getClaims()` verifies the token's signature (locally for asymmetric
  * keys), refreshing an expired cookie session first. Returns null when nobody is signed in.
+ *
+ * A bearer token is never refreshed here: an expired one simply reads as signed out (401), and the native client
+ * renews it with Supabase Auth itself (docs/mobile/NATIVE-AUTH-CONTRACT.md).
  */
 export async function resolveSession(request?: Request): Promise<SessionInfo | null> {
   try {
-    const bearer = parseBearer(request?.headers.get("authorization"));
+    const header = request?.headers.get("authorization");
+    const bearer = parseBearer(header);
     if (bearer) {
       const db = createBearerClient(bearer);
       const who = await identify(() => db.auth.getClaims(bearer));
       return who ? { ...who, db, via: "bearer" } : null;
     }
+    // A bearer that does not parse is refused outright. Falling back to the cookie session would let a request the
+    // origin check never saw as token-authenticated ride on the browser's session; a native client has none anyway.
+    if (claimsBearer(header)) return null;
     const db = await createCookieClient();
     const who = await identify(() => db.auth.getClaims());
     return who ? { ...who, db, via: "cookie" } : null;
