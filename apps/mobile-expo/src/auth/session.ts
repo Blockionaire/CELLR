@@ -11,6 +11,9 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  * - A refused renewal (4xx) means the session is over: everything is wiped. No answer, a 5xx or a rate limit keeps
  *   the tokens, and the caller shows offline.
  * - A wipe is final for whatever was in flight: a renewal that finishes after it is thrown away, never stored.
+ * - A session's generation (`epoch()`) goes up whenever it changes hands. A request belongs to the generation it
+ *   started in: a 401 for a token of an ended generation is never answered with the next person's token, and the API
+ *   client neither retries nor resolves a request whose generation has ended (api/client.ts).
  *
  * supabase-js must not renew on its own: two renewers for one refresh token is how a session gets ended by accident.
  * `autoRefreshToken: false` stops only its timer. A client that kept a session would still renew it by itself inside
@@ -53,9 +56,13 @@ export interface SessionManager {
   accessToken(): Promise<string>;
   /**
    * Renews now. `rejected` is the access token the API just answered 401 to: when the session has already moved on
-   * from it, the current token is returned and no second renewal is made.
+   * from it (renewed since), the current token is returned and no second renewal is made. A token that was never
+   * this generation's (it belonged to someone signed out since) is refused with SignedOutError: it must never be
+   * swapped for the next person's.
    */
   renew(rejected?: string): Promise<string>;
+  /** The session's generation: goes up on every sign-in and every wipe, never on a renewal. */
+  epoch(): number;
   /** Forgets the session everywhere on this device and runs every cleaner. Safe to call twice. */
   wipe(): Promise<void>;
 }
@@ -78,6 +85,8 @@ export function createSessionManager(options: {
   let snapshot: SessionSnapshot = { status: "restoring", userId: null };
   /** Goes up whenever the session changes hands (adopt, wipe). Work started under an older number is discarded. */
   let generation = 0;
+  /** The access tokens this generation has held (the first one and every renewal). Emptied when it ends. */
+  let issued = new Set<string>();
   let inflight: Promise<string> | null = null;
   let restoring: Promise<void> | null = null;
   let wiping: Promise<void> | null = null;
@@ -93,6 +102,7 @@ export function createSessionManager(options: {
     // Memory first, synchronously: from here on no request can pick up the old token.
     generation += 1;
     tokens = null;
+    issued = new Set();
     inflight = null;
     publish({ status: "signedOut", userId: null });
 
@@ -129,6 +139,9 @@ export function createSessionManager(options: {
   const renew = (rejected?: string): Promise<string> => {
     const current = tokens;
     if (!current) return Promise.reject(new SignedOutError());
+    // Refused for a token of an earlier generation: that request was someone else's, signed out since.
+    if (rejected !== undefined && !issued.has(rejected))
+      return Promise.reject(new SignedOutError());
     if (rejected !== undefined && current.accessToken !== rejected)
       return Promise.resolve(current.accessToken);
     if (inflight) return inflight;
@@ -167,6 +180,7 @@ export function createSessionManager(options: {
         throw new SignedOutError();
       }
       tokens = next;
+      issued.add(next.accessToken);
       return next.accessToken;
     })();
     const tracked = run.finally(() => {
@@ -198,6 +212,7 @@ export function createSessionManager(options: {
         }
         if (started !== generation) return; // a sign-in or a wipe got there first
         tokens = stored;
+        if (stored) issued.add(stored.accessToken);
         publish(
           stored
             ? { status: "signedIn", userId: stored.userId }
@@ -218,6 +233,7 @@ export function createSessionManager(options: {
         throw new SignedOutError();
       }
       tokens = next;
+      issued = new Set([next.accessToken]);
       publish({ status: "signedIn", userId: next.userId });
     },
 
@@ -241,6 +257,7 @@ export function createSessionManager(options: {
     },
 
     renew,
+    epoch: () => generation,
     wipe,
   };
 }

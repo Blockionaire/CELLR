@@ -64,7 +64,7 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
   let user: string | null = "user-a";
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
-  const session = { accessToken: vi.fn(async () => "access-1"), renew: vi.fn() };
+  const session = { accessToken: vi.fn(async () => "access-1"), renew: vi.fn(), epoch: () => 0 };
   const api = createApiClient({ baseUrl: BASE, session, fetch });
 
   const disk = fakeFiles();

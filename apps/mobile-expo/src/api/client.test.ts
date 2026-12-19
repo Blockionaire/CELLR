@@ -14,6 +14,7 @@ function fakeSession() {
   return {
     accessToken: vi.fn(async () => current),
     renew: vi.fn(async (_rejected?: string) => (current = "access-2")),
+    epoch: () => 0,
   };
 }
 
@@ -146,6 +147,7 @@ describe("a call to /api/v1", () => {
         throw new SignedOutError();
       }),
       renew: vi.fn(),
+      epoch: () => 0,
     };
     await expect(
       createApiClient({ baseUrl: BASE, session, fetch }).get("/me"),
@@ -159,6 +161,7 @@ describe("a call to /api/v1", () => {
         throw new RenewalError("unavailable");
       }),
       renew: vi.fn(),
+      epoch: () => 0,
     };
     await expect(
       createApiClient({ baseUrl: BASE, session, fetch: vi.fn() }).get("/me"),
@@ -171,6 +174,7 @@ describe("a call to /api/v1", () => {
       renew: vi.fn(async () => {
         throw new SessionEndedError();
       }),
+      epoch: () => 0,
     };
     const fetch = vi.fn(async () => jsonResponse(401));
     await expect(
@@ -181,7 +185,7 @@ describe("a call to /api/v1", () => {
 
   it("stops waiting for a renewal that hangs, without abandoning it", async () => {
     const gate = deferred<string>();
-    const session = { accessToken: vi.fn(() => gate.promise), renew: vi.fn() };
+    const session = { accessToken: vi.fn(() => gate.promise), renew: vi.fn(), epoch: () => 0 };
     const fetch = vi.fn(async () => jsonResponse(200, {}));
     const api = createApiClient({ baseUrl: BASE, session, fetch, timeoutMs: 5 });
     await expect(api.get("/me")).rejects.toMatchObject({ code: "NETWORK" });
@@ -333,5 +337,41 @@ describe("with the real session manager (protocol T4)", () => {
     slow.resolve(jsonResponse(401));
     expect(await late).toEqual({ ok: true });
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("A's late 401 after B signed in is never retried with B's token (it rejects, signed out)", async () => {
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
+    const session = realSession(refresh);
+    await session.adopt(tokens(1)); // A
+
+    const late = deferred<Response>();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockImplementationOnce(() => late.promise) // A's request, sent with access-1
+      .mockResolvedValue(jsonResponse(200, { whose: "B" }));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    const call = api.get("/cellar");
+    await settle();
+    await session.wipe(); // A signs out
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" })); // B signs in
+    late.resolve(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+
+    await expect(call).rejects.toBeInstanceOf(SignedOutError);
+    expect(fetch).toHaveBeenCalledTimes(1); // nothing sent with B's token for A
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("A's late success after B signed in is not handed to anyone", async () => {
+    const session = realSession(vi.fn(async () => tokens(2)));
+    await session.adopt(tokens(1));
+    const late = deferred<Response>();
+    const fetch = vi.fn<Fetch>().mockImplementationOnce(() => late.promise);
+    const call = createApiClient({ baseUrl: BASE, session, fetch }).get("/cellar");
+    await settle();
+    await session.wipe();
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve(jsonResponse(200, { items: ["A's wine"] }));
+    await expect(call).rejects.toBeInstanceOf(SignedOutError);
   });
 });
