@@ -16,7 +16,8 @@ import { REVIEW_SCENARIOS } from "../../../scripts/catalog-tools/review-scenario
  *   REVIEW_CELLARS=1 SHOTS_DIR=/some/dir pnpm exec playwright test review-cellars --project=desktop --workers=1
  *
  * Not part of the suite: the seed only writes to a database that says it is a pilot or staging database, so this
- * marks the local stack as one, which the other specs must not find.
+ * marks the local stack as one, which the other specs must not find. It removes that mark and the review cellars
+ * again when it is done, whatever the outcome.
  */
 test.skip(!process.env.REVIEW_CELLARS, "only when asked for (REVIEW_CELLARS=1)");
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
@@ -36,6 +37,19 @@ const tool = (mode: string, email: string) =>
       encoding: "utf8",
     },
   );
+
+const MARK = "e2e/review-cellars.spec.ts";
+
+// The local stack is left as the other specs expect it: the review cellars removed by the same tool, and the pilot
+// mark this spec set taken away again (only its own: a mark that was there before is not this spec's to remove).
+test.afterAll(async () => {
+  if (!process.env.REVIEW_CELLARS) return;
+  try {
+    tool("remove", "");
+  } finally {
+    await sql("delete from private.catalog_settings where set_by = $1", [MARK]);
+  }
+});
 
 async function look(page: Page, url: string, name: string) {
   await page.goto(url);
@@ -69,7 +83,8 @@ test("the review cellars are cellars the app shows", async ({ page, request }) =
   fs.mkdirSync(OUT, { recursive: true });
   const { email, householdId: own } = await arrive(page, "reviewer");
   await sql(
-    "insert into private.catalog_settings (environment, set_by) values ('pilot', 'e2e/review-cellars.spec.ts') on conflict (id) do nothing",
+    "insert into private.catalog_settings (environment, set_by) values ('pilot', $1) on conflict (id) do nothing",
+    [MARK],
   );
 
   expect(tool("seed", email)).toContain(`${REVIEW_SCENARIOS.length} written (`);
