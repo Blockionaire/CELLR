@@ -47,14 +47,22 @@ export async function scanBody(
   return encodeMultipart(parts, random);
 }
 
-export const scanLabel = async (
+/**
+ * Reads the files and uploads them. The session generation is taken BEFORE the first file is read, and the request
+ * belongs to it: a photo read for A is never sent with B's token, however long the reads take. `beforeSend` runs
+ * right before the request and may throw to stop it (the scan it was for has ended).
+ */
+export async function scanLabel(
   api: ApiClient,
   photo: LocalPhoto,
   read: ReadFile,
-  options: { signal?: AbortSignal } = {},
-): Promise<ScanResult> =>
-  api.postMultipart<ScanResult>(
-    "/scans",
-    await scanBody(photo, read),
-    options.signal ? { signal: options.signal } : undefined,
-  );
+  options: { signal?: AbortSignal; beforeSend?: () => void } = {},
+): Promise<ScanResult> {
+  const generation = api.generation();
+  const body = await scanBody(photo, read);
+  options.beforeSend?.();
+  return api.postMultipart<ScanResult>("/scans", body, {
+    generation,
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+}

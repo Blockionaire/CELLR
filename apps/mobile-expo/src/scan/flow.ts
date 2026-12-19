@@ -6,7 +6,7 @@ import {
   type ScanResult,
 } from "@cellr/domain";
 import { addBottle, createWine, moveBottle, type Spot } from "../api/bottles";
-import type { ApiClient } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
@@ -93,11 +93,26 @@ class DraftGoneError extends Error {
   }
 }
 
+/**
+ * Whether a failed reading may have reached the server: no answer (sent, perhaps), or a server error. The photo
+ * may then be kept there and the reading spent; reading again would do both twice. A failure before sending (a file
+ * that cannot be read, a photo too large) or a refusal (rate limit, validation) is certain: nothing was kept.
+ */
+export function readMayHaveReached(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === "NETWORK" || error.code === "INTERNAL" || error.code === "AI_UNAVAILABLE")
+  );
+}
+
 export interface ScanFlow {
   /** Takes a photo for this person and reads it. */
   start(userId: string, source: PhotoSource): Promise<StartResult>;
-  /** Reads the photo again, after a failure. */
-  read(): Promise<void>;
+  /**
+   * Reads the photo again, after a failure. After a failure that may have reached the server (`readUncertain`) it
+   * does nothing unless `again` says the person confirmed it (it may count as another scan).
+   */
+  read(options?: { again?: boolean }): Promise<void>;
   choose(choice: WineChoice): void;
   /** Saves the bottle, or tries again with the same key. */
   save(): Promise<void>;
@@ -121,8 +136,22 @@ export function createScanFlow(deps: {
   newKey: () => string;
   /** Who is signed in now. A photo taken while the session changed hands is thrown away. */
   currentUser: () => string | null;
+  /**
+   * Told when a bottle was saved or placed, within the session that did it, also when the scan was left meanwhile:
+   * the cellar and the places change (runtime.ts invalidates their cached answers).
+   */
+  changed?: (userId: string) => void;
 }): ScanFlow {
   const { api, store, camera, files, newKey, currentUser } = deps;
+
+  /** After every wait: a draft that was discarded or wiped meanwhile sends nothing more. */
+  const ensureCurrent = (draft: ScanDraft) => {
+    if (store.get()?.id !== draft.id) throw new DraftGoneError();
+  };
+  /** Tells about a change, if the session that made it is still the current one. */
+  const announce = (draft: ScanDraft, generation: number) => {
+    if (api.generation() === generation) deps.changed?.(draft.userId);
+  };
 
   /** Runs `work` for the current draft; a draft replaced or wiped meanwhile is never written to. */
   async function step(
@@ -141,13 +170,25 @@ export function createScanFlow(deps: {
     }
   }
 
-  const read = () =>
+  const read = (options: { again?: boolean } = {}) =>
     step(
       "reading",
-      (d) => d.result === null,
+      (d) => d.result === null && (!d.readUncertain || options.again === true),
       async (draft) => {
-        const result = await scanLabel(api, draft.photo, (uri) => files.read(uri));
-        return { result, choice: defaultChoice(result), year: yearOf(result.facts) };
+        try {
+          const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
+            beforeSend: () => ensureCurrent(draft), // the files may have taken a while
+          });
+          return {
+            result,
+            choice: defaultChoice(result),
+            year: yearOf(result.facts),
+            readUncertain: false,
+          };
+        } catch (error) {
+          if (readMayHaveReached(error)) store.update(draft.id, { readUncertain: true });
+          throw error;
+        }
       },
     );
 
@@ -176,6 +217,7 @@ export function createScanFlow(deps: {
         userId,
         photo,
         result: null,
+        readUncertain: false,
         choice: null,
         year: null,
         key: newKey(),
@@ -205,17 +247,14 @@ export function createScanFlow(deps: {
         "saving",
         (d) => d.result !== null && d.choice !== null && d.saved === null,
         async (draft) => {
-          /** After every wait: a draft that was discarded or wiped meanwhile sends nothing more. */
-          const stillThisDraft = () => {
-            if (store.get()?.id !== draft.id) throw new DraftGoneError();
-          };
+          const generation = api.generation();
           const attempts = draft.attempts + 1;
           store.update(draft.id, { attempts });
           const choice = draft.choice!;
           const wineId =
             draft.wineId ??
             (choice.kind === "existing" ? choice.wine.id : (await createWine(api, choice.wine)).id);
-          stillThisDraft();
+          ensureCurrent(draft);
           store.update(draft.id, { wineId });
           const saved = await addBottle(api, {
             wineId,
@@ -223,6 +262,7 @@ export function createScanFlow(deps: {
             imageId: draft.result?.image.id ?? null,
             idempotencyKey: draft.key,
           });
+          announce(draft, generation);
           return { saved };
         },
       ),
@@ -232,7 +272,10 @@ export function createScanFlow(deps: {
         "placing",
         (d) => Boolean(d.saved?.bottleIds[0]),
         async (draft) => {
+          const generation = api.generation();
           await moveBottle(api, draft.saved!.bottleIds[0]!, spot);
+          // Also when the scan was left meanwhile (Done during a slow move): the cellar is told directly.
+          announce(draft, generation);
           return { placed: { spot, label } };
         },
       ),

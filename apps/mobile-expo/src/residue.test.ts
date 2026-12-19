@@ -337,6 +337,31 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     expect(everything(app)).not.toContain("Cuvée Alpha");
   });
 
+  it("A's photo, still being read from its files when A signs out and B signs in, is never sent with B's token", async () => {
+    const w = world();
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const reading = deferred<void>();
+    const readFile = app.disk.fs.readFile;
+    app.disk.fs.readFile = async (uri) => {
+      const bytes = await readFile(uri); // read before the wipe deleted the file…
+      if (uri.includes("thumb")) await reading.promise; // …and handed over only later
+      return bytes;
+    };
+    const scanning = app.scan.start("user-a", "camera");
+    await settle();
+    expect(app.scans.get()?.busy).toBe("reading");
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    reading.resolve();
+    await scanning;
+
+    expect(w.server.requests.filter((r) => r.path === "/scans")).toEqual([]);
+    expect(app.scans.get()).toBeNull();
+  });
+
   it("a scan in progress when A signs out never comes back, even if its answer arrives later", async () => {
     const w = world();
     const app = launch(w.server, fakeStorage());

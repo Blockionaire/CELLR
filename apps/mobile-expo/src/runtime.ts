@@ -70,6 +70,11 @@ export function createRuntime(config: AppConfig): Runtime {
     files: photoFiles,
     newKey: randomUUID,
     currentUser: () => session.getSnapshot().userId,
+    // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
+    changed: (userId) => {
+      void queryClient.invalidateQueries({ queryKey: ["cellar", userId] });
+      void queryClient.invalidateQueries({ queryKey: ["racks", userId] });
+    },
   });
   return {
     config,

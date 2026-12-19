@@ -149,6 +149,13 @@ const components = [
         detail:
           "The idempotency key of a bottle add lives in memory with the scan in progress (scan/store.ts), so that a wipe removes it; it is not persisted. A save whose answer was lost and the app then closed is not retried with the same key after the restart: the cellar shows whether it went through, but a person who scans the same label again makes a new add with a new key, and so a second bottle. Keeping the key would need a queue on disk that every wipe clears.",
       },
+      {
+        id: "R-NAT-6",
+        severity: "low",
+        title: "A scan whose answer was lost can be read and kept twice when the person confirms",
+        detail:
+          "POST /api/v1/scans without a scan session has no idempotency key: when the answer is lost (or the server errs) the photo may be kept and the reading spent already. The Expo client does not read such a photo again on a plain retry (scan/flow.ts, readUncertain) but only after a confirmation that it can count twice, and it cannot tell a request that never left from one whose answer was lost. The server already gets a lost answer back without a second reading inside a scan session (sessionItem, GET /scan-sessions/:id/items), but a session counts as a Scanner 2.0 batch; whether a single native scan should open one, or POST /scans should take a key of its own, is open.",
+      },
     ],
   },
   {
@@ -3555,7 +3562,7 @@ const flows: SystemFlow[] = [
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
   version: "1.28.0",
-  reviewedOn: "2026-12-19",
+  reviewedOn: "2026-12-20",
   repository: "Blockionaire/CELLR",
   components,
   edges,

@@ -429,6 +429,18 @@ describe("with the real session manager (protocol T4)", () => {
     await expect(call).rejects.toBeInstanceOf(SignedOutError);
   });
 
+  it("a request bound to a generation that has ended sends nothing (work begun for A, sent after B signed in)", async () => {
+    const session = realSession(vi.fn(async () => tokens(2)));
+    await session.adopt(tokens(1));
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    const generation = api.generation(); // A's photo is being read from its files…
+    await session.wipe();
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await expect(api.get("/cellar", { generation })).rejects.toBeInstanceOf(SignedOutError);
+    expect(fetch).not.toHaveBeenCalled(); // …and is never sent with B's token
+  });
+
   it("A's body that arrives after B signed in is not handed to anyone (the headers came before)", async () => {
     const session = realSession(vi.fn(async () => tokens(2)));
     await session.adopt(tokens(1));

@@ -23,6 +23,11 @@ export interface ScanDraft {
   photo: LocalPhoto;
   /** The server's answer, once the photo has been read. */
   result: ScanResult | null;
+  /**
+   * A reading failed in a way that may have reached the server (no answer, or a server error): the photo may be
+   * kept there already and the reading paid for. Reading it again is then only done on an explicit confirmation.
+   */
+  readUncertain: boolean;
   choice: WineChoice | null;
   year: number | null;
   /** The add's idempotency key: made with the draft, sent unchanged with every attempt to save it. */

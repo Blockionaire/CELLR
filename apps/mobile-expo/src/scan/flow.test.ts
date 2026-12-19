@@ -5,7 +5,15 @@ import { withWriteFaults } from "../api/faults";
 import type { LocalPhoto } from "../api/scan";
 import { fakeCellr, type FakeHousehold, type ReceivedUpload } from "../test/fake-cellr";
 import { contentOf, deferred, fakeFiles, jsonResponse, settle } from "../test/fakes";
-import { createScanFlow, defaultChoice, proposalOf, uncertain, yearOf, type Camera } from "./flow";
+import {
+  createScanFlow,
+  defaultChoice,
+  proposalOf,
+  readMayHaveReached,
+  uncertain,
+  yearOf,
+  type Camera,
+} from "./flow";
 import { createPhotoFileRegistry } from "./photo-files";
 import { createScanStore } from "./store";
 
@@ -56,7 +64,12 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
   let user: string | null = "user-a";
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
-  const session = { accessToken: vi.fn(async () => "access-1"), renew: vi.fn(), epoch: () => 0 };
+  let generation = 0;
+  const session = {
+    accessToken: vi.fn(async () => "access-1"),
+    renew: vi.fn(),
+    epoch: () => generation,
+  };
   const api = createApiClient({ baseUrl: BASE, session, fetch });
 
   const disk = fakeFiles();
@@ -79,6 +92,7 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     }),
   };
   let keys = 0;
+  const changed = vi.fn<(userId: string) => void>();
   const store = createScanStore();
   const flow = createScanFlow({
     api,
@@ -87,6 +101,7 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     files: photoFiles,
     newKey: () => `00000000-0000-4000-8000-00000000000${++keys}`,
     currentUser: () => user,
+    changed,
   });
   return {
     server,
@@ -98,7 +113,10 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     disk,
     photoFiles,
     camera,
+    changed,
     signOut: () => (user = null),
+    /** The session changes hands (a wipe, another sign-in): its generation goes up. */
+    nextGeneration: () => (generation += 1),
   };
 }
 
@@ -181,14 +199,15 @@ describe("reading the label", () => {
     expect(ctx.server.requests).toEqual([]);
   });
 
-  it("keeps the photo after a network failure and reads it again on request", async () => {
+  it("keeps the photo after a network failure and reads it again on a confirmed request", async () => {
     const ctx = setup();
     ctx.network.mockRejectedValueOnce(new TypeError("Network request failed"));
     await ctx.flow.start("user-a", "camera");
-    expect(ctx.store.get()).toMatchObject({ result: null, busy: null });
+    expect(ctx.store.get()).toMatchObject({ result: null, busy: null, readUncertain: true });
     expect(ctx.store.get()!.error).toMatchObject({ code: "NETWORK" });
 
-    await ctx.flow.read();
+    // The phone cannot tell "never left" from "answer lost": it is read again only when the person confirms.
+    await ctx.flow.read({ again: true });
     expect(ctx.store.get()!.result?.outcome).toBe("found");
     expect(ctx.store.get()!.error).toBeNull();
     expect(vi.mocked(ctx.camera.take)).toHaveBeenCalledTimes(1);
@@ -208,6 +227,52 @@ describe("reading the label", () => {
     expect(ctx.store.get()!.choice).toBeNull();
     await ctx.flow.save();
     expect(ctx.server.adds()).toEqual([]);
+  });
+});
+
+describe("reading again only when it cannot count twice", () => {
+  it("after an answer that may have reached the server, the photo is read again only on confirmation", async () => {
+    const ctx = setup();
+    ctx.faults.dropNextWriteResponse(); // the server keeps the photo and reads it; the phone hears "offline"
+    await ctx.flow.start("user-a", "camera");
+    const scans = () => ctx.server.requests.filter((r) => r.path === "/scans").length;
+    expect(scans()).toBe(1);
+    expect(ctx.store.get()).toMatchObject({ result: null, readUncertain: true });
+
+    await ctx.flow.read(); // a plain "try again": not offered, and not done
+    expect(scans()).toBe(1);
+
+    await ctx.flow.read({ again: true }); // the person confirmed it may count as another scan
+    expect(scans()).toBe(2);
+    expect(ctx.store.get()).toMatchObject({ readUncertain: false });
+    expect(ctx.store.get()!.result?.outcome).toBe("found");
+  });
+
+  it("tells which failures may have reached the server", () => {
+    expect(readMayHaveReached(new ApiError("NETWORK", "", true))).toBe(true);
+    expect(readMayHaveReached(new ApiError("INTERNAL", "", true))).toBe(true);
+    expect(readMayHaveReached(new ApiError("AI_UNAVAILABLE", "", true))).toBe(true);
+    expect(readMayHaveReached(new ApiError("RATE_LIMITED", "", false))).toBe(false);
+    expect(readMayHaveReached(new ApiError("UPLOAD_REJECTED", "", false))).toBe(false);
+    expect(readMayHaveReached(new Error("cannot read file"))).toBe(false); // nothing was sent
+  });
+
+  it("a scan left while its files are still being read sends nothing", async () => {
+    const ctx = setup();
+    const reading = deferred<void>();
+    const readFile = ctx.disk.fs.readFile;
+    ctx.disk.fs.readFile = async (uri) => {
+      const bytes = await readFile(uri);
+      if (uri.includes("thumb")) await reading.promise; // the small copy is slow
+      return bytes;
+    };
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    expect(ctx.store.get()?.busy).toBe("reading");
+    expect(await ctx.flow.leave()).toBe(false);
+    reading.resolve();
+    await started;
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toEqual([]);
   });
 });
 
@@ -608,6 +673,59 @@ describe("leaving while a save may have gone through (the key is never lost)", (
     expect(uncertain(after.store.get())).toBe(false);
     expect(await after.flow.leave()).toBe(false);
     expect(after.store.get()).toBeNull();
+  });
+});
+
+describe("the cellar is told about a change (it refreshes its answers)", () => {
+  const spot = { locationId: "rack-1", row: 1, col: 1 };
+  /** The next request reaches the server at once, and its answer comes back when the gate opens. */
+  const holdNextAnswer = (ctx: ReturnType<typeof setup>) => {
+    const gate = deferred<void>();
+    ctx.network.mockImplementationOnce(async (input, init) => {
+      const response = await ctx.server.fetch(input, init);
+      await gate.promise;
+      return response;
+    });
+    return () => gate.resolve();
+  };
+
+  it("after a save and after a placement", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save();
+    expect(ctx.changed).toHaveBeenCalledTimes(1);
+    await ctx.flow.place(spot, "Small rack");
+    expect(ctx.changed).toHaveBeenCalledTimes(2);
+    expect(ctx.changed).toHaveBeenLastCalledWith("user-a");
+  });
+
+  it("also for a slow placement that succeeds after Done left the scan", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save();
+    const release = holdNextAnswer(ctx);
+    const placing = ctx.flow.place(spot, "Small rack");
+    await settle();
+    expect(await ctx.flow.leave()).toBe(false); // saved: nothing at stake, the draft is gone
+    release();
+    await placing;
+
+    expect(ctx.home.bottles[0]).toMatchObject(spot);
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.changed).toHaveBeenCalledTimes(2); // the save, and this placement
+  });
+
+  it("not when the session changed hands before the answer came", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save();
+    const release = holdNextAnswer(ctx);
+    const placing = ctx.flow.place(spot, "Small rack");
+    await settle();
+    ctx.nextGeneration();
+    release();
+    await placing;
+    expect(ctx.changed).toHaveBeenCalledTimes(1); // the save only
   });
 });
 

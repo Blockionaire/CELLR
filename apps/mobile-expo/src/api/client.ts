@@ -43,9 +43,16 @@ export interface ApiSession {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /**
+   * The session generation this request belongs to, when its work began before the call (the scan reads its files
+   * first): taken from `generation()` at that moment. The request is refused (SignedOutError) if it has ended.
+   */
+  generation?: number;
 }
 
 export interface ApiClient {
+  /** The session's generation now (session.ts `epoch`), for work that must stay within one session. */
+  generation(): number;
   get<T>(path: string, options?: RequestOptions): Promise<T>;
   /** A JSON body. */
   post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
@@ -199,13 +206,15 @@ export function createApiClient(options: {
     method: string,
     path: string,
     payload: Payload,
-    signal?: AbortSignal,
+    options: RequestOptions = {},
   ): Promise<T> {
-    const started = session.epoch();
+    const { signal } = options;
+    const started = options.generation ?? session.epoch();
     /** Throws when the generation this request started in has ended. */
     const stillOurs = () => {
       if (session.epoch() !== started) throw new SignedOutError();
     };
+    stillOurs(); // work begun for a session that has ended since sends nothing
     let accessToken = await token(() => session.accessToken());
     stillOurs();
     let answer = await send(method, path, accessToken, payload, signal);
@@ -237,15 +246,16 @@ export function createApiClient(options: {
 
   const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
   return {
-    get: (path, options) => request("GET", path, { kind: "none" }, options?.signal),
-    post: (path, body, options) => request("POST", path, asJson(body), options?.signal),
-    patch: (path, body, options) => request("PATCH", path, asJson(body), options?.signal),
+    generation: () => session.epoch(),
+    get: (path, options) => request("GET", path, { kind: "none" }, options),
+    post: (path, body, options) => request("POST", path, asJson(body), options),
+    patch: (path, body, options) => request("PATCH", path, asJson(body), options),
     postMultipart: (path, body, options) => {
       if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
         return Promise.reject(
           new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
         );
-      return request("POST", path, { kind: "bytes", body }, options?.signal);
+      return request("POST", path, { kind: "bytes", body }, options);
     },
   };
 }

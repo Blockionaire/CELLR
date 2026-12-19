@@ -107,6 +107,17 @@ function Start({ onStart }: { onStart: (source: PhotoSource) => void }) {
   );
 }
 
+const READ_UNCERTAIN_NOTE =
+  "The photo may have reached CELLR already. Reading it again can count as another scan and keep the photo twice.";
+
+/** A reading that may have reached the server is read again only after the person confirms (it may count twice). */
+function confirmReadAgain(runtime: Runtime) {
+  Alert.alert("Read this photo again?", READ_UNCERTAIN_NOTE, [
+    { text: "Not now", style: "cancel" },
+    { text: "Read again", onPress: () => void runtime.scan.read({ again: true }) },
+  ]);
+}
+
 /** Discarding a scan whose save may have gone through drops its key: only after the person confirms. */
 function confirmDiscard(runtime: Runtime) {
   Alert.alert(
@@ -143,7 +154,14 @@ function Draft(props: {
       {!result && !draft.busy && draft.error ? (
         <>
           <Text style={shared.error}>{apiMessage(draft.error)}</Text>
-          <Button label="Try again" onPress={() => void runtime.scan.read()} />
+          {draft.readUncertain ? (
+            <>
+              <Text style={shared.muted}>{READ_UNCERTAIN_NOTE}</Text>
+              <Button label="Read it again" onPress={() => confirmReadAgain(runtime)} secondary />
+            </>
+          ) : (
+            <Button label="Try again" onPress={() => void runtime.scan.read()} />
+          )}
         </>
       ) : null}
 

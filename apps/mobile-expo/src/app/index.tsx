@@ -18,7 +18,6 @@ import { dropOtherHouseholds } from "../api/query-cache";
 import { getRuntime, type Runtime } from "../runtime";
 import { apiMessage } from "../ui/copy";
 import { colors, shared } from "../ui/theme";
-import { useRefreshAfterScan } from "../ui/use-refresh-after-scan";
 import { useSession } from "../ui/use-session";
 
 /**
@@ -35,7 +34,6 @@ export default function CellarScreen() {
 function Cellar({ runtime, userId }: { runtime: Runtime; userId: string }) {
   const [signingOut, setSigningOut] = useState(false);
   const router = useRouter();
-  useRefreshAfterScan(runtime.scans, userId);
 
   const me = useQuery({
     queryKey: meKey(userId),
