@@ -34,7 +34,7 @@ const KEYCHAIN = {
 };
 
 module.exports = defineConfig([
-  globalIgnores(["dist/**", ".expo/**", "ios/**", "android/**", "expo-env.d.ts"]),
+  globalIgnores(["dist/**", "dist-plain/**", ".expo/**", "ios/**", "android/**", "expo-env.d.ts"]),
   expoConfig,
   {
     files: ["src/**/*.{ts,tsx}"],
