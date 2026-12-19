@@ -1,6 +1,6 @@
 # Dependency map — proposed, pending validation
 
-This is a candidate plan, not an execution order or merge approval. Rebuild the graph from handovers and current branch ancestry.
+This is a candidate plan, not an execution order or merge approval. Use the [integration plan](PHASE-0.md) and the [branch review](MIGRATION-QUEUE.md) alongside these dependencies.
 
 | Upstream                                    | Downstream                                | Why / evidence                                         | State                          |
 | ------------------------------------------- | ----------------------------------------- | ------------------------------------------------------ | ------------------------------ |
@@ -27,8 +27,8 @@ This is a candidate plan, not an execution order or merge approval. Rebuild the 
 | Scanner, catalogue and ratings interfaces            | Agree API contracts and shared tests before parallel changes.                                     |
 | Feature flags, deployment settings and release order | Orchestrator prepares; owner separately authorises any actual change.                             |
 
-## Execution waves (proposal)
+## First increment ownership
 
-1. Intake/reconciliation and baseline. 2. Release safety and infrastructure. 3. Existing PR disposition and migration planning. 4. Parallel feature completion in isolated branches/worktrees. 5. Independent integration, security and regression validation. 6. Public-launch readiness and explicit release approvals.
+INF owns environment isolation and auth boundaries. TST alone edits test configuration and CI. APP owns the client comparison and device evidence. SCN owns camera contracts, SC3 owns placement, RED owns shared UI tokens, SOP owns chat routes and CST owns cost evidence. The coordinator serialises schema changes and register edits. A change crossing those boundaries needs both owners to agree on the contract before implementation.
 
-Never interpret a wave as permission to merge or deploy.
+Local fixtures can run independently. Hosted review waits for INF-001, INF-002 and INF-004. Signing waits for the selected client, device proof and specific owner approval. External exposure requires the relevant safety checks in [release readiness](RELEASE-READINESS.md).

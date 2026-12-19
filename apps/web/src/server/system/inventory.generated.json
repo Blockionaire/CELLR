@@ -423,6 +423,7 @@
     "e2e-3d",
     "e2e-profile",
     "e2e-result",
+    "e2e-webkit-scanner",
     "migration-integrity",
     "secrets",
     "supabase-stack"
@@ -455,6 +456,7 @@
         "e2e-3d",
         "e2e-profile",
         "e2e-result",
+        "e2e-webkit-scanner",
         "migration-integrity",
         "secrets",
         "supabase-stack"

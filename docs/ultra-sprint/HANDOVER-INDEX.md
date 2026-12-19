@@ -10,7 +10,7 @@ VALIDATED.
   scaffold documents ([master backlog](MASTER-BACKLOG.md), hub README) were pinned to the older
   `f776f7a2a18cbdb6015b14d1d9244731d77a3f6e`; the two are distinct baselines. Phase 0 re-pins.
 - **Intake date:** 2026-12-16. Open pull requests at that time: 34 (none newer than #242).
-- **Method:** the 12 handover pull requests #231–#239, #241 and #242 were fetched and their files imported unchanged
+- **Method:** the 11 handover pull requests #231–#239, #241 and #242 were fetched and their files imported unchanged
   (byte-identical to the PR heads); eight ChatGPT Markdown handovers supplied by the owner were imported under unique
   names, with Prettier formatting only (word-for-word content check passed). Task counts were recounted independently by
   reading each file; every recount equals the count the file claims. Evidence statuses (built, pushed, merged, deployed,
@@ -25,7 +25,7 @@ VALIDATED.
 
 | Measure                                          | Count | Note                                                                                             |
 | ------------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------ |
-| Substantive handover files                       | 21    | 13 from Claude sessions (12 PRs' files), 8 from ChatGPT sessions                                 |
+| Substantive handover files                       | 21    | 13 from Claude sessions (11 PRs' files), 8 from ChatGPT sessions                                 |
 | of which written by Claude                       | 13    | PRs #231–#239, #241, #242; one PR carries two files (#238, #239)                                 |
 | of which written by ChatGPT                      | 8     | supplied as Markdown files, not in any PR at intake                                              |
 | Placeholder files still unreplaced               | 8     | seed placeholders `PENDING`: APP, BAK, TST, INF, RAT, SOI, CST, WIN (see § 4)                    |
@@ -309,10 +309,7 @@ non-public before (CLAUDE.md "no production observations"; the #217 sweep). 287 
 status wording marked inline as `[redacted: <category>]`. Task IDs, titles (two titles that themselves described an
 exposure were made generic), counts, priorities, owners, dependencies and next-action structure were kept; every
 file's set of task IDs is unchanged. Hosted observations were replaced by "owner-held; UNVERIFIED" wording, which is the
-permitted form (README rule 5). The removed text is **not** in this repository; the intake kept the originals outside it
-(the session scratchpad, which is ephemeral). The unredacted versions still exist in the public branches of the handover
-pull requests (#231–#239, #241, #242) and in the owner's original uploads: **whether to rewrite or close those branches
-is the owner's decision** (nothing was changed or closed).
+permitted form (README rule 5). The reviewed snapshot on main excludes the removed text. Earlier commits in #243 and the source pull requests (#231–#239, #241, #242) may still expose earlier versions. A squash merge does not erase those copies. Treat historical review and any clean-up as a separate owner decision. No history was rewritten.
 
 | Category               | Meaning                                                                                                                                            |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
