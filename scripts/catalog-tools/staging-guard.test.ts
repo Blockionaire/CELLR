@@ -14,6 +14,10 @@ describe("the staging guard: who started the run, from which code, where", () =>
   });
 
   it("a mistyped ref stops the run, also outside CI", () => {
+    // neither ref is printed: what was typed by mistake is some other project's
+    expect(
+      runProblems({ ci: false }, "abcdefghijklmnopqrst", "abcdefghijklmnopqrsx").join(),
+    ).not.toMatch(/abcdefghijklmnopqrs/);
     expect(runProblems({ ci: false }, "abcdefghijklmnopqrst", "abcdefghijklmnopqrsx")).toHaveLength(
       1,
     );

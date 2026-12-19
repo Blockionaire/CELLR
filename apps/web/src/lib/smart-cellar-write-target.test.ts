@@ -71,6 +71,17 @@ describe("the database a layout may be written to", () => {
         ).toMatchObject({ verified: false, kind: "production" });
   });
 
+  it("reads the address as the clients get it: invisible characters around it change nothing", () => {
+    for (const char of ["\u00A0", "\uFEFF", "\u200B", "\u3000", "\n"]) {
+      expect(
+        writeTargetIn({ NEXT_PUBLIC_SUPABASE_URL: `${char}https://${PROD}${char}` }),
+      ).toMatchObject({ verified: false, kind: "production" });
+      expect(
+        writeTargetIn({ NEXT_PUBLIC_SUPABASE_URL: `${char}http://localhost:54321` }),
+      ).toMatchObject({ verified: true, kind: "local" });
+    }
+  });
+
   it("anything it cannot read is not verified", () => {
     for (const u of [
       undefined,

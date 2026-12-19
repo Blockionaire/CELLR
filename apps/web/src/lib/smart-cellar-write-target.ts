@@ -1,9 +1,10 @@
 /**
  * WHICH DATABASE A SMART CELLAR LAYOUT MAY BE WRITTEN TO (Smart Cellar 3D, sprint 3). The API's write switch
  * (smart-cellar-gate.ts) asks the DEPLOYMENT whether it is a test one: `next dev`, or a Vercel preview. That is not
- * enough. A Vercel preview is normally given the same Supabase project as production (docs/SETUP.md §5), so "this is
- * a preview" says nothing about whose data a write would change. This file asks the second question: is the
- * database the server actually connects to one that is known NOT to be production?
+ * enough. A mistake in the hosted variables could give a Vercel preview the same Supabase project as production
+ * (lib/database-isolation.ts refuses such a build, but this check does not rely on that), so "this is a preview" says
+ * nothing about whose data a write would change. This file asks the second question: is the database the server
+ * actually connects to one that is known NOT to be production?
  *
  * Writes may be open only when the database host is:
  *   1. a loopback address (localhost, 127.0.0.1, ::1): the local stack on this machine; or
@@ -45,11 +46,48 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const HOST_NAME =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
-/** The host of a database URL, lower case; null where it cannot be read (not http(s), credentials in it). */
+/**
+ * THE DATABASE ADDRESS, READ ONE WAY ONLY. Every judgement of which database this app talks to (preview isolation at
+ * build and while serving, the staging label, the Smart Cellar gates) and the Supabase clients that then talk to it
+ * must see the same address. If each read the variable its own way, a check could judge one address while the
+ * clients are given another: the environment schema (Zod's `z.url()`) trims a value before it parses it, while the
+ * URL parser cannot read "\u00A0https://…" at all, so production's address behind an invisible character would be
+ * judged "no address" and then served, trimmed, as production.
+ *
+ * So the address is normalised here, and every reader takes it from here (lib/public-env.ts creates the clients with
+ * exactly the address it judged). Invisible characters at either end are removed: every Unicode space and line break,
+ * every control and format character (no-break space, byte order mark, zero-width space and joiners, direction
+ * marks), and every other character Unicode marks as ignorable. Nothing inside the address is changed: the URL parser
+ * that reads the host is the one the clients' requests go through, so what it makes of the inside is what the
+ * requests reach. An address that is nothing but such characters is no address.
+ *
+ * (It lives in this file because this file imports nothing: the real-build check, scripts/preview-isolation-check.mjs,
+ * loads it with plain Node.)
+ */
+const INVISIBLE_EDGES =
+  /^[\s\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+|[\s\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+$/gu;
+
+/** The address without invisible characters at its ends; undefined where nothing else is left. */
+export function normalizedDatabaseAddress(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const address = value.replace(INVISIBLE_EDGES, "");
+  return address === "" ? undefined : address;
+}
+
+/** The database address this app is configured with (NEXT_PUBLIC_SUPABASE_URL), normalised. */
+export function databaseAddressIn(env: WriteTargetEnv): string | undefined {
+  return normalizedDatabaseAddress(env.NEXT_PUBLIC_SUPABASE_URL);
+}
+
+/**
+ * The host of a database URL, lower case; null where it cannot be read (not http(s), credentials in it). The address
+ * is normalised first, the one way the clients get it too.
+ */
 export function hostOf(url: string | undefined): string | null {
-  if (!url) return null;
+  const address = normalizedDatabaseAddress(url);
+  if (address === undefined) return null;
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(address);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
     if (parsed.username || parsed.password) return null;
     return parsed.hostname.toLowerCase() || null;

@@ -14,7 +14,7 @@
  * It writes nothing. Exit code 0 = go, anything else = stop.
  */
 import { readdirSync } from "node:fs";
-import { assertSafeTarget, connect, parseArgs, str } from "./lib";
+import { assertSafeTarget, connect, isEntryPoint, parseArgs, str } from "./lib";
 import { approvedTargets, connectToTarget } from "./target";
 
 export interface RunContext {
@@ -28,7 +28,8 @@ export interface RunContext {
 export function runProblems(ctx: RunContext, staging: string, confirm: string): string[] {
   const out: string[] = [];
   if (confirm !== staging)
-    out.push(`the confirmation "${confirm}" is not the configured staging project`);
+    // what was typed is not printed: a ref typed by mistake is some other project's
+    out.push("the confirmation typed is not the configured staging project");
   if (ctx.ci) {
     if (ctx.event !== "workflow_dispatch") out.push(`started by ${ctx.event ?? "?"}, not by hand`);
     if (ctx.ref !== "refs/heads/main") out.push(`runs ${ctx.ref ?? "?"}, not the reviewed main`);
@@ -96,10 +97,11 @@ async function main() {
   } else if (phase === "write") {
     await (await connectToTarget(url, args)).end();
   } else throw new Error("--phase migrate|write");
-  console.log(`staging guard (${phase}): go for project ${ref}`);
+  // the ref is not printed: the configured project is the one the run was started for
+  console.log(`staging guard (${phase}): go for the configured staging project`);
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop()!)) {
+if (isEntryPoint(import.meta.url)) {
   main().catch((e) => {
     console.error(`staging guard: STOP: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
