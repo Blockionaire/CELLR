@@ -4,7 +4,8 @@ import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
 import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
-import { ApiError, createApiClient, type Fetch } from "./client";
+import { ApiError, createApiClient, MAX_UPLOAD_BYTES, type Fetch } from "./client";
+import { encodeMultipart } from "./multipart";
 
 const BASE = "http://192.168.1.20:3000";
 
@@ -222,21 +223,54 @@ describe("a write to /api/v1", () => {
     expect(fetch.mock.calls[0]![1].body).toBe('{"action":"move"}');
   });
 
-  it("sends a form as it is, and leaves the content type (with its boundary) to the platform", async () => {
+  it("sends a multipart body as its bytes, with its type and its length (the server refuses an undeclared size)", async () => {
     const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
-    const form = new FormData();
-    form.append("side", "front");
-    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).postForm(
+    const body = encodeMultipart([
+      { name: "photo", filename: "label.jpg", type: "image/jpeg", bytes: new Uint8Array(1234) },
+      { name: "side", value: "front" },
+    ]);
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).postMultipart(
       "/scans",
-      form,
+      body,
     );
     const init = fetch.mock.calls[0]![1];
     expect(init.method).toBe("POST");
-    expect(init.body).toBe(form);
+    expect(init.credentials).toBe("omit");
+    expect(init.body).toBe(body.bytes);
     expect(sentHeaders(fetch)).toEqual({
       accept: "application/json",
       authorization: "Bearer access-1",
+      "content-type": body.contentType,
+      "content-length": String(body.bytes.byteLength),
     });
+  });
+
+  it("refuses an upload over the server's limit before sending anything", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const body = encodeMultipart([
+      {
+        name: "photo",
+        filename: "label.jpg",
+        type: "image/jpeg",
+        bytes: new Uint8Array(MAX_UPLOAD_BYTES + 1),
+      },
+    ]);
+    await expect(api.postMultipart("/scans", body)).rejects.toMatchObject({
+      code: "UPLOAD_REJECTED",
+      retryable: false,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a success whose body cannot be read (cut off) is a retryable failure, not an empty success", async () => {
+    for (const status of [200, 201]) {
+      const fetch = vi.fn<Fetch>(async () => jsonResponse(status));
+      const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+      const error = await api.post("/bottles", { idempotencyKey: "k" }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ code: "NETWORK", retryable: true });
+    }
   });
 
   it("on a 401 renews once and sends the same body again: the server refused the token before doing anything", async () => {

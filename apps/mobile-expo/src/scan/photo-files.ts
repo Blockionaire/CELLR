@@ -13,8 +13,10 @@ import type { PhotoFiles } from "./flow";
  * `generateUrl`). The registry knows every file either way.
  */
 
-/** What deleting needs from the device (device/photo-file-system.ts). Both may throw. */
+/** What the registry needs from the device (device/photo-file-system.ts). All may throw. */
 export interface PhotoFileSystem {
+  /** A file's bytes, for the upload. */
+  readFile(uri: string): Promise<Uint8Array>;
   /** Deletes a file if it is there. */
   deleteFile(uri: string): void | Promise<void>;
   /** Deletes the folders the camera modules write into, with everything in them, if they are there. */
@@ -29,6 +31,11 @@ export interface PhotoFileRegistry extends PhotoFiles {
   pending(): readonly string[];
   /** Deletes every file and the module folders; throws when something could not be deleted. */
   wipe: Cleaner;
+  /**
+   * How many wipes have started. The camera notes it before it writes and compares after: a photo whose files were
+   * made while a wipe ran belongs to nobody and is deleted at once, whatever the wipe already saw.
+   */
+  wipes(): number;
 }
 
 const urisOf = (photo: LocalPhoto | readonly string[]): readonly string[] =>
@@ -40,6 +47,7 @@ const urisOf = (photo: LocalPhoto | readonly string[]): readonly string[] =>
 
 export function createPhotoFileRegistry(fs: PhotoFileSystem): PhotoFileRegistry {
   const files = new Set<string>();
+  let wipes = 0;
 
   const remove = async (uri: string): Promise<unknown> => {
     try {
@@ -58,8 +66,11 @@ export function createPhotoFileRegistry(fs: PhotoFileSystem): PhotoFileRegistry 
     async forget(photo) {
       for (const uri of urisOf(photo)) await remove(uri);
     },
+    read: (uri) => fs.readFile(uri),
     pending: () => [...files],
+    wipes: () => wipes,
     async wipe() {
+      wipes += 1;
       const failures: unknown[] = [];
       for (const uri of [...files]) {
         const error = await remove(uri);

@@ -37,7 +37,22 @@ export interface Camera {
 export interface PhotoFiles {
   /** Deletes the files of this photo. Never throws. */
   forget(photo: LocalPhoto): Promise<void>;
+  /** A file's bytes, for the upload. */
+  read(uri: string): Promise<Uint8Array>;
 }
+
+/** Whether a save of this draft may have gone through without the client knowing: its key must not be lost. */
+export const uncertain = (draft: ScanDraft | null): boolean =>
+  Boolean(draft && draft.saved === null && (draft.busy === "saving" || draft.attempts > 0));
+
+/** What `start` did. */
+export type StartResult =
+  | { status: "started" }
+  | { status: "cancelled" }
+  /** The camera or the copies failed; nothing is kept. */
+  | { status: "failed"; error: unknown }
+  /** A save of the current scan may have gone through: it is kept, and no new scan is started. */
+  | { status: "pending" };
 
 /** What the label says, as a new wine the server will accept, or null when too little was read. */
 export function proposalOf(facts: LabelFacts | null): CreateWine | null {
@@ -70,9 +85,17 @@ export function defaultChoice(result: ScanResult): WineChoice | null {
   return null; // "choose": the person picks; "unread": nothing to pick
 }
 
+/** The draft a step worked for is gone (discarded, or wiped at sign-out): the step stops. */
+class DraftGoneError extends Error {
+  constructor() {
+    super("The scan was ended.");
+    this.name = "DraftGoneError";
+  }
+}
+
 export interface ScanFlow {
-  /** Takes a photo for this person and reads it. Answers false when no photo was taken. */
-  start(userId: string, source: PhotoSource): Promise<boolean>;
+  /** Takes a photo for this person and reads it. */
+  start(userId: string, source: PhotoSource): Promise<StartResult>;
   /** Reads the photo again, after a failure. */
   read(): Promise<void>;
   choose(choice: WineChoice): void;
@@ -80,7 +103,12 @@ export interface ScanFlow {
   save(): Promise<void>;
   /** Puts the saved bottle on this spot. */
   place(spot: Spot, label: string): Promise<void>;
-  /** Ends the scan: forgets the draft and deletes its photo files. */
+  /**
+   * Leaves the scan screen. A scan whose save may have gone through is KEPT, with its key, so that coming back and
+   * trying again cannot add a second bottle; any other scan is discarded. Answers whether it was kept.
+   */
+  leave(): Promise<boolean>;
+  /** Ends the scan whatever its state: forgets the draft (and its key) and deletes its photo files. */
   discard(): Promise<void>;
 }
 
@@ -118,7 +146,7 @@ export function createScanFlow(deps: {
       "reading",
       (d) => d.result === null,
       async (draft) => {
-        const result = await scanLabel(api, draft.photo);
+        const result = await scanLabel(api, draft.photo, (uri) => files.read(uri));
         return { result, choice: defaultChoice(result), year: yearOf(result.facts) };
       },
     );
@@ -126,16 +154,23 @@ export function createScanFlow(deps: {
   return {
     async start(userId, source) {
       const previous = store.get();
+      if (uncertain(previous)) return { status: "pending" };
       if (previous) {
         store.clear();
         await files.forget(previous.photo);
       }
-      const photo = await camera.take(source);
-      if (!photo) return false;
-      if (currentUser() !== userId) {
-        // Signed out (or in as someone else) while the camera was open: this photo belongs to nobody now.
+      let photo: LocalPhoto | null;
+      try {
+        photo = await camera.take(source);
+      } catch (error) {
+        return { status: "failed", error }; // the camera deleted what it had made
+      }
+      if (!photo) return { status: "cancelled" };
+      if (currentUser() !== userId || store.get() !== null) {
+        // Signed out (or in as someone else) while the camera was open, or another scan began: this photo is not
+        // this scan's.
         await files.forget(photo);
-        return false;
+        return { status: "cancelled" };
       }
       store.start({
         userId,
@@ -152,7 +187,7 @@ export function createScanFlow(deps: {
         error: null,
       });
       await read();
-      return true;
+      return { status: "started" };
     },
 
     read,
@@ -170,12 +205,17 @@ export function createScanFlow(deps: {
         "saving",
         (d) => d.result !== null && d.choice !== null && d.saved === null,
         async (draft) => {
+          /** After every wait: a draft that was discarded or wiped meanwhile sends nothing more. */
+          const stillThisDraft = () => {
+            if (store.get()?.id !== draft.id) throw new DraftGoneError();
+          };
           const attempts = draft.attempts + 1;
           store.update(draft.id, { attempts });
           const choice = draft.choice!;
           const wineId =
             draft.wineId ??
             (choice.kind === "existing" ? choice.wine.id : (await createWine(api, choice.wine)).id);
+          stillThisDraft();
           store.update(draft.id, { wineId });
           const saved = await addBottle(api, {
             wineId,
@@ -196,6 +236,14 @@ export function createScanFlow(deps: {
           return { placed: { spot, label } };
         },
       ),
+
+    async leave() {
+      if (uncertain(store.get())) return true;
+      const draft = store.get();
+      store.clear();
+      if (draft) await files.forget(draft.photo);
+      return false;
+    },
 
     async discard() {
       const draft = store.get();

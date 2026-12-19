@@ -1,4 +1,9 @@
-import { ERROR_MESSAGES, type AddBottlesResult, type ScanResult } from "@cellr/domain";
+import {
+  ERROR_MESSAGES,
+  formatVintage,
+  type AddBottlesResult,
+  type ScanResult,
+} from "@cellr/domain";
 import { ApiError } from "../api/client";
 import { SignInError, type SignInFailure } from "../auth/auth-errors";
 
@@ -42,6 +47,11 @@ export function unreadMessage(reason: ScanResult["reason"]): string {
 }
 
 /** What the screen says once the add has an answer, first time or repeated (AddBottlesResult.replayed). */
+/** What was saved, from the server's answer: after a replay this is the first add's wine and year, not the last choice. */
+export function savedWine(saved: AddBottlesResult): string {
+  return `${saved.wine.producer} · ${saved.wine.name} · ${formatVintage(saved.year)}`;
+}
+
 export function savedMessage(saved: AddBottlesResult): string {
   if (saved.replayedDifferent)
     return "This bottle had already been added, as shown here. Nothing was added or changed now.";

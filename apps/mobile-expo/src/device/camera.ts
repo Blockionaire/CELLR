@@ -15,7 +15,9 @@ import type { PhotoFileRegistry } from "../scan/photo-files";
  * Then `expo-image-manipulator` makes what the web sends: a JPEG of at most IMAGE_LIMITS.photoEdge (1600) pixels on
  * its long side and a small copy of IMAGE_LIMITS.thumbEdge (480). A phone photo as it comes is 12 megapixels or more
  * and may be HEIC; the server takes JPEG only and at most 4 MB a request. The original is deleted at once; the two
- * copies are registered so that a wipe can delete them (photo-files.ts).
+ * copies are registered so that a wipe can delete them (photo-files.ts). When making a copy fails, every file made
+ * so far is deleted before the error goes on; when a wipe started while the copies were being made, they are
+ * deleted and nothing is handed over.
  *
  * The only file that imports either module (eslint.config.js), so every photo file passes the registry.
  */
@@ -34,8 +36,9 @@ async function jpegCopy(uri: string, width: number, height: number, edge: number
 export function createCamera(registry: PhotoFileRegistry): Camera {
   return {
     async take(source: PhotoSource): Promise<LocalPhoto | null> {
+      // iOS's own picker runs outside the app and needs no permission to pick one photo.
       const permission =
-        source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true }; // iOS's own picker runs outside the app and needs no permission to pick one photo
+        source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };
       if (!permission.granted) return null;
 
       const options: ImagePicker.ImagePickerOptions = {
@@ -52,7 +55,13 @@ export function createCamera(registry: PhotoFileRegistry): Camera {
       const asset = picked.canceled ? null : picked.assets[0];
       if (!asset) return null;
 
-      registry.add(asset.uri);
+      const wipes = registry.wipes();
+      const made: string[] = [];
+      const keep = (uri: string) => {
+        registry.add(uri);
+        made.push(uri);
+      };
+      keep(asset.uri);
       try {
         const photo = await jpegCopy(
           asset.uri,
@@ -61,7 +70,7 @@ export function createCamera(registry: PhotoFileRegistry): Camera {
           IMAGE_LIMITS.photoEdge,
           PHOTO_QUALITY,
         );
-        registry.add(photo.uri);
+        keep(photo.uri);
         const thumb = await jpegCopy(
           photo.uri,
           photo.width,
@@ -69,10 +78,17 @@ export function createCamera(registry: PhotoFileRegistry): Camera {
           IMAGE_LIMITS.thumbEdge,
           THUMB_QUALITY,
         );
-        registry.add(thumb.uri);
-        return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: thumb.uri };
-      } finally {
+        keep(thumb.uri);
+        if (registry.wipes() !== wipes) {
+          // Signed out while the copies were being made: they are nobody's.
+          await registry.forget(made);
+          return null;
+        }
         await registry.forget([asset.uri]);
+        return { uri: photo.uri, width: photo.width, height: photo.height, thumbUri: thumb.uri };
+      } catch (error) {
+        await registry.forget(made);
+        throw error;
       }
     },
   };

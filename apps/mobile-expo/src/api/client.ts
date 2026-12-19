@@ -1,5 +1,6 @@
 import type { ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
+import type { MultipartBody } from "./multipart";
 
 /**
  * The client's only way to CELLR's data: /api/v1 with `Authorization: Bearer`, never cookies
@@ -49,12 +50,19 @@ export interface ApiClient {
   /** A JSON body. */
   post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
   patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
-  /** A multipart body (a photo). The boundary and the length are set by the platform's `fetch`. */
-  postForm<T>(path: string, form: FormData, options?: RequestOptions): Promise<T>;
+  /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
+  postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
 }
 
 /** What goes in a request besides the token. */
-type Payload = { kind: "none" } | { kind: "json"; text: string } | { kind: "form"; form: FormData };
+type Payload =
+  { kind: "none" } | { kind: "json"; text: string } | { kind: "bytes"; body: MultipartBody };
+
+/**
+ * The most one upload may carry: the server's own limit (MAX_UPLOAD_BYTES, apps/web/src/server/http.ts). A bigger
+ * body is refused here, before anything is sent.
+ */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -126,6 +134,11 @@ export function createApiClient(options: {
       authorization: bearer(accessToken),
     };
     if (payload.kind === "json") headers["content-type"] = "application/json";
+    if (payload.kind === "bytes") {
+      headers["content-type"] = payload.body.contentType;
+      // The server refuses an upload that does not declare its size (readForm).
+      headers["content-length"] = String(payload.body.bytes.byteLength);
+    }
     try {
       return await doFetch(`${baseUrl}/api/v1${path}`, {
         method,
@@ -134,7 +147,7 @@ export function createApiClient(options: {
         credentials: "omit",
         signal,
         ...(payload.kind === "json" ? { body: payload.text } : {}),
-        ...(payload.kind === "form" ? { body: payload.form } : {}),
+        ...(payload.kind === "bytes" ? { body: payload.body.bytes } : {}),
       });
     } catch (error) {
       if (outer?.aborted) throw error; // the screen cancelled it; not a network failure
@@ -168,18 +181,24 @@ export function createApiClient(options: {
     }
 
     if (response.status === 204) return undefined as T;
-    const json: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const error = (
-        json as { error?: { code?: ErrorCode; message?: string; retryable?: boolean } } | null
-      )?.error;
-      throw new ApiError(
-        error?.code ?? (response.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
-        error?.message ?? "",
-        error?.retryable ?? response.status >= 500,
-      );
+    if (response.ok) {
+      // An answer that cannot be read (cut off on the way) is not a success: a write may or may not have happened,
+      // so it is a failure the caller may retry, with the same key.
+      try {
+        return (await response.json()) as T;
+      } catch {
+        throw new ApiError("NETWORK", "", true);
+      }
     }
-    return json as T;
+    const json: unknown = await response.json().catch(() => null);
+    const error = (
+      json as { error?: { code?: ErrorCode; message?: string; retryable?: boolean } } | null
+    )?.error;
+    throw new ApiError(
+      error?.code ?? (response.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
+      error?.message ?? "",
+      error?.retryable ?? response.status >= 500,
+    );
   }
 
   const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
@@ -187,7 +206,12 @@ export function createApiClient(options: {
     get: (path, options) => request("GET", path, { kind: "none" }, options?.signal),
     post: (path, body, options) => request("POST", path, asJson(body), options?.signal),
     patch: (path, body, options) => request("PATCH", path, asJson(body), options?.signal),
-    postForm: (path, form, options) =>
-      request("POST", path, { kind: "form", form }, options?.signal),
+    postMultipart: (path, body, options) => {
+      if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
+        return Promise.reject(
+          new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
+        );
+      return request("POST", path, { kind: "bytes", body }, options?.signal);
+    },
   };
 }

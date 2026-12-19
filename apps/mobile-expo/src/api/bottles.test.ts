@@ -15,7 +15,7 @@ const RACK_ID = "33333333-3333-4333-8333-333333333333";
 
 /** An API client that records what it was asked and answers `{}`. */
 function recordingApi() {
-  const calls = { get: vi.fn(), post: vi.fn(), patch: vi.fn(), postForm: vi.fn() };
+  const calls = { get: vi.fn(), post: vi.fn(), patch: vi.fn(), postMultipart: vi.fn() };
   for (const call of Object.values(calls)) call.mockResolvedValue({});
   return { ...calls, api: calls as unknown as ApiClient };
 }

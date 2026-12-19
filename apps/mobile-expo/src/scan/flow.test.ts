@@ -1,11 +1,11 @@
 import type { WineSummary } from "@cellr/domain";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError, createApiClient, type Fetch } from "../api/client";
 import { withWriteFaults } from "../api/faults";
 import type { LocalPhoto } from "../api/scan";
-import { fakeCellr, RecordingFormData, type FakeHousehold } from "../test/fake-cellr";
-import { deferred, fakeFiles, settle } from "../test/fakes";
-import { createScanFlow, defaultChoice, proposalOf, yearOf, type Camera } from "./flow";
+import { fakeCellr, type FakeHousehold, type ReceivedUpload } from "../test/fake-cellr";
+import { contentOf, deferred, fakeFiles, jsonResponse, settle } from "../test/fakes";
+import { createScanFlow, defaultChoice, proposalOf, uncertain, yearOf, type Camera } from "./flow";
 import { createPhotoFileRegistry } from "./photo-files";
 import { createScanStore } from "./store";
 
@@ -43,14 +43,6 @@ const found = () => ({
   matches: [{ wine: WINE, score: 0.97 }],
   reason: null,
   labelCorners: null,
-});
-
-beforeEach(() => {
-  // React Native's FormData takes `{ uri, name, type }` parts; Node's would turn them into text.
-  vi.stubGlobal("FormData", RecordingFormData);
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 /** The client as runtime.ts wires it, over the fake server, with the debug switch, for user A. */
@@ -113,19 +105,25 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
 describe("reading the label", () => {
   it("sends the photo and its small copy to POST /api/v1/scans with the bearer token, and shows the wine", async () => {
     const { flow, store, server } = setup();
-    expect(await flow.start("user-a", "camera")).toBe(true);
+    expect(await flow.start("user-a", "camera")).toEqual({ status: "started" });
 
     const scan = server.requests.find((r) => r.path === "/scans")!;
     expect(scan.method).toBe("POST");
     expect(scan.authorization).toBe("Bearer access-1");
-    const form = scan.body as RecordingFormData;
-    expect(form.get("photo")).toEqual({
-      uri: "file:///cache/ImageManipulator/photo-1.jpg",
-      name: "label.jpg",
+    // The files' own bytes, as a multipart body that declares its length (the fake server refuses it otherwise).
+    const upload = scan.body as ReceivedUpload;
+    expect(upload.contentLength).toBe(String(upload.byteLength));
+    expect(upload.files.get("photo")).toEqual({
+      filename: "label.jpg",
       type: "image/jpeg",
+      bytes: contentOf("file:///cache/ImageManipulator/photo-1.jpg"),
     });
-    expect(form.get("thumb")).toMatchObject({ uri: "file:///cache/ImageManipulator/thumb-1.jpg" });
-    expect(form.get("side")).toBe("front");
+    expect(upload.files.get("thumb")).toEqual({
+      filename: "thumb.jpg",
+      type: "image/jpeg",
+      bytes: contentOf("file:///cache/ImageManipulator/thumb-1.jpg"),
+    });
+    expect(upload.fields.get("side")).toBe("front");
 
     const draft = store.get()!;
     expect(draft.result?.outcome).toBe("found");
@@ -137,9 +135,32 @@ describe("reading the label", () => {
   it("makes no draft when no photo was taken (cancelled, or the permission refused)", async () => {
     const ctx = setup();
     vi.mocked(ctx.camera.take).mockResolvedValueOnce(null);
-    expect(await ctx.flow.start("user-a", "camera")).toBe(false);
+    expect(await ctx.flow.start("user-a", "camera")).toEqual({ status: "cancelled" });
     expect(ctx.store.get()).toBeNull();
     expect(ctx.server.requests).toEqual([]);
+  });
+
+  it("a camera or copy failure is reported, and leaves no draft, no file and no request", async () => {
+    const ctx = setup();
+    const broken = new Error("manipulator failed");
+    vi.mocked(ctx.camera.take).mockRejectedValueOnce(broken);
+    expect(await ctx.flow.start("user-a", "camera")).toEqual({ status: "failed", error: broken });
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+    expect(ctx.server.requests).toEqual([]);
+  });
+
+  it("a photo file that cannot be read is a failure to read the label, which can be tried again", async () => {
+    const ctx = setup();
+    ctx.disk.failing.read = true;
+    expect(await ctx.flow.start("user-a", "camera")).toEqual({ status: "started" });
+    expect(ctx.store.get()).toMatchObject({ result: null, busy: null });
+    expect(ctx.store.get()!.error).toBeInstanceOf(Error);
+    expect(ctx.server.requests).toEqual([]);
+
+    ctx.disk.failing.read = false;
+    await ctx.flow.read();
+    expect(ctx.store.get()!.result?.outcome).toBe("found");
   });
 
   it("throws away a photo taken while the session changed hands, and sends nothing", async () => {
@@ -154,7 +175,7 @@ describe("reading the label", () => {
     const started = ctx.flow.start("user-a", "camera");
     ctx.signOut();
     shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
-    expect(await started).toBe(false);
+    expect(await started).toEqual({ status: "cancelled" });
     expect(ctx.store.get()).toBeNull();
     expect(ctx.disk.files.size).toBe(0);
     expect(ctx.server.requests).toEqual([]);
@@ -370,7 +391,30 @@ describe("saving one bottle exactly once (protocol T6)", () => {
     await ctx.flow.save();
     expect(ctx.home.bottles).toHaveLength(1);
     expect(ctx.home.bottles[0]!.wineId).toBe("wine-fictif"); // what was added the first time
-    expect(ctx.store.get()!.saved).toMatchObject({ replayed: true, replayedDifferent: true });
+    // The answer describes the first add: that is what the screen shows (copy.ts, savedWine), not the last choice.
+    expect(ctx.store.get()!.saved).toMatchObject({
+      replayed: true,
+      replayedDifferent: true,
+      wine: { id: "wine-fictif" },
+      year: 2019,
+    });
+  });
+
+  it("an answer cut off on the way (unreadable JSON) is a failure, and the retry with the same key finds the bottle", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.network.mockImplementationOnce(async (input, init) => {
+      await ctx.server.fetch(input, init); // the server adds it…
+      return jsonResponse(201); // …and the phone gets a 201 whose body cannot be read
+    });
+    await ctx.flow.save();
+    expect(ctx.home.bottles).toHaveLength(1);
+    expect(ctx.store.get()!.saved).toBeNull();
+    expect(ctx.store.get()!.error).toMatchObject({ code: "NETWORK", retryable: true });
+
+    await ctx.flow.save();
+    expect(ctx.home.bottles).toHaveLength(1);
+    expect(ctx.store.get()!.saved?.replayed).toBe(true);
   });
 
   it("sends a double tap once", async () => {
@@ -474,6 +518,96 @@ describe("placing the saved bottle (protocol T7, plain placement)", () => {
     await ctx.flow.start("user-a", "camera");
     await ctx.flow.place(spot, "Small rack");
     expect(ctx.server.requests.some((r) => r.method === "PATCH")).toBe(false);
+  });
+});
+
+describe("leaving while a save may have gone through (the key is never lost)", () => {
+  /** A setup whose POST /wines is held until `release`: the save is in flight, between the wine and the bottle. */
+  function holdingWines() {
+    const ctx = setup((h) => {
+      h.wines = [];
+      h.scan = () => ({
+        outcome: "new",
+        facts: facts(),
+        matches: [],
+        reason: null,
+        labelCorners: null,
+      });
+    });
+    const gate = deferred<void>();
+    ctx.network.mockImplementation(async (input, init) => {
+      if (init.method === "POST" && input.endsWith("/wines")) await gate.promise;
+      return ctx.server.fetch(input, init);
+    });
+    return { ...ctx, release: () => gate.resolve() };
+  }
+
+  it("leaving during POST /wines keeps the scan and its key; the save finishes, with one bottle", async () => {
+    const ctx = holdingWines();
+    await ctx.flow.start("user-a", "camera");
+    const key = ctx.store.get()!.key;
+    const saving = ctx.flow.save();
+    await settle();
+    expect(uncertain(ctx.store.get())).toBe(true);
+
+    expect(await ctx.flow.leave()).toBe(true);
+    expect(ctx.store.get()?.key).toBe(key);
+    expect(ctx.disk.files.size).toBe(2); // its photo too: it is still this scan's
+
+    ctx.release();
+    await saving;
+    expect(ctx.home.bottles).toHaveLength(1);
+    expect(ctx.server.adds()).toEqual([key]);
+    expect(ctx.store.get()!.saved).not.toBeNull();
+  });
+
+  it("discarding during POST /wines (confirmed, or the wipe) sends no POST /bottles afterwards", async () => {
+    const ctx = holdingWines();
+    await ctx.flow.start("user-a", "camera");
+    const saving = ctx.flow.save();
+    await settle();
+
+    await ctx.flow.discard();
+    ctx.release();
+    await saving;
+    expect(ctx.home.wines).toHaveLength(1); // that request was already out
+    expect(ctx.server.adds()).toEqual([]);
+    expect(ctx.home.bottles).toHaveLength(0);
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+  });
+
+  it("after a failed save, leaving keeps the scan, a new scan is refused, and coming back the retry adds nothing new", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.faults.dropNextWriteResponse();
+    await ctx.flow.save();
+    const key = ctx.store.get()!.key;
+
+    expect(await ctx.flow.leave()).toBe(true);
+    expect(await ctx.flow.start("user-a", "camera")).toEqual({ status: "pending" });
+    expect(vi.mocked(ctx.camera.take)).toHaveBeenCalledTimes(1);
+    expect(ctx.store.get()!.key).toBe(key);
+
+    await ctx.flow.save();
+    expect(ctx.home.bottles).toHaveLength(1);
+    expect(ctx.server.adds()).toEqual([key, key]);
+    expect(ctx.store.get()!.saved?.replayed).toBe(true);
+  });
+
+  it("leaving a scan with nothing at stake ends it: before any save, or once saved", async () => {
+    const before = setup();
+    await before.flow.start("user-a", "camera");
+    expect(await before.flow.leave()).toBe(false);
+    expect(before.store.get()).toBeNull();
+    expect(before.disk.files.size).toBe(0);
+
+    const after = setup();
+    await after.flow.start("user-a", "camera");
+    await after.flow.save();
+    expect(uncertain(after.store.get())).toBe(false);
+    expect(await after.flow.leave()).toBe(false);
+    expect(after.store.get()).toBeNull();
   });
 });
 

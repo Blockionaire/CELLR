@@ -1,10 +1,11 @@
 import type { RackUnit, ScanResult } from "@cellr/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,12 +15,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { bottleAt, fetchRacks, type Spot } from "../api/bottles";
+import { ApiError } from "../api/client";
 import { fetchMe, meKey, racksKey } from "../api/cellar";
 import type { WriteFaults } from "../api/faults";
 import { getRuntime, type Runtime } from "../runtime";
-import { proposalOf } from "../scan/flow";
+import { proposalOf, uncertain, type PhotoSource, type StartResult } from "../scan/flow";
 import type { ScanDraft, WineChoice } from "../scan/store";
-import { apiMessage, SAVE_RETRY_NOTE, savedMessage, unreadMessage } from "../ui/copy";
+import { apiMessage, SAVE_RETRY_NOTE, savedMessage, savedWine, unreadMessage } from "../ui/copy";
 import { colors, shared } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
@@ -36,7 +38,7 @@ export default function ScanScreen() {
 
 function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
+  const [notice, setNotice] = useState<string | null>(null);
   const stored = useSyncExternalStore(runtime.scans.subscribe, runtime.scans.get);
   const draft = stored && stored.userId === userId ? stored : null; // never anyone else's
 
@@ -46,17 +48,16 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
   });
   const householdId = me.data?.activeHouseholdId ?? null;
 
-  // A saved or placed bottle changes what the cellar and the places show.
-  const savedId = draft?.saved?.bottleIds[0] ?? null;
-  const placedAt = draft?.placed ? `${draft.placed.spot.row}:${draft.placed.spot.col}` : null;
-  useEffect(() => {
-    if (savedId === null) return;
-    void queryClient.invalidateQueries({ queryKey: ["cellar", userId] });
-    void queryClient.invalidateQueries({ queryKey: ["racks", userId] });
-  }, [queryClient, userId, savedId, placedAt]);
+  const start = async (source: PhotoSource) => {
+    setNotice(null);
+    const result = await runtime.scan.start(userId, source);
+    setNotice(startNotice(result));
+  };
 
+  // Leaving keeps a scan whose save may have gone through (scan/flow.ts, `leave`): coming back and trying again
+  // then cannot add a second bottle.
   const done = async () => {
-    await runtime.scan.discard();
+    await runtime.scan.leave();
     router.back();
   };
 
@@ -70,35 +71,51 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         {runtime.faults ? <DebugSwitch faults={runtime.faults} /> : null}
+        {notice ? <Text style={shared.error}>{notice}</Text> : null}
         {draft ? (
           <Draft
             draft={draft}
             runtime={runtime}
             userId={userId}
             householdId={householdId}
-            onAnother={() => void runtime.scan.start(userId, "camera")}
+            onAnother={() => void start("camera")}
           />
         ) : (
-          <Start runtime={runtime} userId={userId} />
+          <Start onStart={(source) => void start(source)} />
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function Start({ runtime, userId }: { runtime: Runtime; userId: string }) {
+function startNotice(result: StartResult): string | null {
+  if (result.status === "failed") return "The photo could not be prepared. Try again.";
+  if (result.status === "pending")
+    return "The last bottle may already be saved. Finish or discard that scan first.";
+  return null;
+}
+
+function Start({ onStart }: { onStart: (source: PhotoSource) => void }) {
   return (
     <View style={styles.section}>
       <Text style={shared.muted}>
         Photograph the front label. CELLR reads it and finds the wine; you then save one bottle.
       </Text>
-      <Button label="Take a photo" onPress={() => void runtime.scan.start(userId, "camera")} />
-      <Button
-        label="Choose a photo"
-        onPress={() => void runtime.scan.start(userId, "library")}
-        secondary
-      />
+      <Button label="Take a photo" onPress={() => onStart("camera")} />
+      <Button label="Choose a photo" onPress={() => onStart("library")} secondary />
     </View>
+  );
+}
+
+/** Discarding a scan whose save may have gone through drops its key: only after the person confirms. */
+function confirmDiscard(runtime: Runtime) {
+  Alert.alert(
+    "Discard this scan?",
+    "The bottle may already be saved: check the cellar. If you scan it again, CELLR cannot tell that it is the same bottle.",
+    [
+      { text: "Keep it", style: "cancel" },
+      { text: "Discard", style: "destructive", onPress: () => void runtime.scan.discard() },
+    ],
   );
 }
 
@@ -149,8 +166,14 @@ function Draft(props: {
         </>
       ) : null}
 
+      {uncertain(draft) && draft.busy === null ? (
+        <Button label="Discard this scan" onPress={() => confirmDiscard(runtime)} secondary />
+      ) : null}
+
       {draft.saved ? (
         <>
+          <Text style={shared.muted}>Saved</Text>
+          <Text style={shared.body}>{savedWine(draft.saved)}</Text>
           <Text style={shared.body}>{savedMessage(draft.saved)}</Text>
           <Placement
             draft={draft}
@@ -186,6 +209,8 @@ function Recognised({
 
   if (result.outcome === "unread")
     return <Text style={shared.error}>{unreadMessage(result.reason)}</Text>;
+  // Once saved, what was saved is shown instead (the server's answer, which may differ from the last choice).
+  if (draft.saved) return null;
 
   const options: WineChoice[] =
     result.outcome === "choose"
@@ -258,6 +283,12 @@ function Placement(props: {
     queryFn: ({ signal }) => fetchRacks(runtime.api, signal),
     enabled: props.householdId !== null,
   });
+  // A 409 is certain: someone else took the spot, nothing moved. Reload the places so it shows as taken.
+  const spotTaken = draft.error instanceof ApiError && draft.error.code === "CONFLICT";
+  const refetch = racks.refetch;
+  useEffect(() => {
+    if (spotTaken) void refetch();
+  }, [spotTaken, refetch]);
 
   if (draft.placed)
     return (
@@ -290,8 +321,17 @@ function Placement(props: {
       {draft.error && draft.busy === null ? (
         <>
           <Text style={shared.error}>{apiMessage(draft.error)}</Text>
-          <Text style={shared.muted}>Tap the spot again: placing a bottle twice is harmless.</Text>
-          <Button label="Reload the places" onPress={() => void racks.refetch()} secondary />
+          {spotTaken ? (
+            <Text style={shared.muted}>The places were reloaded: pick another free spot.</Text>
+          ) : (
+            <>
+              <Text style={shared.muted}>
+                It may have been placed already. Tap the same spot again: placing a bottle twice is
+                harmless.
+              </Text>
+              <Button label="Reload the places" onPress={() => void racks.refetch()} secondary />
+            </>
+          )}
         </>
       ) : null}
     </View>

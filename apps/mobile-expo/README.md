@@ -46,9 +46,25 @@ server-only engines, anything from `apps/web` and `console` are refused.
 - **The photo:** at most 1600 px and a 480 px copy, both JPEG, as the web sends them. A phone photo as it comes is 12
   megapixels or more, may be HEIC, and the server takes JPEG only and at most 4 MB a request (`readForm`). The
   original is deleted at once; the copies are deleted when the scan ends, and on every wipe.
-- **The multipart body** is React Native's `FormData` with `{ uri, name, type }` parts. The server refuses a body
-  that does not declare its length up front; iOS's networking sends the assembled body with a `Content-Length`. That
-  this holds inside Expo Go is **unverified until the device run**.
+- **The multipart body is built as bytes** (`src/api/multipart.ts`): the files' contents are read (`expo-file-system`)
+  and sent as one `Uint8Array` with its `Content-Type` and `Content-Length`. Not a `FormData`: Expo SDK 58 installs
+  `expo/fetch` as the global `fetch`, and its FormData conversion refuses React Native's `{ uri, name, type }` parts
+  ("Unsupported FormDataPart implementation"); and the server refuses a body that does not declare its length
+  (`readForm`). `src/api/multipart.test.ts` runs the installed `expo/fetch` body code on what we send (passed through
+  unchanged, no header of its own) and on a `{ uri }` part (refused), and parses our body with the platform's own
+  multipart parser, as the server does. A photo over the server's 4 MB is refused before anything is sent. That the
+  native side sends the declared length as it is remains to be seen in the device run.
+- **Leaving keeps an uncertain save.** While a save may have gone through (it is running, or an attempt failed), Cancel
+  keeps the scan and its key: coming back shows it, "Try saving again" can only answer the first add, and a new scan
+  is refused until it is finished or discarded. "Discard this scan" drops the key only after a confirmation that says
+  the bottle may already be saved. A step whose scan was discarded (or wiped) meanwhile sends nothing more: no
+  `POST /bottles` after a `POST /wines`.
+- **What was saved** is shown from the server's answer: after a replay that asked for something else
+  (`replayedDifferent`), the first add's wine and year, not the last choice.
+- **A success that cannot be read** (a body cut off on the way) is a retryable network failure, not a success: the
+  write may have happened, and the retry carries the same key.
+- **Photo files on a failure:** when making a copy fails, the camera deletes what it made; a camera error is shown, and
+  leaves no draft; copies made while a wipe ran are deleted and handed to nobody.
 - **Saved once.** The key is made with the draft, not with the attempt: every "Try saving again" sends the same one,
   also after another wine was picked (the server then answers what was added the first time, `replayedDifferent`).
   Nothing is retried behind the person's back. The key lives in memory only, so an add that was interrupted by
@@ -56,8 +72,10 @@ server-only engines, anything from `apps/web` and `console` are refused.
 - **Placement** is the plain `PATCH /api/v1/bottles/:id { action: "move" }`, not the Smart Cellar route
   `/smart-cellar/bottles/:id/move`: that one answers 404 unless the placement feature is switched on and 403 in
   production. Moving a bottle to where it already is answers it as it is, so tapping the spot again after a lost
-  answer is harmless. The bottle is added without a place and placed in a second step, so that the two steps can be
-  shown and retried apart.
+  answer is harmless. A spot taken meanwhile (409) is certain: the places are reloaded and the person picks another;
+  "tap the same spot again" is said only after an uncertain network answer. The bottle is added without a place and
+  placed in a second step, so that the two steps can be shown and retried apart. The cellar screen refreshes its
+  cellar and places when a save or placement finishes, also one that finishes after the scanner was left.
 - **No server change** was needed: every route used is an `authed` route that takes the bearer token.
 
 ### Against the contract as written
@@ -231,13 +249,13 @@ need [`jest-expo`](https://docs.expo.dev/develop/unit-testing/) after all, toget
 The tests cover the token store, the single-flight renewal, sign-out and what it leaves behind, the API client's
 401 handling, the configuration and the error mapping, and for step 2:
 
-| What                     | Test                                                                                                                                                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scan                     | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer; a failed read keeps the photo; a cancelled camera or a photo taken while the session changed hands sends nothing. `device/camera.test.ts`: the two JPEGs, the original deleted.                |
-| One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, a request that never left, a lost wine creation, another wine picked after an uncertain attempt, a double tap. |
-| Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile.                                                                                                                                               |
-| Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                          |
-| No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                    |
+| What                     | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scan                     | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer, as their own bytes with a declared length; a failed read (network or file) keeps the photo; a cancelled camera, a camera error or a photo taken while the session changed hands sends nothing. `api/multipart.test.ts`: the body through the installed `expo/fetch` and a standard multipart parser. `device/camera.test.ts`: the two JPEGs, the original deleted, every file deleted when a copy fails or a wipe ran meanwhile. |
+| One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                     |
+| Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile.                                                                                                                                                                                                                                                                                                                                                                                 |
+| Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                            |
+| No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                      |
 
 They use stand-ins for the Keychain, the files, Supabase Auth and CELLR's `/api/v1` (`src/test/fake-cellr.ts`, which
 keeps the server rules the client depends on: the bearer, one add per key, an existing wine, a harmless repeated

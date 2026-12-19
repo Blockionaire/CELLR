@@ -1,6 +1,6 @@
 import type { CellarView, WineSummary } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { cellarKey, fetchCellar, fetchMe, meKey, racksKey } from "./api/cellar";
 import { createApiClient, type Fetch } from "./api/client";
@@ -14,7 +14,7 @@ import { ENVIRONMENTS } from "./config/env";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { createScanStore } from "./scan/store";
-import { fakeCellr, RecordingFormData, type FakeCellr } from "./test/fake-cellr";
+import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
   deferred,
   fakeFiles,
@@ -48,13 +48,6 @@ const WINE_B: WineSummary = {
   producer: "Bodega Ficticia B",
   name: "Tinto Beta",
 };
-
-beforeEach(() => {
-  vi.stubGlobal("FormData", RecordingFormData);
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 /** One server with two households: A's and B's, each with one person and a small rack. */
 function world() {

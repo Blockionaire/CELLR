@@ -9,6 +9,7 @@ import type {
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
 import { jsonResponse } from "./fakes";
+import { parseMultipart, partBytes } from "./parse-multipart";
 
 /**
  * A STAND-IN FOR CELLR'S /api/v1, in memory, for the routes this client calls. It keeps the server's rules that the
@@ -55,15 +56,35 @@ export interface SentRequest {
   body: unknown;
 }
 
-/** A FormData that remembers its parts as given (React Native's file parts are plain objects, not Blobs). */
-export class RecordingFormData {
-  readonly parts: [string, unknown][] = [];
-  append(name: string, value: unknown) {
-    this.parts.push([name, value]);
+/** An upload as the server read it: the declared length and the parts, parsed by the platform's own parser. */
+export interface ReceivedUpload {
+  contentLength: string | null;
+  byteLength: number;
+  fields: Map<string, string>;
+  files: Map<string, { filename: string; type: string; bytes: Uint8Array }>;
+}
+
+async function readUpload(
+  body: Uint8Array,
+  headers: Record<string, string>,
+): Promise<ReceivedUpload> {
+  const form = await parseMultipart(body, headers["content-type"] ?? "");
+  const upload: ReceivedUpload = {
+    contentLength: headers["content-length"] ?? null,
+    byteLength: body.byteLength,
+    fields: new Map(),
+    files: new Map(),
+  };
+  for (const [name, value] of form.entries()) {
+    if (typeof value === "string") upload.fields.set(name, value);
+    else
+      upload.files.set(name, {
+        filename: value.name,
+        type: value.type,
+        bytes: await partBytes(value),
+      });
   }
-  get(name: string): unknown {
-    return this.parts.find(([n]) => n === name)?.[1] ?? null;
-  }
+  return upload;
 }
 
 export function fakeCellr() {
@@ -178,8 +199,11 @@ export function fakeCellr() {
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
 
     if (method === "POST" && path === "/scans") {
-      if (!(body instanceof RecordingFormData) || !body.get("photo"))
+      // readForm: the size must be declared, and be the body's; then a photo must be there.
+      const upload = body as ReceivedUpload | undefined;
+      if (!upload?.files || upload.contentLength !== String(upload.byteLength))
         return error(400, "VALIDATION");
+      if (!upload.files.get("photo")?.bytes.byteLength) return error(400, "VALIDATION");
       const imageId = id("image");
       const answer: ScanResult = {
         image: { id: imageId, blurColor: null, width: 1600, height: 1200 },
@@ -279,7 +303,10 @@ export function fakeCellr() {
     const body =
       typeof init.body === "string" && headers["content-type"] === "application/json"
         ? (JSON.parse(init.body) as unknown)
-        : init.body;
+        : init.body instanceof Uint8Array &&
+            headers["content-type"]?.startsWith("multipart/form-data")
+          ? await readUpload(init.body, headers)
+          : init.body;
     requests.push({ method, path, authorization, body });
 
     const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];

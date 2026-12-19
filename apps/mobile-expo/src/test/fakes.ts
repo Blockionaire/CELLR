@@ -76,11 +76,18 @@ export function jsonResponse(status: number, body?: unknown): Response {
   } as Response;
 }
 
+/** What a fake photo file holds: its own name, as bytes, so a test can tell which file was sent. */
+export const contentOf = (uri: string) => new TextEncoder().encode(`jpeg bytes of ${uri}`);
+
 /** A device's files, in memory: the photo files the camera wrote, and the two module folders. */
 export function fakeFiles(initial: string[] = []) {
   const files = new Set(initial);
-  const failing: { delete?: boolean } = {};
+  const failing: { delete?: boolean; read?: boolean } = {};
   const fs: PhotoFileSystem = {
+    async readFile(uri) {
+      if (failing.read || !files.has(uri)) throw new Error(`cannot read ${uri}`);
+      return contentOf(uri);
+    },
     deleteFile(uri) {
       if (failing.delete) throw new Error("file delete failed");
       files.delete(uri);

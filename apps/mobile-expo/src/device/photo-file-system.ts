@@ -8,6 +8,7 @@ import type { PhotoFileSystem } from "../scan/photo-files";
 const MODULE_FOLDERS = ["ImagePicker", "ImageManipulator"] as const;
 
 export const photoFileSystem: PhotoFileSystem = {
+  readFile: (uri) => new File(uri).bytes(),
   deleteFile(uri) {
     const file = new File(uri);
     if (file.exists) file.delete();

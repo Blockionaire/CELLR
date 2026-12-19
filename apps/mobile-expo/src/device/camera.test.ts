@@ -111,4 +111,55 @@ describe("the camera", () => {
     await expect(createCamera(registry).take("camera")).rejects.toThrow("decode failed");
     expect(disk.files.has(ASSET.uri)).toBe(false);
   });
+
+  /** The manipulator as mocked above, for the calls a test does not change. */
+  const realManipulate = () => vi.mocked(ImageManipulator.manipulate).getMockImplementation()!;
+
+  it("deletes every file made so far when the small copy fails", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const deleted: string[] = [];
+    const deleteFile = disk.fs.deleteFile;
+    disk.fs.deleteFile = (uri) => {
+      deleted.push(uri);
+      return deleteFile(uri);
+    };
+    const registry = createPhotoFileRegistry(disk.fs);
+    vi.mocked(ImageManipulator.manipulate)
+      .mockImplementationOnce(realManipulate())
+      .mockImplementationOnce(() => {
+        throw new Error("thumbnail failed");
+      });
+
+    await expect(createCamera(registry).take("camera")).rejects.toThrow("thumbnail failed");
+    expect(deleted).toEqual([ASSET.uri, "file:///cache/ImageManipulator/1600-jpeg-0.8.jpg"]);
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("a wipe while the copies are being made: they are deleted and no photo is handed over", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const real = realManipulate();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(ImageManipulator.manipulate)
+      .mockImplementationOnce(real)
+      .mockImplementationOnce((uri) => {
+        const context = real(uri);
+        const render = context.renderAsync.bind(context);
+        context.renderAsync = async () => {
+          await held; // the small copy is being made…
+          return render();
+        };
+        return context;
+      });
+
+    const taking = createCamera(registry).take("camera");
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    expect(registry.pending()).toContain("file:///cache/ImageManipulator/1600-jpeg-0.8.jpg");
+    await registry.wipe(); // …when the person signs out
+    release();
+
+    expect(await taking).toBeNull();
+    expect(registry.pending()).toEqual([]); // the small copy, made after the wipe, too
+  });
 });
