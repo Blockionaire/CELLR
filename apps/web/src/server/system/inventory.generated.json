@@ -425,6 +425,7 @@
     "e2e-result",
     "e2e-webkit-scanner",
     "migration-integrity",
+    "mobile-expo",
     "secrets",
     "supabase-stack"
   ],
@@ -458,6 +459,7 @@
         "e2e-result",
         "e2e-webkit-scanner",
         "migration-integrity",
+        "mobile-expo",
         "secrets",
         "supabase-stack"
       ]

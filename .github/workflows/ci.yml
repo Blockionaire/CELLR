@@ -64,6 +64,27 @@ jobs:
           pnpm offline-page
           git diff --exit-code -- apps/web/public/offline.html
 
+  # The Expo proof client (apps/mobile-expo). Its lint, types and tests also run in `checks` (pnpm -r); this job adds
+  # the iOS JavaScript bundle, so a change that breaks Metro shows up on the pull request. Local only: no EAS, no Expo
+  # account, no EXPO_PUBLIC_* values (the app builds without them and says which are missing). Not a required check.
+  mobile-expo:
+    name: Expo proof client · types · tests · iOS bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter=@cellr/mobile-expo...
+      - run: pnpm --filter @cellr/mobile-expo lint
+      - run: pnpm --filter @cellr/mobile-expo typecheck
+      - run: pnpm --filter @cellr/mobile-expo test
+      - name: iOS bundle · expo export --platform ios
+        run: pnpm --filter @cellr/mobile-expo bundle:ios
+
   design-visual:
     # Redesign 2.0: the design system gallery (/design) is photographed section by section, in both themes, on a
     # phone and a desktop, and compared with the pictures in apps/web/e2e-design/__screenshots__. A token or a
