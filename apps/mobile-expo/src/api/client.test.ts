@@ -4,7 +4,8 @@ import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
 import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
-import { ApiError, createApiClient, type Fetch } from "./client";
+import { ApiError, createApiClient, MAX_UPLOAD_BYTES, type Fetch } from "./client";
+import { encodeMultipart } from "./multipart";
 
 const BASE = "http://192.168.1.20:3000";
 
@@ -136,7 +137,7 @@ describe("a call to /api/v1", () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it("a success whose body cannot be read (cut off) is a retryable failure, not an empty success", async () => {
+  it("a success whose body cannot be read (cut off) is a retryable failure, for a read too", async () => {
     const fetch = vi.fn(async () => jsonResponse(200));
     const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
     const error = await api.get("/cellar").catch((e: unknown) => e);
@@ -212,6 +213,128 @@ describe("a call to /api/v1", () => {
     expect(fetch).not.toHaveBeenCalled();
     gate.resolve("access-2"); // the renewal finishes later; nothing breaks
     await settle();
+  });
+});
+
+describe("a write to /api/v1", () => {
+  it("sends JSON with its content type, the bearer token and no cookies", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(201, { id: "wine-1" }));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+
+    expect(await api.post("/wines", { producer: "P", name: "N" })).toEqual({ id: "wine-1" });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://192.168.1.20:3000/api/v1/wines");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("omit");
+    expect(init.body).toBe('{"producer":"P","name":"N"}');
+    expect(sentHeaders(fetch)).toEqual({
+      accept: "application/json",
+      authorization: "Bearer access-1",
+      "content-type": "application/json",
+    });
+  });
+
+  it("sends PATCH the same way", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).patch("/bottles/b-1", {
+      action: "move",
+    });
+    expect(fetch.mock.calls[0]![1].method).toBe("PATCH");
+    expect(fetch.mock.calls[0]![1].body).toBe('{"action":"move"}');
+  });
+
+  it("sends a multipart body as its bytes, with its type and its length (the server refuses an undeclared size)", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const body = encodeMultipart([
+      { name: "photo", filename: "label.jpg", type: "image/jpeg", bytes: new Uint8Array(1234) },
+      { name: "side", value: "front" },
+    ]);
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).postMultipart(
+      "/scans",
+      body,
+    );
+    const init = fetch.mock.calls[0]![1];
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("omit");
+    expect(init.body).toBe(body.bytes);
+    expect(sentHeaders(fetch)).toEqual({
+      accept: "application/json",
+      authorization: "Bearer access-1",
+      "content-type": body.contentType,
+      "content-length": String(body.bytes.byteLength),
+    });
+  });
+
+  it("refuses an upload over the server's limit before sending anything", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const body = encodeMultipart([
+      {
+        name: "photo",
+        filename: "label.jpg",
+        type: "image/jpeg",
+        bytes: new Uint8Array(MAX_UPLOAD_BYTES + 1),
+      },
+    ]);
+    await expect(api.postMultipart("/scans", body)).rejects.toMatchObject({
+      code: "UPLOAD_REJECTED",
+      retryable: false,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a success whose body cannot be read (cut off) is a retryable failure, not an empty success", async () => {
+    for (const status of [200, 201]) {
+      const fetch = vi.fn<Fetch>(async () => jsonResponse(status));
+      const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+      const error = await api.post("/bottles", { idempotencyKey: "k" }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ code: "NETWORK", retryable: true });
+    }
+  });
+
+  it("on a 401 renews once and sends the same body again: the server refused the token before doing anything", async () => {
+    const session = fakeSession();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValueOnce(jsonResponse(201, { bottleIds: ["b-1"] }));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    const body = { wineId: "w", idempotencyKey: "00000000-0000-4000-8000-000000000001" };
+    expect(await api.post("/bottles", body)).toEqual({ bottleIds: ["b-1"] });
+    expect(session.renew).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls.map(([, init]) => init.body)).toEqual([
+      JSON.stringify(body),
+      JSON.stringify(body),
+    ]);
+    expect(sentHeaders(fetch, 1).authorization).toBe("Bearer access-2");
+  });
+
+  it("never sends a write again by itself after a network failure: the caller decides, with the same key", async () => {
+    const fetch = vi.fn<Fetch>(async () => {
+      throw new TypeError("Network request failed");
+    });
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    await expect(api.post("/bottles", {})).rejects.toMatchObject({
+      code: "NETWORK",
+      retryable: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("words a refused write by the server's own code and sentence", async () => {
+    const fetch = vi.fn<Fetch>(async () =>
+      jsonResponse(409, {
+        error: { code: "CONFLICT", message: "That spot was just taken. Pick another." },
+      }),
+    );
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).patch("/bottles/b", {}),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      serverMessage: "That spot was just taken. Pick another.",
+    });
   });
 });
 
@@ -304,6 +427,18 @@ describe("with the real session manager (protocol T4)", () => {
     await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
     late.resolve(jsonResponse(200, { items: ["A's wine"] }));
     await expect(call).rejects.toBeInstanceOf(SignedOutError);
+  });
+
+  it("a request bound to a generation that has ended sends nothing (work begun for A, sent after B signed in)", async () => {
+    const session = realSession(vi.fn(async () => tokens(2)));
+    await session.adopt(tokens(1));
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    const generation = api.generation(); // A's photo is being read from its files…
+    await session.wipe();
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await expect(api.get("/cellar", { generation })).rejects.toBeInstanceOf(SignedOutError);
+    expect(fetch).not.toHaveBeenCalled(); // …and is never sent with B's token
   });
 
   it("A's body that arrives after B signed in is not handed to anyone (the headers came before)", async () => {

@@ -1,0 +1,401 @@
+import type { CellarView, WineSummary } from "@cellr/domain";
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import { fetchRacks } from "./api/bottles";
+import { cellarKey, fetchCellar, fetchMe, meKey, racksKey } from "./api/cellar";
+import { createApiClient, type Fetch } from "./api/client";
+import { withWriteFaults } from "./api/faults";
+import type { LocalPhoto } from "./api/scan";
+import { createSessionManager } from "./auth/session";
+import { createServerSignOut, signOut } from "./auth/sign-out";
+import { createTokenStore } from "./auth/token-store";
+import type { TokenSet } from "./auth/tokens";
+import { ENVIRONMENTS } from "./config/env";
+import { createScanFlow, type Camera } from "./scan/flow";
+import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createScanStore } from "./scan/store";
+import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
+import {
+  deferred,
+  fakeFiles,
+  fakeStorage,
+  jsonResponse,
+  settle,
+  tokens,
+  type FakeStorage,
+} from "./test/fakes";
+import { wipeCleaners } from "./wipe";
+
+/**
+ * RESTART (protocol T8) AND NO CROSS-HOUSEHOLD RESIDUE (T10), over the whole client as runtime.ts wires it: the
+ * real session manager, token store, API client, query cache, scan flow, photo registry and wipe list. Only the
+ * device (Keychain, files, image caches) and CELLR's server are stand-ins.
+ */
+
+const BASE = "http://192.168.1.20:3000";
+
+const WINE_A: WineSummary = {
+  id: "wine-a",
+  producer: "Domaine Fictif A",
+  name: "Cuvée Alpha",
+  type: "red",
+  countryCode: "FR",
+  region: null,
+};
+const WINE_B: WineSummary = {
+  ...WINE_A,
+  id: "wine-b",
+  producer: "Bodega Ficticia B",
+  name: "Tinto Beta",
+};
+
+/** One server with two households: A's and B's, each with one person and a small rack. */
+function world() {
+  const server = fakeCellr();
+  const a = server.household("Household A", [WINE_A]);
+  a.units.push({ id: "rack-a", label: "Rack A", kind: "rack", rows: 2, cols: 2 });
+  a.scan = () => ({
+    outcome: "found",
+    facts: null,
+    matches: [{ wine: WINE_A, score: 0.95 }],
+    reason: null,
+    labelCorners: null,
+  });
+  const b = server.household("Household B", [WINE_B]);
+  b.units.push({ id: "rack-b", label: "Rack B", kind: "rack", rows: 1, cols: 1 });
+  server.member("user-a", a, "access-1", "access-2");
+  server.member("user-b", b, "access-b");
+  return { server, a, b };
+}
+
+/** One launch of the app: everything is built new, except what the device keeps (the Keychain and its files). */
+function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
+  const store = createTokenStore({
+    storage: keychain,
+    environment: "local",
+    environments: ENVIRONMENTS,
+    binding: "local|a|b",
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const scans = createScanStore();
+  const photoFiles = createPhotoFileRegistry(disk.fs);
+  const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
+  const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
+  const session = createSessionManager({
+    store,
+    refresh,
+    now: () => 5_000,
+    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
+  });
+  const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
+  const { fetch, faults } = withWriteFaults(network);
+  const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+  let shot = 0;
+  const camera: Camera = {
+    async take() {
+      shot += 1;
+      const photo: LocalPhoto = {
+        uri: `file:///cache/ImageManipulator/${shot}.jpg`,
+        width: 1600,
+        height: 1200,
+        thumbUri: `file:///cache/ImagePicker/${shot}-thumb.jpg`,
+      };
+      for (const uri of [photo.uri, photo.thumbUri!]) {
+        disk.files.add(uri);
+        photoFiles.add(uri);
+      }
+      return photo;
+    },
+  };
+  let keys = 0;
+  const scan = createScanFlow({
+    api,
+    store: scans,
+    camera,
+    files: photoFiles,
+    newKey: () => `10000000-0000-4000-8000-00000000000${++keys}`,
+    currentUser: () => session.getSnapshot().userId,
+  });
+  const endServerSession = createServerSignOut({
+    baseUrl: BASE,
+    fetch: async () => jsonResponse(204),
+  });
+
+  /** What the cellar screen loads, into the query cache. */
+  async function openCellar(userId: string) {
+    const me = await queryClient.fetchQuery({
+      queryKey: meKey(userId),
+      queryFn: () => fetchMe(api),
+    });
+    const householdId = me.activeHouseholdId!;
+    const cellar = await queryClient.fetchQuery({
+      queryKey: cellarKey(userId, householdId),
+      queryFn: () => fetchCellar(api),
+    });
+    await queryClient.fetchQuery({
+      queryKey: racksKey(userId, householdId),
+      queryFn: () => fetchRacks(api),
+    });
+    return { me, cellar };
+  }
+
+  return {
+    api,
+    session,
+    queryClient,
+    scans,
+    scan,
+    photoFiles,
+    imageCache,
+    disk,
+    faults,
+    network,
+    refresh,
+    openCellar,
+    signOut: () => signOut({ session, endServerSession }),
+  };
+}
+
+/** Everything the app holds in memory or on disk outside the Keychain, as text. */
+function everything(app: ReturnType<typeof launch>): string {
+  return JSON.stringify({
+    queries: app.queryClient
+      .getQueryCache()
+      .getAll()
+      .map((q) => ({ key: q.queryKey, data: q.state.data })),
+    scan: app.scans.get(),
+    files: [...app.disk.files],
+    photos: app.photoFiles.pending(),
+  });
+}
+
+describe("after a restart (protocol T8)", () => {
+  it("the session comes back from the Keychain alone, and the cellar from the API", async () => {
+    const { server, a } = world();
+    const keychain = fakeStorage();
+    const disk = fakeFiles();
+
+    // First launch: sign in, scan, save one bottle after a lost answer, place it.
+    const first = launch(server, keychain, disk);
+    await first.session.restore();
+    await first.session.adopt(tokens(1));
+    await first.scan.start("user-a", "camera");
+    first.faults.dropNextWriteResponse();
+    await first.scan.save();
+    await first.scan.save();
+    await first.scan.place({ locationId: "rack-a", row: 1, col: 2 }, "Rack A");
+    expect(a.bottles).toHaveLength(1);
+    await first.scan.discard();
+
+    // The app is killed. Only the Keychain (and the device's files) outlive it.
+    const second = launch(server, keychain, disk);
+    expect(second.session.getSnapshot()).toEqual({ status: "restoring", userId: null });
+    await second.session.restore();
+    expect(second.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+
+    const before = server.requests.length;
+    const { cellar } = await second.openCellar("user-a");
+    expect(cellar).toMatchObject({ bottleCount: 1 } satisfies Partial<CellarView>);
+    expect(cellar.items[0]).toMatchObject({
+      wineName: "Cuvée Alpha",
+      count: 1,
+      places: ["Rack A"],
+    });
+    const sent = server.requests.slice(before);
+    expect(sent.map((r) => r.authorization)).toEqual(Array(sent.length).fill("Bearer access-1"));
+    expect(second.refresh).not.toHaveBeenCalled(); // the stored token was still good
+  });
+
+  it("keeps no token anywhere but the Keychain: not in the caches, the scan, the files or a request body", async () => {
+    const { server } = world();
+    const keychain = fakeStorage();
+    const app = launch(server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    await app.openCellar("user-a");
+    await app.scan.start("user-a", "camera");
+    await app.scan.save();
+
+    expect(everything(app)).not.toMatch(/access-1|refresh-1/);
+    const bodies = JSON.stringify(server.requests.map((r) => r.body));
+    expect(bodies).not.toMatch(/access-1|refresh-1/);
+    expect([...keychain.items.values()].join()).toMatch(/access-1/);
+    expect([...keychain.calls].every((c) => c.endsWith("cellr.session.local"))).toBe(true);
+  });
+
+  it("a renewal on the way is written to the Keychain, so the next launch starts from the new pair", async () => {
+    const { server } = world();
+    const keychain = fakeStorage();
+    const first = launch(server, keychain);
+    await first.session.restore();
+    await first.session.adopt(tokens(1));
+    server.revoke("access-1"); // the server no longer takes it: 401, renew once, retry
+    await first.openCellar("user-a");
+    expect(first.refresh).toHaveBeenCalledTimes(1);
+
+    const second = launch(server, keychain);
+    await second.session.restore();
+    const before = server.requests.length;
+    await second.openCellar("user-a");
+    expect(server.requests.slice(before).every((r) => r.authorization === "Bearer access-2")).toBe(
+      true,
+    );
+  });
+});
+
+describe("sign out from A, sign in as B: nothing of A's household is left (protocol T10)", () => {
+  async function aWithEverything() {
+    const w = world();
+    const keychain = fakeStorage();
+    const app = launch(w.server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    await app.openCellar("user-a");
+    await app.scan.start("user-a", "camera");
+    await app.scan.save();
+    await app.scan.place({ locationId: "rack-a", row: 1, col: 1 }, "Rack A");
+    // A's answers, scan, photo files: all there.
+    expect(everything(app)).toMatch(/Cuvée Alpha/);
+    expect(app.disk.files.size).toBe(2);
+    return { ...w, keychain, app };
+  }
+
+  it("wipes the Keychain, the answers, the scan, the photo files and the image caches", async () => {
+    const { app, keychain } = await aWithEverything();
+    await app.signOut();
+
+    expect(keychain.items.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(app.scans.get()).toBeNull();
+    expect(app.disk.files.size).toBe(0);
+    expect(app.photoFiles.pending()).toEqual([]);
+    expect(app.imageCache.cleared).toBe(1);
+  });
+
+  it("B then sees only B's household", async () => {
+    const { app, server } = await aWithEverything();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+
+    const { me, cellar } = await app.openCellar("user-b");
+    expect(me).toMatchObject({ userId: "user-b", households: [{ name: "Household B" }] });
+    expect(cellar.bottleCount).toBe(0);
+
+    const held = everything(app);
+    for (const trace of [
+      "user-a",
+      "Household A",
+      "Cuvée Alpha",
+      "Domaine Fictif A",
+      "Rack A",
+      "rack-a",
+    ])
+      expect(held).not.toContain(trace);
+    expect(held).toContain("Rack B");
+    expect(server.requests.at(-1)!.authorization).toBe("Bearer access-b");
+  });
+
+  it("also when the phone is offline at sign-out", async () => {
+    const { app, keychain } = await aWithEverything();
+    const offline = signOut({
+      session: app.session,
+      endServerSession: async () => Promise.reject(new TypeError("Network request failed")),
+    });
+    expect(await offline).toEqual({ serverSessionEnded: false });
+    expect(keychain.items.size).toBe(0);
+    expect(app.scans.get()).toBeNull();
+    expect(app.disk.files.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
+  it("an answer for A that arrives after the sign-out does not land in B's caches", async () => {
+    const { app, server } = await aWithEverything();
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    // A pulls to refresh; the answer is slow.
+    const refreshing = app.queryClient
+      .fetchQuery({
+        queryKey: cellarKey("user-a", "house-a2"),
+        queryFn: () => fetchCellar(app.api),
+      })
+      .catch((error: unknown) => error);
+    await settle();
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    late.resolve();
+    await refreshing;
+    await settle();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(everything(app)).not.toContain("Cuvée Alpha");
+  });
+
+  it("A's photo, still being read from its files when A signs out and B signs in, is never sent with B's token", async () => {
+    const w = world();
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const reading = deferred<void>();
+    const readFile = app.disk.fs.readFile;
+    app.disk.fs.readFile = async (uri) => {
+      const bytes = await readFile(uri); // read before the wipe deleted the file…
+      if (uri.includes("thumb")) await reading.promise; // …and handed over only later
+      return bytes;
+    };
+    const scanning = app.scan.start("user-a", "camera");
+    await settle();
+    expect(app.scans.get()?.busy).toBe("reading");
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    reading.resolve();
+    await scanning;
+
+    expect(w.server.requests.filter((r) => r.path === "/scans")).toEqual([]);
+    expect(app.scans.get()).toBeNull();
+  });
+
+  it("a scan in progress when A signs out never comes back, even if its answer arrives later", async () => {
+    const w = world();
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const gate = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await w.server.fetch(input, init);
+      await gate.promise;
+      return response;
+    });
+    const scanning = app.scan.start("user-a", "camera");
+    await settle();
+    expect(app.scans.get()?.busy).toBe("reading");
+
+    await app.signOut();
+    gate.resolve();
+    await scanning;
+    expect(app.scans.get()).toBeNull();
+    expect(app.disk.files.size).toBe(0);
+  });
+
+  it("reports an incomplete wipe when a photo file could not be deleted, and still clears everything else", async () => {
+    const { app, keychain } = await aWithEverything();
+    app.disk.failing.delete = true;
+    await expect(app.session.wipe()).rejects.toMatchObject({ name: "WipeIncompleteError" });
+    expect(keychain.items.size).toBe(0);
+    expect(app.scans.get()).toBeNull();
+    expect(app.imageCache.cleared).toBe(1);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(app.photoFiles.pending()).toHaveLength(2); // still known, so the next wipe tries again
+
+    app.disk.failing.delete = false;
+    await app.session.wipe();
+    expect(app.disk.files.size).toBe(0);
+  });
+});

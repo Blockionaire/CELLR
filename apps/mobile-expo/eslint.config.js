@@ -32,22 +32,38 @@ const KEYCHAIN = {
   message:
     "Only src/device/secure-storage.ts touches the Keychain, so every item gets the same protection.",
 };
+const CAMERA = {
+  group: ["expo-image-picker", "expo-image-manipulator"],
+  message:
+    "Only src/device/camera.ts takes photos, so every photo file is registered and wiped (scan/photo-files.ts).",
+};
+const OWN_FILES = [
+  "src/auth/supabase-gateway.ts",
+  "src/device/secure-storage.ts",
+  "src/device/camera.ts",
+];
 
 module.exports = defineConfig([
   globalIgnores(["dist/**", "dist-plain/**", ".expo/**", "ios/**", "android/**", "expo-env.d.ts"]),
   expoConfig,
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/auth/supabase-gateway.ts", "src/device/secure-storage.ts", ...TESTS],
-    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN] }] },
+    ignores: [...OWN_FILES, ...TESTS],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN, CAMERA] }],
+    },
   },
   {
     files: ["src/auth/supabase-gateway.ts"],
-    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, KEYCHAIN] }] },
+    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, KEYCHAIN, CAMERA] }] },
   },
   {
     files: ["src/device/secure-storage.ts"],
-    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE] }] },
+    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, CAMERA] }] },
+  },
+  {
+    files: ["src/device/camera.ts"],
+    rules: { "no-restricted-imports": ["error", { patterns: [...NEVER, SUPABASE, KEYCHAIN] }] },
   },
   {
     files: ["src/**/*.{ts,tsx}"],

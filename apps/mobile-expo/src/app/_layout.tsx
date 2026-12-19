@@ -8,8 +8,9 @@ import { colors } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
 /**
- * The root: one stack with two guarded screens (Expo Router's protected routes). Signed in, only the cellar
- * exists; otherwise only the sign-in screen does, which also shows the restoring state and a configuration problem.
+ * The root: one stack with guarded screens (Expo Router's protected routes). Signed in, only the cellar and the
+ * scanner exist; otherwise only the sign-in screen does, which also shows the restoring state and a configuration
+ * problem. Signing out takes the scanner away with everything on it.
  */
 export default function RootLayout() {
   const result = getRuntime();
@@ -32,6 +33,7 @@ export default function RootLayout() {
       >
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="index" />
+          <Stack.Screen name="scan" options={{ presentation: "modal" }} />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />

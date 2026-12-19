@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { Cleaner } from "../auth/session";
+import { HOUSEHOLD_KINDS } from "./cellar";
 
 /**
  * The one cache of API answers. It lives in memory only (nothing is persisted to disk), and nothing in it outlives
@@ -35,7 +36,12 @@ export function dropOtherHouseholds(
   client.removeQueries({
     predicate: (query) => {
       const [kind, owner, household] = query.queryKey;
-      return kind === "cellar" && owner === userId && household !== householdId;
+      return (
+        typeof kind === "string" &&
+        HOUSEHOLD_KINDS.includes(kind) &&
+        owner === userId &&
+        household !== householdId
+      );
     },
   });
 }

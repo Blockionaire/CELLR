@@ -1,12 +1,17 @@
 import type { ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
+import type { MultipartBody } from "./multipart";
 
 /**
  * The client's only way to CELLR's data: /api/v1 with `Authorization: Bearer`, never cookies
  * (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.3). The native `fetch` sends no `Origin` and is not subject to CORS.
  *
  * On a 401 the session is renewed once and the call retried once (§3.4). The renewal is the session manager's
- * single-flight one, so five calls that are refused together cause one renewal.
+ * single-flight one, so five calls that are refused together cause one renewal. Resending a write after a 401 is
+ * safe: `authed` refuses the token before the handler runs, so nothing was done the first time.
+ *
+ * A write that must not happen twice carries the API's own key (a bottle add's `idempotencyKey`, §3.3). This client
+ * never resends a write by itself after a network failure: the caller decides, with the same key.
  *
  * A request belongs to the session generation it started in (`epoch()`). When that generation has ended by the time
  * an answer comes (sign-out, or another account signed in), the request is neither retried nor resolved: it rejects
@@ -36,9 +41,35 @@ export interface ApiSession {
   epoch(): number;
 }
 
-export interface ApiClient {
-  get<T>(path: string, options?: { signal?: AbortSignal }): Promise<T>;
+export interface RequestOptions {
+  signal?: AbortSignal;
+  /**
+   * The session generation this request belongs to, when its work began before the call (the scan reads its files
+   * first): taken from `generation()` at that moment. The request is refused (SignedOutError) if it has ended.
+   */
+  generation?: number;
 }
+
+export interface ApiClient {
+  /** The session's generation now (session.ts `epoch`), for work that must stay within one session. */
+  generation(): number;
+  get<T>(path: string, options?: RequestOptions): Promise<T>;
+  /** A JSON body. */
+  post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
+  patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
+  /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
+  postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
+}
+
+/** What goes in a request besides the token. */
+type Payload =
+  { kind: "none" } | { kind: "json"; text: string } | { kind: "bytes"; body: MultipartBody };
+
+/**
+ * The most one upload may carry: the server's own limit (MAX_UPLOAD_BYTES, apps/web/src/server/http.ts). A bigger
+ * body is refused here, before anything is sent.
+ */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -129,16 +160,29 @@ export function createApiClient(options: {
     method: string,
     path: string,
     accessToken: string,
+    payload: Payload,
     outer?: AbortSignal,
   ): Promise<Answer> => {
     const { signal, done } = deadline(timeoutMs, outer);
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      authorization: bearer(accessToken),
+    };
+    if (payload.kind === "json") headers["content-type"] = "application/json";
+    if (payload.kind === "bytes") {
+      headers["content-type"] = payload.body.contentType;
+      // The server refuses an upload that does not declare its size (readForm).
+      headers["content-length"] = String(payload.body.bytes.byteLength);
+    }
     try {
       const response = await doFetch(`${baseUrl}/api/v1${path}`, {
         method,
-        headers: { accept: "application/json", authorization: bearer(accessToken) },
+        headers,
         // No cookie is ever sent or stored: the token is the whole of the session (protocol T9).
         credentials: "omit",
         signal,
+        ...(payload.kind === "json" ? { body: payload.text } : {}),
+        ...(payload.kind === "bytes" ? { body: payload.body.bytes } : {}),
       });
       // Expo's fetch resolves as soon as the headers are in: the body is read under the same deadline, so a body
       // that never comes ends in a failure, and the generation check after this covers the body too.
@@ -158,21 +202,28 @@ export function createApiClient(options: {
     }
   };
 
-  async function request<T>(method: string, path: string, signal?: AbortSignal): Promise<T> {
-    const started = session.epoch();
+  async function request<T>(
+    method: string,
+    path: string,
+    payload: Payload,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    const { signal } = options;
+    const started = options.generation ?? session.epoch();
     /** Throws when the generation this request started in has ended. */
     const stillOurs = () => {
       if (session.epoch() !== started) throw new SignedOutError();
     };
+    stillOurs(); // work begun for a session that has ended since sends nothing
     let accessToken = await token(() => session.accessToken());
     stillOurs();
-    let answer = await send(method, path, accessToken, signal);
+    let answer = await send(method, path, accessToken, payload, signal);
     stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
     if (answer.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
       stillOurs();
-      answer = await send(method, path, accessToken, signal);
+      answer = await send(method, path, accessToken, payload, signal);
       stillOurs();
     }
 
@@ -193,7 +244,18 @@ export function createApiClient(options: {
     );
   }
 
+  const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
   return {
-    get: (path, options) => request("GET", path, options?.signal),
+    generation: () => session.epoch(),
+    get: (path, options) => request("GET", path, { kind: "none" }, options),
+    post: (path, body, options) => request("POST", path, asJson(body), options),
+    patch: (path, body, options) => request("PATCH", path, asJson(body), options),
+    postMultipart: (path, body, options) => {
+      if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
+        return Promise.reject(
+          new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
+        );
+      return request("POST", path, { kind: "bytes", body }, options);
+    },
   };
 }

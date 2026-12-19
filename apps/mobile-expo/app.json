@@ -11,6 +11,17 @@
       "supportsTablet": false,
       "config": { "usesNonExemptEncryption": false }
     },
-    "plugins": ["expo-router", ["expo-secure-store", { "faceIDPermission": false }]]
+    "plugins": [
+      "expo-router",
+      ["expo-secure-store", { "faceIDPermission": false }],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "CELLR Proof uses the camera to photograph a wine label.",
+          "photosPermission": "CELLR Proof opens one photo of a wine label that you pick.",
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }
