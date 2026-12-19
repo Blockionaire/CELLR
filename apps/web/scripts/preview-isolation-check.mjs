@@ -2,8 +2,9 @@
 // the rule (src/lib/database-isolation.test.ts); this proves the BUILD obeys it. `next build` is started the way
 // Vercel starts it and `next dev` the way a developer starts it, each with a database it may not have: production's
 // address as a preview, as a custom environment, without markers and with the markers a file pulled from Vercel's
-// Production environment carries; `next dev` with and without those markers; an address no list approves on a
-// preview; and production's address with credentials in it. Each must stop while loading next.config.ts, with the
+// Production environment carries; `next dev` with and without those markers; production's address behind invisible
+// characters (which the environment schema trims away); an address no list approves on a preview; and production's
+// address with credentials in it. Each must stop while loading next.config.ts, with the
 // isolation message and the expected reason, before anything is compiled or served. One that gets past that point
 // fails this check and is stopped.
 //
@@ -60,6 +61,20 @@ const CASES = [
       VERCEL_URL: "isolation-check.invalid",
       VERCEL_DEPLOYMENT_ID: "dpl_isolation_check",
     },
+    reason: "development",
+  },
+  // the environment schema trims these away before the clients connect: the judgement must not be blind to them
+  {
+    name: "a preview with production's address behind a no-break space",
+    env: { VERCEL: "1", VERCEL_ENV: "preview" },
+    url: (host) => `\u00A0https://${host}`,
+    reason: "preview",
+  },
+  {
+    name: "next dev with production's address between a zero-width space and a byte order mark",
+    ...DEV,
+    env: {},
+    url: (host) => `\u200Bhttps://${host}\uFEFF`,
     reason: "development",
   },
   {
@@ -173,7 +188,7 @@ for (const { one, url } of runs) {
         ? `expected a refusal while loading next.config.ts (${reason}), got exit code ${code}`
         : "the refusal printed the database address";
   const tail = redact(output).trimEnd().split(/\r?\n/).slice(-25).join("\n    ");
-  failures.push(`${name}: ${why}${tail ? `\n    ${tail}` : ""}`);
+  failures.push(redact(`${name}: ${why}`) + (tail ? `\n    ${tail}` : ""));
 }
 
 if (failures.length > 0) {
