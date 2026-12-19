@@ -35,7 +35,8 @@ begin
 
   -- The server supplies the session subject, and only the plan-dependent scan allowance.
   perform test.as_user(1);
-  perform test.rec('the former rate function is closed', test.denied($q$select public.consume_rate_limit('chat', 60, 3600)$q$));
+  perform test.rec('the former client-chosen rate function is gone',
+    to_regprocedure('public.consume_rate_limit(text,integer,integer)') is null);
   perform test.rec('only the server can spend a budget', test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'chat')$q$));
   perform test.as_service();
   ok := true;
@@ -66,8 +67,7 @@ begin
   perform test.rec('the configured hour and minute windows are independent',
     not public.consume_app_rate_limit(test.uid(1), 'chat') and public.consume_app_rate_limit(test.uid(1), 'events'));
   perform test.as_anon();
-  perform test.rec('anon cannot use either rate function',
-    test.denied($q$select public.consume_rate_limit('chat', 60, 3600)$q$)
-    and test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'chat')$q$));
+  perform test.rec('anon cannot spend a budget',
+    test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'chat')$q$));
 end $$;
 rollback;

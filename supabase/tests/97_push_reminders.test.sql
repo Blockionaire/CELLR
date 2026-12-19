@@ -26,6 +26,17 @@ begin
   perform test.rec('only supported HTTPS providers', test.denied($q$
     update public.push_subscriptions set endpoint = 'http://web.push.apple.com/device'$q$)
     and test.denied($q$update public.push_subscriptions set endpoint = 'https://push.example/device'$q$));
+  perform test.rec('no dot segments in a provider path',
+    test.denied($q$update public.push_subscriptions set endpoint = 'https://web.push.apple.com/../device'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://fcm.googleapis.com/fcm/send/./x'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://fcm.googleapis.com/wp/%2E%2E/x'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://web.push.apple.com/a/..'$q$));
+  perform test.su();
+  perform test.rec('both FCM paths are supported',
+    private.push_provider_allowed('https://fcm.googleapis.com/wp/token:abc')
+    and private.push_provider_allowed('https://fcm.googleapis.com/fcm/send/token:abc')
+    and not private.push_provider_allowed('https://fcm.googleapis.com/other/token'));
+  perform test.as_service();
   perform test.rec('keys remain bounded', test.denied($q$update public.push_subscriptions set auth = 'short'$q$));
   insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
     select test.uid(1), 'https://fcm.googleapis.com/fcm/send/phone-' || n, repeat('k',87), repeat('a',22)
@@ -33,7 +44,7 @@ begin
   perform test.rec('the per-account cap is enforced', test.error_of($q$
     insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
     values (test.uid(1), 'https://updates.push.services.mozilla.com/wpush/v2/next', repeat('k',87), repeat('a',22))$q$)
-      = '54000:push_device_limit');
+      = '23514:push_device_limit');
   insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
     values (test.uid(1), 'https://web.push.apple.com/device', repeat('p',87), repeat('a',22))
     on conflict (user_id, endpoint) do update set p256dh = excluded.p256dh, active = true;

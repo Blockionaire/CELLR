@@ -244,7 +244,7 @@ const components = [
     status: "gated",
     summary: "Templates, cells, zones; read/write per deployment",
     responsibility:
-      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch. Layouts, zones, indexed moves and swaps are written with the service role after the server has checked the template and the person's membership; a member's session cannot write them directly (migration 0074).",
+      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch. Layouts, zones, indexed moves and swaps are written with the service role after the server has checked the template and the person's membership; a member's session cannot write them directly (migration 0073).",
     inputs: ["Household scope", "Storage config"],
     outputs: [
       "Storage unit views",
@@ -1684,7 +1684,7 @@ const components = [
         title:
           "A second direct-client hardening pass is open before the publishable key is distributed",
         detail:
-          "Migrations 0070-0074 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. A follow-up pass reviews the remaining paths a signed-in session can call directly. Until it lands the key stays server-side only.",
+          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. A follow-up pass reviews the remaining paths a signed-in session can call directly. Until it lands the key stays server-side only.",
       },
     ],
   },

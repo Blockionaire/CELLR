@@ -1,6 +1,11 @@
+-- Direct-client hardening, step (c): CLOSE cross-household catalogue references. Apply after 0071-0073
+-- (docs/MIGRATIONS.md, "0070-0075"). The live app needs none of this; if it aborts, the release is complete except
+-- for this step and 0075, and it can be retried once the reported rows are resolved with the owner.
+--
 -- Catalogue references belong to the row's household or to the shared catalogue.
 -- Producer and wine ownership is immutable (0003, 0030). Keep vintage parentage
 -- immutable too: merges already move the dependent rows, never the vintage.
+-- Every statement here can run again (a retry, or the tests rehearsing the repair).
 create or replace function private.check_catalog_scope() returns trigger
   language plpgsql security definer set search_path = '' as $$
 begin
@@ -25,20 +30,26 @@ begin
 end $$;
 revoke all on function private.check_catalog_scope() from public, anon, authenticated, service_role;
 
--- Scan and repair existing references before the triggers below are installed.
+-- Scan and repair existing references, then install the triggers, in one statement: the graph is held still from
+-- the scan through installation, also in a runner that does not wrap the file in a transaction.
 -- A verified wine_links entry (0030: one per household wine) and the existing
 -- vintage of the same year (one per wine, NV included) are the only automatic
 -- replacements. Never infer identity from display text, copy private attributes,
 -- change household ownership, combine two records or delete a row: anything else
--- aborts the migration, unchanged, for the owner to review. The graph is held
--- still from the scan through installation (the lock lasts until commit).
--- Kept, without any grant, so the same repair can be rehearsed by the tests.
-create function private.repair_catalog_scope() returns void
-  language plpgsql set search_path = '' as $$
+-- aborts the migration, unchanged, for the owner to review.
+-- No row is deleted: the two triggers that delete when a reference moves are off during their repair step:
+-- wines_catalog_forget (0024, drops a wine's catalogue evidence when its producer changes) and
+-- tastings_community_review (0052, releases a tasting's published review when its vintage changes).
+-- wines_catalog_search stays on: it only refreshes the derived search row of the wine.
+-- Waiting for the locks is bounded: busy tables abort the step cleanly, to be retried.
+-- 0075 drops this function once it has run.
+create or replace function private.repair_catalog_scope() returns void
+  language plpgsql set search_path = '' as $
 declare
   rel text;
   changes bigint;
 begin
+  perform set_config('lock_timeout', '5s', true);
   lock table public.producers, public.wines, public.wine_links, public.wine_vintages,
     public.bottles, public.tastings, public.wishlist_items, public.vintage_insights,
     public.vintage_valuations in share row exclusive mode;
@@ -47,6 +58,7 @@ begin
               where p.owner_household_id is not null
                 and p.owner_household_id is distinct from w.owner_household_id) then
     alter table public.wines disable trigger wines_immutable;
+    alter table public.wines disable trigger wines_catalog_forget;
     update public.wines w set producer_id = c.producer_id
       from public.producers p, public.wine_links l
       join public.wines c on c.id = l.canonical_wine_id and c.status = 'canonical'
@@ -56,10 +68,11 @@ begin
     get diagnostics changes = row_count;
     raise notice 'Repaired % wine producer references', changes;
     alter table public.wines enable trigger wines_immutable;
+    alter table public.wines enable trigger wines_catalog_forget;
     if exists (select from public.wines w join public.producers p on p.id = w.producer_id
                 where p.owner_household_id is not null
                   and p.owner_household_id is distinct from w.owner_household_id) then
-      raise exception '0073: producer reference needs owner review. Verify the catalogue link before retrying.';
+      raise exception '0074: producer reference needs owner review. Verify the catalogue link before retrying.';
     end if;
   end if;
 
@@ -75,13 +88,15 @@ begin
     alter table public.wishlist_items enable trigger wishlist_items_wine_immutable;
     if exists (select from public.wishlist_items i join public.wines w on w.id = i.wine_id
                 where w.owner_household_id <> i.household_id) then
-      raise exception '0073: wish reference needs owner review. Verify the catalogue link before retrying.';
+      raise exception '0074: wish reference needs owner review. Verify the catalogue link before retrying.';
     end if;
   end if;
 
   foreach rel in array array['bottles', 'tastings', 'vintage_insights', 'vintage_valuations'] loop
     if rel = 'vintage_insights' then
       alter table public.vintage_insights disable trigger vintage_insights_vintage_immutable;
+    elsif rel = 'tastings' then
+      alter table public.tastings disable trigger tastings_community_review;
     end if;
     execute format('update public.%I i set vintage_id = target.id
       from public.wine_vintages v join public.wines w on w.id = v.wine_id
@@ -93,35 +108,31 @@ begin
     if changes > 0 then raise notice 'Repaired % vintage references in %', changes, rel; end if;
     if rel = 'vintage_insights' then
       alter table public.vintage_insights enable trigger vintage_insights_vintage_immutable;
+    elsif rel = 'tastings' then
+      alter table public.tastings enable trigger tastings_community_review;
     end if;
     execute format('select count(*) from public.%I i join public.wine_vintages v on v.id = i.vintage_id
                      join public.wines w on w.id = v.wine_id where w.owner_household_id <> i.household_id', rel)
        into changes;
     if changes > 0 then
-      raise exception '0073: % references in % need owner review. Verify catalogue links and matching years before retrying.', changes, rel;
+      raise exception '0074: % references in % need owner review. Verify catalogue links and matching years before retrying.', changes, rel;
     end if;
+    execute format('create or replace trigger catalog_scope before insert or update of household_id, vintage_id
+                    on public.%I for each row execute function private.check_catalog_scope()', rel);
   end loop;
+
+  create or replace trigger catalog_scope before insert or update of owner_household_id, producer_id on public.wines
+    for each row execute function private.check_catalog_scope();
+  create or replace trigger catalog_scope before insert or update of household_id, wine_id on public.wishlist_items
+    for each row execute function private.check_catalog_scope();
+  create or replace trigger vintage_parent before update of wine_id on public.wine_vintages
+    for each row execute function private.forbid_change('wine_id');
 exception when unique_violation then
-  raise exception '0073: catalogue repair would combine records. Resolve duplicates with the owner before retrying.';
+  raise exception '0074: catalogue repair would combine records. Resolve duplicates with the owner before retrying.';
 end $$;
 revoke all on function private.repair_catalog_scope() from public, anon, authenticated, service_role;
 
 select private.repair_catalog_scope();
-
-create trigger catalog_scope before insert or update of household_id, vintage_id on public.bottles
-  for each row execute function private.check_catalog_scope();
-create trigger catalog_scope before insert or update of household_id, vintage_id on public.tastings
-  for each row execute function private.check_catalog_scope();
-create trigger catalog_scope before insert or update of household_id, vintage_id on public.vintage_insights
-  for each row execute function private.check_catalog_scope();
-create trigger catalog_scope before insert or update of household_id, vintage_id on public.vintage_valuations
-  for each row execute function private.check_catalog_scope();
-create trigger catalog_scope before insert or update of owner_household_id, producer_id on public.wines
-  for each row execute function private.check_catalog_scope();
-create trigger catalog_scope before insert or update of household_id, wine_id on public.wishlist_items
-  for each row execute function private.check_catalog_scope();
-create trigger vintage_parent before update of wine_id on public.wine_vintages
-  for each row execute function private.forbid_change('wine_id');
 
 -- Apply the same predicates at the sharing boundary, including the decimal score of 0025.
 

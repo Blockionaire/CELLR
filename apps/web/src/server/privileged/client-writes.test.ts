@@ -130,6 +130,7 @@ describe("push registration and delivery", () => {
     "web.push.apple.com/device",
     "updates.push.services.mozilla.com/wpush/v2/device",
     "fcm.googleapis.com/fcm/send/a:b",
+    "fcm.googleapis.com/wp/a:b",
     "wns2-test.notify.windows.com/w/?token=dev",
   ])("registers %s only for the session user", async (path) => {
     const endpoint = "https://" + path;
@@ -147,10 +148,22 @@ describe("push registration and delivery", () => {
     "https://web.push.apple.com.example/device",
     "https://web.push.apple.com:444/device",
     "https://web.push.apple.com@example.test/device",
+    "https://fcm.googleapis.com/other/device",
+    "https://web.push.apple.com/../device",
+    "https://fcm.googleapis.com/fcm/send/./device",
+    "https://web.push.apple.com/device/..",
+    "https://fcm.googleapis.com/wp/%2e%2E/device",
   ])("refuses unsupported endpoints at both boundaries (%s)", async (endpoint) => {
     await expect(repo.add({ endpoint, keys })).rejects.toMatchObject({ code: "VALIDATION" });
     expect(await sendPush(env, { endpoint, ...keys }, message)).toBe("failed");
     expect(upsert).not.toHaveBeenCalled();
     expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("a device beyond the account's allowance is a final conflict", async () => {
+    upsert.mockResolvedValueOnce({ error: { code: "23514", message: "push_device_limit" } });
+    await expect(
+      repo.add({ endpoint: "https://web.push.apple.com/eleventh", keys }),
+    ).rejects.toMatchObject({ code: "CONFLICT", retryable: false });
   });
 });
