@@ -19,6 +19,8 @@ import { smartCellarRendererOpenIn } from "@/lib/smart-cellar-renderer-gate";
 import { scanGateIn, type ScanGate } from "@/lib/scan-bulk-gate";
 import { demoOriginsIn } from "@/lib/demo-origins";
 import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
+import { environmentLabelIn } from "@/lib/database-isolation";
+import { APPROVED_STAGING_DATABASE_HOSTS } from "@/lib/staging-databases";
 import { logWarn } from "./log";
 
 /** Server-side view of the environment. Validated lazily, so `next build` works without secrets. */
@@ -26,6 +28,15 @@ export type ServerEnv = PublicEnv;
 
 export function getServerEnv(): ServerEnv {
   return getPublicEnv();
+}
+
+/**
+ * The label every page shows on a deployment that is not the real CELLR: "staging" on an approved staging project
+ * (lib/staging-databases.ts), and only there; nothing on production, on the local stack or on a database this
+ * app cannot name (lib/database-isolation.ts).
+ */
+export function getEnvironmentLabel(): "staging" | null {
+  return environmentLabelIn(process.env, APPROVED_STAGING_DATABASE_HOSTS);
 }
 
 /** The exact origins the local demonstration's server also accepts for changes (see lib/demo-origins.ts). */
