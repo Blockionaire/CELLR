@@ -1,10 +1,11 @@
 begin;
 do $$
-declare h uuid; c uuid; l uuid; rev timestamptz;
+declare h uuid; other uuid; c uuid; l uuid; rev timestamptz;
 begin
   perform test.mk_users(1);
   perform test.as_user(1);
   h := public.create_household('Home');
+  other := public.create_household('Other');
   insert into public.cellars(household_id,name) values (h,'Home') returning id into c;
   insert into public.cellar_locations(household_id,cellar_id,label) values (h,c,'Rack') returning id, updated_at into l, rev;
   perform test.rec('structure, appearance, index and zone writes require the server',
@@ -26,6 +27,9 @@ begin
   perform test.as_service();
   perform test.rec('server can save a matching revision',
     public.save_storage_layout_v2(h,l,'rack','rack_classic','depth',4::smallint,4::smallint,1::smallint,null,'[]',rev)='saved');
+  perform test.rec('the server role writes a place only under its own household',
+    public.save_storage_layout_v2(other,l,'rack','rack_classic','depth',4::smallint,4::smallint,1::smallint,null,'[]',rev)='not_found'
+    and public.save_storage_layout(other,l,'rack','rack_classic','depth',4::smallint,4::smallint,1::smallint,null,'[]')='not_found');
   perform test.rec('the previous revision is now stale',
     public.save_storage_layout_v2(h,l,'rack','rack_classic','depth',5::smallint,4::smallint,1::smallint,null,'[]',rev)='stale');
   perform test.as_user(1);

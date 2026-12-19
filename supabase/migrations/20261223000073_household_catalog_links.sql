@@ -25,11 +25,16 @@ begin
 end $$;
 revoke all on function private.check_catalog_scope() from public, anon, authenticated, service_role;
 
--- Hold the graph still from the scan through installation, also in a statement-at-a-time runner.
--- A reviewed wine_links entry (0030) and an existing exact vintage, including NV,
--- are the only automatic replacements. Never infer identity from display text,
--- copy private attributes, change household ownership or combine two records.
-do $$
+-- Scan and repair existing references before the triggers below are installed.
+-- A verified wine_links entry (0030: one per household wine) and the existing
+-- vintage of the same year (one per wine, NV included) are the only automatic
+-- replacements. Never infer identity from display text, copy private attributes,
+-- change household ownership, combine two records or delete a row: anything else
+-- aborts the migration, unchanged, for the owner to review. The graph is held
+-- still from the scan through installation (the lock lasts until commit).
+-- Kept, without any grant, so the same repair can be rehearsed by the tests.
+create function private.repair_catalog_scope() returns void
+  language plpgsql set search_path = '' as $$
 declare
   rel text;
   changes bigint;
@@ -95,19 +100,28 @@ begin
     if changes > 0 then
       raise exception '0073: % references in % need owner review. Verify catalogue links and matching years before retrying.', changes, rel;
     end if;
-    execute format('create or replace trigger catalog_scope before insert or update of household_id, vintage_id
-                    on public.%I for each row execute function private.check_catalog_scope()', rel);
   end loop;
-
-  create or replace trigger catalog_scope before insert or update of owner_household_id, producer_id on public.wines
-    for each row execute function private.check_catalog_scope();
-  create or replace trigger catalog_scope before insert or update of household_id, wine_id on public.wishlist_items
-    for each row execute function private.check_catalog_scope();
-  create or replace trigger vintage_parent before update of wine_id on public.wine_vintages
-    for each row execute function private.forbid_change('wine_id');
 exception when unique_violation then
   raise exception '0073: catalogue repair would combine records. Resolve duplicates with the owner before retrying.';
 end $$;
+revoke all on function private.repair_catalog_scope() from public, anon, authenticated, service_role;
+
+select private.repair_catalog_scope();
+
+create trigger catalog_scope before insert or update of household_id, vintage_id on public.bottles
+  for each row execute function private.check_catalog_scope();
+create trigger catalog_scope before insert or update of household_id, vintage_id on public.tastings
+  for each row execute function private.check_catalog_scope();
+create trigger catalog_scope before insert or update of household_id, vintage_id on public.vintage_insights
+  for each row execute function private.check_catalog_scope();
+create trigger catalog_scope before insert or update of household_id, vintage_id on public.vintage_valuations
+  for each row execute function private.check_catalog_scope();
+create trigger catalog_scope before insert or update of owner_household_id, producer_id on public.wines
+  for each row execute function private.check_catalog_scope();
+create trigger catalog_scope before insert or update of household_id, wine_id on public.wishlist_items
+  for each row execute function private.check_catalog_scope();
+create trigger vintage_parent before update of wine_id on public.wine_vintages
+  for each row execute function private.forbid_change('wine_id');
 
 -- Apply the same predicates at the sharing boundary, including the decimal score of 0025.
 

@@ -1,7 +1,7 @@
 begin;
 do $$
 declare h1 uuid; h2 uuid; p1 uuid; p2 uuid; w1 uuid; w2 uuid; v1 uuid; v2 uuid; b uuid;
-        cp uuid; cw uuid; cv uuid;
+        cp uuid; cw uuid; cv uuid; w3 uuid; w4 uuid; v4 uuid; wish uuid; t uuid; ins uuid;
 begin
   perform test.mk_users(1);
   perform test.as_user(1);
@@ -43,16 +43,52 @@ begin
   update public.bottles set vintage_id=cv where id=b;
   perform test.rec('the shared vintage is available', (select vintage_id=cv from public.bottles where id=b));
 
-  -- Rehearse the upgrade with a verified link and an exact year.
+  -- Rehearse the upgrade's repair (0073) on references made before the triggers existed.
   perform test.su();
   alter table public.bottles disable trigger catalog_scope;
+  alter table public.wines disable trigger catalog_scope;
+  alter table public.wishlist_items disable trigger catalog_scope;
   update public.bottles set vintage_id=v2, notes='Keep' where id=b;
+  insert into public.wines(producer_id,name,wine_type,owner_household_id) values (p2,'Linked','red',h1) returning id into w3;
+  insert into public.wine_links(source_wine_id,canonical_wine_id) values (w3,cw);
+  insert into public.wishlist_items(household_id,wine_id) values (h1,w2) returning id into wish;
   alter table public.bottles enable trigger catalog_scope;
-  perform set_config('test.bottle', b::text, true);
-  perform set_config('test.target', cv::text, true);
+  alter table public.wines enable trigger catalog_scope;
+  alter table public.wishlist_items enable trigger catalog_scope;
+
+  perform private.repair_catalog_scope();
+  perform test.rec('a verified link and an exact year restore the shared vintage, the bottle otherwise untouched',
+    (select notes='Keep' and household_id=h1 and vintage_id=cv from public.bottles where id=b));
+  perform test.rec('a household wine takes the producer of the wine it is verified to be',
+    (select producer_id=cp and owner_household_id=h1 and name='Linked' from public.wines where id=w3));
+  perform test.rec('a wish takes the shared wine its wine is verified to be',
+    (select wine_id=cw and household_id=h1 from public.wishlist_items where id=wish));
+
+  -- Without a verified link nothing is guessed: the upgrade stops and changes nothing.
+  insert into public.wines(producer_id,name,wine_type,owner_household_id) values (p2,'Unlinked','red',h2) returning id into w4;
+  insert into public.wine_vintages(wine_id,year) values (w4,2019) returning id into v4;
+  alter table public.tastings disable trigger catalog_scope;
+  insert into public.tastings(household_id,vintage_id,user_id,score,note) values (h1,v4,test.uid(1),8,'Mine')
+    returning id into t;
+  alter table public.tastings enable trigger catalog_scope;
+  perform test.rec('an unverifiable reference stops the upgrade with a clear message',
+    test.error_of('select private.repair_catalog_scope()') like '%0073: 1 references in tastings need owner review%');
+  perform test.rec('...and keeps the row exactly as it was',
+    (select vintage_id=v4 and note='Mine' and score=8 from public.tastings where id=t));
+  delete from public.tastings where id=t;
+
+  -- A repair that would make two records one stops the upgrade too.
+  insert into public.vintage_insights(household_id,vintage_id) values (h1,cv);
+  alter table public.vintage_insights disable trigger catalog_scope;
+  insert into public.vintage_insights(household_id,vintage_id) values (h1,v2) returning id into ins;
+  alter table public.vintage_insights enable trigger catalog_scope;
+  perform test.rec('a repair that would combine two records stops the upgrade',
+    test.error_of('select private.repair_catalog_scope()') like '%0073: catalogue repair would combine records%');
+  perform test.rec('...and both records stay',
+    (select count(*)=2 from public.vintage_insights where household_id=h1)
+    and (select vintage_id=v2 from public.vintage_insights where id=ins));
+  perform test.rec('nobody but the migration can run the repair',
+    not has_function_privilege('authenticated','private.repair_catalog_scope()','execute')
+    and not has_function_privilege('service_role','private.repair_catalog_scope()','execute'));
 end $$;
-\ir ../migrations/20261223000073_household_catalog_links.sql
-select test.rec('the upgrade preserves the bottle and restores its exact shared vintage',
-  (select notes='Keep' and vintage_id=current_setting('test.target')::uuid from public.bottles
-    where id=current_setting('test.bottle')::uuid));
 rollback;

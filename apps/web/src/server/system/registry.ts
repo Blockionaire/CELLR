@@ -244,7 +244,7 @@ const components = [
     status: "gated",
     summary: "Templates, cells, zones; read/write per deployment",
     responsibility:
-      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch.",
+      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch. Layouts, zones, indexed moves and swaps are written with the service role after the server has checked the template and the person's membership; a member's session cannot write them directly (migration 0074).",
     inputs: ["Household scope", "Storage config"],
     outputs: [
       "Storage unit views",
@@ -1677,6 +1677,14 @@ const components = [
         title: "Anyone can learn whether an address is on the guest list",
         detail:
           "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+      },
+      {
+        id: "R-NAT-3",
+        severity: "medium",
+        title:
+          "A second direct-client hardening pass is open before the publishable key is distributed",
+        detail:
+          "Migrations 0070-0074 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. A follow-up pass reviews the remaining paths a signed-in session can call directly. Until it lands the key stays server-side only.",
       },
     ],
   },
