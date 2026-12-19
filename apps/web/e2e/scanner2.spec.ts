@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+// `test` with `deviceFiles`: the tests that look at a photo kept on the device ask for a browser that can keep one.
+import { expect, test } from "./device-files";
 import {
   apiClient,
   arrive,
@@ -811,66 +813,70 @@ test.describe("Bulk Scan: a batch survives the app", () => {
     expect(await modelCalls(sizes)).toBe(3);
   });
 
-  test("a photo that was still being read when the app went away comes back paused: it is read only when asked", async ({
-    page,
-    request,
-  }) => {
-    test.slow();
-    await furnish(page, request, "s2paused", ["margaux", "leflaive"]);
-    const sizes = [await uniqueSize(), await uniqueSize()];
-    await programModel(sizes[0]!, { content: LABELS.margaux() });
-    await programModel(sizes[1]!, { content: LABELS.leflaive() });
-    // The second photo's request is held back before it reaches the server: the model never hears of it.
-    let hold = false;
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let readings = 0;
-    await page.route("**/api/v1/scans", async (route) => {
-      readings += 1;
-      if (hold) {
-        await gate;
-        // the page that asked is gone by now
-        return route.abort().catch(() => undefined);
-      }
-      return route.continue();
+  test.describe(() => {
+    // The photo is looked for on the device: WebKit's usual (private) context keeps none (device-files.ts).
+    test.use({ deviceFiles: true });
+    test("a photo that was still being read when the app went away comes back paused: it is read only when asked", async ({
+      page,
+      request,
+    }) => {
+      test.slow();
+      await furnish(page, request, "s2paused", ["margaux", "leflaive"]);
+      const sizes = [await uniqueSize(), await uniqueSize()];
+      await programModel(sizes[0]!, { content: LABELS.margaux() });
+      await programModel(sizes[1]!, { content: LABELS.leflaive() });
+      // The second photo's request is held back before it reaches the server: the model never hears of it.
+      let hold = false;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let readings = 0;
+      await page.route("**/api/v1/scans", async (route) => {
+        readings += 1;
+        if (hold) {
+          await gate;
+          // the page that asked is gone by now
+          return route.abort().catch(() => undefined);
+        }
+        return route.continue();
+      });
+      await startBatch(page, [sizes[0]!]);
+      hold = true;
+      await choosePhotos(page, [sizes[1]!]);
+      const tray = page.getByTestId("capture-tray");
+      await expect(tray.locator('li[data-status="reading"]')).toHaveCount(1);
+      // The photo itself is kept on the device while it has no answer.
+      await expect
+        .poll(async () => {
+          const stored = await storedBatch(page);
+          return { items: stored?.items.length, photos: stored?.photos };
+        })
+        .toEqual({ items: 2, photos: 1 });
+      // (the request leaves once the photo is prepared on the device, which takes a moment)
+      await expect.poll(() => readings).toBe(2);
+
+      await page.reload();
+      hold = false;
+      release();
+      await page.getByTestId("batch-resume").getByRole("button", { name: "Continue" }).click();
+      const row = workspaceRow(page, 2);
+      await expect(row).toHaveAttribute("data-status", "paused");
+      await expect(row).toHaveAttribute("data-group", "reading");
+      await expect(row).toContainText("Not read yet");
+      await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
+      const paused = page.getByRole("status").filter({ hasText: "Reading stopped" });
+      await expect(paused).toContainText("1 photo was not sent");
+      // Left alone, nothing is sent.
+      await page.waitForTimeout(1500);
+      expect(readings).toBe(2);
+      expect(await modelCalls([sizes[1]!])).toBe(0);
+
+      await paused.getByRole("button", { name: "Read it now" }).click();
+      await expect(row).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
+      await expect(row).toContainText("Domaine Leflaive Puligny-Montrachet");
+      expect(readings).toBe(3);
+      expect(await modelCalls([sizes[1]!])).toBe(1);
+      expect(await modelCalls([sizes[0]!])).toBe(1);
     });
-    await startBatch(page, [sizes[0]!]);
-    hold = true;
-    await choosePhotos(page, [sizes[1]!]);
-    const tray = page.getByTestId("capture-tray");
-    await expect(tray.locator('li[data-status="reading"]')).toHaveCount(1);
-    // The photo itself is kept on the device while it has no answer.
-    await expect
-      .poll(async () => {
-        const stored = await storedBatch(page);
-        return { items: stored?.items.length, photos: stored?.photos };
-      })
-      .toEqual({ items: 2, photos: 1 });
-    // (the request leaves once the photo is prepared on the device, which takes a moment)
-    await expect.poll(() => readings).toBe(2);
-
-    await page.reload();
-    hold = false;
-    release();
-    await page.getByTestId("batch-resume").getByRole("button", { name: "Continue" }).click();
-    const row = workspaceRow(page, 2);
-    await expect(row).toHaveAttribute("data-status", "paused");
-    await expect(row).toHaveAttribute("data-group", "reading");
-    await expect(row).toContainText("Not read yet");
-    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
-    const paused = page.getByRole("status").filter({ hasText: "Reading stopped" });
-    await expect(paused).toContainText("1 photo was not sent");
-    // Left alone, nothing is sent.
-    await page.waitForTimeout(1500);
-    expect(readings).toBe(2);
-    expect(await modelCalls([sizes[1]!])).toBe(0);
-
-    await paused.getByRole("button", { name: "Read it now" }).click();
-    await expect(row).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
-    await expect(row).toContainText("Domaine Leflaive Puligny-Montrachet");
-    expect(readings).toBe(3);
-    expect(await modelCalls([sizes[1]!])).toBe(1);
-    expect(await modelCalls([sizes[0]!])).toBe(1);
   });
 
   test("discarding a batch is asked first; what was added stays, the rest is let go for good", async ({
@@ -914,6 +920,9 @@ test.describe("Bulk Scan: a batch survives the app", () => {
 });
 
 test.describe("Bulk Scan: a batch is the person's own", () => {
+  // The photo is looked for on the device: WebKit's usual (private) context keeps none (device-files.ts).
+  test.use({ deviceFiles: true });
+
   test("signing out lets go of the batch kept on this device: nothing of it is left for whoever uses the phone next", async ({
     page,
     request,
