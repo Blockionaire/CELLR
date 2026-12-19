@@ -399,11 +399,12 @@ describe("a wipe", () => {
 
     const call = session.renew();
     await settle();
-    await session.wipe();
+    const wiping = session.wipe(); // its delete waits for the write (one queue)…
     gate.resolve();
+    await wiping;
 
     await expect(call).rejects.toBeInstanceOf(SignedOutError);
-    expect(stored(storage)).toBeNull();
+    expect(stored(storage)).toBeNull(); // …so the write cannot land after it
   });
 
   it("does not let an in-flight renewal of the previous account touch the next one", async () => {
@@ -487,6 +488,64 @@ describe("a wipe", () => {
     unsubscribe();
     await session.adopt(tokens(1));
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("one queue for the Keychain: a slow write of an ended session never touches the next one", () => {
+  /** Holds the next Keychain write until `release`; later writes go through at once. */
+  function holdNextWrite(storage: FakeStorage) {
+    const gate = deferred<void>();
+    const setItem = storage.setItem.bind(storage);
+    let held = true;
+    storage.setItem = async (key, value) => {
+      if (held) {
+        held = false;
+        await gate.promise;
+      }
+      await setItem(key, value);
+    };
+    return () => gate.resolve();
+  }
+
+  it("A's renewal is still writing when A is wiped and B signs in: B stays, in memory and in the Keychain", async () => {
+    const { session, storage } = await signedInAboutToExpire();
+    const release = holdNextWrite(storage);
+
+    const old = session.renew(); // A's new pair is being written…
+    await settle();
+    const wiping = session.wipe();
+    const signingIn = session.adopt(tokens(8, { userId: "user-b" }));
+    await settle();
+    release(); // …and lands only now
+    await wiping;
+    await signingIn;
+
+    await expect(old).rejects.toBeInstanceOf(SignedOutError);
+    await settle();
+    expect(stored(storage)).toEqual(tokens(8, { userId: "user-b" }));
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    expect(await session.accessToken()).toBe("access-8");
+  });
+
+  it("A's sign-in is still writing when it is wiped and B signs in: B stays", async () => {
+    const { session, storage } = setup();
+    await session.restore();
+    const release = holdNextWrite(storage);
+
+    const first = session.adopt(tokens(1)); // A's pair is being written…
+    first.catch(() => {});
+    await settle();
+    const wiping = session.wipe();
+    const signingIn = session.adopt(tokens(8, { userId: "user-b" }));
+    await settle();
+    release();
+    await wiping;
+    await signingIn;
+
+    await expect(first).rejects.toBeInstanceOf(SignedOutError);
+    await settle();
+    expect(stored(storage)).toEqual(tokens(8, { userId: "user-b" }));
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
   });
 });
 

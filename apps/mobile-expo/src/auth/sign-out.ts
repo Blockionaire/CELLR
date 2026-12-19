@@ -11,7 +11,9 @@ import type { SessionManager } from "./session";
  *    NOTHING. The client renews once, through the session manager's single-flight renewal, and asks once more with
  *    the new token. A second 401 is not argued with.
  * 3. ALWAYS wipe this device, also when the steps above failed or the phone is offline: the Keychain item, the tokens
- *    in memory and every cache a cleaner speaks for. Nothing of this account may be visible to the next one.
+ *    in memory and every cache a cleaner speaks for. Nothing of this account may be visible to the next one. The
+ *    wipe is this session's: when the session already ended meanwhile (its renewal was refused, and the session
+ *    manager wiped), it is not run again, because by then it could end the next person's session.
  *
  * The access token already issued stays valid until it expires (register risk R-NAT-1); the wipe deletes this
  * device's copy.
@@ -56,11 +58,12 @@ export function createServerSignOut(options: { baseUrl: string; fetch?: Fetch })
 }
 
 export async function signOut(options: {
-  session: Pick<SessionManager, "accessToken" | "renew" | "wipe">;
+  session: Pick<SessionManager, "accessToken" | "renew" | "wipe" | "epoch">;
   endServerSession: EndServerSession;
   timeoutMs?: number;
 }): Promise<SignOutResult> {
   const { session, endServerSession } = options;
+  const started = session.epoch(); // the session this sign-out is for
   const { signal, done } = deadline(options.timeoutMs ?? SIGN_OUT_TIMEOUT_MS);
   let serverSessionEnded = false;
   try {
@@ -85,7 +88,8 @@ export async function signOut(options: {
     // manager has wiped). The wipe below runs regardless.
   } finally {
     done();
-    await session.wipe();
+    // Still the same session: wipe it. Otherwise it was wiped when it ended, and someone else may be signed in now.
+    if (session.epoch() === started) await session.wipe();
   }
   return { serverSessionEnded };
 }

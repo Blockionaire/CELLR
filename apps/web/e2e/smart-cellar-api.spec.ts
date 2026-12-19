@@ -15,8 +15,7 @@ import {
 
 /**
  * Smart Cellar 3D, sprint 1C: the Smart Cellar API, end to end. Every request goes through the app (Next.js) to the
- * real PostgREST and Postgres of the local stack, AS the signed-in person: row-level security, column grants and the
- * SECURITY INVOKER functions decide, not a mock.
+ * real PostgREST and Postgres of the local stack. Reads use the signed-in session and gated writes use the server.
  *
  * The three test servers (playwright.config.ts) are the three states of the switch:
  *   3100  CELLR_SMART_CELLAR unset              closed: 404, as if the API did not exist
@@ -651,7 +650,7 @@ test.describe("writing a layout", () => {
     }
   });
 
-  test("a save waits for a lock on the place; a direct zone write during it is refused at once, to retry (never a deadlock)", async ({
+  test("a save waits for a lock on the place; a direct zone write during it is refused at the privilege check", async ({
     request,
   }) => {
     const me = await household(request, "locked");
@@ -664,7 +663,7 @@ test.describe("writing a layout", () => {
       `begin; select 1 from public.cellar_locations where id = '${place}' for no key update; select pg_sleep(2); commit;`,
     );
     await new Promise((r) => setTimeout(r, 400));
-    // a client writing a zone row directly, as the person, through PostgREST: refused at once (55P03), not waiting
+    // a client writing a zone row directly, as the person, through PostgREST: refused before taking a lock
     const direct = await request.patch(
       `${STACK}/rest/v1/cellar_location_zones?location_id=eq.${place}&zone_index=eq.1`,
       {
@@ -677,7 +676,14 @@ test.describe("writing a layout", () => {
       },
     );
     expect(direct.ok()).toBe(false);
-    expect(JSON.stringify(await direct.json())).toContain("zone_place_busy");
+    expect(direct.status()).toBe(403);
+    expect((await direct.json()).code).toBe("42501");
+    // The writer still gets the retryable lock error for the same zone.
+    await expect(
+      sql(
+        `update public.cellar_location_zones set target_temp_c=14 where location_id='${place}' and zone_index=1`,
+      ),
+    ).rejects.toThrow(/zone_place_busy/);
     // the API's save waits its turn and then goes through
     const started = Date.now();
     const saved = await me.as(OPEN, "put", `/smart-cellar/storage/${place}/layout`, COOLER_6);
@@ -927,7 +933,7 @@ test.describe("who may", () => {
       "/smart-cellar/storage/00000000-0000-4000-8000-000000000000",
     );
     expect(nowhere.status).toBe(404);
-    // the function itself, called directly through PostgREST with the victim's household: row-level security holds
+    // The server alone can execute the layout function.
     const direct = await request.post(`${STACK}/rest/v1/rpc/save_storage_layout`, {
       headers: {
         apikey: PUBLISHABLE_KEY,
@@ -947,7 +953,8 @@ test.describe("who may", () => {
         p_zones: [],
       },
     });
-    expect(await direct.json()).toBe("not_found");
+    expect(direct.status()).toBe(403);
+    expect((await direct.json()).code).toBe("42501");
     // nor can they read its zones directly
     const zones = await request.get(
       `${STACK}/rest/v1/cellar_location_zones?location_id=eq.${place}`,

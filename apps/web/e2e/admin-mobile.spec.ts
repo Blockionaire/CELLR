@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN_ID, adminContext, ensureAdmin } from "./admin-session";
-import { arrive, audit, sql, stamp } from "./helpers";
+import { arrive, audit, heardClosing, settled, sql, stamp } from "./helpers";
 
 /**
  * Mobile Admin Portal 2.0: the whole admin portal on a phone (390 px, and the 320 px minimum), with the desktop kept
@@ -167,9 +167,12 @@ test.describe("the admin portal on a phone", () => {
       "page",
     );
     await page.screenshot({ path: `${SHOTS}/nav-menu.png` });
+    const closed = await heardClosing(page.locator("dialog[open]"));
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(page.getByTestId("admin-menu-button")).toBeFocused();
+    // the menu is opened again right below: not before the page has heard that it closed (helpers.ts)
+    await closed();
 
     // every page of the navigation, through the menu
     const pages: Array<[string, RegExp]> = [
@@ -187,6 +190,10 @@ test.describe("the admin portal on a phone", () => {
     ];
     for (const [label, url] of pages) {
       await page.getByTestId("admin-menu-button").tap();
+      // The menu slides up as it opens (32 px in 260 ms): a tap aimed at a link while it still moves lands on the
+      // link below it, and opens that page instead. So: the menu, standing still, then the tap.
+      await expect(sheet).toBeVisible();
+      await settled(page.locator("dialog[open]"));
       await sheet.getByRole("link", { name: label, exact: true }).tap();
       await expect(page).toHaveURL(url);
       await expect(page.getByTestId("admin-page-title")).toHaveText(label);

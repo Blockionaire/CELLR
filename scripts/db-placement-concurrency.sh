@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smart Cellar 3D, sprint 1B (migrations 0043-0045) under real concurrency: separate database sessions at the same
-# moment, as signed-in members of one household (role `authenticated`, row level security on), committing for real.
+# moment, as signed-in members of one household (test writer role, row level security on), committing for real.
 #
 # AS DEPLOYED: the old one-bottle-per-cell index is still in force (its removal is gated, supabase/gated-migrations).
 # Steps 1 to 11 run in that state. Only step 12 needs two bottles in one cell, and runs the gated file first.
@@ -40,15 +40,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/lib/temp-cluster.sh"
 # shellcheck source=lib/session-order.sh
 source "$ROOT/scripts/lib/session-order.sh"
+SESSION_ACTOR=as_user
 OUT="$(mktemp -d)"
 cleanup() { stop_temp_cluster; rm -rf "$OUT"; }
 trap cleanup EXIT
 fail() { echo "✗ $1"; exit 1; }
 
 su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
-# One request of a signed-in member: one transaction, as `authenticated`, like one PostgREST call. Never fails the
+# One request of a signed-in member: one transaction, as the test writer, like one PostgREST call. Never fails the
 # script: the answer (or the error) is what is looked at.
-as() { psql "$PGURL" -X -qtA -c "begin; select test.as_user($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
+as() { psql "$PGURL" -X -qtA -c "begin; select test.$SESSION_ACTOR($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
 # The same, but holding the transaction open for a moment before it commits.
 ok() { ! grep -q 'ERROR' "$1"; }
 # order U1 "SQL1" OUT1 U2 "SQL2" OUT2: SQL1 runs first and holds its transaction open (at the gate) until SQL2 has
@@ -104,6 +105,8 @@ start_temp_cluster 25494
 apply_schema "$ROOT" >/dev/null 2>&1
 su "update private.cellar_settings set depth_placement = true" >/dev/null     # as once the owner switches depth on
 setup
+psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_cellar_writer.sql"
+SESSION_ACTOR=as_cellar_writer
 DEEP=$(place 'Deep' ', template, slot_semantics, cell_capacity' "5, 4, 'rack_double_depth', 'depth', 2")
 OLD=$(place 'Old rack' '' '5, 4')
 BINS=$(place 'Bins' ', template, slot_semantics, cell_capacity' "2, 2, 'diamond_bins', 'ordinal', 8")

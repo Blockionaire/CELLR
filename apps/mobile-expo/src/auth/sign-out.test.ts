@@ -211,6 +211,22 @@ describe("sign-out", () => {
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
 
+  it("a sign-out of A that finishes after A's session ended and B signed in leaves B signed in", async () => {
+    const { session, storage } = await signedInAsA();
+    const answer = deferred<"ended">();
+    const signingOut = signOut({ session, endServerSession: () => answer.promise });
+    await settle();
+    // Meanwhile A's session ended by itself (a refused renewal wipes it) and B signed in.
+    await session.wipe();
+    await session.adopt(tokens(8, { userId: "user-b" }));
+    answer.resolve("ended");
+    await signingOut;
+
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    expect(await session.accessToken()).toBe("access-8");
+    expect(storage.items.get(KEY)).toContain("user-b");
+  });
+
   it("reports a Keychain item it could not remove, with everything else already gone", async () => {
     const { session, storage, queryClient } = await signedInAsA();
     storage.failing.delete = true;

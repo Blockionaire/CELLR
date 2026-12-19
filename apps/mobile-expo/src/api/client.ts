@@ -91,6 +91,34 @@ export function deadline(
   };
 }
 
+/** A response, read whole: its body is part of the answer, read within the request's deadline. */
+interface Answer {
+  status: number;
+  ok: boolean;
+  /** The parsed JSON body; null when it could not be read. */
+  body: unknown;
+  readable: boolean;
+}
+
+/** Waits for `work` until the signal aborts, whether or not the work itself listens to the signal. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("aborted"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error("aborted"));
+    signal.addEventListener("abort", onAbort);
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function createApiClient(options: {
   /** The environment's origin, fixed at build time. */
   baseUrl: string;
@@ -127,7 +155,7 @@ export function createApiClient(options: {
     accessToken: string,
     payload: Payload,
     outer?: AbortSignal,
-  ): Promise<Response> => {
+  ): Promise<Answer> => {
     const { signal, done } = deadline(timeoutMs, outer);
     const headers: Record<string, string> = {
       accept: "application/json",
@@ -140,7 +168,7 @@ export function createApiClient(options: {
       headers["content-length"] = String(payload.body.bytes.byteLength);
     }
     try {
-      return await doFetch(`${baseUrl}/api/v1${path}`, {
+      const response = await doFetch(`${baseUrl}/api/v1${path}`, {
         method,
         headers,
         // No cookie is ever sent or stored: the token is the whole of the session (protocol T9).
@@ -149,6 +177,16 @@ export function createApiClient(options: {
         ...(payload.kind === "json" ? { body: payload.text } : {}),
         ...(payload.kind === "bytes" ? { body: payload.body.bytes } : {}),
       });
+      // Expo's fetch resolves as soon as the headers are in: the body is read under the same deadline, so a body
+      // that never comes ends in a failure, and the generation check after this covers the body too.
+      const { status, ok } = response;
+      if (status === 204) return { status, ok, body: undefined, readable: true };
+      try {
+        return { status, ok, body: await untilAborted(response.json(), signal), readable: true };
+      } catch (error) {
+        if (outer?.aborted) throw error;
+        return { status, ok, body: null, readable: false };
+      }
     } catch (error) {
       if (outer?.aborted) throw error; // the screen cancelled it; not a network failure
       throw new ApiError("NETWORK", "", true);
@@ -170,34 +208,30 @@ export function createApiClient(options: {
     };
     let accessToken = await token(() => session.accessToken());
     stillOurs();
-    let response = await send(method, path, accessToken, payload, signal);
-    stillOurs(); // an answer for someone signed out since: not retried, not read
-    if (response.status === 401) {
+    let answer = await send(method, path, accessToken, payload, signal);
+    stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
+    if (answer.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
       stillOurs();
-      response = await send(method, path, accessToken, payload, signal);
+      answer = await send(method, path, accessToken, payload, signal);
       stillOurs();
     }
 
-    if (response.status === 204) return undefined as T;
-    if (response.ok) {
-      // An answer that cannot be read (cut off on the way) is not a success: a write may or may not have happened,
-      // so it is a failure the caller may retry, with the same key.
-      try {
-        return (await response.json()) as T;
-      } catch {
-        throw new ApiError("NETWORK", "", true);
-      }
+    if (answer.status === 204) return undefined as T;
+    if (answer.ok) {
+      // A success whose body cannot be read (cut off on the way) is not a success: a write may or may not have
+      // happened, so it is a failure the caller may retry.
+      if (!answer.readable) throw new ApiError("NETWORK", "", true);
+      return answer.body as T;
     }
-    const json: unknown = await response.json().catch(() => null);
     const error = (
-      json as { error?: { code?: ErrorCode; message?: string; retryable?: boolean } } | null
+      answer.body as { error?: { code?: ErrorCode; message?: string; retryable?: boolean } } | null
     )?.error;
     throw new ApiError(
-      error?.code ?? (response.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
+      error?.code ?? (answer.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
       error?.message ?? "",
-      error?.retryable ?? response.status >= 500,
+      error?.retryable ?? answer.status >= 500,
     );
   }
 

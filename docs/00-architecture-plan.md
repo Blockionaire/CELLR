@@ -677,9 +677,11 @@ Deviations from the plan above, and why:
 4. **AI never blocks.** Missing key, budget used up, timeout or invalid output all end in the same place: the photo is
    kept and the person fills in the details; Sommelier falls back to the Tonight engine. Usage is recorded with the
    service role in `ai_usage`, with per-person hourly limits in Postgres (`app:` buckets).
-5. **Deleting an account needs the service key** (only the service role may delete a sign-in), so it is the one
-   feature that is simply off without `SUPABASE_SERVICE_ROLE_KEY`. It lives in `server/privileged` like every other
-   use of that key. After the sign-in is deleted the session cookie would still validate locally (JWTs are checked
+5. **Deleting an account needs the service key** (only the service role may delete a sign-in). It lives in
+   `server/privileged` like every other use of that key. _Since migrations 0070–0075 (2026-12-19)
+   `SUPABASE_SERVICE_ROLE_KEY` is required on every deployment:_ app budgets, processed photo and avatar uploads,
+   device registration for notifications and gated Smart Cellar writes are named service-role operations and fail
+   without it. After the sign-in is deleted the session cookie would still validate locally (JWTs are checked
    against the public keys), so the route signs the device out too — found by the e2e test landing on `/onboarding`.
 6. **Features whose migration isn't applied yet degrade instead of breaking** (`isMissingTable`: ratings → 0008,
    wishlist → 0009), so a deploy never has to wait for a person to run SQL.
@@ -699,7 +701,7 @@ policies), the admin delete-user call, and OpenAI beyond one manual run through 
 ### Open items carried forward
 
 - **Needs you:** run migrations 0008–0012 in the Supabase SQL editor (see [`SETUP.md`](SETUP.md), "Updating the
-  database"); set `OPENAI_API_KEY` (and optionally `SUPABASE_SERVICE_ROLE_KEY`) in Vercel only; label photos for the
+  database"); set `OPENAI_API_KEY` and `SUPABASE_SERVICE_ROLE_KEY` (required since migrations 0070–0075) in Vercel only; label photos for the
   scan eval set (D9).
 - **Needs a device, not the sandbox:** how it _feels_ on a real iPhone (status-bar style in standalone mode, safe areas,
   font rendering, camera capture) — please review the `/design` gallery and the scan flow on your phone.

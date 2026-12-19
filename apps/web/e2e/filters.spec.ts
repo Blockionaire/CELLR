@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
-import { api, apiClient, arrive, audit, sessionToken, wineBody } from "./helpers";
+import { api, apiClient, arrive, audit, choose, sessionToken, wineBody } from "./helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -260,15 +260,17 @@ test.describe("filter and sort", () => {
     await furnish(call);
     await page.goto("/cellar");
 
+    // A sort leaves the count as it was, so "Show 5 wines" is there before the list is redrawn: it is pressed once
+    // the chip shows the choice (helpers.ts `choose`), or the press is dropped and the sheet stays open.
     const sheet = await openFilters(page);
-    await sheet.getByRole("button", { name: "Wine name" }).click();
+    await choose(sheet.getByRole("button", { name: "Wine name" }));
     await sheet.getByRole("button", { name: /^Show 5 wines/ }).click();
     await expect
       .poll(() => cardTitles(page))
       .toEqual(["Chablis Premier Cru", "Pavillon Rouge", "Reserva", "Special Cuvée", "Tignanello"]);
 
     const second = await openFilters(page);
-    await second.getByRole("button", { name: "Vintage, newest" }).click();
+    await choose(second.getByRole("button", { name: "Vintage, newest" }));
     await second.getByRole("button", { name: /^Show 5 wines/ }).click();
     // Newest first, non-vintage last.
     await expect
@@ -276,7 +278,7 @@ test.describe("filter and sort", () => {
       .toEqual(["Chablis Premier Cru", "Tignanello", "Pavillon Rouge", "Reserva", "Special Cuvée"]);
 
     const third = await openFilters(page);
-    await third.getByRole("button", { name: "Cellar rack 2", exact: true }).click();
+    await choose(third.getByRole("button", { name: "Cellar rack 2", exact: true }));
     await third.getByRole("button", { name: /^Show 2 wines/ }).click();
     await expect
       .poll(async () => (await cardTitles(page)).sort())
