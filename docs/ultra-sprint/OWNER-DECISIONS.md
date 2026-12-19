@@ -17,6 +17,12 @@ Current decisions take precedence over older intake proposals. Record private ev
 | OD-011 | Redesign phase approvals and remaining design scope                                     | RED        | Verify existing decisions                                    |
 | OD-012 | Free/Premium limits, AI generation, pricing and subscription policy                     | CST / APP  | Direction agreed, limits pending                             |
 | OD-013 | Public launch scope, device acceptance and explicit release GO                          | APP        | Pending reconciliation                                       |
+| OD-014 | Private read access to hosted settings (INF-003)                                        | INF / APP  | Read-only approved 2026-12-19                                |
+| OD-015 | Native client technology                                                                | APP        | Expo, approved 2026-12-19                                    |
+| OD-016 | Merges of #247, #245, #246, #214 and #215                                               | All        | Approved with conditions 2026-12-19                          |
+| OD-017 | Supabase publishable key in the native client                                           | APP / SEC  | Approved; distribution gated on direct-client hardening      |
+| OD-018 | Native sign-up message for addresses not on the allow-list                              | APP        | Approved 2026-12-19                                          |
+| OD-019 | Cost control for every tool and account                                                 | All        | Standing rule from 2026-12-19                                |
 
 For each resolution record date, scope, permitted actions, conditions, reference, evidence location (safe/abstract), and what is explicitly NOT authorised. No approval transfers from one PR or environment to another automatically.
 
@@ -29,3 +35,15 @@ For each resolution record date, scope, permitted actions, conditions, reference
 - **OD-014.** Reserve a separate decision on private read access for INF-003 and any subsequent remediation. No hosted inspection is inferred from this plan.
 
 Evidence for the above is the owner-held planning conversation. Existing authorisations do not extend to merges other than #243, deployments, credential changes, migrations, activation, paid evaluations or public release.
+
+## Decisions recorded 2026-12-19
+
+- **OD-013.** The owner is enrolled in the Apple Developer Program as an individual. The team identifier is held privately; it enters a configuration only where a build needs it.
+- **OD-014.** Read-only inspection of the hosted Auth settings and the row-level security of the hosted projects is approved. Writes, setting changes and data reads are not.
+- **OD-015.** The native client is built directly with Expo (React Native). The Capacitor comparison is dropped. The Expo account is on the free plan; each EAS build needs the owner's approval beforehand.
+- **OD-016.** Merge approval for #247, #245, #246, and then #214 and #215, each once its review and required checks are green. #214 additionally waits for the owner's Vercel steps in its preview-isolation runbook, because a merge deploys to production. No other merge, production migration, deployment or credential change is included.
+- **OD-017.** The Supabase publishable key may ship in the native client. The key reaches external testers or the App Store only after the direct-client hardening work package (SEC) is merged and applied in production, each step under its own approval. Until then, internal builds stay on the owner's devices.
+- **OD-018.** Native sign-up may tell an address that is not on the allow-list that it is "not on the list yet". The owner accepts that this reveals allow-list membership.
+- **OD-019.** No cost, new subscription or free-tier overrun without the owner's prior approval, for every tool and account. Expected costs are raised early, before they arise.
+
+Evidence for the above is the owner-held planning conversation. These approvals do not extend to other PRs, environments or operations.
