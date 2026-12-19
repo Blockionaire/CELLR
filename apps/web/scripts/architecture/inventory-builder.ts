@@ -18,7 +18,9 @@ export function buildInventory(root: string): RepositoryInventory {
     .sort();
   const sql = migrationFiles.map((f) => read(`supabase/migrations/${f}`));
   const tableList = tables(types);
-  const code = sourceFiles(root);
+  const code = sourceFiles(root, APP_SRC);
+  // What the native proof client reads and ships is named too: its settings, hosts and runtime dependencies.
+  const named = [...code, ...sourceFiles(root, MOBILE_SRC)];
   return {
     tables: tableList,
     functions: functions(types),
@@ -31,8 +33,8 @@ export function buildInventory(root: string): RepositoryInventory {
     ciJobs: ciJobs(read(".github/workflows/ci.yml")),
     features: features(read("packages/domain/src/features.ts")),
     workflows: workflows(root),
-    envVars: envVars(code),
-    externalHosts: externalHosts(code),
+    envVars: envVars(named),
+    externalHosts: externalHosts(named),
     dependencies: dependencies(root),
     dataAccess: dataAccess(code, new Set(tableList.map((t) => t.name))),
     imports: imports(code),
@@ -177,9 +179,15 @@ function features(source: string): string[] {
 /** The app's own source files (no tests, no type declarations), repository-relative, with their text. */
 type SourceFile = { readonly rel: string; readonly text: string };
 const APP_SRC = "apps/web/src/";
+/**
+ * The Expo proof client. Only the names it reads and ships are taken from it (environment variables, https hosts,
+ * runtime dependencies): it reaches CELLR over HTTP alone, so it has no table access and no import into the app.
+ */
+const MOBILE_SRC = "apps/mobile-expo/src/";
 
-function sourceFiles(root: string): SourceFile[] {
-  return walk(path.join(root, APP_SRC))
+function sourceFiles(root: string, dir: string): SourceFile[] {
+  if (!existsSync(path.join(root, dir))) return [];
+  return walk(path.join(root, dir))
     .map((f) => path.relative(root, f).split(path.sep).join("/"))
     .filter((rel) => /\.(ts|tsx)$/.test(rel) && !/\.(test|spec|d)\.tsx?$/.test(rel))
     .sort()
@@ -248,10 +256,18 @@ function externalHosts(code: readonly SourceFile[]): string[] {
   return sorted(hosts);
 }
 
-/** Runtime dependencies of what is deployed (the web app and the domain package), workspace packages left out. */
+/**
+ * Runtime dependencies of what is deployed (the web app and the domain package) and of what ships in the native proof
+ * client, workspace packages left out.
+ */
 function dependencies(root: string): string[] {
   const names = new Set<string>();
-  for (const pkg of ["apps/web/package.json", "packages/domain/package.json"]) {
+  for (const pkg of [
+    "apps/web/package.json",
+    "packages/domain/package.json",
+    "apps/mobile-expo/package.json",
+  ]) {
+    if (!existsSync(path.join(root, pkg))) continue;
     const json = JSON.parse(readFileSync(path.join(root, pkg), "utf8")) as {
       dependencies?: Record<string, string>;
     };

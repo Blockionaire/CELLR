@@ -22,7 +22,7 @@ page says what to do when it turns red. The register is updated **in the same pu
 | a directory or top-level file under `src/server`         | `pnpm architecture:inventory`; add it to a component's `sources` (or a new component)            |
 | a dependency between services, or a new table read/write | add an edge with evidence (below)                                                                |
 | a feature switch in `CELLR_FEATURES`                     | `pnpm architecture:inventory`; name it in the component's `gates`                                |
-| any new source file (app or domain package)              | it must fall under some component's `sources` (a directory prefix ending in `/`, or the file)    |
+| any new source file (app, domain package, Expo client)   | it must fall under some component's `sources` (a directory prefix ending in `/`, or the file)    |
 | an import from one component's files into another's      | an edge between them with the import as evidence (not needed into a `foundation` component)      |
 | a `.from("table")` outside the table's owner             | a `data-read` or `data-write` edge to the owner, with that call as evidence                      |
 | an environment variable                                  | exactly one component names it: in `env`, or in `gates` (kind `env`) when it switches behaviour  |
@@ -87,7 +87,9 @@ Three different things. Do not read the first two as the third.
 
 `inventory.generated.json` is read from the repository by `scripts/architecture/inventory-builder.ts`. It is plain
 text matching, not a compiler, and sees only these, in **non-test `.ts`/`.tsx` files under `apps/web/src/`** unless
-stated otherwise:
+stated otherwise. Of the Expo proof client (`apps/mobile-expo/src/`) it reads three facts only: env var names,
+`https://` hosts and runtime dependencies. That client reaches CELLR over HTTP alone, so its calls to `/api/v1` and
+to Supabase Auth are not detected: they are edges with code evidence, kept by hand.
 
 | Fact                  | How it is found (and what it misses)                                                                                        |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -100,7 +102,7 @@ stated otherwise:
 | feature switches      | `packages/domain/src/features.ts`                                                                                           |
 | env var names         | `process.env.X`, `env.X`, `env["X"]`, and `X: z.` keys in files that read `process.env`; a name built at run time is missed |
 | external hosts        | `https://` literals; not `http://`, not hosts built from variables or hidden in an SDK; `server/system/` is skipped         |
-| runtime dependencies  | `dependencies` of `apps/web` and `packages/domain`; not devDependencies, not the tools under `scripts/`                     |
+| runtime dependencies  | `dependencies` of `apps/web`, `packages/domain` and `apps/mobile-expo`; not devDependencies, not the tools under `scripts/` |
 | table access per area | literal `.from("table")`; **not** `.rpc(...)`, not a table name in a variable; `server/system/` is skipped                  |
 | imports between areas | static, dynamic and side-effect imports through `@/` or relative paths; type-only imports and package imports are left out  |
 
@@ -114,8 +116,9 @@ reports; it never blocks, and it says nothing about whether the register is righ
   file; every switch it names is real; it holds no secret, e-mail address or user id; it is `server-only` and only
   the admin service imports it.
 - **Exactly one owner** for every table, bucket, pg_cron job, route, server module, workflow, env var name, external
-  host and runtime dependency in the inventory, and an owning component for every non-test source file of the app and
-  the domain package.
+  host and runtime dependency in the inventory, and an owning component for every non-test source file of the app,
+  the domain package and the Expo proof client. A dependency that two packages share has one owner all the same.
+- The Expo proof client imports nothing from the web app and names no table.
 - **An edge exists** for every runtime import from one component's app file into another component (except into a
   `foundation` component), and a `data-read` or `data-write` edge for every literal `.from("table")` outside the
   table's owner.

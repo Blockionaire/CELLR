@@ -167,6 +167,9 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
    that exist on the repository's default branch, so until the app is on `main` you can't pick it there:
    import with `./` (that first build fails, which is expected), then set it in _Settings → Build and
    Deployment_. `apps/web/vercel.json` already pins functions to **Frankfurt (`fra1`)**, next to the database.
+   It also sets the install command to `pnpm install --frozen-lockfile --filter=@cellr/web...`: only the web app
+   and the workspace packages it depends on, so a build skips `apps/mobile-expo` and its React Native tree. Leave
+   _Install Command_ in the project settings empty; the file takes precedence over it anyway.
 3. _Project → Environment Variables_ (a separate menu item from _Settings → Environments_, which is
    something else), from _Supabase → Project Settings → API Keys_ and _Data API_:
 

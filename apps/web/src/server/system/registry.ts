@@ -26,6 +26,8 @@ const D = "packages/domain/src/";
 const M = "supabase/migrations/";
 const ev = (path: string, contains: string): Evidence => ({ path, contains });
 const web = (path: string, contains: string) => ev(W + path, contains);
+const X = "apps/mobile-expo/";
+const expo = (path: string, contains: string) => ev(X + "src/" + path, contains);
 const SERVICES = "server/services.ts";
 
 // ---- Components ----------------------------------------------------------------------------------------------------
@@ -83,6 +85,50 @@ const components = [
         name: "sommelier_interactive",
         kind: "feature",
         note: 'The Sommelier chat draws an answer\'s `interactive` part (features/sommelier/interactive/) only when this switch is on; without it, or without a sound part, the answer is drawn as before. Its quantity planner and drinking-window timeline work in the browser from the part alone, through the domain\'s own functions (pourNeedFor, stockOutcome, drinkTimeline, windowPosition): moving a control makes no request. Of its two actions, "Heb ik genoeg?" only opens that planner; "Waarom deze wijn?" (the newest model answer only) sends one ordinary follow-up through the chat\'s own POST /api/v1/sommelier, its words naming the wine (server/sommelier/service-why.test.ts). Neither writes anything. Tonight never draws it.',
+      },
+    ],
+  },
+  {
+    id: "app-expo-proof",
+    name: "Expo proof client (iPhone)",
+    layer: "client",
+    status: "implemented",
+    summary: "React Native candidate of the client comparison: sign-in, read-only cellar, sign-out",
+    responsibility:
+      "The Expo (React Native) candidate of the native client comparison, a workspace package of its own that is not deployed with the web app. It proves the native auth contract and the data path and nothing more: sign-in with the e-mail code straight against Supabase Auth with the publishable key (auth/supabase-gateway.ts, the only file that talks to Supabase, and to Auth only), where exactly the answer Auth gives for an address the sign-up allow-list refuses gets the web's SIGNUP_CLOSED sentence ('not on the list yet') and no CELLR route is called for it (auth/auth-errors.ts); the session (access token, refresh token, expiry, user id and the environment they belong to) in the iOS Keychain through expo-secure-store and nowhere else (device/secure-storage.ts, auth/token-store.ts), wiped on the first launch after an install (auth/install-marker.ts); one renewal at a time, written to the Keychain before it is used (auth/session.ts; every Auth call gets a fresh supabase-js client, so supabase-js neither keeps nor renews a session here); /api/v1 with Authorization: Bearer and no cookies, renewing once and retrying once on a 401, and neither retrying nor using an answer, its body included, that arrives after the session changed hands on this device (api/client.ts, auth/session.ts: a request belongs to the generation it started in; every Keychain access goes through one ordered queue, and a write of an ended session is not made); a read-only list of the active household's cellar; and sign-out through the API, which on a 401 renews once and asks again, and then always wipes the Keychain item, the tokens in memory and the in-memory cache of API answers, unless that session already ended and was wiped meanwhile (auth/sign-out.ts, wipe.ts). Its lint rules keep those boundaries (eslint.config.js): no AsyncStorage, no domain engines, no import from the web app, no logging. Built with unit tests and a JavaScript bundle only: it has not run on a device or against a real Supabase Auth, and it has no scanner, no bottle add, no 3D rack, no push and no PIN (docs/mobile/CLIENT-COMPARISON-PROTOCOL.md, apps/mobile-expo/README.md). Also uses @supabase/supabase-js and @tanstack/react-query, which the web app's components own here. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md.",
+    inputs: ["E-mail address and code", "JSON from /api/v1", "Build-time public configuration"],
+    outputs: [
+      "Bearer API calls",
+      "Sign-in and renewal calls to Supabase Auth",
+      "A session in the Keychain",
+    ],
+    sources: [X],
+    env: [
+      "EXPO_PUBLIC_CELLR_ENV",
+      "EXPO_PUBLIC_API_BASE_URL",
+      "EXPO_PUBLIC_SUPABASE_URL",
+      "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ],
+    packages: [
+      "expo",
+      "expo-router",
+      "expo-secure-store",
+      "expo-file-system",
+      "expo-constants",
+      "expo-linking",
+      "expo-status-bar",
+      "react-native",
+      "react-native-gesture-handler",
+      "react-native-safe-area-context",
+      "react-native-screens",
+    ],
+    risks: [
+      {
+        id: "R-NAT-4",
+        severity: "low",
+        title: "A sign-out the server never hears of leaves the refresh token valid",
+        detail:
+          "Sign-out always wipes the device, also when the API cannot be reached, answers with an error or refuses the token twice. The device's copies are gone, but Supabase Auth still honours that refresh token until the session expires there. Nothing retries the server call later. See also R-NAT-1 for the access token.",
       },
     ],
   },
@@ -1457,7 +1503,7 @@ const components = [
     status: "unverified",
     summary: "Next.js runtime (fra1), HTTP cron",
     responsibility:
-      "Builds and runs the app and calls the cron endpoint. Its environment variables and settings are outside the repository.",
+      "Builds and runs the app and calls the cron endpoint. Its environment variables and settings are outside the repository. apps/web/vercel.json sets the install command to the web app and its workspace dependencies only (pnpm install --frozen-lockfile --filter=@cellr/web...), so a build does not install apps/mobile-expo and its React Native tree; a vercel.json install command takes precedence over the project setting, but that a deployment ran it is unverified until a build log shows it.",
     inputs: ["Git pushes", "Environment variables"],
     outputs: ["Running deployment", "Scheduled calls"],
     sources: ["apps/web/vercel.json"],
@@ -1493,7 +1539,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging, including a row of another household that points at a review vintage, also one written while a seed runs), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment, without markers or with the markers of a file pulled from Production, and `next dev` with and without those markers, configured with the production database address; a preview with an address no list approves; a preview with credentials in the address; production's address behind invisible characters, on a preview and on `next dev`: each must stop while loading its configuration with the expected reason, and print no production host: apps/web/scripts/preview-isolation-check.mjs, started with Node itself on every platform, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging, including a row of another household that points at a review vintage, also one written while a seed runs), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment, without markers or with the markers of a file pulled from Production, and `next dev` with and without those markers, configured with the production database address; a preview with an address no list approves; a preview with credentials in the address; production's address behind invisible characters, on a preview and on `next dev`: each must stop while loading its configuration with the expected reason, and print no production host: apps/web/scripts/preview-isolation-check.mjs, started with Node itself on every platform, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). Since 1.27.0 a job of its own (mobile-expo) installs only the Expo proof client and its workspace dependencies and runs its lint, types, tests and the iOS JavaScript bundle (expo export --platform ios), then scripts/check-bundle-secrets.sh over a plain (--no-bytecode) export of it, with no EAS and no Expo account; not a required check, and named here rather than drawn as an edge, like the visual regression of /design. The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -1665,7 +1711,7 @@ const components = [
     status: "planned",
     summary: "Capacitor or Expo, chosen by a device comparison",
     responsibility:
-      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md.",
+      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md. The Expo candidate's first proof exists as app-expo-proof; the Capacitor candidate, the device comparison and the chosen client are not built.",
     inputs: ["Synthetic household", "Camera", "Keychain"],
     outputs: ["Bearer API calls"],
     sources: [],
@@ -1765,6 +1811,32 @@ const edges: SystemEdge[] = [
     "request",
     "fetch /api/v1",
     web("lib/api.ts", "fetch(`/api/v1${path}`"),
+  ),
+  edge(
+    "app-expo-proof",
+    "api-v1",
+    "request",
+    "GET /me and /cellar, POST /auth/sign-out, each with Authorization: Bearer and no cookies",
+    expo("api/client.ts", "doFetch(`${baseUrl}/api/v1${path}`"),
+    expo("api/client.ts", "authorization: bearer(accessToken)"),
+    expo("auth/sign-out.ts", "/api/v1/auth/sign-out"),
+  ),
+  edge(
+    "app-expo-proof",
+    "supabase-auth",
+    "external-call",
+    "e-mail code and renewal with the publishable key, from the device; which project is build-time configuration",
+    expo("auth/supabase-gateway.ts", "auth().signInWithOtp("),
+    expo("auth/supabase-gateway.ts", "auth().verifyOtp("),
+    expo("auth/supabase-gateway.ts", "auth().refreshSession("),
+  ),
+  edge(
+    "app-expo-proof",
+    "domain-rules",
+    "request",
+    "the API's response types, error sentences and input schemas",
+    expo("app/sign-in.tsx", 'import { EmailSchema, OtpCodeSchema } from "@cellr/domain"'),
+    expo("ui/copy.ts", 'import { ERROR_MESSAGES } from "@cellr/domain"'),
   ),
   edge(
     "app-pwa",
@@ -3469,7 +3541,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.26.2",
+  version: "1.27.0",
   reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,
