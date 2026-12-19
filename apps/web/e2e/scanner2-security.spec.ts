@@ -66,7 +66,7 @@ test.describe("a batch's answers and a household's adds are nobody else's", () =
     const owner = await arrive(page, "secitems");
     const mine = await apiClient(request, owner.email);
     const { id } = (await mine.call<Started>("post", "/scan-sessions", {}, 201)).body.session!;
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: wineLabel() });
     const item = randomUUID();
     const answered = await scan(request, mine.token, await makeJpeg(page, size), {
@@ -102,7 +102,7 @@ test.describe("a batch's answers and a household's adds are nobody else's", () =
     expect(asMember.status()).toBe(404);
     expect(await asMember.text()).not.toContain(item);
     // ...and they cannot scan into it either
-    const memberSize = uniqueSize();
+    const memberSize = await uniqueSize();
     const intruded = await scan(request, memberToken, await makeJpeg(page, memberSize), {
       sessionId: id,
       sessionItem: randomUUID(),
@@ -220,7 +220,7 @@ test.describe("under the Premium policy, the recovery routes open nothing", () =
     expect(refused.body.error.code).toBe("FORBIDDEN");
 
     // A batch id that was made up.
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: wineLabel() });
     const photo = await makeJpeg(page, size);
     const madeUp = randomUUID();

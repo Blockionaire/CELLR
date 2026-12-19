@@ -11,6 +11,7 @@ import {
   STACK,
   uniqueEmail,
 } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * Unified Scan, PR 3: on the scan's review, an optional invitation to send 1 to 3 whole-bottle photos for the 2D
@@ -53,15 +54,6 @@ const label = (over: Record<string, unknown> = {}) => ({
  */
 const SLOW = { timeout: 20_000 };
 
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 461 + worker * 53 + counter * 3 + (Date.now() % 73),
-    height: 603 + counter * 7 + worker * 23,
-  };
-};
 async function program(size: { width: number; height: number }, content: unknown) {
   const res = await fetch(`${STACK}/__test/openai`, {
     method: "POST",
@@ -71,7 +63,7 @@ async function program(size: { width: number; height: number }, content: unknown
   expect(res.ok).toBe(true);
 }
 async function scanLabel(page: Page, content: unknown) {
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await program(size, content);
   await page.goto("/scan");
   await expect(page.getByTestId("shutter")).toBeVisible();
@@ -215,7 +207,7 @@ test.describe("the invitation on the scan's review", () => {
 
     // the next bottle in this flow: not asked again
     await page.getByRole("button", { name: "Scan another" }).click();
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label({ producer: `Domaine Later ${m}`, wine_name: "Deux" }));
     await chooseFile(page.locator('input[type="file"]').first(), {
       name: "IMG_0002.jpg",
@@ -502,7 +494,7 @@ test.describe("the invitation on the scan's review", () => {
     const { email, householdId } = await arrive(page, "invitebatch");
     const user = await userOf(email);
     const m = marker();
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await program(sizes[0]!, label({ producer: `Domaine Rij ${m}`, wine_name: "Eerste" }));
     await program(
       sizes[1]!,

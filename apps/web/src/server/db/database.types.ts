@@ -2247,6 +2247,7 @@ export type Database = {
       };
       push_subscriptions: {
         Row: {
+          active: boolean;
           auth: string;
           created_at: string;
           endpoint: string;
@@ -2256,6 +2257,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          active?: boolean;
           auth: string;
           created_at?: string;
           endpoint: string;
@@ -2264,6 +2266,7 @@ export type Database = {
           user_id?: string;
         };
         Update: {
+          active?: boolean;
           auth?: string;
           created_at?: string;
           endpoint?: string;
@@ -3755,6 +3758,10 @@ export type Database = {
       community_reviews_for_wine: {
         Args: { p_household_id: string; p_limit?: number; p_wine_id: string };
         Returns: Json;
+      };
+      consume_app_rate_limit: {
+        Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
+        Returns: boolean;
       };
       consume_rate_limit: {
         Args: { p_bucket: string; p_limit: number; p_window_seconds: number };

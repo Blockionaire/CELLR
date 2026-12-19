@@ -192,6 +192,7 @@
     "community_is_open",
     "community_reviews_for_record",
     "community_reviews_for_wine",
+    "consume_app_rate_limit",
     "consume_rate_limit",
     "create_household",
     "create_invite",
@@ -256,7 +257,7 @@
     "wine_source_notices",
     "withdraw_bottle_photos"
   ],
-  "migrations": { "count": 58, "latest": "20261215000065_smart_cellar_layout_cas.sql" },
+  "migrations": { "count": 59, "latest": "20261220000070_direct_client_expand.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",

@@ -457,6 +457,7 @@ export async function startMockSupabase({
   // ---- An OpenAI-compatible endpoint, for tests -------------------------------------------------------------
   const programmed = new Map(); // "WxH" → { status, content, delayMs, times }
   const aiCalls = [];
+  const photoSerials = new Map(); // kind of photo → how many sizes of it were handed out (/__test/openai/size)
 
   /** Width and height of a JPEG, read from its frame header. */
   function jpegSize(bytes) {
@@ -502,6 +503,18 @@ export async function startMockSupabase({
       programmed.clear();
       aiCalls.length = 0;
       return json(res, 200, {});
+    }
+    // A number for a photo of this kind that nobody was given before, for as long as this stack lives. A picture
+    // is told apart by its size (below) and every call is remembered, so two tests must never use one size, and
+    // they run side by side, in several processes, with retries, and in run after run against one stack: only
+    // the stack itself can hand the sizes out. The caller turns the number into a size (e2e/photo-size.ts). It
+    // only ever counts up: forgetting the answers and calls (DELETE above) does not give a number out twice.
+    if (req.method === "POST" && url.pathname === "/__test/openai/size") {
+      const { kind } = await readJson(req);
+      if (typeof kind !== "string" || !kind) return json(res, 400, { error: "kind is required" });
+      const serial = photoSerials.get(kind) ?? 0;
+      photoSerials.set(kind, serial + 1);
+      return json(res, 200, { serial });
     }
     if (req.method === "GET" && url.pathname === "/__test/openai/calls") {
       const size = url.searchParams.get("size");
