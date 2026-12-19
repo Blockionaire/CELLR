@@ -1484,7 +1484,7 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging, including a row of another household that points at a review vintage, also one written while a seed runs), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
@@ -2802,7 +2802,7 @@ const edges: SystemEdge[] = [
     "github-actions",
     "supabase-postgres",
     "verifies",
-    "on every PR: migrations + permission suite; and the review cellars on throwaway databases built like staging (seed, reset and removal change nothing outside their namespace; row-level security shows them to reviewers only)",
+    "on every PR: migrations + permission suite; and the review cellars on throwaway databases built like staging (seed, reset and removal change nothing outside their namespace, row for row, and refuse while a row outside it points in by any foreign key; row-level security shows them to reviewers only)",
     ev(".github/workflows/ci.yml", "bash scripts/db-test.sh"),
     ev(".github/workflows/ci.yml", "bash scripts/db-review-seed.sh"),
     ev("scripts/db-review-seed.sh", "review-seed.ts --db"),
@@ -3368,8 +3368,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.2",
-  reviewedOn: "2026-12-18",
+  version: "1.24.5",
+  reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,
   edges,
