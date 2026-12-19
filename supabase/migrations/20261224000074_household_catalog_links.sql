@@ -44,7 +44,7 @@ revoke all on function private.check_catalog_scope() from public, anon, authenti
 -- Waiting for the locks is bounded: busy tables abort the step cleanly, to be retried.
 -- 0075 drops this function once it has run.
 create or replace function private.repair_catalog_scope() returns void
-  language plpgsql set search_path = '' as $
+  language plpgsql set search_path = '' as $$
 declare
   rel text;
   changes bigint;

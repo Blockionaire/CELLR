@@ -4,7 +4,7 @@ select test.rec('the catalogue repair is gone after the release',
   to_regprocedure('private.repair_catalog_scope()') is null);
 -- Rehearse it by replaying 0074 in this transaction (every statement there can run again; rolled back below).
 \ir ../migrations/20261224000074_household_catalog_links.sql
-do $
+do $$
 declare h1 uuid; h2 uuid; p1 uuid; p2 uuid; w1 uuid; w2 uuid; v1 uuid; v2 uuid; b uuid;
         cp uuid; cw uuid; cv uuid; w3 uuid; w4 uuid; v4 uuid; wish uuid; t uuid; ins uuid;
         t2 uuid; review uuid; cand uuid;
