@@ -13,8 +13,8 @@
  * WHAT IT MAY TOUCH. Only households whose id is in the review namespace (review-model.ts) and what belongs to them
  * (review-fence.ts says what that is, from the database's own foreign keys). In one transaction, before anything is
  * deleted:
- *   1. the review rows every foreign key can point at are locked, so nothing new can point at them or be added to a
- *      review household until the commit;
+ *   1. the review rows every foreign key can point at are locked (again, until a round of locks finds no new row),
+ *      so nothing new can point at them or be added to a review household until the commit;
  *   2. every household found in the namespace must be one this tool made (made by nobody);
  *   3. no row OUTSIDE the namespace may point at a review row, by any key of the database: a reviewer's valuation,
  *      bottle or tasting of a review vintage in their own household would otherwise be deleted or emptied with it;
@@ -138,10 +138,44 @@ export async function readFence(client: Client): Promise<Fence> {
   return buildFence(schemaFrom(keys.rows, columns.rows));
 }
 
-/** Locks every review row a key can point at, households first (until the commit). */
-async function lockNamespace(client: Client, fence: Fence): Promise<void> {
-  for (const table of fence.targets)
-    await client.query(lockQuery(fence, table), [REVIEW_HOUSEHOLD_LIKE]);
+/** More rounds of locks than this means rows keep being added to the review households: the run stops. */
+export const MAX_LOCK_ROUNDS = 6;
+
+/**
+ * Locks every review row a key can point at, households first (until the commit), round after round until a round
+ * holds exactly the rows of the round before. Returns how many rounds that took (two when nobody else is writing).
+ *
+ * One round is not enough. Each table is locked by one statement, which sees what is committed when it starts, and
+ * the tables are not locked parents first (review-fence.ts: a vintage's table comes before its wine's). So a row
+ * that hangs from a review row, written by someone else and not yet committed when its table is locked (a new
+ * vintage of a review wine, added in the app at that moment), is not locked; locking the wine then waits for that
+ * writer, and afterwards the vintage is there, unlocked. A valuation in another household could then point at it
+ * AFTER the check, and be deleted with it, unseen by the fingerprints too (it was not there before and is not there
+ * after).
+ *
+ * A locked row cannot go away or change, so a round that holds the same rows as the one before locked nothing new.
+ * Then nothing new can come either. A new row inside the namespace must point at a row inside it, and those are all
+ * locked; a writer that took its key-share lock on one before it was locked has been waited for, so what it wrote was
+ * committed, and seen, before that last round began.
+ */
+export async function lockNamespace(client: Client, fence: Fence): Promise<number> {
+  let before: string | undefined;
+  for (let round = 1; round <= MAX_LOCK_ROUNDS; round++) {
+    const held: string[] = [];
+    for (const table of fence.targets) {
+      const r = await client.query<{ n: number; held: string }>(lockQuery(fence, table), [
+        REVIEW_HOUSEHOLD_LIKE,
+      ]);
+      held.push(`${table} ${r.rows[0]!.n} ${r.rows[0]!.held}`);
+    }
+    const now = held.join("\n");
+    if (now === before) return round;
+    before = now;
+  }
+  throw new Error(
+    `refusing: after ${MAX_LOCK_ROUNDS} rounds of locks, rows are still being added to the review households; ` +
+      "nothing was changed, run it again",
+  );
 }
 
 /** The households in the namespace. Every one must be this tool's: made by nobody, with an id of the exact shape. */

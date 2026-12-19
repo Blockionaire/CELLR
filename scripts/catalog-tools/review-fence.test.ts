@@ -121,6 +121,11 @@ describe("the fence around the review namespace", () => {
   it("locks the rows the keys point at, households first, so nothing new can point at them", () => {
     expect(fence.targets).toEqual([HOUSEHOLDS, "public.wine_vintages", "public.wines"]);
     expect(lockQuery(fence, "public.wines")).toMatch(/for update of x\) s$/);
+    // which rows a round holds, not only how many: by their place in the table (and their partition)
+    expect(lockQuery(fence, "public.wines")).toContain(
+      `md5(coalesce(string_agg(s.place, ',' order by s.place), '')) as held`,
+    );
+    expect(lockQuery(fence, "public.wines")).toContain(`x.tableoid::text || x.ctid::text as place`);
     expect(lockQuery(fence, HOUSEHOLDS)).toContain(`x."id"::text like $1`);
     expect(() => lockQuery(fence, "public.grapes")).toThrow();
   });

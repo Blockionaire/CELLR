@@ -36,7 +36,8 @@ import {
 } from "./review-rows";
 import { REVIEW_SCENARIOS } from "./review-scenarios";
 import { PRODUCTION_PROJECT_REFS } from "./lib";
-import { main as reviewSeed, parseEmails } from "./review-seed";
+import { buildFence, type ForeignKey } from "./review-fence";
+import { MAX_LOCK_ROUNDS, lockNamespace, main as reviewSeed, parseEmails } from "./review-seed";
 import { approvedTargets } from "./target";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
@@ -598,6 +599,88 @@ describe("where the tool may run", () => {
     await expect(run("--mode", "reset", "--db", hosted(UNAPPROVED))).rejects.toThrow(
       /--mode seed\|remove\|check/,
     );
+  });
+});
+
+describe("the locks: round after round, until a round finds no new row", () => {
+  const fk = (name: string, from: string, column: string, to: string): ForeignKey => ({
+    name,
+    from,
+    fromColumns: [column],
+    to,
+    toColumns: ["id"],
+    onDelete: "c",
+  });
+  // a vintage hangs from its wine, and its table is locked BEFORE the wine's (households first, then by name)
+  const fence = buildFence({
+    columns: new Map([
+      ["public.households", ["id"]],
+      ["public.wines", ["id", "owner_household_id"]],
+      ["public.wine_vintages", ["id", "wine_id"]],
+      ["public.bottles", ["id", "household_id", "vintage_id"]],
+    ]),
+    foreignKeys: [
+      fk("wines_owner", "public.wines", "owner_household_id", "public.households"),
+      fk("vintages_wine", "public.wine_vintages", "wine_id", "public.wines"),
+      fk("bottles_household", "public.bottles", "household_id", "public.households"),
+      fk("bottles_vintage", "public.bottles", "vintage_id", "public.wine_vintages"),
+    ],
+  });
+  const VINTAGES = "public.wine_vintages";
+
+  /** A connection that answers each round of locks with the rows held then (`n held` per table). */
+  function connection(rounds: ReadonlyArray<Readonly<Record<string, string>>>) {
+    const asked: string[] = [];
+    const client = {
+      query: async (sql: string, values: unknown[]) => {
+        const table = /from (\S+) x where/.exec(sql)![1]!;
+        expect(sql).toMatch(/for update of x\) s$/);
+        expect(values).toEqual([REVIEW_HOUSEHOLD_LIKE]);
+        asked.push(table);
+        const round = rounds[Math.floor((asked.length - 1) / fence.targets.length)]!;
+        const [n, held] = (round[table] ?? "5 same").split(" ");
+        return { rows: [{ n: Number(n), held }] };
+      },
+    } as unknown as Parameters<typeof lockNamespace>[0];
+    return { client, asked };
+  }
+
+  it("locks households first, and every table again to see that nothing new was there", async () => {
+    expect(fence.targets).toEqual(["public.households", VINTAGES, "public.wines"]);
+    const { client, asked } = connection([{}, {}]);
+    expect(await lockNamespace(client, fence)).toBe(2);
+    expect(asked).toEqual([...fence.targets, ...fence.targets]);
+  });
+
+  it("a vintage committed while the wine's lock was waited for is locked by the next round", async () => {
+    // round 1: the vintage is not committed yet when its table is locked; round 2 finds and locks it; round 3: quiet
+    const { client, asked } = connection([
+      { [VINTAGES]: "5 first" },
+      { [VINTAGES]: "6 second" },
+      { [VINTAGES]: "6 second" },
+    ]);
+    expect(await lockNamespace(client, fence)).toBe(3);
+    expect(asked).toHaveLength(3 * fence.targets.length);
+  });
+
+  it("the same number of rows is not the same rows", async () => {
+    const { client } = connection([
+      { [VINTAGES]: "5 first" },
+      { [VINTAGES]: "5 other" },
+      { [VINTAGES]: "5 other" },
+    ]);
+    expect(await lockNamespace(client, fence)).toBe(3);
+  });
+
+  it("stops, having changed nothing, when rows keep being added", async () => {
+    const restless = Array.from({ length: MAX_LOCK_ROUNDS }, (_, i) => ({
+      [VINTAGES]: `${5 + i} round${i}`,
+    }));
+    const { client, asked } = connection(restless);
+    await expect(lockNamespace(client, fence)).rejects.toThrow(
+      /still being added to the review households; nothing was changed/,
+    );
+    expect(asked).toHaveLength(MAX_LOCK_ROUNDS * fence.targets.length);
   });
 });
 

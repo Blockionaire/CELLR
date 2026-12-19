@@ -84,8 +84,10 @@ artifact (counts per table and per scenario, and for a changed cellar the names 
   from a review wine to the catalogue); see [`review-fence.ts`](../../scripts/catalog-tools/review-fence.ts).
 - **Nothing new meanwhile.** First of all, the review rows those keys point at are locked until the commit, review
   households first. A row that would point at one waits for the commit, so no new crossing can appear between the
-  check and the delete, and nothing can be added to a review household while it is written. So are the profiles of
-  the reviewers and of everyone in or looking at a review cellar.
+  check and the delete, and nothing can be added to a review household while it is written. The locks are taken
+  round after round until a round finds no new row: a row someone was writing while its table was locked (a new
+  vintage of a review wine) is committed by the time the row it hangs from is locked, and the next round locks it
+  too. So are the profiles of the reviewers and of everyone in or looking at a review cellar.
 - **Proof before the commit.** Inside the transaction, every row outside the namespace of every table the tool writes,
   the profiles and the accounts is fingerprinted, row by row (an md5 of each row's content, so a changed or swapped row
   is seen, not only one more or less), before and after. Everyone who was looking at a review cellar must be in it

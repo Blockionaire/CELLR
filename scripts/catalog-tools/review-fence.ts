@@ -68,7 +68,9 @@ export interface Fence {
   /**
    * The tables those keys point at, households first: their rows inside are locked (FOR UPDATE) before the check.
    * A row that would point at one must first take a key-share lock on it, so no new crossing can appear until the
-   * commit, and nothing can be added to a review household meanwhile.
+   * commit, and nothing can be added to a review household meanwhile. The order is households, then by name, not
+   * parents before children (a vintage's table comes before its wine's), so one round of locks is not enough:
+   * review-seed.ts repeats it until a round locks nothing new.
    */
   targets: readonly string[];
 }
@@ -179,11 +181,18 @@ export function crossingsQuery(fence: Fence): string {
   return `select key, path, n from (${parts.join("\nunion all\n")}) s where n > 0 order by path, key`;
 }
 
-/** Locks the rows inside the namespace of one table (until the commit), and counts them. Uses $1. */
+/**
+ * Locks the rows inside the namespace of one table (until the commit), counts them, and says which rows they are
+ * (`held`: one text for one set of rows, by their place in the table, which cannot change while they are locked).
+ * Two rounds that hold the same rows locked nothing new in the second (review-seed.ts, lockNamespace). Uses $1.
+ */
 export function lockQuery(fence: Fence, table: string): string {
   const inside = fence.inside.get(table);
   if (!inside) throw new Error(`${table}: holds no review rows`);
-  return `select count(*)::int as n from (select 1 from ${table} x where ${inside("x")} for update of x) s`;
+  return (
+    `select count(*)::int as n, md5(coalesce(string_agg(s.place, ',' order by s.place), '')) as held from ` +
+    `(select x.tableoid::text || x.ctid::text as place from ${table} x where ${inside("x")} for update of x) s`
+  );
 }
 
 /**
