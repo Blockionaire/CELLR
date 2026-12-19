@@ -101,8 +101,9 @@ the other households, wines and bottles row by row, not only by count.
   are final; every promised phase holds for a year in whatever month it is seeded; text fits the columns; ids are
   stable; no address, link or person is in any row; the workflow offers the modes behind the guard.
 - `bash scripts/db-review-seed.sh` (CI job _Database_): the real tool against throwaway databases built like staging,
-  with the load set of 202 households, on the full schema and on the schema staging has today. Refusals, seeding,
-  row-level security (a reviewer sees the cellars, nobody else does), a review session and the reset (every row back
+  with the load set of 202 households, on the full schema and on the schema before migration 0065 (a project not yet
+  given the newest migrations). Refusals, seeding, row-level security (a reviewer sees the cellars, nobody else
+  does), a review session and the reset (every row back
   with the same id), a foreign household in the namespace, removal; after every step the rest of the database is
   compared row by row with how it started.
 - By hand: `REVIEW_CELLARS=1 pnpm exec playwright test review-cellars --project=desktop --workers=1` in `apps/web`

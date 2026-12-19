@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Rehearses the review cellars (scripts/catalog-tools/review-seed.ts, docs/review-environment/REVIEW-DATASET.md) on
 # THROWAWAY databases built the way the staging project is: the migrations, the staging mark, the synthetic load of
-# 202 households (seed-load.sql) and a sign-up allow-list. Twice: with every migration, and with the migrations
-# staging has today (before 0065), because the seed must work on both.
+# 202 households (seed-load.sql) and a sign-up allow-list. Twice: with every migration, and with every migration
+# before 0065, because the seed must also work on a project that has not been given the newest migrations yet.
 #
 #   1. It refuses when nobody is named and the allow-list is empty, and when no reviewer has an account. Nothing is
 #      written either time.
@@ -156,5 +156,5 @@ rehearse() {
 }
 
 rehearse 25487 99999999999999 "every migration"
-rehearse 25488 20261215000065 "the migrations staging has (before 0065)"
+rehearse 25488 20261215000065 "every migration before 0065"
 echo "review seed rehearsal: PASS"
