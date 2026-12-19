@@ -25,7 +25,7 @@
  */
 import { writeFileSync } from "node:fs";
 import type { Client } from "pg";
-import { parseArgs, str } from "./lib";
+import { isEntryPoint, parseArgs, str } from "./lib";
 import {
   REVIEW_HOUSEHOLD_LIKE,
   REVIEW_NAME_PREFIX,
@@ -383,7 +383,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop()!)) {
+if (isEntryPoint(import.meta.url)) {
   main().catch((e) => {
     console.error(`review seed: STOP: ${e instanceof Error ? e.message : e}`);
     process.exit(1);

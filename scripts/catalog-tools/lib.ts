@@ -1,7 +1,26 @@
 import { createHash } from "node:crypto";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import pg, { type Client } from "pg";
 
 export type Args = Record<string, string | true>;
+
+/**
+ * Whether the module at `moduleUrl` (its `import.meta.url`) is the script this process was started with, on every
+ * platform: `argv1` is resolved and turned into a file URL the way the module's own URL is made. Splitting the path on
+ * "/" never matched on Windows, where a guard such as the staging guard then ran nothing and still exited 0 ("go").
+ * Windows paths are compared without regard to case (a drive letter may be typed either way).
+ */
+export function isEntryPoint(
+  moduleUrl: string,
+  argv1: string | undefined = process.argv[1],
+): boolean {
+  if (!argv1) return false;
+  const started = pathToFileURL(path.resolve(argv1)).href;
+  return process.platform === "win32"
+    ? started.toLowerCase() === moduleUrl.toLowerCase()
+    : started === moduleUrl;
+}
 
 /** --key value / --flag. */
 export function parseArgs(argv: string[]): Args {

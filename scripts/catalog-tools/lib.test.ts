@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import {
   assertSafeTarget,
   assertTargetIdentity,
+  isEntryPoint,
   parseArgs,
   percentile,
   PRODUCTION_PROJECT_REFS,
@@ -203,5 +206,30 @@ describe("helpers", () => {
   it("shuffle is deterministic per seed and keeps every item", () => {
     expect(shuffled([1, 2, 3, 4, 5], 1)).toEqual(shuffled([1, 2, 3, 4, 5], 1));
     expect([...shuffled([1, 2, 3, 4, 5], 2)].sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("isEntryPoint: the script this process was started with", () => {
+  const file = path.resolve("review-seed.ts");
+  const url = pathToFileURL(file).href;
+  it("matches the started script, given as an absolute or a relative path, on every platform", () => {
+    // on Windows the path has backslashes and a drive letter: splitting it on "/" never matched
+    expect(isEntryPoint(url, file)).toBe(true);
+    expect(isEntryPoint(url, "review-seed.ts")).toBe(true);
+    expect(isEntryPoint(url, `.${path.sep}review-seed.ts`)).toBe(true);
+  });
+  it("matches nothing else: another script, a name that merely ends the same way, no script", () => {
+    expect(isEntryPoint(url, path.resolve("staging-guard.ts"))).toBe(false);
+    expect(isEntryPoint(pathToFileURL(path.resolve("old-review-seed.ts")).href, file)).toBe(false);
+    expect(isEntryPoint(url, path.resolve("elsewhere", "review-seed.ts"))).toBe(false);
+    expect(isEntryPoint(url, undefined)).toBe(false);
+    expect(isEntryPoint(url, "")).toBe(false);
+  });
+  it("is what the staging guard and the review seed start with", () => {
+    for (const name of ["staging-guard.ts", "review-seed.ts"]) {
+      const source = readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+      expect(source, name).toMatch(/^if \(isEntryPoint\(import\.meta\.url\)\) \{$/m);
+      expect(source, name).not.toMatch(/argv\[1\]\.split\("\/"\)/);
+    }
   });
 });

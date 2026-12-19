@@ -14,7 +14,7 @@
  * It writes nothing. Exit code 0 = go, anything else = stop.
  */
 import { readdirSync } from "node:fs";
-import { assertSafeTarget, connect, parseArgs, str } from "./lib";
+import { assertSafeTarget, connect, isEntryPoint, parseArgs, str } from "./lib";
 import { approvedTargets, connectToTarget } from "./target";
 
 export interface RunContext {
@@ -99,7 +99,7 @@ async function main() {
   console.log(`staging guard (${phase}): go for project ${ref}`);
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop()!)) {
+if (isEntryPoint(import.meta.url)) {
   main().catch((e) => {
     console.error(`staging guard: STOP: ${e instanceof Error ? e.message : e}`);
     process.exit(1);
