@@ -105,12 +105,28 @@ export function assertSafeTarget(
 }
 
 /**
+ * The ref a throwaway rehearsal database on this machine is marked with (staging-rehearsal.sh, lwin-rehearsal.sh,
+ * ratings-rehearsal.sh): it starts with "local" and is not the shape of a hosted project's ref (twenty lower-case
+ * letters), so no hosted project, approved or not, can answer with it.
+ */
+export const isRehearsalRef = (ref: string): boolean =>
+  /^local[a-z0-9]*$/.test(ref) && !/^[a-z]{20}$/.test(ref);
+
+/**
  * After connecting: the database must say it is a pilot or staging database (private.catalog_settings, set only by
  * its owner). An unmarked database is production and is refused; a remote one must also be the approved project.
+ *
+ * A LOCAL address that answers as staging may not be on this machine: it can be a tunnel (or a forwarded port) to a
+ * hosted project, which the URL cannot name. Such a database must say which project it is, and that project must be
+ * an approved staging project, exactly as for a remote address. The one other ref accepted there is a throwaway
+ * rehearsal database's (`isRehearsalRef`: the staging rehearsals mark a temporary local cluster that way), which no
+ * hosted project can carry. A local pilot database needs no ref. Messages name no project ref: run logs of the
+ * staging workflow are readable by anyone who can read the repository.
  */
 export async function assertTargetIdentity(
   client: Client,
   target: { local: boolean; ref: string | null },
+  approved: ApprovedTargets,
 ): Promise<string> {
   const r = await client.query<{ id: { environment: string; project_ref: string | null } }>(
     "select public.catalog_target_identity() as id",
@@ -118,11 +134,25 @@ export async function assertTargetIdentity(
   const { environment, project_ref } = r.rows[0]!.id;
   if (environment === "production")
     throw new Error("refusing: the target database says it is production");
-  if (target.local && environment !== "pilot" && environment !== "staging")
-    throw new Error(`refusing: unexpected environment ${environment}`);
-  if (!target.local && (environment !== "staging" || project_ref !== target.ref))
+  if (project_ref !== null && PRODUCTION_PROJECT_REFS.includes(project_ref))
+    throw new Error("refusing: the target database says it is the production project");
+  if (target.local) {
+    if (environment === "pilot") return environment;
+    if (environment !== "staging")
+      throw new Error(`refusing: unexpected environment ${environment}`);
+    const known =
+      project_ref !== null &&
+      (approved.staging_project_refs.includes(project_ref) || isRehearsalRef(project_ref));
+    if (!known)
+      throw new Error(
+        "refusing: this local address leads to a staging project that is not an approved one " +
+          "(scripts/catalog-tools/approved-targets.json)",
+      );
+    return environment;
+  }
+  if (environment !== "staging" || project_ref !== target.ref)
     throw new Error(
-      `refusing: the target says it is ${environment} ${project_ref ?? ""}, not staging project ${target.ref}`,
+      `refusing: the target says it is ${environment}, and not the approved staging project named`,
     );
   return environment;
 }

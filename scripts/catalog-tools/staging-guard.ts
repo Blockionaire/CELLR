@@ -96,7 +96,8 @@ async function main() {
   } else if (phase === "write") {
     await (await connectToTarget(url, args)).end();
   } else throw new Error("--phase migrate|write");
-  console.log(`staging guard (${phase}): go for project ${ref}`);
+  // the ref is not printed: the configured project is the one the run was started for
+  console.log(`staging guard (${phase}): go for the configured staging project`);
 }
 
 if (isEntryPoint(import.meta.url)) {

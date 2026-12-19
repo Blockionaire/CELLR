@@ -20,10 +20,11 @@ export const approvedTargets = (): ApprovedTargets =>
  * between transactions. Each statement sets its own role with `set local` (see pool.ts `transactionPreamble`).
  */
 export async function connectToTargetForTransactions(url: string, args: Args): Promise<Client> {
-  const target = assertSafeTarget(url, args, approvedTargets());
+  const approved = approvedTargets();
+  const target = assertSafeTarget(url, args, approved);
   const client = await connect(url);
   try {
-    await assertTargetIdentity(client, target);
+    await assertTargetIdentity(client, target, approved);
   } catch (e) {
     await client.end().catch(() => undefined);
     throw e;
@@ -33,11 +34,12 @@ export async function connectToTargetForTransactions(url: string, args: Args): P
 
 /** Connects only to an allowed target, checks what the database says it is, and acts as the service role. */
 export async function connectToTarget(url: string, args: Args): Promise<Client> {
-  const target = assertSafeTarget(url, args, approvedTargets());
+  const approved = approvedTargets();
+  const target = assertSafeTarget(url, args, approved);
   const client = await connect(url);
   try {
     await actAsService(client);
-    await assertTargetIdentity(client, target);
+    await assertTargetIdentity(client, target, approved);
   } catch (e) {
     await client.end();
     throw e;

@@ -7,6 +7,7 @@ import {
   assertSafeTarget,
   assertTargetIdentity,
   isEntryPoint,
+  isRehearsalRef,
   parseArgs,
   percentile,
   PRODUCTION_PROJECT_REFS,
@@ -147,32 +148,91 @@ describe("what the target database says it is", () => {
     ({
       query: async () => ({ rows: [{ id: { environment, project_ref } }], rowCount: 1 }),
     }) as unknown as Client;
+  const local = { local: true, ref: null };
+  const remote = { local: false, ref: STAGING };
+  const OTHER = "other0000000000000000";
   it("refuses a database that says it is production (an unmarked one does)", async () => {
+    await expect(assertTargetIdentity(says("production"), local, approved)).rejects.toThrow(
+      /production/,
+    );
     await expect(
-      assertTargetIdentity(says("production"), { local: true, ref: null }),
+      assertTargetIdentity(says("production", STAGING), remote, approved),
     ).rejects.toThrow(/production/);
-    await expect(
-      assertTargetIdentity(says("production", STAGING), { local: false, ref: STAGING }),
-    ).rejects.toThrow(/production/);
+    // whatever it calls itself, the production project's ref is production
+    for (const target of [local, remote])
+      await expect(
+        assertTargetIdentity(says("staging", PROD), target, {
+          staging_project_refs: [STAGING, PROD],
+        }),
+      ).rejects.toThrow(/production/);
   });
   it("accepts a local pilot database", async () => {
-    await expect(assertTargetIdentity(says("pilot"), { local: true, ref: null })).resolves.toBe(
-      "pilot",
+    await expect(assertTargetIdentity(says("pilot"), local, approved)).resolves.toBe("pilot");
+  });
+  it("a local address that answers as staging is a tunnel: only to an approved staging project", async () => {
+    await expect(assertTargetIdentity(says("staging", STAGING), local, approved)).resolves.toBe(
+      "staging",
+    );
+    await expect(assertTargetIdentity(says("staging", OTHER), local, approved)).rejects.toThrow(
+      /not an approved one/,
+    );
+    await expect(assertTargetIdentity(says("staging"), local, approved)).rejects.toThrow(
+      /not an approved one/,
+    );
+    await expect(assertTargetIdentity(says("acceptance"), local, approved)).rejects.toThrow(
+      /unexpected environment/,
     );
   });
+  it("the staging rehearsals' throwaway databases keep working; a hosted-shaped ref does not pass as one", async () => {
+    // the refs the rehearsal scripts mark a temporary local cluster with
+    for (const ref of ["localrehearsal004b", "locallwin004c", "localratings"]) {
+      expect(isRehearsalRef(ref), ref).toBe(true);
+      await expect(assertTargetIdentity(says("staging", ref), local, approved)).resolves.toBe(
+        "staging",
+      );
+      // never from a remote address: there the URL must name the approved project
+      await expect(assertTargetIdentity(says("staging", ref), remote, approved)).rejects.toThrow(
+        /not the approved staging project/,
+      );
+    }
+    // twenty lower-case letters is a hosted project's ref, whatever it starts with
+    for (const ref of ["localabcdefghijklmno", OTHER, "notlocal", "local-x"])
+      expect(isRehearsalRef(ref), ref).toBe(false);
+    await expect(
+      assertTargetIdentity(says("staging", "localabcdefghijklmno"), local, approved),
+    ).rejects.toThrow(/not an approved one/);
+  });
   it("a remote database must say it is staging AND the approved project", async () => {
-    await expect(
-      assertTargetIdentity(says("staging", STAGING), { local: false, ref: STAGING }),
-    ).resolves.toBe("staging");
-    await expect(
-      assertTargetIdentity(says("pilot", STAGING), { local: false, ref: STAGING }),
-    ).rejects.toThrow(/not staging/);
-    await expect(
-      assertTargetIdentity(says("staging", "other0000000000000000"), {
-        local: false,
-        ref: STAGING,
-      }),
-    ).rejects.toThrow(/not staging project/);
+    await expect(assertTargetIdentity(says("staging", STAGING), remote, approved)).resolves.toBe(
+      "staging",
+    );
+    await expect(assertTargetIdentity(says("pilot", STAGING), remote, approved)).rejects.toThrow(
+      /not the approved staging project/,
+    );
+    await expect(assertTargetIdentity(says("staging", OTHER), remote, approved)).rejects.toThrow(
+      /not the approved staging project/,
+    );
+  });
+  it("names no project ref in a refusal", async () => {
+    for (const [env, ref, target] of [
+      ["staging", OTHER, local],
+      ["staging", OTHER, remote],
+      ["pilot", STAGING, remote],
+    ] as const) {
+      const error = await assertTargetIdentity(says(env, ref), target, approved).catch(
+        (e: Error) => e,
+      );
+      expect(String(error)).not.toMatch(new RegExp(`${OTHER}|${STAGING}`));
+    }
+  });
+});
+
+describe("the staging guard's own output", () => {
+  it("names no project ref when it says go", () => {
+    const source = readFileSync(new URL("./staging-guard.ts", import.meta.url), "utf8");
+    const go = source.split("\n").filter((line) => line.includes("console.log("));
+    expect(go.length).toBeGreaterThan(0);
+    for (const line of go) expect(line).not.toMatch(/\$\{ref\}/);
   });
 });
 
