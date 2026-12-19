@@ -28,7 +28,10 @@ import {
   REVIEW_TABLES,
   buildReviewRows,
   buildScenario,
+  countsOf,
+  differingTables,
   expectedCounts,
+  sameValue,
   type ReviewRows,
 } from "./review-rows";
 import { REVIEW_SCENARIOS } from "./review-scenarios";
@@ -459,6 +462,92 @@ describe("the rows, against the app's and the database's own rules", () => {
     expect(rows.wines.every((w) => w.status === "provisional" && w.origin === "user_entered")).toBe(
       true,
     );
+  });
+});
+
+describe("the check: row for row, not counts", () => {
+  // What the database gives back for the rows the seed wrote: to_jsonb per row, a moment in Postgres' notation
+  // (microseconds, an offset), and columns the database fills itself next to the seed's own.
+  const moment = (v: unknown): unknown =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}T.*Z$/.test(v)
+      ? v.replace(/\.(\d{3})Z$/, ".$1000+00:00")
+      : Array.isArray(v)
+        ? v.map(moment)
+        : v !== null && typeof v === "object"
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, moment(x)]))
+          : v;
+  const stored = (rows: ReviewRows) =>
+    Object.fromEntries(
+      REVIEW_TABLES.map((t) => [
+        t,
+        (JSON.parse(JSON.stringify(rows[t])) as Row[])
+          // a column the seed does not write is the database's to fill (the seed's own value wins where it writes it)
+          .map((r) => ({
+            updated_at: "2027-01-01T00:00:00+00:00",
+            ...(moment(r) as Row),
+            normalized_name: "x",
+          }))
+          .reverse(),
+      ]),
+    ) as unknown as ReviewRows;
+  const filled = () => rowsOf("filled");
+
+  it("a fresh seed, as the database gives it back, is as seeded", () => {
+    for (const s of REVIEW_SCENARIOS) {
+      const rows = buildScenario(s, { now: NOW, members: MEMBERS });
+      expect(differingTables(rows, stored(rows))).toEqual([]);
+    }
+  });
+
+  it("sees a change no count can see", () => {
+    const rows = filled();
+    const there = stored(rows);
+    // one bottle's price
+    (there.bottles[0] as Row).purchase_price_cents =
+      Number((there.bottles[0] as Row).purchase_price_cents ?? 0) + 1;
+    expect(differingTables(rows, there)).toEqual(["bottles"]);
+    // two bottles that swapped places: the same counts, the same placed bottles
+    const again = stored(rows);
+    const placed = again.bottles.filter((b) => b.location_id !== null) as Row[];
+    const [a, b] = [placed[0]!, placed[1]!];
+    [a.loc_row, b.loc_row, a.loc_col, b.loc_col] = [b.loc_row, a.loc_row, b.loc_col, a.loc_col];
+    expect(differingTables(rows, again)).toEqual(["bottles"]);
+    // a wine deleted and another added in its place
+    const swapped = stored(rows);
+    swapped.wines[0] = { ...(swapped.wines[0] as Row), id: "00000000-0000-4000-8000-000000000001" };
+    expect(differingTables(rows, swapped)).toEqual(["wines"]);
+    // a renamed household, a profile's words, a member who joined
+    const renamed = stored(rows);
+    (renamed.households[0] as Row).name = "Mijn eigen naam";
+    ((renamed.vintage_insights[0] as Row).output as Record<string, unknown>).summary = "Anders.";
+    renamed.household_members.push({
+      household_id: reviewHouseholdId(3),
+      user_id: "aaaaaaaa-0000-0000-0000-000000000009",
+      role: "member",
+    });
+    expect(differingTables(rows, renamed)).toEqual([
+      "households",
+      "household_members",
+      "vintage_insights",
+    ]);
+  });
+
+  it("compares a moment as a moment, and everything else exactly", () => {
+    expect(sameValue("2026-12-13T12:00:00.000Z", "2026-12-13T12:00:00+00:00")).toBe(true);
+    expect(sameValue("2026-12-13T12:00:00.000Z", "2026-12-13T13:00:00+01:00")).toBe(true);
+    expect(sameValue("2026-12-13T12:00:00.000Z", "2026-12-13T12:00:00.001+00:00")).toBe(false);
+    expect(sameValue("2026-12-13", "2026-12-13")).toBe(true);
+    expect(sameValue("2026-12-13", "2026-12-14")).toBe(false);
+    expect(sameValue({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 })).toBe(true);
+    expect(sameValue({ a: 1, b: [1, 2] }, { a: 1, b: [2, 1] })).toBe(false);
+    expect(sameValue({ a: 1, gone: undefined }, { a: 1 })).toBe(true);
+    expect(sameValue(null, undefined)).toBe(true);
+    expect(sameValue(8, 8)).toBe(true);
+    expect(sameValue("8", 8)).toBe(false);
+  });
+
+  it("counts what is there with the same rules as what a seed holds", () => {
+    expect(countsOf(filled())).toEqual(expectedCounts(scenario("filled"), NOW));
   });
 });
 

@@ -12,7 +12,8 @@
 #      person who is not a reviewer sees none of them.
 #   4. A reviewer uses a cellar (adds a bottle and a wine, opens a bottle, renames a place and the household) and
 #      makes it their active household. The check says "changed". Seeded again: every row is back, with the SAME
-#      ids, and the reviewer is still in that household. This is the reset.
+#      ids, and the reviewer is still in that household. This is the reset. A change no count can see (one bottle's
+#      price) is "changed" too.
 #   5. The reviewer's OWN household values a vintage of a review wine (the schema allows it): deleting the review
 #      vintage would delete that valuation. Seed and remove refuse, naming the key; the check reports it; nothing
 #      changes. The same valuation written WHILE a seed runs (not yet committed when the seed starts): the seed waits
@@ -136,7 +137,13 @@ rehearse() {
   [ "$(inside)" = "$seeded" ] || fail "the reset did not bring every row back with the same id"
   [ "$(su "select active_household_id from public.profiles where id = test.uid(1)")" = "$SMALL" ] || fail "the reset moved the reviewer out of the cellar they were in"
   [ "$(outside)" = "$start" ] || fail "the reset changed rows outside the namespace"
-  ok "after a session the reset brings every row back (same ids); the reviewer stays where they were"
+  su "update public.bottles set purchase_price_cents = coalesce(purchase_price_cents, 0) + 1 where id = (select id from public.bottles where household_id = '$SMALL' order by id limit 1)" >/dev/null
+  tool --mode check >"$WORK/out" 2>&1 || fail "check failed"
+  grep -q "small: changed since the seed (bottles)" "$WORK/out" || fail "the check did not see a changed price: $(cat "$WORK/out")"
+  REVIEW_MEMBER_EMAILS="user1@example.test" tool --mode seed >/dev/null 2>&1 || fail "reset failed"
+  tool --mode check >"$WORK/out" 2>&1 || fail "check failed"
+  [ "$(grep -c "as seeded" "$WORK/out")" = 5 ] || fail "not as seeded after the reset: $(cat "$WORK/out")"
+  ok "after a session the reset brings every row back (same ids); the reviewer stays where they were; a changed price is seen"
 
   # ---- 5. another household's row points at a review row
   local own="aaaaaaaa-1111-4111-8111-000000000001" vintage reviewed valuation

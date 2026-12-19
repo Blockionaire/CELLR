@@ -8,7 +8,7 @@
  *           namespace are deleted with all they hold and written again, in one transaction. Running it twice gives
  *           the same cellars with the same ids, so this is also the RESET after a review session.
  *   remove  the review households are deleted with all they hold. Nothing else.
- *   check   read-only: what is there, against what a fresh seed holds.
+ *   check   read-only, in one snapshot: what is there, row by row against what a fresh seed holds.
  *
  * WHAT IT MAY TOUCH. Only households whose id is in the review namespace (review-model.ts) and what belongs to them
  * (review-fence.ts says what that is, from the database's own foreign keys). In one transaction, before anything is
@@ -39,7 +39,6 @@ import { isEntryPoint, parseArgs, str } from "./lib";
 import {
   REVIEW_HOUSEHOLD_LIKE,
   REVIEW_HOUSEHOLD_PREFIX,
-  REVIEW_NAME_PREFIX,
   isReviewHouseholdId,
   reviewHouseholdId,
   type ReviewScenario,
@@ -47,6 +46,9 @@ import {
 import {
   REVIEW_TABLES,
   buildReviewRows,
+  buildScenario,
+  countsOf,
+  differingTables,
   expectedCounts,
   type ReviewRows,
   type ScenarioCounts,
@@ -393,13 +395,50 @@ export async function removeReview(client: Client): Promise<SeedReport> {
 
 // ---- Looking -------------------------------------------------------------------------------------------------------
 
+/** Where one household's rows of each table are ($1 is the household). */
+const ROWS_OF: Readonly<Record<keyof ReviewRows, string>> = {
+  households: "id = $1",
+  household_members: "household_id = $1",
+  cellars: "household_id = $1",
+  cellar_locations: "household_id = $1",
+  cellar_location_zones: "household_id = $1",
+  producers: "owner_household_id = $1",
+  wines: "owner_household_id = $1",
+  wine_vintages: "wine_id in (select w.id from public.wines w where w.owner_household_id = $1)",
+  bottles: "household_id = $1",
+  bottle_extras: "household_id = $1",
+  tastings: "household_id = $1",
+  vintage_insights: "household_id = $1",
+  vintage_valuations: "household_id = $1",
+  wishlist_items: "household_id = $1",
+  favorites: "wine_id in (select w.id from public.wines w where w.owner_household_id = $1)",
+};
+
+/** One household's rows of every table, as the database gives them back: one statement. */
+async function storedRows(client: Client, household: string): Promise<ReviewRows> {
+  const r = await client.query<{ rows: ReviewRows }>(
+    `select jsonb_build_object(${REVIEW_TABLES.map(
+      (t) =>
+        `'${t}', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from public.${t} x where ${ROWS_OF[t]})`,
+    ).join(", ")}) as rows`,
+    [household],
+  );
+  return r.rows[0]!.rows;
+}
+
 export interface CheckReport {
   mode: "check";
   scenarios: Array<{
     key: string;
     present: boolean;
-    /** As a fresh seed holds it. False after someone used the cellar: expected during a review, gone after a reset. */
+    /**
+     * Row for row as a fresh seed writes it (every value the seed writes, every row, no row more), with the same
+     * reviewers as the other review households. False after someone used the cellar: expected during a review, gone
+     * after a reset.
+     */
     as_seeded: boolean;
+    /** The tables whose rows are not as seeded (names only). */
+    changed: string[];
     members: number;
     expected: ScenarioCounts;
     actual: ScenarioCounts | null;
@@ -417,58 +456,66 @@ export async function checkReview(
   options: { now: Date; scenarios?: readonly ReviewScenario[] },
 ): Promise<CheckReport> {
   const scenarios = options.scenarios ?? REVIEW_SCENARIOS;
-  const existing = await reviewHouseholds(client);
-  const report: CheckReport["scenarios"] = [];
-  for (const scenario of scenarios) {
-    const household = reviewHouseholdId(scenario.n);
-    const present = existing.includes(household);
-    const expected = expectedCounts(scenario, options.now);
-    let actual: ScenarioCounts | null = null;
-    let members = 0;
-    let named = false;
-    if (present) {
-      const r = await client.query<{ counts: ScenarioCounts; members: number; named: boolean }>(
-        `select jsonb_build_object(
-           'places',            (select count(*) from public.cellar_locations where household_id = $1),
-           'wines',             (select count(*) from public.wines where owner_household_id = $1),
-           'bottles_in_cellar', (select count(*) from public.bottles where household_id = $1 and status = 'in_cellar'),
-           'bottles_placed',    (select count(*) from public.bottles where household_id = $1 and status = 'in_cellar' and location_id is not null),
-           'bottles_gone',      (select count(*) from public.bottles where household_id = $1 and status <> 'in_cellar'),
-           'profiles',          (select count(*) from public.vintage_insights where household_id = $1),
-           'wishlist',          (select count(*) from public.wishlist_items where household_id = $1)
-         ) as counts,
-         (select count(*)::int from public.household_members where household_id = $1) as members,
-         (select name = $2 from public.households where id = $1) as named`,
-        [household, `${REVIEW_NAME_PREFIX}${scenario.name}`],
-      );
-      actual = r.rows[0]!.counts;
-      members = r.rows[0]!.members;
-      named = r.rows[0]!.named;
+  // one snapshot: a seed running meanwhile is seen before or after, never half
+  await client.query("begin transaction isolation level repeatable read, read only");
+  try {
+    const existing = await reviewHouseholds(client);
+    const found: Array<{
+      scenario: ReviewScenario;
+      stored: ReviewRows | null;
+      members: string[];
+    }> = [];
+    for (const scenario of scenarios) {
+      const household = reviewHouseholdId(scenario.n);
+      const stored = existing.includes(household) ? await storedRows(client, household) : null;
+      const members = (stored?.household_members ?? []).map((m) => String(m.user_id)).sort();
+      found.push({ scenario, stored, members });
     }
-    report.push({
-      key: scenario.key,
-      present,
-      as_seeded:
-        present && named && JSON.stringify(sorted(actual!)) === JSON.stringify(sorted(expected)),
-      members,
-      expected,
-      actual,
+    // the seed makes the same people owners of every review household
+    const memberSets = new Set(found.filter((f) => f.stored).map((f) => f.members.join(",")));
+    const report: CheckReport["scenarios"] = found.map(({ scenario, stored, members }) => {
+      const expected = expectedCounts(scenario, options.now);
+      if (!stored)
+        return {
+          key: scenario.key,
+          present: false,
+          as_seeded: false,
+          changed: [],
+          members: 0,
+          expected,
+          actual: null,
+        };
+      // what the seed wrote: rebuilt for the moment it ran (the household's own row says when) and its members
+      const when = new Date(String(stored.households[0]?.created_at));
+      const changed: string[] = Number.isNaN(when.getTime())
+        ? ["households"]
+        : differingTables(buildScenario(scenario, { now: when, members }), stored);
+      if (members.length === 0 && !changed.includes("household_members"))
+        changed.push("household_members");
+      return {
+        key: scenario.key,
+        present: true,
+        as_seeded: changed.length === 0 && memberSets.size === 1,
+        changed,
+        members: members.length,
+        expected,
+        actual: countsOf(stored),
+      };
     });
+    const outside = await outsideReferences(client, await readFence(client));
+    const known = new Set(scenarios.map((s) => reviewHouseholdId(s.n)));
+    return {
+      mode: "check",
+      scenarios: report,
+      unknown_households: existing.filter((id) => !known.has(id)).length,
+      outside_references: outside.reduce((a, c) => a + c.n, 0),
+      all_present: report.every((s) => s.present),
+      all_as_seeded: report.every((s) => s.as_seeded),
+    };
+  } finally {
+    await client.query("rollback").catch(() => undefined);
   }
-  const outside = await outsideReferences(client, await readFence(client));
-  const known = new Set(scenarios.map((s) => reviewHouseholdId(s.n)));
-  return {
-    mode: "check",
-    scenarios: report,
-    unknown_households: existing.filter((id) => !known.has(id)).length,
-    outside_references: outside.reduce((a, c) => a + c.n, 0),
-    all_present: report.every((s) => s.present),
-    all_as_seeded: report.every((s) => s.as_seeded),
-  };
 }
-
-const sorted = (o: object) =>
-  Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 
 // ---- The command ---------------------------------------------------------------------------------------------------
 
@@ -495,7 +542,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     if (report.mode === "check") {
       for (const s of report.scenarios)
         console.log(
-          `review check: ${s.key}: ${!s.present ? "absent" : s.as_seeded ? "as seeded" : "changed since the seed"}` +
+          `review check: ${s.key}: ${!s.present ? "absent" : s.as_seeded ? "as seeded" : `changed since the seed (${s.changed.join(", ") || "reviewers"})`}` +
             (s.actual
               ? ` (${s.actual.wines} wines, ${s.actual.bottles_in_cellar} bottles, ${s.actual.places} places, ${s.members} member(s))`
               : ""),

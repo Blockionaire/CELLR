@@ -49,7 +49,7 @@ only, production refused by its ref and by what the database says it is.
 | Mode            | What it does                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `review-seed`   | Brings the five households to exactly what the code says: deletes them with all they hold and writes them again, in one transaction. **This is also the reset.** About a second. |
-| `review-check`  | Read-only. Says per cellar whether it is there and whether it is still as seeded (`changed since the seed` is normal after a review session).                                    |
+| `review-check`  | Read-only, in one snapshot. Says per cellar whether it is there and whether it is still as seeded, row for row (`changed since the seed` is normal after a review session).      |
 | `review-remove` | Deletes the five households and all they hold. Nothing else.                                                                                                                     |
 
 **Resetting after a review.** Run `review-seed` again. Everything a reviewer added, opened, moved or renamed in a
@@ -65,7 +65,7 @@ list and who is on it are read in one statement, so a list emptied at that momen
 the load set (`…​.test`) are never reviewers. No address is ever printed: logs and the run's artifact hold counts.
 
 **What a run leaves behind.** A line of counts in the log and `review-seed.json` / `review-check.json` in the run's
-artifact (counts per table and per scenario).
+artifact (counts per table and per scenario, and for a changed cellar the names of the tables that changed).
 
 ## What it can and cannot touch
 
@@ -107,7 +107,8 @@ activity left IN a review household follows the database's own rules on a reset 
 analytics, and a photo sent for the catalogue, carry the review household and stay with that link emptied
 (`on delete set null`). What it left outside and pointing in stops the run instead, naming the key: a community
 review published from a review tasting is one (it belongs to no household); the author deletes it in the app (a
-moderated one is then detached), and the run goes through.
+moderated one is then detached), and the run goes through. The check compares every value the seed writes; a column
+the database fills itself (a normalised name, the moment of the last change) is not compared.
 
 ## How it is tested
 
@@ -118,7 +119,7 @@ moderated one is then detached), and the run goes through.
 - `bash scripts/db-review-seed.sh` (CI job _Database_): the real tool against throwaway databases built like staging,
   with the load set of 202 households, on the full schema and on the schema before migration 0065 (a project not yet
   given the newest migrations). Refusals, seeding, row-level security (a reviewer sees the cellars, nobody else
-  does), a review session and the reset (every row back with the same id), a
+  does), a review session and the reset (every row back with the same id; a changed price is seen by the check), a
   valuation of a review vintage in the reviewer's own household (seed and remove refuse; also when it is written while
   a seed runs, not committed yet when the seed starts), a foreign household in the namespace, removal; after every
   step the rest of the database is compared row by row with how it started.

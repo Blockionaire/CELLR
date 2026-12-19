@@ -28,7 +28,7 @@ import {
   type ReviewWine,
 } from "./review-model";
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 /** Rows per table, in the order they are inserted. */
 export interface ReviewRows {
@@ -542,15 +542,86 @@ export interface ScenarioCounts {
   wishlist: number;
 }
 export function expectedCounts(scenario: ReviewScenario, now: Date): ScenarioCounts {
-  const rows = buildScenario(scenario, { now, members: [] });
+  return countsOf(buildScenario(scenario, { now, members: [] }));
+}
+
+/** What a household's rows hold, counted. */
+export function countsOf(
+  rows: Pick<
+    ReviewRows,
+    "cellar_locations" | "wines" | "bottles" | "vintage_insights" | "wishlist_items"
+  >,
+): ScenarioCounts {
   const inCellar = rows.bottles.filter((b) => b.status === "in_cellar");
   return {
     places: rows.cellar_locations.length,
     wines: rows.wines.length,
     bottles_in_cellar: inCellar.length,
-    bottles_placed: inCellar.filter((b) => b.location_id !== null).length,
+    bottles_placed: inCellar.filter((b) => b.location_id !== null && b.location_id !== undefined)
+      .length,
     bottles_gone: rows.bottles.length - inCellar.length,
     profiles: rows.vintage_insights.length,
     wishlist: rows.wishlist_items.length,
   };
+}
+
+// ---- Comparing with what is there ------------------------------------------------------------------------------------
+
+/** What names a row of each table (the primary key; `id` where it is not listed). */
+export const ROW_KEY: Readonly<Partial<Record<keyof ReviewRows, readonly string[]>>> = {
+  household_members: ["household_id", "user_id"],
+  bottle_extras: ["bottle_id"],
+  favorites: ["user_id", "wine_id"],
+};
+const keyOf = (table: keyof ReviewRows, row: Row) =>
+  (ROW_KEY[table] ?? ["id"]).map((c) => String(row[c])).join("|");
+
+/** A moment as the seed writes it (toISOString) or the database gives it back (to_jsonb of a timestamptz). */
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}(:\d{2})?)$/;
+
+/** One JSON text for equal values: object keys sorted, undefined left out (as JSON and jsonb leave it out). */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
+      .join(",")}}`;
+  return JSON.stringify(value ?? null);
+}
+
+/** Whether a stored value is the one the seed wrote: the same moment in another notation is the same. */
+export function sameValue(written: unknown, stored: unknown): boolean {
+  if (
+    typeof written === "string" &&
+    typeof stored === "string" &&
+    MOMENT.test(written) &&
+    MOMENT.test(stored)
+  )
+    return Date.parse(written) === Date.parse(stored);
+  return canonical(written) === canonical(stored);
+}
+
+/**
+ * The tables in which a household's rows (as the database gives them back, to_jsonb per row) are not the ones a seed
+ * writes: a row missing, a row more, or a value the seed wrote that is now different. A column the seed does not
+ * write (one the database fills itself, such as a normalised name or the moment of the last change) is not compared.
+ */
+export function differingTables(
+  expected: ReviewRows,
+  stored: Readonly<Partial<Record<keyof ReviewRows, readonly Row[]>>>,
+): Array<keyof ReviewRows> {
+  return REVIEW_TABLES.filter((table) => {
+    const want = new Map(expected[table].map((r) => [keyOf(table, r), r]));
+    const have = stored[table] ?? [];
+    if (have.length !== want.size) return true;
+    return have.some((row) => {
+      const written = want.get(keyOf(table, row));
+      return (
+        !written ||
+        Object.entries(written).some(([column, value]) => !sameValue(value, row[column]))
+      );
+    });
+  });
 }
