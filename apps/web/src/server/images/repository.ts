@@ -1,6 +1,7 @@
 import "server-only";
-import { DomainError, type ImageSide } from "@cellr/domain";
-import type { Db } from "@/server/db/clients";
+import { type ImageSide } from "@cellr/domain";
+import type { RequestContext } from "@/server/context";
+import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import type { Database } from "@/server/db/database.types";
 import { mapDbError, missingColumn } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
@@ -30,30 +31,12 @@ export const toImage = (r: {
   texture: r.texture_path !== null,
 });
 
-/** Storage speaks HTTP statuses, not Postgres codes. */
-const storageFailure = (error: {
-  message: string;
-  status?: number | undefined;
-  statusCode?: string | number | undefined;
-}) => {
-  const status = Number(error.statusCode ?? error.status ?? 0);
-  if (status === 403 || status === 401)
-    return new DomainError("FORBIDDEN", undefined, { cause: error });
-  if (status === 409) return new DomainError("CONFLICT");
-  return new DomainError("INTERNAL", undefined, { cause: error, retryable: true });
-};
-
-/** Files go through Supabase Storage AS the caller, so its policies (your households' folders only) apply. */
-export function createImageRepository(db: Db): ImageRepository {
+/** Reads, metadata and removal use the session. Only sanitized uploads use the service role. */
+export function createImageRepository(ctx: RequestContext): ImageRepository {
+  const { db } = ctx;
   const files = db.storage.from(BUCKET);
   return {
-    async upload(path, bytes) {
-      const { error } = await files.upload(path, bytes, {
-        contentType: "image/jpeg",
-        upsert: false,
-      });
-      if (error) throw storageFailure(error);
-    },
+    upload: (path, bytes) => uploadProcessedImage(ctx, BUCKET, path, bytes),
 
     async download(path) {
       const { data, error } = await files.download(path);

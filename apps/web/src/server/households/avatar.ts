@@ -1,10 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { AVATAR_LIMITS, DomainError, sanitizeJpeg } from "@cellr/domain";
-import type { Db } from "@/server/db/clients";
+import type { RequestContext } from "@/server/context";
+import { uploadProcessedImage } from "@/server/privileged/processed-images";
 import { mapDbError } from "@/server/db/errors";
 
-/** The private bucket made for profile photos: `{userId}/…`, written only by that user, read by them and the people
+/** The private bucket made for profile photos: `{userId}/…`, written by the server for that user, read by them and the people
  * they share a household with (storage policies in 20261010000005_storage.sql). */
 export const AVATAR_BUCKET = "user-avatars";
 
@@ -85,8 +86,9 @@ export function createAvatarService(repo: AvatarRepository, userId: string) {
 
 export type AvatarService = ReturnType<typeof createAvatarService>;
 
-/** Profile photos through Supabase as the caller: its row and storage policies apply to every step. */
-export function createAvatarRepository(db: Db): AvatarRepository {
+/** Profile rows, downloads and removal use the session. Only sanitized uploads use the service role. */
+export function createAvatarRepository(ctx: RequestContext): AvatarRepository {
+  const { db } = ctx;
   const files = db.storage.from(AVATAR_BUCKET);
   return {
     async getPath(userId) {
@@ -110,13 +112,7 @@ export function createAvatarRepository(db: Db): AvatarRepository {
       return data !== null;
     },
 
-    async upload(path, bytes) {
-      const { error } = await files.upload(path, bytes, {
-        contentType: "image/jpeg",
-        upsert: false,
-      });
-      if (error) throw new DomainError("INTERNAL", undefined, { cause: error, retryable: true });
-    },
+    upload: (path, bytes) => uploadProcessedImage(ctx, AVATAR_BUCKET, path, bytes),
 
     async download(path) {
       const { data, error } = await files.download(path);

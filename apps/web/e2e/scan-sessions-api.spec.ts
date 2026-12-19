@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { api, apiClient, arrive, bearer, makeJpeg, sql, STACK, wineBody } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * Scanner 2.0 on the server: batches (scan sessions), their cap, and adding bottles exactly once.
@@ -31,17 +32,6 @@ const label = (over: Record<string, unknown> = {}) => ({
   confidence: { producer: "high", wine_name: "high", vintage: "high" },
   ...over,
 });
-
-/** A photo size nobody else uses: that is how the fake model knows which answer to give (tests run side by side). */
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 431 + worker * 41 + counter * 3 + (Date.now() % 89),
-    height: 577 + counter * 5 + worker * 13,
-  };
-};
 
 async function program(size: { width: number; height: number }, content: unknown) {
   const res = await fetch(`${STACK}/__test/openai`, {
@@ -155,7 +145,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     test.slow(); // some 35 uploads
     const { email, householdId } = await arrive(page, "sesscap");
     const { call, token } = await apiClient(request, email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label());
     const photo = await makeJpeg(page, { ...size, words: "Margaux" });
     const { id } = (await call<Started>("post", "/scan-sessions", {}, 201)).body.session!;
@@ -253,7 +243,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
     const otherPage = await context.newPage();
     const stranger = await arrive(otherPage, "sessstranger");
     const theirs = await apiClient(request, stranger.email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label());
     const photo = await makeJpeg(otherPage, size);
     await context.close();
@@ -301,7 +291,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
       items: [],
     });
 
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label());
     const photo = await makeJpeg(page, size);
     const item = randomUUID();
@@ -356,7 +346,7 @@ test.describe("scan sessions (Scanner 2.0)", () => {
         201,
       )
     ).body;
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label());
     const photo = await makeJpeg(page, { ...size, words: "Margaux" });
 

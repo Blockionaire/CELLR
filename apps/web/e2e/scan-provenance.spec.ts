@@ -10,6 +10,7 @@ import {
   stamp,
   STACK,
 } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * Unified Scan, PR 2: verified autofill. Each field of the review says where it comes from (the label, CELLR's
@@ -38,17 +39,8 @@ const label = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 452 + worker * 47 + counter * 3 + (Date.now() % 79),
-    height: 590 + counter * 7 + worker * 19,
-  };
-};
 async function scanLabel(page: Page, content: unknown) {
-  const size = uniqueSize();
+  const size = await uniqueSize();
   const res = await fetch(`${STACK}/__test/openai`, {
     method: "POST",
     headers: { "content-type": "application/json" },

@@ -331,7 +331,9 @@ export function createSmartCellarRepository(db: Db): SmartCellarRepository {
     return data;
   }
 
-  /** Where one bottle is now, as the person (RLS): the fallback of a move, and GET /smart-cellar/bottles/:id. */
+  /** Where one bottle is now, in the household named: the fallback of a move, and GET /smart-cellar/bottles/:id.
+   * A read runs as the person (RLS). A move's fallback runs with the writer the server chose after its membership
+   * check (privileged/cellar-writes.ts), so the household filter is what keeps it to that household. */
   const readBottleSpot: SmartCellarRepository["bottleSpot"] = async (householdId, bottleId) => {
     const { data, error } = await db
       .from("bottles")
@@ -528,7 +530,7 @@ export function createSmartCellarRepository(db: Db): SmartCellarRepository {
       }
       // a "move" onto the spot it was seen on (and still is): applied as a no-op, answered as such
       if (data) return sameSpot(from, to) ? { kind: "already_there" } : { kind: "moved", to };
-      // Nothing matched. Read where the bottle is now (as the person: another household's bottle is not found).
+      // Nothing matched. Read where the bottle is now, in this household only (another household's is not found).
       const now = await readBottleSpot(householdId, bottleId);
       if (!now) return { kind: "not_found" };
       if (!now.inCellar) return { kind: "gone" };

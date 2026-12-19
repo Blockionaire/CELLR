@@ -86,7 +86,7 @@ test.describe("Bulk Scan: one batch, two tabs", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "rctabs", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.margaux() });
@@ -228,7 +228,7 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "rcread", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     // The second photo's reading reaches the server and is answered; the answer is never given to the page.
@@ -297,7 +297,7 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "rcadd", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     let adds = 0;
@@ -363,7 +363,7 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
     request,
   }) => {
     await furnish(page, request, "rcold", ["margaux"]);
-    const sizes = [uniqueSize()];
+    const sizes = [await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await startBatch(page, sizes);
     await expect.poll(async () => (await storedBatch(page))?.items.length).toBe(1);
@@ -397,7 +397,7 @@ test.describe("Bulk Scan: picked up again after the page went away", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "rcout", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatch(page, sizes);
@@ -436,7 +436,7 @@ test.describe("Bulk Scan: a tab that loses the batch while a photo is open", () 
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "rcopen", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     let adds = 0;

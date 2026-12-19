@@ -37,6 +37,7 @@ export async function runDrinkReminders(
     db
       .from("push_subscriptions")
       .select("id, user_id, endpoint, p256dh, auth")
+      .eq("active", true)
       .order("id")
       .range(a, b),
   );

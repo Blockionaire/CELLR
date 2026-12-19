@@ -4,6 +4,7 @@
 -- Also: the single conditional UPDATE the app uses today for index-1 moves, and what stops what (mutation checks:
 -- with a protection taken away inside a savepoint, the thing it prevents happens; then it is put back).
 begin;
+\ir _cellar_writer.sql
 \ir ../gated-migrations/smart_cellar_drop_legacy_slot_index.sql
 \ir ../gated-migrations/smart_cellar_move_bottle_v2.sql
 do $$
@@ -24,7 +25,7 @@ begin
   perform test.su();
   update private.cellar_settings set depth_placement = true;
 
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellars (household_id, name) values (h1, 'Cellar') returning id into c1;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols) values (c1, h1, 'Rack', 3, 4) returning id into legacy;
   insert into public.cellar_locations (cellar_id, household_id, label, template, slot_semantics, grid_rows, grid_cols, cell_capacity)
@@ -77,15 +78,15 @@ begin
   perform test.rec('move_bottle_v2: a counter of one bin to another bin, kept as asked (nothing renumbered)', r = 'moved'
     and exists (select 1 from public.bottles where id = b1 and location_id = bins and loc_row = 2 and loc_col = 1 and loc_index = 1));
 
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   r := public.move_bottle_v2(h1, u, deep, two, two, two, legacy, three, three, one);
   perform test.rec('move_bottle_v2: a member of the household may move its bottles', r = 'moved');
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   r := public.move_bottle_v2(h1, u, legacy, three, three, one, legacy, three, four, one);
   perform test.rec('move_bottle_v2: another household cannot (not found), and nothing changes', r = 'not_found');
   insert into public.cellars (household_id, name) values (h2, 'Theirs') returning id into c2;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows, grid_cols) values (c2, h2, 'Theirs', 2, 2) returning id into theirs;
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   r := public.move_bottle_v2(h1, u, legacy, three, three, one, theirs, one, one, one);
   perform test.rec('move_bottle_v2: never into another household''s place (its bounds check cannot see it)', r = 'out_of_bounds'
     and exists (select 1 from public.bottles where id = u and location_id = legacy and loc_row = 3 and loc_col = 3));
@@ -96,12 +97,12 @@ begin
     and has_function_privilege('authenticated', 'public.move_bottle_v2(uuid,uuid,uuid,smallint,smallint,smallint,uuid,smallint,smallint,smallint)', 'execute'));
 
   -- ---- mutation checks: take a protection away, see the harm happen, put it back -----------------------------------
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.bottles (household_id, vintage_id) values (h1, v) returning id into t;
   begin
     perform test.su();
     drop index public.bottles_slot_index_unique;
-    perform test.as_user(1);
+    perform test.as_cellar_writer(1);
     r := public.move_bottle_v2(h1, t, null, null, null, null, deep, one, one, one);
     perform test.rec('MUTATION: without the whole-spot unique index a second bottle lands on a taken spot', r = 'moved'
       and test.count_of(format($q$select 1 from public.bottles where location_id = %L and loc_row = 1 and loc_col = 1 and loc_index = 1$q$, deep)) = 2);
@@ -129,7 +130,7 @@ begin
   begin
     perform test.su();
     drop index public.bottles_slot_index_unique;
-    perform test.as_user(1);
+    perform test.as_cellar_writer(1);
     update public.bottles set loc_col = 1 where id = t;
     perform test.rec('MUTATION: without the index, the plain move onto a taken spot goes through (two bottles, one spot)',
       test.count_of(format($q$select 1 from public.bottles where location_id = %L and loc_row = 1 and loc_col = 1$q$, legacy)) = 2);

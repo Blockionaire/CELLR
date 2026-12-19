@@ -89,6 +89,7 @@ import { createScanSessionRepository } from "@/server/scan-sessions/repository";
 import { createScanSessionService } from "@/server/scan-sessions/service";
 import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
+import { verifiedCellarWrites } from "@/server/privileged/cellar-writes";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
 import { createTasteRepository } from "@/server/taste/repository";
@@ -98,17 +99,18 @@ import { createWishlistService } from "@/server/wishlist/service";
 
 /**
  * Composition root. Routes and Server Components get services from here, never repositories.
- * Everything built from a RequestContext runs AS that user, so row-level security applies.
+ * Reads use the session. Named server writes take their identity from this verified context.
  */
 export function servicesFor(ctx: RequestContext) {
-  const limiter = createRateLimiter(createRateLimitRepository(ctx.db));
-  const cellars = createCellarRepository(ctx.db);
+  const limiter = createRateLimiter(createRateLimitRepository(ctx.userId));
+  const writer = verifiedCellarWrites(ctx);
+  const cellars = { ...createCellarRepository(ctx.db), updateStorage: writer.updateStorage };
   const household = async () => {
     const found = await cellars.getActiveHousehold(ctx.userId);
     if (!found) throw new DomainError("NOT_FOUND", "Create or join a household first.");
     return found;
   };
-  const images = createImageService(createImageRepository(ctx.db), household);
+  const images = createImageService(createImageRepository(ctx), household);
   // The signed-in person's own taste, in the active household: their answers and their own tastings only.
   const tasteRepo = createTasteRepository(ctx.db);
   const taste = createTasteService({
@@ -132,7 +134,7 @@ export function servicesFor(ctx: RequestContext) {
     drinkWindows: () => insights.windows(),
   });
   const smartCellarAccess = getSmartCellarAccess();
-  const smartCellarRepo = createSmartCellarRepository(ctx.db);
+  const smartCellarRepo = { ...createSmartCellarRepository(ctx.db), ...writer.smart };
   const smartCellar = createSmartCellarService({
     repo: smartCellarRepo,
     household,
@@ -201,7 +203,7 @@ export function servicesFor(ctx: RequestContext) {
     findByText: scanRepo.findByText,
     search: createCatalogSearchRepository(ctx.db).search,
   });
-  const avatars = createAvatarService(createAvatarRepository(ctx.db), ctx.userId);
+  const avatars = createAvatarService(createAvatarRepository(ctx), ctx.userId);
   // Sommelier 3.0's engines: only where the deployment names the switch (never under `all`). They read the same
   // household-scoped inventory, the household's own wine profiles and the person's own taste; no retailer source
   // is connected, so buying advice is a style.
@@ -415,7 +417,7 @@ export function servicesFor(ctx: RequestContext) {
       },
     }),
     push: createPushService({
-      repo: createPushRepository(ctx.db),
+      repo: createPushRepository(ctx.db, ctx.userId),
       env: getPushEnv(),
       wines: () => cellar.noticeWines(),
     }),

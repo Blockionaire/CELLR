@@ -4,7 +4,7 @@ import { apiClient, arrive, sql, STACK, wineBody } from "./helpers";
 
 // The same secret the test server is started with (playwright.config.ts).
 const CRON_SECRET = "local-stack-cron";
-const PUSH_SERVICE = "https://localhost:54331";
+const PUSH_SERVICE = "https://web.push.apple.com";
 
 /** What a browser hands over when it allows notifications: real keys, an endpoint at the fake push service. */
 function phone() {

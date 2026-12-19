@@ -11,14 +11,47 @@ begin
 
   -- ---- push subscriptions -------------------------------------------------------------------------------------
   perform test.as_user(1);
-  perform test.rec('a person can register a phone for notifications',
-    test.affected('insert into public.push_subscriptions (endpoint, p256dh, auth) values (''https://push.example/abc'', repeat(''k'', 87), repeat(''a'', 22))') = 1);
-  perform test.rec('...once per phone', test.denied('insert into public.push_subscriptions (endpoint, p256dh, auth) values (''https://push.example/abc'', repeat(''k'', 87), repeat(''a'', 22))'));
-  perform test.rec('only https push services', test.denied('insert into public.push_subscriptions (endpoint, p256dh, auth) values (''http://push.example/x'', repeat(''k'', 87), repeat(''a'', 22))'));
-  perform test.rec('the keys are bounded', test.denied(format('insert into public.push_subscriptions (endpoint, p256dh, auth) values (''https://push.example/y'', %L, ''short'')', repeat('k', 87))));
-  perform test.rec('nobody registers a phone for someone else',
-    test.denied(format('insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values (%L, ''https://push.example/z'', repeat(''k'', 87), repeat(''a'', 22))', test.uid(2))));
-  select id into s1 from public.push_subscriptions limit 1;
+  perform test.rec('a member cannot register a phone directly', test.denied($q$
+    insert into public.push_subscriptions (endpoint, p256dh, auth)
+    values ('https://web.push.apple.com/device', repeat('k',87), repeat('a',22))$q$));
+  perform test.rec('nobody registers a phone for someone else', test.denied($q$
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values (test.uid(2), 'https://web.push.apple.com/device', repeat('k',87), repeat('a',22))$q$));
+  perform test.as_service();
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values (test.uid(1), 'https://web.push.apple.com/device', repeat('k',87), repeat('a',22)) returning id into s1;
+  perform test.rec('one registration per phone', test.error_of($q$
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values (test.uid(1), 'https://web.push.apple.com/device', repeat('k',87), repeat('a',22))$q$) like '23505:%');
+  perform test.rec('only supported HTTPS providers', test.denied($q$
+    update public.push_subscriptions set endpoint = 'http://web.push.apple.com/device'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://push.example/device'$q$));
+  perform test.rec('no dot segments in a provider path',
+    test.denied($q$update public.push_subscriptions set endpoint = 'https://web.push.apple.com/../device'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://fcm.googleapis.com/fcm/send/./x'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://fcm.googleapis.com/wp/%2E%2E/x'$q$)
+    and test.denied($q$update public.push_subscriptions set endpoint = 'https://web.push.apple.com/a/..'$q$));
+  perform test.su();
+  perform test.rec('both FCM paths are supported',
+    private.push_provider_allowed('https://fcm.googleapis.com/wp/token:abc')
+    and private.push_provider_allowed('https://fcm.googleapis.com/fcm/send/token:abc')
+    and not private.push_provider_allowed('https://fcm.googleapis.com/other/token'));
+  perform test.as_service();
+  perform test.rec('keys remain bounded', test.denied($q$update public.push_subscriptions set auth = 'short'$q$));
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    select test.uid(1), 'https://fcm.googleapis.com/fcm/send/phone-' || n, repeat('k',87), repeat('a',22)
+      from generate_series(1,9) n;
+  perform test.rec('the per-account cap is enforced', test.error_of($q$
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values (test.uid(1), 'https://updates.push.services.mozilla.com/wpush/v2/next', repeat('k',87), repeat('a',22))$q$)
+      = '23514:push_device_limit');
+  insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values (test.uid(1), 'https://web.push.apple.com/device', repeat('p',87), repeat('a',22))
+    on conflict (user_id, endpoint) do update set p256dh = excluded.p256dh, active = true;
+  perform test.as_user(1);
+  perform test.rec('a phone can refresh its keys at the cap',
+    (select p256dh = repeat('p',87) from public.push_subscriptions where id = s1)
+    and (select count(*) from public.push_subscriptions) = 10);
 
   perform test.as_user(2);
   perform test.rec('another person sees none of it', test.count_of('select 1 from public.push_subscriptions') = 0);
