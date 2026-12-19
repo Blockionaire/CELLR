@@ -1,5 +1,5 @@
 import { vercelProductionIn } from "./smart-cellar-release";
-import { PRODUCTION_DATABASE_HOSTS, hostOf } from "./smart-cellar-write-target";
+import { PRODUCTION_DATABASE_HOSTS, databaseAddressIn, hostOf } from "./smart-cellar-write-target";
 
 /**
  * WHICH DEPLOYMENT MAY TALK TO WHICH DATABASE (preview isolation, owner decision 2026-12-13).
@@ -54,7 +54,7 @@ export type IsolationEnv = Readonly<Record<string, string | undefined>>;
  *   - `other`: an address that can be read and is none of these: a developer's own project, or a name that may well
  *     be production's under another spelling (a custom domain, a proxy). Never trusted outside production.
  *   - `unreadable`: an address is set, but no host can be read from it (not a URL, not http(s), credentials in it).
- *   - `unknown`: no address at all (unset, empty or blank).
+ *   - `unknown`: no address at all (unset, empty, or nothing but blank and invisible characters).
  */
 export type DatabaseKind = "production" | "staging" | "local" | "other" | "unreadable" | "unknown";
 
@@ -69,10 +69,15 @@ function resolvedHostOf(url: string): string | null {
   return host ? host : null;
 }
 
-/** The kind of database configured. `stagingHosts`: the approved staging projects' hosts (lib/staging-databases.ts). */
+/**
+ * The kind of database configured. `stagingHosts`: the approved staging projects' hosts (lib/staging-databases.ts).
+ * The address is read the one way the clients are given it (`databaseAddressIn`, lib/smart-cellar-write-target.ts):
+ * invisible characters around it cannot hide production from this judgement and then be trimmed away before the
+ * clients connect.
+ */
 export function databaseKindIn(env: IsolationEnv, stagingHosts: readonly string[]): DatabaseKind {
-  const address = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  if (!address) return "unknown";
+  const address = databaseAddressIn(env);
+  if (address === undefined) return "unknown";
   const host = resolvedHostOf(address);
   if (host === null) return "unreadable";
   // production first, as everywhere else: nothing can make it something else

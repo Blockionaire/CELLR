@@ -37,6 +37,14 @@ the reviewed list the catalogue tools already use (`apps/web/src/lib/staging-dat
 into its API host; production can never be on that list, a test enforces it). Approving another hosted project for
 previews is a change to that file in a reviewed pull request, never a variable.
 
+**One reading of the address.** Every judgement and the Supabase clients read the address through one function
+(`databaseAddressIn`, `apps/web/src/lib/smart-cellar-write-target.ts`): invisible characters at either end (spaces of
+every kind, line breaks, a byte order mark, zero-width characters, direction marks) are removed, and the clients are
+created with exactly the address that was judged. The environment schema trims such characters by itself; read any
+other way, production's address behind one would be judged "no address" and then served as production. An address that
+is set but still cannot be read (credentials in it, not an http(s) URL) is "unreadable" and refused outside
+production; only an absent or blank one is "no address".
+
 ### 1.1 Why the build is strict and the server is not
 
 The two checks refuse at different prices, and each is as strict as its price allows.
@@ -87,13 +95,15 @@ number of places the key exists is kept at two: the provider and Vercel's Produc
 
 **Checked automatically.** Every pull request runs:
 
-- `apps/web/src/lib/database-isolation.test.ts`, `next-config-isolation.test.ts`, `public-env.test.ts` and
-  `apps/web/src/lib/staging-databases.test.ts`: the rule, case by case, and that `next.config.ts` passes its phase;
+- `apps/web/src/lib/database-isolation.test.ts`, `database-address-normalisation.test.ts`,
+  `next-config-isolation.test.ts`, `public-env.test.ts` and `apps/web/src/lib/staging-databases.test.ts`: the rule,
+  case by case, that the clients get exactly the address that was judged, and that `next.config.ts` passes its phase;
 - `node apps/web/scripts/preview-isolation-check.mjs` (CI job "Format · lint · types · unit tests"): the real
   `next build`, started as a preview, as a custom environment, without markers and with the markers of a file pulled
-  from Production, and `next dev` with and without those markers, each configured with the production address; a
-  preview with an address no list approves; and a preview with credentials in production's address. Each must stop
-  while loading its configuration with the expected reason, and print no production host. No secret, no network.
+  from Production, and `next dev` with and without those markers, each configured with the production address;
+  production's address behind invisible characters, on a preview and on `next dev`; a preview with an address no list
+  approves; and a preview with credentials in production's address. Each must stop while loading its configuration
+  with the expected reason, and print no production host. No secret, no network.
 
 And every Preview build on Vercel checks itself (layer 2): a red Vercel deployment with "Preview isolation" in its
 build log means a Preview variable points at production, or at a database nobody approved. Fix the variable; never

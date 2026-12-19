@@ -118,6 +118,72 @@ describe("databaseKindIn", () => {
   });
 });
 
+// Invisible characters a pasted value can carry: the environment schema trims some of them away before the clients
+// connect, the URL parser cannot read an address that still has them (`normalizedDatabaseAddress`; the full list is in
+// database-address-normalisation.test.ts)
+const INVISIBLE = [
+  "\u00A0", // no-break space
+  "\uFEFF", // byte order mark
+  "\u200B", // zero-width space
+  "\u2060", // word joiner
+  "\u200F", // right-to-left mark
+  "\u3000", // ideographic space
+  "\u3164", // Hangul filler
+  "\n",
+];
+const around = (url: string): string[] =>
+  INVISIBLE.flatMap((char) => [`${char}${url}`, `${url}${char}`, `${char}${char}${url}${char}`]);
+
+describe("an address behind invisible characters (read as the clients get it)", () => {
+  it("production stays production, at the start or the end, in every judgement", () => {
+    for (const url of around(PRODUCTION_URL)) {
+      const env = { NEXT_PUBLIC_SUPABASE_URL: url };
+      expect(databaseKindIn(env, STAGING), JSON.stringify(url)).toBe("production");
+      expect(buildIsolationIn({ ...preview, ...env }, STAGING)).toEqual(refused("preview"));
+      expect(buildIsolationIn({ ...pulledFromProduction, ...env }, STAGING)).toEqual(
+        refused("unmarked"),
+      );
+      expect(developmentIsolationIn({ ...production, ...env }, STAGING)).toEqual(
+        refused("development"),
+      );
+      expect(runtimeIsolationIn({ ...preview, ...env })).toEqual(refused("preview"));
+      expect(environmentLabelIn({ ...production, ...env }, STAGING)).toBe(null);
+    }
+  });
+
+  it("the approved staging list and the local stack match the same way", () => {
+    for (const url of around(STAGING_URL)) {
+      const env = { ...preview, NEXT_PUBLIC_SUPABASE_URL: url };
+      expect(databaseKindIn(env, STAGING), JSON.stringify(url)).toBe("staging");
+      expect(buildIsolationIn(env, STAGING)).toEqual(allowed);
+      expect(environmentLabelIn(env, STAGING)).toBe("staging");
+    }
+    for (const url of around(LOCAL_URL))
+      expect(buildIsolationIn({ ...preview, NEXT_PUBLIC_SUPABASE_URL: url }, STAGING)).toEqual(
+        allowed,
+      );
+    for (const url of around(OTHER_URL))
+      expect(buildIsolationIn({ ...preview, NEXT_PUBLIC_SUPABASE_URL: url }, STAGING)).toEqual(
+        refused("unapproved"),
+      );
+  });
+
+  it("credentials stay unreadable behind them; nothing but invisible characters is no address", () => {
+    for (const url of around(`https://isolation@${PRODUCTION_DATABASE_HOSTS[0]}`))
+      expect(runtimeIsolationIn({ ...preview, NEXT_PUBLIC_SUPABASE_URL: url })).toEqual(
+        refused("unreadable"),
+      );
+    for (const char of INVISIBLE)
+      expect(databaseKindIn({ NEXT_PUBLIC_SUPABASE_URL: char.repeat(3) }, STAGING)).toBe("unknown");
+  });
+
+  it("never takes production down: production behind them is served", () => {
+    for (const url of around(PRODUCTION_URL))
+      for (const env of [production, pulledFromProduction, {}])
+        expect(runtimeIsolationIn({ ...env, NEXT_PUBLIC_SUPABASE_URL: url })).toEqual(allowed);
+  });
+});
+
 describe("vercelProductionBuildIn", () => {
   it("needs the markers and the deployment's own identity", () => {
     expect(vercelProductionBuildIn(production)).toBe(true);
