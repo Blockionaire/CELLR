@@ -182,6 +182,22 @@ export async function settled(locator: Locator) {
   );
 }
 
+/**
+ * Presses a choice that shows its state (a chip: `aria-pressed`) and waits until it shows the new one.
+ *
+ * The cellar's filters and sort change inside a React transition that moves the cards with a view transition
+ * (features/cellar/cellar-screen.tsx). React takes no events between the moment it has decided what to draw and the
+ * moment the browser lets it draw (its commit switches them off, and with a view transition the browser first takes a
+ * picture of the old page). A press that falls in that gap, a frame or more on a slow machine, is dropped without a
+ * trace: the next chip is not chosen, or "Show 5 wines" does not close the sheet. Once the chip shows the choice,
+ * the page is drawn and listening again. Nobody presses two things within a frame; a test does, so it waits for
+ * what a person would see.
+ */
+export async function choose(chip: Locator, pressed = true) {
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", String(pressed));
+}
+
 /** WCAG 2.1 AA violations on the current page, as readable one-liners (empty = clean). */
 export async function audit(page: Page) {
   const results = await new AxeBuilder({ page })
