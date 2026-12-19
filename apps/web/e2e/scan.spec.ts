@@ -1,5 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import { apiClient, arrive, audit, makeJpeg, sql, STACK, chooseFile } from "./helpers";
+import {
+  apiClient,
+  arrive,
+  audit,
+  makeJpeg,
+  messagesGone,
+  settled,
+  sql,
+  STACK,
+  chooseFile,
+} from "./helpers";
 import { uniqueSize } from "./photo-size";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
@@ -632,6 +642,10 @@ test.describe("a batch of different wines", () => {
     );
     expect(tempiers!.n).toBe(1);
     expect(sent).toBe(4);
+    // The audit is of the summary as it stands: drawn, and the last "Added 1 bottle…" message gone. That message
+    // leaves about now, and one caught half faded reads as low-contrast text (it is not, at rest).
+    await settled(summary);
+    await messagesGone(page);
     expect(await audit(page)).toEqual([]);
   });
 

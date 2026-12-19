@@ -198,6 +198,16 @@ export async function choose(chip: Locator, pressed = true) {
   await expect(chip).toHaveAttribute("aria-pressed", String(pressed));
 }
 
+/**
+ * Waits until no message (toast) is on the screen any more. A message fades in and, a few seconds later, out
+ * (ui/toast.tsx), and while it fades its words are part of the page at a fraction of their colour: an audit that
+ * falls in that moment reports them as low-contrast, though at rest they are not. A plain message leaves by itself
+ * after 3.5 s, so this only waits (the usual five seconds at most); it presses and hides nothing.
+ */
+export async function messagesGone(page: Page) {
+  await expect(page.locator('[role="status"][popover] > *')).toHaveCount(0);
+}
+
 /** WCAG 2.1 AA violations on the current page, as readable one-liners (empty = clean). */
 export async function audit(page: Page) {
   const results = await new AxeBuilder({ page })
