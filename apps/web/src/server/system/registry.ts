@@ -1494,6 +1494,8 @@ const components = [
       // the production-equivalent e2e server (3105): its profile's validator, drift check and CI step
       "apps/web/e2e/profiles/",
       "apps/web/scripts/e2e-profile-check.ts",
+      // CI's Playwright reporter: names every test that passed only on its retry (job summary, warning, artifact)
+      "apps/web/e2e/retry-reporter.ts",
     ],
     // Not in `env` (that lists what the application reads): E2E_PRODUCTION_PROFILE is a repository secret, masked in
     // logs and read in ci.yml's e2e job only, its value never in the repository; E2E_PROFILE_SOURCE=synthetic selects
@@ -1512,6 +1514,13 @@ const components = [
         title: "End-to-end tests do not run on pull requests",
         detail:
           "The browser suite runs on main, nightly and on demand; a pull request is merged on unit, build and database checks.",
+      },
+      {
+        id: "R-CI-3",
+        severity: "low",
+        title: "A green end-to-end job can still hold a retried test, and WebKit is evidence only",
+        detail:
+          "CI gives a failed browser test one more attempt, and a pass on that retry leaves the job green. Since 1.24.1 the retry reporter (apps/web/e2e/retry-reporter.ts) names each such test in the job's summary, as a warning on the run and in test-results/retry-report.json, but nothing fails on it and nothing counts it across runs: a test that needs its retry often is found only by someone reading the summaries. The Scanner 2.0 specs run in Playwright's WebKit only when a run is started by hand with the webkit_scanner input (job e2e-webkit-scanner, never on a pull request, a push or the nightly run), and the end-to-end result does not wait for that job: it is WebKit on Linux with the service worker blocked, not Safari on an iPhone.",
       },
     ],
   },
