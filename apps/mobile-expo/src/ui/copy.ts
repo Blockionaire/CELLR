@@ -1,4 +1,4 @@
-import { ERROR_MESSAGES } from "@cellr/domain";
+import { ERROR_MESSAGES, type AddBottlesResult, type ScanResult } from "@cellr/domain";
 import { ApiError } from "../api/client";
 import { SignInError, type SignInFailure } from "../auth/auth-errors";
 
@@ -27,3 +27,29 @@ export function apiMessage(error: unknown): string {
   if (error.code === "NETWORK") return NETWORK_MESSAGE;
   return error.serverMessage ?? ERROR_MESSAGES[error.code];
 }
+
+/** Why a photo could not be read (ScanResult.reason). The photo itself was kept by the server either way. */
+const UNREAD_MESSAGES: Record<NonNullable<ScanResult["reason"]>, string> = {
+  "ai-off": "Reading labels is switched off here. The photo was kept.",
+  "ai-down": "The label reader is not answering right now. Try again in a moment.",
+  limit: "This household has reached its scan limit for now. Try again later.",
+  budget: "Label reading is paused for now. Try again later.",
+  "not-a-label": "That does not look like a wine label. Try another photo.",
+};
+
+export function unreadMessage(reason: ScanResult["reason"]): string {
+  return reason ? UNREAD_MESSAGES[reason] : "The label could not be read. Try another photo.";
+}
+
+/** What the screen says once the add has an answer, first time or repeated (AddBottlesResult.replayed). */
+export function savedMessage(saved: AddBottlesResult): string {
+  if (saved.replayedDifferent)
+    return "This bottle had already been added, as shown here. Nothing was added or changed now.";
+  if (saved.replayed)
+    return "Saved. The first try had gone through; trying again added no second bottle.";
+  return "Saved.";
+}
+
+/** Under a failed save: why trying again is safe. */
+export const SAVE_RETRY_NOTE =
+  "It may have been saved already. Trying again cannot add a second bottle: it is sent with the same key.";

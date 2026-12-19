@@ -1,5 +1,9 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
+import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
+import { createScanStore } from "../scan/store";
+import type { WipeParts } from "../wipe";
 
 /** Test doubles. The token values are plain words on purpose: nothing here should look like a real credential. */
 
@@ -70,4 +74,31 @@ export function jsonResponse(status: number, body?: unknown): Response {
       return body;
     },
   } as Response;
+}
+
+/** A device's files, in memory: the photo files the camera wrote, and the two module folders. */
+export function fakeFiles(initial: string[] = []) {
+  const files = new Set(initial);
+  const failing: { delete?: boolean } = {};
+  const fs: PhotoFileSystem = {
+    deleteFile(uri) {
+      if (failing.delete) throw new Error("file delete failed");
+      files.delete(uri);
+    },
+    deleteModuleFolders() {
+      if (failing.delete) throw new Error("folder delete failed");
+      for (const uri of [...files])
+        if (uri.includes("/ImagePicker/") || uri.includes("/ImageManipulator/")) files.delete(uri);
+    },
+  };
+  return { files, failing, fs };
+}
+
+/** Everything wipe.ts clears besides the query cache, with stand-ins for the device's files and image caches. */
+export function fakeWipeParts(queryClient: QueryClient) {
+  const disk = fakeFiles();
+  const photoFiles = createPhotoFileRegistry(disk.fs);
+  const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
+  const parts: WipeParts = { queryClient, scans: createScanStore(), photoFiles, imageCache };
+  return { parts, disk, photoFiles, imageCache };
 }

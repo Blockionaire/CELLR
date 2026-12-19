@@ -1,4 +1,6 @@
-import { createApiClient, type ApiClient } from "./api/client";
+import { randomUUID } from "expo-crypto";
+import { createApiClient, type ApiClient, type Fetch } from "./api/client";
+import { withWriteFaults, type WriteFaults } from "./api/faults";
 import { queryClient } from "./api/query-cache";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
@@ -6,8 +8,14 @@ import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-ou
 import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gateway";
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
+import { createCamera } from "./device/camera";
+import { imageCache } from "./device/image-cache";
 import { installMarkerFile } from "./device/install-marker-file";
+import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
+import { createScanFlow, type ScanFlow } from "./scan/flow";
+import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createScanStore, type ScanStore } from "./scan/store";
 import { wipeCleaners } from "./wipe";
 
 /**
@@ -19,6 +27,10 @@ export interface Runtime {
   session: SessionManager;
   auth: AuthGateway;
   api: ApiClient;
+  scans: ScanStore;
+  scan: ScanFlow;
+  /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
+  faults: WriteFaults | null;
   signOut(): Promise<SignOutResult>;
 }
 
@@ -35,19 +47,38 @@ export function createRuntime(config: AppConfig): Runtime {
     environments: ENVIRONMENTS,
     binding: config.binding,
   });
+  const scans = createScanStore();
+  const photoFiles = createPhotoFileRegistry(photoFileSystem);
   const session = createSessionManager({
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
-    cleaners: wipeCleaners(queryClient),
+    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
   });
-  const api = createApiClient({ baseUrl: config.apiBaseUrl, session });
+  const platformFetch: Fetch = (input, init) => fetch(input, init);
+  const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
+  const api = createApiClient({
+    baseUrl: config.apiBaseUrl,
+    session,
+    fetch: debug?.fetch ?? platformFetch,
+  });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
+  const scan = createScanFlow({
+    api,
+    store: scans,
+    camera: createCamera(photoFiles),
+    files: photoFiles,
+    newKey: randomUUID,
+    currentUser: () => session.getSnapshot().userId,
+  });
   return {
     config,
     session,
     auth,
     api,
+    scans,
+    scan,
+    faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
   };
 }

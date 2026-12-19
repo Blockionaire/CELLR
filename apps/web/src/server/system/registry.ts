@@ -93,12 +93,20 @@ const components = [
     name: "Expo proof client (iPhone)",
     layer: "client",
     status: "implemented",
-    summary: "React Native candidate of the client comparison: sign-in, read-only cellar, sign-out",
+    summary:
+      "React Native candidate of the client comparison: sign-in, cellar, scan, one bottle saved once, placement, sign-out",
     responsibility:
-      "The Expo (React Native) candidate of the native client comparison, a workspace package of its own that is not deployed with the web app. It proves the native auth contract and the data path and nothing more: sign-in with the e-mail code straight against Supabase Auth with the publishable key (auth/supabase-gateway.ts, the only file that talks to Supabase, and to Auth only), where exactly the answer Auth gives for an address the sign-up allow-list refuses gets the web's SIGNUP_CLOSED sentence ('not on the list yet') and no CELLR route is called for it (auth/auth-errors.ts); the session (access token, refresh token, expiry, user id and the environment they belong to) in the iOS Keychain through expo-secure-store and nowhere else (device/secure-storage.ts, auth/token-store.ts), wiped on the first launch after an install (auth/install-marker.ts); one renewal at a time, written to the Keychain before it is used (auth/session.ts; every Auth call gets a fresh supabase-js client, so supabase-js neither keeps nor renews a session here); /api/v1 with Authorization: Bearer and no cookies, renewing once and retrying once on a 401 (api/client.ts); a read-only list of the active household's cellar; and sign-out through the API, which on a 401 renews once and asks again, and then always wipes the Keychain item, the tokens in memory and the in-memory cache of API answers (auth/sign-out.ts, wipe.ts). Its lint rules keep those boundaries (eslint.config.js): no AsyncStorage, no domain engines, no import from the web app, no logging. Built with unit tests and a JavaScript bundle only: it has not run on a device or against a real Supabase Auth, and it has no scanner, no bottle add, no 3D rack, no push and no PIN (docs/mobile/CLIENT-COMPARISON-PROTOCOL.md, apps/mobile-expo/README.md). Also uses @supabase/supabase-js and @tanstack/react-query, which the web app's components own here. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md.",
-    inputs: ["E-mail address and code", "JSON from /api/v1", "Build-time public configuration"],
+      "The Expo (React Native) candidate of the native client comparison, a workspace package of its own that is not deployed with the web app. It proves the native auth contract and the data path and nothing more: sign-in with the e-mail code straight against Supabase Auth with the publishable key (auth/supabase-gateway.ts, the only file that talks to Supabase, and to Auth only), where exactly the answer Auth gives for an address the sign-up allow-list refuses gets the web's SIGNUP_CLOSED sentence ('not on the list yet') and no CELLR route is called for it (auth/auth-errors.ts); the session (access token, refresh token, expiry, user id and the environment they belong to) in the iOS Keychain through expo-secure-store and nowhere else (device/secure-storage.ts, auth/token-store.ts), wiped on the first launch after an install (auth/install-marker.ts); one renewal at a time, written to the Keychain before it is used (auth/session.ts; every Auth call gets a fresh supabase-js client, so supabase-js neither keeps nor renews a session here); /api/v1 with Authorization: Bearer and no cookies, renewing once and retrying once on a 401 (api/client.ts); a list of the active household's cellar; since 1.28.0 (Phase 0 step 2) a scan: a label photo from iOS's own camera or one picked photo (expo-image-picker), made into the web's two JPEGs (1600 and 480 px, expo-image-manipulator; device/camera.ts, the only file that imports either) and sent as multipart to POST /api/v1/scans, the web scanner's route, which keeps the photo and answers the wine (api/scan.ts); one bottle saved once: POST /api/v1/wines for a wine the household does not have yet, then POST /api/v1/bottles for one unplaced bottle with an idempotencyKey made once per add (expo-crypto) and sent unchanged with every retry, which the person starts after a failure and the client never sends by itself (scan/flow.ts, api/bottles.ts; the server's add_bottles_once answers a repeat with the first answer, replayed); placement through the plain PATCH /api/v1/bottles/:id with the action move, to a free spot read from GET /api/v1/racks, not the Smart Cellar move route, which is switched off by default and refused in production; in development builds only, a debug switch that lets the next write reach the server and then drops its answer (api/faults.ts, protocol T6); and sign-out through the API, which on a 401 renews once and asks again, and then always wipes the Keychain item, the tokens in memory, the scan in progress with its pending add, every photo file the camera wrote, expo-image's memory and disk caches and the in-memory cache of API answers, whose keys start with the person and the household (auth/sign-out.ts, wipe.ts, scan/photo-files.ts, device/image-cache.ts). Its lint rules keep those boundaries (eslint.config.js): no AsyncStorage, no domain engines, no import from the web app, no logging, the camera modules in one file. Built with unit tests and a JavaScript bundle only: it has not run on a device or against a real Supabase Auth or a real /api/v1 (its tests use an in-memory stand-in for the routes it calls), and it has no 3D rack, no push and no PIN (docs/mobile/CLIENT-COMPARISON-PROTOCOL.md, apps/mobile-expo/README.md). Also uses @supabase/supabase-js and @tanstack/react-query, which the web app's components own here. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md.",
+    inputs: [
+      "E-mail address and code",
+      "A label photo from the camera or the photo library",
+      "JSON from /api/v1",
+      "Build-time public configuration",
+    ],
     outputs: [
       "Bearer API calls",
+      "Label photos (multipart) to /api/v1/scans",
+      "One bottle add per idempotency key, and its placement",
       "Sign-in and renewal calls to Supabase Auth",
       "A session in the Keychain",
     ],
@@ -114,6 +122,10 @@ const components = [
       "expo-router",
       "expo-secure-store",
       "expo-file-system",
+      "expo-image-picker",
+      "expo-image-manipulator",
+      "expo-image",
+      "expo-crypto",
       "expo-constants",
       "expo-linking",
       "expo-status-bar",
@@ -129,6 +141,13 @@ const components = [
         title: "A sign-out the server never hears of leaves the refresh token valid",
         detail:
           "Sign-out always wipes the device, also when the API cannot be reached, answers with an error or refuses the token twice. The device's copies are gone, but Supabase Auth still honours that refresh token until the session expires there. Nothing retries the server call later. See also R-NAT-1 for the access token.",
+      },
+      {
+        id: "R-NAT-4",
+        severity: "low",
+        title: "An add interrupted by closing the app is not resumed with its key",
+        detail:
+          "The idempotency key of a bottle add lives in memory with the scan in progress (scan/store.ts), so that a wipe removes it; it is not persisted. A save whose answer was lost and the app then closed is not retried with the same key after the restart: the cellar shows whether it went through, but a person who scans the same label again makes a new add with a new key, and so a second bottle. Keeping the key would need a queue on disk that every wipe clears.",
       },
     ],
   },
@@ -1703,7 +1722,7 @@ const components = [
     status: "planned",
     summary: "Capacitor or Expo, chosen by a device comparison",
     responsibility:
-      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md. The Expo candidate's first proof exists as app-expo-proof; the Capacitor candidate, the device comparison and the chosen client are not built.",
+      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md. The Expo candidate's proof exists as app-expo-proof (sign-in to sign-out, and since 1.28.0 scan, one bottle saved once and placement); the Capacitor candidate, the device comparison and the chosen client are not built.",
     inputs: ["Synthetic household", "Camera", "Keychain"],
     outputs: ["Bearer API calls"],
     sources: [],
@@ -1800,9 +1819,15 @@ const edges: SystemEdge[] = [
     "app-expo-proof",
     "api-v1",
     "request",
-    "GET /me and /cellar, POST /auth/sign-out, each with Authorization: Bearer and no cookies",
+    "GET /me, /cellar and /racks; POST /scans (multipart photo), /wines and /bottles (one bottle, with idempotencyKey); PATCH /bottles/:id (move); POST /auth/sign-out; each with Authorization: Bearer and no cookies",
     expo("api/client.ts", "doFetch(`${baseUrl}/api/v1${path}`"),
     expo("api/client.ts", "authorization: bearer(accessToken)"),
+    expo("api/scan.ts", "api.postForm<ScanResult>("),
+    expo("api/scan.ts", '"/scans",'),
+    expo("api/bottles.ts", 'api.post<WineSummary>("/wines", wine)'),
+    expo("api/bottles.ts", "idempotencyKey: bottle.idempotencyKey"),
+    expo("api/bottles.ts", 'action: "move"'),
+    expo("api/bottles.ts", 'api.get<RackView>("/racks"'),
     expo("auth/sign-out.ts", "/api/v1/auth/sign-out"),
   ),
   edge(
@@ -1818,9 +1843,14 @@ const edges: SystemEdge[] = [
     "app-expo-proof",
     "domain-rules",
     "request",
-    "the API's response types, error sentences and input schemas",
+    "the API's response types, error sentences, input schemas and image limits",
     expo("app/sign-in.tsx", 'import { EmailSchema, OtpCodeSchema } from "@cellr/domain"'),
-    expo("ui/copy.ts", 'import { ERROR_MESSAGES } from "@cellr/domain"'),
+    expo(
+      "ui/copy.ts",
+      'import { ERROR_MESSAGES, type AddBottlesResult, type ScanResult } from "@cellr/domain"',
+    ),
+    expo("scan/flow.ts", "CreateWineSchema.safeParse("),
+    expo("device/camera.ts", 'import { IMAGE_LIMITS } from "@cellr/domain"'),
   ),
   edge(
     "app-pwa",
@@ -3477,7 +3507,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.27.0",
+  version: "1.28.0",
   reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,

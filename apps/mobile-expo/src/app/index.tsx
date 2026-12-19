@@ -1,5 +1,6 @@
 import type { CellarItem } from "@cellr/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,8 +21,8 @@ import { colors, shared } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
 /**
- * The active household's cellar, read-only: `GET /api/v1/me`, then `GET /api/v1/cellar`, both with the bearer
- * token. Only reachable while signed in (the layout's guard).
+ * The active household's cellar: `GET /api/v1/me`, then `GET /api/v1/cellar`, both with the bearer token. Bottles
+ * are added from the scanner (scan.tsx). Only reachable while signed in (the layout's guard).
  */
 export default function CellarScreen() {
   const result = getRuntime();
@@ -32,6 +33,7 @@ export default function CellarScreen() {
 
 function Cellar({ runtime, userId }: { runtime: Runtime; userId: string }) {
   const [signingOut, setSigningOut] = useState(false);
+  const router = useRouter();
 
   const me = useQuery({
     queryKey: meKey(userId),
@@ -86,6 +88,15 @@ function Cellar({ runtime, userId }: { runtime: Runtime; userId: string }) {
             </Text>
           ) : null}
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: signingOut || householdId === null }}
+          disabled={signingOut || householdId === null}
+          hitSlop={12}
+          onPress={() => router.push("/scan")}
+        >
+          <Text style={shared.link}>Scan</Text>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ busy: signingOut, disabled: signingOut }}

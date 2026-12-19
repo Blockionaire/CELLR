@@ -191,6 +191,95 @@ describe("a call to /api/v1", () => {
   });
 });
 
+describe("a write to /api/v1", () => {
+  it("sends JSON with its content type, the bearer token and no cookies", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(201, { id: "wine-1" }));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+
+    expect(await api.post("/wines", { producer: "P", name: "N" })).toEqual({ id: "wine-1" });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://192.168.1.20:3000/api/v1/wines");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("omit");
+    expect(init.body).toBe('{"producer":"P","name":"N"}');
+    expect(sentHeaders(fetch)).toEqual({
+      accept: "application/json",
+      authorization: "Bearer access-1",
+      "content-type": "application/json",
+    });
+  });
+
+  it("sends PATCH the same way", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).patch("/bottles/b-1", {
+      action: "move",
+    });
+    expect(fetch.mock.calls[0]![1].method).toBe("PATCH");
+    expect(fetch.mock.calls[0]![1].body).toBe('{"action":"move"}');
+  });
+
+  it("sends a form as it is, and leaves the content type (with its boundary) to the platform", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const form = new FormData();
+    form.append("side", "front");
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).postForm(
+      "/scans",
+      form,
+    );
+    const init = fetch.mock.calls[0]![1];
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(form);
+    expect(sentHeaders(fetch)).toEqual({
+      accept: "application/json",
+      authorization: "Bearer access-1",
+    });
+  });
+
+  it("on a 401 renews once and sends the same body again: the server refused the token before doing anything", async () => {
+    const session = fakeSession();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValueOnce(jsonResponse(201, { bottleIds: ["b-1"] }));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+
+    const body = { wineId: "w", idempotencyKey: "00000000-0000-4000-8000-000000000001" };
+    expect(await api.post("/bottles", body)).toEqual({ bottleIds: ["b-1"] });
+    expect(session.renew).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls.map(([, init]) => init.body)).toEqual([
+      JSON.stringify(body),
+      JSON.stringify(body),
+    ]);
+    expect(sentHeaders(fetch, 1).authorization).toBe("Bearer access-2");
+  });
+
+  it("never sends a write again by itself after a network failure: the caller decides, with the same key", async () => {
+    const fetch = vi.fn<Fetch>(async () => {
+      throw new TypeError("Network request failed");
+    });
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    await expect(api.post("/bottles", {})).rejects.toMatchObject({
+      code: "NETWORK",
+      retryable: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("words a refused write by the server's own code and sentence", async () => {
+    const fetch = vi.fn<Fetch>(async () =>
+      jsonResponse(409, {
+        error: { code: "CONFLICT", message: "That spot was just taken. Pick another." },
+      }),
+    );
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).patch("/bottles/b", {}),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      serverMessage: "That spot was just taken. Pick another.",
+    });
+  });
+});
+
 describe("with the real session manager (protocol T4)", () => {
   function realSession(refresh: Mock<(...args: [string]) => Promise<TokenSet>>) {
     const store = createTokenStore({

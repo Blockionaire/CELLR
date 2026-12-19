@@ -6,28 +6,59 @@ product: it shows that the native auth contract
 ([`docs/mobile/NATIVE-AUTH-CONTRACT.md`](../../docs/mobile/NATIVE-AUTH-CONTRACT.md)) and the `/api/v1` data path work
 from React Native, with as little else as possible.
 
-**Status:** unit-tested, and its iOS JavaScript bundle builds. It has **not** run on a device or against a real
-Supabase Auth yet. Nothing here was built with EAS, and no Expo project, account or credential belongs to it.
+**Status:** unit-tested, and its iOS JavaScript bundle builds. It covers the whole Phase 0 demonstration
+([`docs/ultra-sprint/PHASE-0.md`](../../docs/ultra-sprint/PHASE-0.md), step 2): sign-in, renewal, scan, one bottle
+saved once after a retry, placement, restart, sign-out and no residue of the previous account. It has **not** run on a
+device, against a real Supabase Auth or against a real `/api/v1` yet: the tests use stand-ins. Nothing here was built
+with EAS, and no Expo project, account or credential belongs to it.
 
 ## What it does
 
-| Step                  | How                                                                                                                                                                                                                                                           | Where                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Sign in               | The e-mail code, straight against Supabase Auth with the publishable key: `signInWithOtp`, then `verifyOtp`. Never through `/api/v1/auth/otp/*`, which answer with cookies.                                                                                   | `src/auth/supabase-gateway.ts`, `src/app/sign-in.tsx`     |
-| Keep the session      | Access token, refresh token, expiry and user id in the iOS Keychain (`expo-secure-store`, readable only while the phone is unlocked, never copied to another device). Bound to the environment it was issued for. Never AsyncStorage, a file or a log.        | `src/device/secure-storage.ts`, `src/auth/token-store.ts` |
-| First launch          | Keychain items can survive deleting an app. A marker file in the app's own sandbox does not, so when it is missing every Keychain item of the app is deleted before any is read.                                                                              | `src/auth/install-marker.ts`                              |
-| Renew                 | One renewal at a time, however many callers ask (refresh tokens are single-use). Before a call when fewer than 60 seconds are left, and once more after a 401. The new pair is written to the Keychain before it is used. A refused renewal ends the session. | `src/auth/session.ts`                                     |
-| Call the API          | `Authorization: Bearer` on every `/api/v1` call, `credentials: "omit"`, no cookies. On a 401: renew once, retry once.                                                                                                                                         | `src/api/client.ts`                                       |
-| Show the cellar       | `GET /api/v1/me`, then `GET /api/v1/cellar`: a read-only list of the active household's wines. The types come from `@cellr/domain`.                                                                                                                           | `src/api/cellar.ts`, `src/app/index.tsx`                  |
-| Sign out              | `POST /api/v1/auth/sign-out` with the bearer token. On a 401 (the server could not verify the token and ended nothing) it renews once and asks once more. Then it **always** wipes: the Keychain item, the tokens in memory and every cached API answer.      | `src/auth/sign-out.ts`, `src/wipe.ts`                     |
-| Leave nothing behind  | The cache of API answers lives in memory only, its keys start with the person and the household, and the session manager clears it on every sign-out, on a session that ends by itself and before another account is taken on.                                | `src/api/query-cache.ts`, `src/auth/session.ts`           |
-| Configuration problem | A build without valid configuration shows which variables are wrong, by name, and does nothing else. A value that looks like a secret or service-role key is refused.                                                                                         | `src/config/env.ts`                                       |
+| Step                  | How                                                                                                                                                                                                                                                                                         | Where                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Sign in               | The e-mail code, straight against Supabase Auth with the publishable key: `signInWithOtp`, then `verifyOtp`. Never through `/api/v1/auth/otp/*`, which answer with cookies.                                                                                                                 | `src/auth/supabase-gateway.ts`, `src/app/sign-in.tsx`                 |
+| Keep the session      | Access token, refresh token, expiry and user id in the iOS Keychain (`expo-secure-store`, readable only while the phone is unlocked, never copied to another device). Bound to the environment it was issued for. Never AsyncStorage, a file or a log.                                      | `src/device/secure-storage.ts`, `src/auth/token-store.ts`             |
+| First launch          | Keychain items can survive deleting an app. A marker file in the app's own sandbox does not, so when it is missing every Keychain item of the app is deleted before any is read.                                                                                                            | `src/auth/install-marker.ts`                                          |
+| Renew                 | One renewal at a time, however many callers ask (refresh tokens are single-use). Before a call when fewer than 60 seconds are left, and once more after a 401. The new pair is written to the Keychain before it is used. A refused renewal ends the session.                               | `src/auth/session.ts`                                                 |
+| Call the API          | `Authorization: Bearer` on every `/api/v1` call, `credentials: "omit"`, no cookies. On a 401: renew once, retry once.                                                                                                                                                                       | `src/api/client.ts`                                                   |
+| Show the cellar       | `GET /api/v1/me`, then `GET /api/v1/cellar`: a list of the active household's wines. The types come from `@cellr/domain`.                                                                                                                                                                   | `src/api/cellar.ts`, `src/app/index.tsx`                              |
+| Scan                  | iOS's own camera, or one photo picked from the library (`expo-image-picker`). Made into the web's two JPEGs (1600 and 480 px, `expo-image-manipulator`) and sent as multipart to `POST /api/v1/scans`, the web scanner's route. Shows the wine it found.                                    | `src/device/camera.ts`, `src/api/scan.ts`, `src/app/scan.tsx`         |
+| Save one bottle, once | `POST /api/v1/bottles` for one bottle, with an `idempotencyKey` made once per add and sent unchanged with every retry. A wine the household lacks is created first (`POST /api/v1/wines`, which answers the existing one when it is there).                                                 | `src/scan/flow.ts`, `src/api/bottles.ts`                              |
+| Place it              | `GET /api/v1/racks`, then `PATCH /api/v1/bottles/:id { action: "move" }` to the free spot tapped. The plain placement every household has, not the Smart Cellar route.                                                                                                                      | `src/api/bottles.ts`, `src/app/scan.tsx`                              |
+| Drop an answer        | Development builds only: a switch that lets the next write reach the server and then throws its answer away, as a dropped connection does (protocol T6).                                                                                                                                    | `src/api/faults.ts`                                                   |
+| Sign out              | `POST /api/v1/auth/sign-out` with the bearer token. On a 401 (the server could not verify the token and ended nothing) it renews once and asks once more. Then it **always** wipes: the Keychain item, the tokens in memory and every cached API answer.                                    | `src/auth/sign-out.ts`, `src/wipe.ts`                                 |
+| Leave nothing behind  | On every sign-out, on a session that ends by itself and before another account is taken on: the scan in progress (with its pending add), every photo file the camera wrote, expo-image's caches and the in-memory cache of API answers, whose keys start with the person and the household. | `src/wipe.ts`, `src/scan/photo-files.ts`, `src/device/image-cache.ts` |
+| Configuration problem | A build without valid configuration shows which variables are wrong, by name, and does nothing else. A value that looks like a secret or service-role key is refused.                                                                                                                       | `src/config/env.ts`                                                   |
 
-Out of scope, on purpose: the camera and scanner, adding a bottle, the 3D rack, push notifications and the PIN.
+Out of scope, on purpose: the 3D rack (placement is a flat grid of spots), the web's guided scanner (framing, batches,
+the back label, reading text on the phone), more than one bottle per add, push notifications and the PIN.
 
 The boundaries are lint errors, not guidelines (`eslint.config.js`): only one file may import Supabase, only one the
-Keychain, only one reads the build-time configuration; AsyncStorage, the domain's server-only engines, anything from
-`apps/web` and `console` are refused.
+Keychain, only one the camera modules, only one reads the build-time configuration; AsyncStorage, the domain's
+server-only engines, anything from `apps/web` and `console` are refused.
+
+### Scan, save and place: the choices
+
+- **Camera: `expo-image-picker`, not `expo-camera`.** The proof needs one still photo. The picker opens iOS's own
+  camera, with its focus, exposure and permission prompt, and runs inside Expo Go as it is. `expo-camera` gives a live
+  viewfinder in the app: the step for a framed, guided scanner like the web's, or for reading text on the phone, and
+  not needed to prove the data path. "Choose a photo" is there so that the synthetic label photo can be used.
+- **The photo:** at most 1600 px and a 480 px copy, both JPEG, as the web sends them. A phone photo as it comes is 12
+  megapixels or more, may be HEIC, and the server takes JPEG only and at most 4 MB a request (`readForm`). The
+  original is deleted at once; the copies are deleted when the scan ends, and on every wipe.
+- **The multipart body** is React Native's `FormData` with `{ uri, name, type }` parts. The server refuses a body
+  that does not declare its length up front; iOS's networking sends the assembled body with a `Content-Length`. That
+  this holds inside Expo Go is **unverified until the device run**.
+- **Saved once.** The key is made with the draft, not with the attempt: every "Try saving again" sends the same one,
+  also after another wine was picked (the server then answers what was added the first time, `replayedDifferent`).
+  Nothing is retried behind the person's back. The key lives in memory only, so an add that was interrupted by
+  closing the app is not resumed after the restart (register risk R-NAT-4).
+- **Placement** is the plain `PATCH /api/v1/bottles/:id { action: "move" }`, not the Smart Cellar route
+  `/smart-cellar/bottles/:id/move`: that one answers 404 unless the placement feature is switched on and 403 in
+  production. Moving a bottle to where it already is answers it as it is, so tapping the spot again after a lost
+  answer is harmless. The bottle is added without a place and placed in a second step, so that the two steps can be
+  shown and retried apart.
+- **No server change** was needed: every route used is an `authed` route that takes the bearer token.
 
 ### Against the contract as written
 
@@ -90,7 +121,8 @@ yet.
    app loads over the local network. Leave `--tunnel` alone: it serves the app from a public URL through a third
    party.
 8. Sign in with an e-mail address that is on the environment's list, type the code from the e-mail, and the active
-   household's cellar appears. Pull down to refresh; **Sign out** returns to the sign-in screen.
+   household's cellar appears. Pull down to refresh; **Scan** opens the scanner; **Sign out** returns to the
+   sign-in screen. The whole Phase 0 run, step by step, is under "Device test (Phase 0, step 2)" below.
 
 Which environment the phone can reach is the open part:
 
@@ -116,7 +148,11 @@ iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership
 | `react-native`, `react`                                                                                                    | 0.88.2, 19.3.0            | The versions SDK 58 is built for. `react` is the same version as the web app, so the workspace holds one copy.              |
 | `expo-router`                                                                                                              | 58.1.1                    | File-based routes in `src/app`, with protected routes for the signed-in / signed-out split.                                 |
 | `expo-secure-store`                                                                                                        | 58.0.4                    | The iOS Keychain.                                                                                                           |
-| `expo-file-system`                                                                                                         | 58.0.18                   | The install marker (an empty file).                                                                                         |
+| `expo-file-system`                                                                                                         | 58.0.18                   | The install marker (an empty file), and deleting photo files.                                                               |
+| `expo-image-picker`                                                                                                        | 58.0.10                   | The system camera and the photo picker.                                                                                     |
+| `expo-image-manipulator`                                                                                                   | 58.0.16                   | Shrinks a photo to the web's two JPEGs.                                                                                     |
+| `expo-image`                                                                                                               | 58.0.19                   | Shows the photo, with caches the wipe can clear.                                                                            |
+| `expo-crypto`                                                                                                              | 58.0.9                    | `randomUUID` for the idempotency key (Hermes has no `crypto.randomUUID`).                                                   |
 | `expo-constants`, `expo-linking`, `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` | the versions SDK 58 names | Peer dependencies Expo Router requires. Declared here so that pnpm does not pick a newer one than Expo Go carries.          |
 | `@supabase/supabase-js`                                                                                                    | 2.117.3                   | The same version as the web app. Used for Supabase Auth only.                                                               |
 | `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; nothing is persisted.                                                      |
@@ -193,8 +229,20 @@ that is checked as Node only (`scripts/storage-backup` stopped type-checking). A
 need [`jest-expo`](https://docs.expo.dev/develop/unit-testing/) after all, together with a fix for that.
 
 The tests cover the token store, the single-flight renewal, sign-out and what it leaves behind, the API client's
-401 handling, the configuration and the error mapping. They use stand-ins for the Keychain, Supabase Auth and the
-network, so they prove this client's rules, not Supabase's behaviour.
+401 handling, the configuration and the error mapping, and for step 2:
+
+| What                     | Test                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scan                     | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer; a failed read keeps the photo; a cancelled camera or a photo taken while the session changed hands sends nothing. `device/camera.test.ts`: the two JPEGs, the original deleted.                |
+| One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, a request that never left, a lost wine creation, another wine picked after an uncertain attempt, a double tap. |
+| Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile.                                                                                                                                               |
+| Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                          |
+| No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                    |
+
+They use stand-ins for the Keychain, the files, Supabase Auth and CELLR's `/api/v1` (`src/test/fake-cellr.ts`, which
+keeps the server rules the client depends on: the bearer, one add per key, an existing wine, a harmless repeated
+move). So they prove this client's rules, not the server's: that `add_bottles_once` keeps its promise is the server's
+own tests' job (`server/cellar/service.test.ts`, `supabase/tests/99_scan_sessions.test.sql`), and the device run's.
 
 ## Not done yet, by protocol step
 
@@ -203,17 +251,47 @@ network, so they prove this client's rules, not Supabase's behaviour.
 | T0   | Fresh install opens on sign-in         | Sign-in is what a device without a session shows; the install marker wipes old Keychain items first.                                                                                                                                                                                                                                                 | Run on a device with a packaged build.                                                                                     |
 | T1   | Cold start, measured                   | Nothing.                                                                                                                                                                                                                                                                                                                                             | A development or internal-distribution build (EAS, with the owner), then the measurement. Not possible in Expo Go.         |
 | T2   | Sign in with the e-mail code           | Built. Error mapping follows the web's.                                                                                                                                                                                                                                                                                                              | Run it. On E2: the unlisted address, and that the hosted Auth answers it as the local stand-in does.                       |
-| T3   | Bearer on every call, images by header | Bearer and no cookies on every call. No image is shown yet.                                                                                                                                                                                                                                                                                          | An image with the `Authorization` header in its source.                                                                    |
+| T3   | Bearer on every call, images by header | Bearer and no cookies on every call, the photo upload included. The only image shown is the photo just taken, from its own file.                                                                                                                                                                                                                     | An image from `/api/v1/images/:id` with the `Authorization` header in its source.                                          |
 | T4   | Token renewal, one at a time           | Built and unit-tested: one renewal for parallel 401s, Keychain first, a refused renewal signs out cleanly.                                                                                                                                                                                                                                           | The debug switch _expire access token_. Device runs (a) to (c). On E2: the reused refresh token.                           |
-| T5   | Scan                                   | Out of scope.                                                                                                                                                                                                                                                                                                                                        | Camera, upload, proposal.                                                                                                  |
-| T6   | One saved bottle after a retry         | Out of scope: the API client only reads.                                                                                                                                                                                                                                                                                                             | Writes with `idempotencyKey`, the debug switch _drop next write response_.                                                 |
-| T7   | Placement in the 3D rack, frames       | Out of scope.                                                                                                                                                                                                                                                                                                                                        | The rack in a GL view, the frame recorder.                                                                                 |
-| T8   | Still signed in after a restart        | The session is restored from the Keychain at launch.                                                                                                                                                                                                                                                                                                 | Run it, including a reboot.                                                                                                |
+| T5   | Scan                                   | Built and unit-tested: the system camera or a picked photo, `POST /api/v1/scans`, the wine shown, a choice when the server is not sure, a new wine when it knows none.                                                                                                                                                                               | Run it against the model stub; measure the latency.                                                                        |
+| T6   | One saved bottle after a retry         | Built and unit-tested: `idempotencyKey` once per add, the same key on every retry, the debug switch _drop next write's answer_.                                                                                                                                                                                                                      | Run it on a device against a real `/api/v1` and count the bottles.                                                         |
+| T7   | Placement in the 3D rack, frames       | A flat grid of the place's spots; tap a free one (`PATCH /bottles/:id`, move). No 3D.                                                                                                                                                                                                                                                                | The rack in a GL view, the frame recorder.                                                                                 |
+| T8   | Still signed in after a restart        | The session is restored from the Keychain at launch, and the cellar read again from the API; unit-tested over a simulated restart.                                                                                                                                                                                                                   | Run it, including a reboot.                                                                                                |
 | T9   | Storage audit                          | No cookie is sent or stored by this client's calls; tokens are written to the Keychain only. CI runs the secret patterns of `scripts/check-bundle-secrets.sh` over the bundle (B3), over a plain export (`bundle:ios:plain`, `--no-bytecode`), because Hermes bytecode packs its strings end to end and one pattern then matches across two of them. | The debug switch _storage dump_.                                                                                           |
-| T10  | Sign out, then the other account       | Built and unit-tested: after sign-out the Keychain, memory and caches hold nothing of the first account.                                                                                                                                                                                                                                             | Run it with both fixture households. On E2: the refused refresh token and how long the access token stays valid (R-NAT-1). |
-| T11  | Offline                                | (a) only: without a network the session is kept and the screen says it is offline.                                                                                                                                                                                                                                                                   | (b) and (c) come with writes.                                                                                              |
+| T10  | Sign out, then the other account       | Built and unit-tested: after sign-out the Keychain, memory, the scan in progress, the photo files, the image caches and the answer cache hold nothing of the first account.                                                                                                                                                                          | Run it with both fixture households. On E2: the refused refresh token and how long the access token stays valid (R-NAT-1). |
+| T11  | Offline                                | (a) without a network the session is kept and the screen says it is offline; (b) a write that failed offline is retried by the person with the same key.                                                                                                                                                                                             | (c) a queue of writes for later: not built (R-NAT-4).                                                                      |
 | T12  | Reinstall is signed out                | The install marker, unit-tested.                                                                                                                                                                                                                                                                                                                     | Run it with a packaged build. Expo Go cannot show it: the sandbox belongs to Expo Go, not to this app.                     |
 | T13  | Crash and hang logs                    | Nothing.                                                                                                                                                                                                                                                                                                                                             | After a device run.                                                                                                        |
 
 Also open: Dutch copy (the proof is English only), a retry of a sign-out the server never heard of (register risk
-R-NAT-3) and linking the app to the owner's Expo account.
+R-NAT-3), resuming an add interrupted by closing the app (R-NAT-4) and linking the app to the owner's Expo account.
+
+## Device test (Phase 0, step 2)
+
+Against the local stack or an approved non-production environment only (see above), with Expo Go, in a development
+build (`pnpm --filter @cellr/mobile-expo start`; the debug switch exists only there). You need two accounts on the
+environment's list, A and B, in different households; A's household with one place (a small rack). Have the synthetic
+label photo in the iPhone's Photos, or print it.
+
+1. **Login.** Open the app, sign in as A with the e-mail code. A's cellar appears; note the bottle count.
+2. **Renewal.** Leave the app open past the access token's lifetime (an hour by default, shorter if the environment
+   sets it), then pull down to refresh: the cellar loads without a new sign-in.
+3. **Scan.** Tap **Scan**, then **Take a photo** (allow the camera) or **Choose a photo**. The photo shows, then the
+   wine: "Recognised", a choice ("Which wine is it?") or "A wine you do not have yet", with the vintage.
+4. **One bottle after a retry.** Switch on **Drop the next write's answer**, then tap **Save one bottle**. The screen
+   says you seem to be offline and that trying again cannot add a second bottle; the switch has turned itself off.
+   Tap **Try saving again**: "Saved. The first try had gone through; trying again added no second bottle." Back in the
+   cellar (Done), the count went up by exactly one. (A new wine also needs `POST /wines` first: with the switch on,
+   that is the answer dropped; the second try then adds the bottle, still exactly one.)
+5. **Placement.** On the same screen, under "Put it in a place", tap a free (open) spot of the rack. "Placed in …,
+   shelf …, spot …". To see a lost move: before tapping, switch the debug switch on again; tap the spot, then tap it
+   again after the error. The cellar shows the place's name for that wine.
+6. **Restart.** Close the app from the app switcher (and for T8 in full, restart the iPhone). Open Expo Go and the
+   project again: still signed in as A, and the cellar shows the bottle, placed.
+7. **Sign-out.** Tap **Sign out**: the sign-in screen. Optional, offline: switch on airplane mode first; sign-out
+   still returns to the sign-in screen.
+8. **No residue.** Sign in as B. B's household name and cellar appear, and nothing of A's: not the wine, not the
+   bottle count, not the place. Open **Scan**: no photo or result of A's scan is shown.
+
+Write down per step: worked or not, the time it took, and anything unexpected. Expo Go cannot show T12 (reinstall)
+or measure T1, and the camera's original and copies sit in Expo Go's own cache folder for this project.

@@ -6,7 +6,11 @@ import { RenewalError } from "../auth/tokens";
  * (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.3). The native `fetch` sends no `Origin` and is not subject to CORS.
  *
  * On a 401 the session is renewed once and the call retried once (§3.4). The renewal is the session manager's
- * single-flight one, so five calls that are refused together cause one renewal.
+ * single-flight one, so five calls that are refused together cause one renewal. Resending a write after a 401 is
+ * safe: `authed` refuses the token before the handler runs, so nothing was done the first time.
+ *
+ * A write that must not happen twice carries the API's own key (a bottle add's `idempotencyKey`, §3.3). This client
+ * never resends a write by itself after a network failure: the caller decides, with the same key.
  */
 
 /** A failed API call, with a code the UI can word. `NETWORK`: the server was never reached. */
@@ -30,9 +34,21 @@ export interface ApiSession {
   renew(rejected?: string): Promise<string>;
 }
 
-export interface ApiClient {
-  get<T>(path: string, options?: { signal?: AbortSignal }): Promise<T>;
+export interface RequestOptions {
+  signal?: AbortSignal;
 }
+
+export interface ApiClient {
+  get<T>(path: string, options?: RequestOptions): Promise<T>;
+  /** A JSON body. */
+  post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
+  patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
+  /** A multipart body (a photo). The boundary and the length are set by the platform's `fetch`. */
+  postForm<T>(path: string, form: FormData, options?: RequestOptions): Promise<T>;
+}
+
+/** What goes in a request besides the token. */
+type Payload = { kind: "none" } | { kind: "json"; text: string } | { kind: "form"; form: FormData };
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -95,16 +111,24 @@ export function createApiClient(options: {
     method: string,
     path: string,
     accessToken: string,
+    payload: Payload,
     outer?: AbortSignal,
   ): Promise<Response> => {
     const { signal, done } = deadline(timeoutMs, outer);
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      authorization: bearer(accessToken),
+    };
+    if (payload.kind === "json") headers["content-type"] = "application/json";
     try {
       return await doFetch(`${baseUrl}/api/v1${path}`, {
         method,
-        headers: { accept: "application/json", authorization: bearer(accessToken) },
+        headers,
         // No cookie is ever sent or stored: the token is the whole of the session (protocol T9).
         credentials: "omit",
         signal,
+        ...(payload.kind === "json" ? { body: payload.text } : {}),
+        ...(payload.kind === "form" ? { body: payload.form } : {}),
       });
     } catch (error) {
       if (outer?.aborted) throw error; // the screen cancelled it; not a network failure
@@ -114,13 +138,18 @@ export function createApiClient(options: {
     }
   };
 
-  async function request<T>(method: string, path: string, signal?: AbortSignal): Promise<T> {
+  async function request<T>(
+    method: string,
+    path: string,
+    payload: Payload,
+    signal?: AbortSignal,
+  ): Promise<T> {
     let accessToken = await token(() => session.accessToken());
-    let response = await send(method, path, accessToken, signal);
+    let response = await send(method, path, accessToken, payload, signal);
     if (response.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
-      response = await send(method, path, accessToken, signal);
+      response = await send(method, path, accessToken, payload, signal);
     }
 
     if (response.status === 204) return undefined as T;
@@ -138,7 +167,12 @@ export function createApiClient(options: {
     return json as T;
   }
 
+  const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
   return {
-    get: (path, options) => request("GET", path, options?.signal),
+    get: (path, options) => request("GET", path, { kind: "none" }, options?.signal),
+    post: (path, body, options) => request("POST", path, asJson(body), options?.signal),
+    patch: (path, body, options) => request("PATCH", path, asJson(body), options?.signal),
+    postForm: (path, form, options) =>
+      request("POST", path, { kind: "form", form }, options?.signal),
   };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { cellarKey, meKey } from "../api/cellar";
 import { ENVIRONMENTS } from "../config/env";
-import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
+import { deferred, fakeStorage, fakeWipeParts, jsonResponse, settle, tokens } from "../test/fakes";
 import { createSessionManager } from "./session";
 import { createServerSignOut, signOut, type EndServerSession } from "./sign-out";
 import { createTokenStore } from "./token-store";
@@ -47,7 +47,7 @@ function app(refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () 
     store,
     refresh,
     now: () => NOW,
-    cleaners: [...wipeCleaners(queryClient), probeCleaner],
+    cleaners: [...wipeCleaners(fakeWipeParts(queryClient).parts), probeCleaner],
   });
   return { storage, session, queryClient, probeCleaner, refresh };
 }
