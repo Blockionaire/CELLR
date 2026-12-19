@@ -119,7 +119,9 @@ export default defineConfig({
   fullyParallel: true,
   // A shared CI runner now and then stalls a browser; one retry, and a retried pass is still reported as flaky.
   retries: process.env.CI ? 1 : 0,
-  reporter: [["list"]],
+  // In CI the retry is also said where a person looks: a test that passed only on its retry is named in the job's
+  // summary and as a warning on the run (e2e/retry-reporter.ts). It reports only; nothing else changes.
+  reporter: process.env.CI ? [["list"], ["./e2e/retry-reporter.ts"]] : [["list"]],
   use: {
     // E2E_BASE_URL=http://localhost:3101 runs any existing spec against the server with every feature switched on
     // (a compatibility check; specs that drive the old picker by its buttons are expected to differ there).
