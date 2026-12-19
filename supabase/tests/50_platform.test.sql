@@ -33,29 +33,41 @@ begin
   perform test.as_user(2);
   perform test.rec('...and nobody else''s', test.count_of('select 1 from public.ai_usage') = 0);
 
-  -- ---- application rate limiting ------------------------------------------------------------------
+  -- The server supplies the session subject, and only the plan-dependent scan allowance.
   perform test.as_user(1);
+  perform test.rec('the former rate function is closed', test.denied($q$select public.consume_rate_limit('chat', 60, 3600)$q$));
+  perform test.rec('only the server can spend a budget', test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'chat')$q$));
+  perform test.as_service();
   ok := true;
-  for i in 1..3 loop ok := ok and public.consume_rate_limit('ai_chat', 3, 3600); end loop;
-  perform test.rec('requests under the limit are allowed', ok);
-  perform test.rec('the request over the limit is refused (and returns false, not an error)', public.consume_rate_limit('ai_chat', 3, 3600) = false);
-  perform test.rec('buckets are independent', public.consume_rate_limit('uploads', 3, 3600));
-  perform test.as_user(2);
-  perform test.rec('limits are per user', public.consume_rate_limit('ai_chat', 3, 3600));
-  perform test.as_user(1);
+  for i in 1..3 loop ok := ok and public.consume_app_rate_limit(test.uid(1), 'scans', 3); end loop;
+  perform test.rec('requests under the plan limit are allowed', ok);
+  perform test.rec('the next request is refused', not public.consume_app_rate_limit(test.uid(1), 'scans', 3));
+  perform test.rec('buckets are independent', public.consume_app_rate_limit(test.uid(1), 'uploads'));
+  perform test.rec('limits are per user', public.consume_app_rate_limit(test.uid(2), 'scans', 3));
+  perform test.rec('unknown, malformed and internal buckets are refused',
+    test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'unknown')$q$)
+    and test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'Bad Bucket')$q$)
+    and test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'join_household')$q$));
+  perform test.rec('scan overrides are bounded and apply only to scans',
+    test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'scans', 501)$q$)
+    and test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'scans', 0)$q$)
+    and test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'chat', 3)$q$));
   perform test.su();
-  update private.rate_events set at = now() - interval '2 hours' where bucket = 'app:ai_chat' and user_id = test.uid(1);
-  perform test.as_user(1);
-  perform test.rec('after the window passes the user may try again', public.consume_rate_limit('ai_chat', 3, 3600));
-  perform test.rec('malformed bucket names are rejected', test.denied($q$select public.consume_rate_limit('Bad Bucket', 3, 60)$q$));
-  perform test.rec('absurd limits are rejected', test.denied($q$select public.consume_rate_limit('x', 100000, 60)$q$) and test.denied($q$select public.consume_rate_limit('x', 3, 999999)$q$));
-  -- a client-chosen bucket can never collide with the internal ones that protect create/join
-  perform public.consume_rate_limit('join_household', 1, 60);
-  perform test.su();
-  perform test.rec('client buckets are namespaced away from internal ones',
+  perform test.rec('events keep their app namespace',
     (select count(*) from private.rate_events where bucket = 'join_household') = 0
-    and (select count(*) from private.rate_events where bucket = 'app:join_household') = 1);
+    and (select count(*) from private.rate_events where bucket = 'app:scans') = 4);
+  update private.rate_events set at = now() - interval '2 hours' where bucket = 'app:scans' and user_id = test.uid(1);
+  insert into private.rate_events (user_id, bucket, at)
+    select test.uid(1), 'app:chat', now() - interval '30 minutes' from generate_series(1,60);
+  insert into private.rate_events (user_id, bucket, at)
+    select test.uid(1), 'app:events', now() - interval '2 minutes' from generate_series(1,120);
+  perform test.as_service();
+  perform test.rec('after the window passes the user may try again', public.consume_app_rate_limit(test.uid(1), 'scans', 3));
+  perform test.rec('the configured hour and minute windows are independent',
+    not public.consume_app_rate_limit(test.uid(1), 'chat') and public.consume_app_rate_limit(test.uid(1), 'events'));
   perform test.as_anon();
-  perform test.rec('anon cannot use the rate limiter', test.denied($q$select public.consume_rate_limit('x', 3, 60)$q$));
+  perform test.rec('anon cannot use either rate function',
+    test.denied($q$select public.consume_rate_limit('chat', 60, 3600)$q$)
+    and test.denied($q$select public.consume_app_rate_limit(test.uid(1), 'chat')$q$));
 end $$;
 rollback;

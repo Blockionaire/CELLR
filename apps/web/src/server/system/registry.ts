@@ -830,13 +830,14 @@ const components = [
     status: "gated",
     summary: "Push subscriptions, drink-window notices",
     responsibility:
-      "Registers a device for Web Push and sends drink-window reminders; switched off when the VAPID keys are not configured.",
+      "Registers up to ten active devices per person and checks the Web Push provider on registration and delivery. Sends drink-window reminders, switched off when the VAPID keys are not configured.",
     inputs: ["Push subscription", "Wines with windows"],
     outputs: ["Web Push messages", "drink_notices"],
     sources: [
       W + "server/push/service.ts",
       W + "server/push/repository.ts",
       W + "server/push/send.ts",
+      W + "server/push/endpoint.ts",
       W + "server/push/types.ts",
     ],
     env: ["VAPID_PRIVATE_KEY", "VAPID_SUBJECT"],
@@ -938,7 +939,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
+      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The database fixes bucket names, windows and default budgets. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
     inputs: ["Task and person"],
     outputs: ["Allow or RATE_LIMITED"],
     sources: [W + "server/ratelimit/"],
@@ -950,7 +951,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, push runs, PINs, account deletion, admin reads and decisions.",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions.",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1900,7 +1901,7 @@ const edges: SystemEdge[] = [
     "composition-root",
     "rate-limiter",
     "one limiter per request",
-    "createRateLimiter(createRateLimitRepository(ctx.db))",
+    "createRateLimiter(createRateLimitRepository(ctx.userId))",
   ),
   wired("composition-root", "runtime-config", "feature switches", "const features = getFeatures()"),
 
@@ -1991,6 +1992,42 @@ const edges: SystemEdge[] = [
     "drinkWindows: () => insights.windows()",
   ),
 
+  edge(
+    "privileged-ops",
+    "svc-smart-cellar",
+    "data-write",
+    "checked placement, swap and layout writes",
+    web("server/privileged/cellar-writes.ts", "createSmartCellarRepository(await forMember"),
+  ),
+  edge(
+    "svc-households",
+    "privileged-ops",
+    "data-write",
+    "store a processed avatar",
+    web("server/households/avatar.ts", "uploadProcessedImage(ctx,"),
+  ),
+  edge(
+    "svc-images",
+    "privileged-ops",
+    "data-write",
+    "store processed photos in a member folder",
+    web("server/images/repository.ts", "uploadProcessedImage(ctx,"),
+  ),
+  edge(
+    "svc-push",
+    "privileged-ops",
+    "data-write",
+    "register a phone for the session user",
+    web("server/push/repository.ts", "registerPhone(userId,"),
+  ),
+  edge(
+    "privileged-ops",
+    "data-identity",
+    "data-read",
+    "verify household membership before uploads and cellar writes",
+    web("server/privileged/processed-images.ts", '.from("household_members")'),
+    web("server/privileged/cellar-writes.ts", '.from("household_members")'),
+  ),
   // Smart Cellar
   edge(
     "svc-smart-cellar",
@@ -2033,7 +2070,7 @@ const edges: SystemEdge[] = [
     "svc-households",
     "supabase-storage",
     "data-write",
-    "user-avatars",
+    "read and remove user-avatars",
     web("server/households/avatar.ts", 'AVATAR_BUCKET = "user-avatars"'),
   ),
   wired(
@@ -2071,7 +2108,7 @@ const edges: SystemEdge[] = [
     "svc-images",
     "supabase-storage",
     "data-write",
-    "bottle-images",
+    "read and remove bottle-images",
     web("server/images/repository.ts", 'BUCKET = "bottle-images"'),
   ),
   edge(
@@ -2514,7 +2551,7 @@ const edges: SystemEdge[] = [
     "svc-push",
     "data-ops",
     "data-write",
-    "push subscriptions, notices",
+    "unsubscribe and record notices",
     web("server/push/repository.ts", '.from("push_subscriptions")'),
   ),
   edge(
@@ -2594,10 +2631,10 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "rate-limiter",
-    "supabase-postgres",
+    "privileged-ops",
     "data-write",
-    "consume_rate_limit",
-    web("server/ratelimit/repository.ts", '.rpc("consume_rate_limit"'),
+    "spend the signed-in person's budget",
+    web("server/ratelimit/repository.ts", "consumeAppRateLimit"),
   ),
   edge(
     "privileged-ops",
@@ -2617,7 +2654,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-storage",
     "data-write",
-    "bottle-submissions, bottle-art, catalog-labels",
+    "processed photos and avatars, bottle-submissions, bottle-art, catalog-labels",
+    web("server/privileged/processed-images.ts", "db.storage.from(bucket).upload"),
     web("server/privileged/bottle-library.ts", 'PHOTOS = "bottle-submissions"'),
     // a failed send or a withdrawal: only files in the person's own folder
     web("server/privileged/bottle-library.ts", "db.storage.from(PHOTOS).remove(own)"),
@@ -2630,7 +2668,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-postgres",
     "data-write",
-    "scan plans and batch sessions, with the answer kept per photo while a batch is open: private tables, read and written only through service-role functions",
+    "app rate limits, scan plans and batch sessions with per-photo answers while a batch is open",
+    web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
     web("server/privileged/scan-sessions.ts", 'call("scan_plan_of"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_start"'),
@@ -2646,7 +2685,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-ops",
     "data-write",
-    "AI usage and budget holds",
+    "AI usage, budget holds and device registration",
+    web("server/privileged/push-registration.ts", '.from("push_subscriptions")'),
     web("server/privileged/ai-usage.ts", '.from("ai_usage")'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold"'),
   ),
@@ -3228,7 +3268,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "svc-cellar",
     "request",
-    "wines with a drink window",
+    "validated storage edits and wines with a drink window",
+    web("server/privileged/cellar-writes.ts", "createCellarRepository(db).updateStorage"),
     web("server/privileged/drink-reminders.ts", 'from "@/server/cellar/service"'),
   ),
   edge(
@@ -3405,7 +3446,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.25.2",
+  version: "1.26.0",
   reviewedOn: "2026-12-19",
   repository: "Blockionaire/CELLR",
   components,
