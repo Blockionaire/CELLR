@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
 import { APP_URL, PREVIEW_URL, audit } from "./helpers";
 
 /**
@@ -235,18 +235,52 @@ test("flat: a position with both places taken chooses its front bottle, says whi
   await expect(page.locator("[data-chosen-place]")).toHaveCount(0);
 });
 
-test("a glass door does not get in the way of choosing a bottle", async ({ page, hasTouch }) => {
-  await show(page, "template=cooler_single&door=glass&fill=full");
-  const ids = await bottleIds(page);
-  for (const id of [ids[0]!, ids[Math.floor(ids.length / 2)]!, ids.at(-1)!]) {
-    const [row, col] = id.slice(2).split(":");
-    const at = await whereIs(page, id);
-    await tap(page, at, hasTouch);
-    await expect(page.getByTestId("gallery-picked")).toContainText(`shelf ${row}, position ${col}`);
-    // through the glass, the bottle is shown, not drawn out
-    await expect(storageOf(page)).toHaveAttribute("data-showcase-reason", "behind_door");
-    await putBack(page);
-  }
+/**
+ * Three bottles of one cooler, chosen through its glass door: the first, the one in the middle and the last. They
+ * were one test: one picture, and the three taken out and put back in turn. On the phone project that took 27 s
+ * (median) of its 30 s and ran out of time in 3 of 12 runs on main: on a slow runner the picture needs 10–11 s to
+ * its first frame and each bottle 8–9 s (docs/ultra-sprint/evidence/tst-flake-fixes-2026-12-18.md). Now the picture
+ * is opened once, before the tests and in time of its own, and each bottle is a test with the full 30 s for its
+ * 4–9 s. The same picture, the same three bottles, the same checks.
+ */
+test.describe("a glass door does not get in the way of choosing a bottle", () => {
+  // one page for the three: they run in order, on one worker, and all three again if one fails
+  test.describe.configure({ mode: "serial" });
+  const BOTTLES: Array<[which: string, pick: (ids: string[]) => string]> = [
+    ["the first bottle", (ids) => ids[0]!],
+    ["the bottle in the middle", (ids) => ids[Math.floor(ids.length / 2)]!],
+    ["the last bottle", (ids) => ids.at(-1)!],
+  ];
+  let page: Page;
+  let ids: string[];
+
+  test.beforeAll(async ({ browser }, testInfo) => {
+    // a page made by hand: as the project's own (the phone's size and touch), on the gallery's server
+    page = await browser.newPage({
+      ...(testInfo.project.use as BrowserContextOptions),
+      baseURL: PREVIEW_URL,
+    });
+    await show(page, "template=cooler_single&door=glass&fill=full");
+    ids = await bottleIds(page);
+  });
+  test.afterAll(async () => {
+    await page?.close();
+  });
+
+  for (const [which, pick] of BOTTLES)
+    test(which, async ({ hasTouch }) => {
+      const id = pick(ids);
+      const [row, col] = id.slice(2).split(":");
+      const at = await whereIs(page, id);
+      await tap(page, at, hasTouch);
+      await expect(page.getByTestId("gallery-picked")).toContainText(
+        `shelf ${row}, position ${col}`,
+      );
+      // through the glass, the bottle is shown, not drawn out
+      await expect(storageOf(page)).toHaveAttribute("data-showcase-reason", "behind_door");
+      // put back and home again: the next bottle is chosen in the picture as it was
+      await putBack(page);
+    });
 });
 
 test("a pile says which compartment, and does not claim a place in it", async ({

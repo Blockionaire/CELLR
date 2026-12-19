@@ -11,6 +11,7 @@ import {
   stamp,
   STACK,
 } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * Sprint 004C: the whole chain for a wine nobody in CELLR has added yet, but which a source shown to people knows.
@@ -44,16 +45,7 @@ const label = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 452 + worker * 41 + counter * 3 + (Date.now() % 79),
-    height: 596 + counter * 7 + worker * 13,
-  };
-};
-type Size = ReturnType<typeof uniqueSize>;
+type Size = Awaited<ReturnType<typeof uniqueSize>>;
 async function program(size: Size, content: unknown) {
   const res = await fetch(`${STACK}/__test/openai`, {
     method: "POST",
@@ -209,7 +201,7 @@ test.describe("scan → an external record → a wine of your own, with where it
     const { householdId } = await arrive(page, "rec-ui");
 
     // the label is read; CELLR has no such wine, a source shown to people does
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label({ producer: ext.producer, wine_name: ext.name, vintage: 2019 }));
     await page.goto("/scan");
     await expect(page.getByRole("button", { name: "Use the camera" })).toBeVisible();
@@ -352,7 +344,7 @@ test.describe("scan → an external record → a wine of your own, with where it
     const a = await arrive(page, "rec-api");
     const { token, call } = await apiClient(request, a.email);
     const read = async (over: Record<string, unknown>) => {
-      const size = uniqueSize();
+      const size = await uniqueSize();
       await program(size, label(over));
       return scan(request, token, await makeJpeg(page, size));
     };
@@ -450,7 +442,7 @@ test.describe("scan → an external record → a wine of your own, with where it
       "update public.profiles set locale = 'nl' where id = (select id from auth.users where email = $1)",
       [email],
     );
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, label({ producer: ext.producer, wine_name: ext.name }));
     await page.goto("/scan");
     // the app switches itself to the profile's language with a reload: wait for it before anything is sent
@@ -505,7 +497,7 @@ test.describe("scan → an external record → a wine of your own, with where it
     expect(await originsOf(householdId)).toBe(1);
 
     // a second label, and the session runs out before it is confirmed: nothing is created behind the person's back
-    const again = uniqueSize();
+    const again = await uniqueSize();
     await program(again, label({ producer: second.producer, wine_name: second.name }));
     await page.goto("/scan");
     await takePhoto(page, await makeJpeg(page, again));
@@ -552,7 +544,7 @@ test.describe("scan → an external record → a wine of your own, with where it
     });
     const { householdId } = await arrive(page, "rec-edge");
     const scanWith = async (over: Record<string, unknown>) => {
-      const size = uniqueSize();
+      const size = await uniqueSize();
       await program(size, label(over));
       await page.goto("/scan");
       await takePhoto(page, await makeJpeg(page, size));

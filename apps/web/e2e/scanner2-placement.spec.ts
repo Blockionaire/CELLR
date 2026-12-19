@@ -86,7 +86,7 @@ test.describe("a single scan started from a rack spot", () => {
     request,
   }) => {
     const { householdId, fridgeId } = await furnish(page, request, "plsingle", ["margaux"]);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     await page.goto(`/scan?place=${fridgeId}&row=2&col=3&from=3d`);
     await scanSingle(page, size);
@@ -121,7 +121,7 @@ test.describe("a single scan started from a rack spot", () => {
       201,
     );
     expect(await spots(householdId)).toEqual([`${LEFLAIVE} @ Wine fridge 1:1`]);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     const adds: { quantity: number; slot?: { row: number; col: number } }[] = [];
     page.on("request", (r) => {
@@ -167,7 +167,7 @@ test.describe("a single scan started from a rack spot", () => {
       { wineId: wineIds.leflaive, year: 2019, quantity: 1, locationId: fridgeId },
       201,
     );
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     await page.goto(`/scan?place=${fridgeId}&row=1&col=3`);
     await scanSingle(page, size);
@@ -234,7 +234,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     );
     const before = await spots(householdId);
     expect(before).toEqual([`${TEMPIER} @ Wine fridge 1:1`, `${TEMPIER} @ Wine fridge 1:3`]);
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -274,7 +274,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
       rows: 1,
       cols: 3,
     });
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatch(page, sizes);
@@ -319,7 +319,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
       cols: 2,
     });
     await addRack(call, 2, 2);
-    const sizes = [uniqueSize()];
+    const sizes = [await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await startBatch(page, sizes);
     await toWorkspace(page);
@@ -365,7 +365,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
     test.slow();
     const { householdId, call } = await furnish(page, request, "pltwo", ["margaux", "leflaive"]);
     await addRack(call, 2, 3);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     const adds: { quantity: number; slot?: { row: number; col: number } }[] = [];
@@ -431,7 +431,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "plnospot", ["margaux"]);
-    const sizes = [uniqueSize()];
+    const sizes = [await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     const adds: { slot?: unknown }[] = [];
     page.on("request", (r) => {
@@ -471,7 +471,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
       "margaux",
       "leflaive",
     ]);
-    const sizes = [uniqueSize()];
+    const sizes = [await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await startBatch(page, sizes);
     await toWorkspace(page);
@@ -523,7 +523,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "plleft", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatch(page, sizes);
@@ -573,7 +573,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
       "margaux",
       "leflaive",
     ]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatchAt(page, `/scan?place=${fridgeId}&row=3&col=4`, sizes);
@@ -611,7 +611,7 @@ test.describe("Bulk Scan: where a batch's bottles go", () => {
       "margaux",
       "leflaive",
     ]);
-    const sizes = [uniqueSize()];
+    const sizes = [await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     const adds: { idempotencyKey?: string; slot?: { row: number; col: number } }[] = [];
     page.on("request", (r) => {
@@ -685,7 +685,7 @@ test.describe("Bulk Scan started from a rack spot: 'Add reviewed'", () => {
     test.slow();
     const { householdId, fridgeId, call } = await furnish(page, request, "plrspot");
     await addRack(call, 2, 3);
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -729,7 +729,7 @@ test.describe("Bulk Scan started from a rack spot: 'Add reviewed'", () => {
       "leflaive",
     ]);
     await addRack(call, 2, 3);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     const adds: { slot?: unknown }[] = [];
@@ -757,7 +757,7 @@ test.describe("Bulk Scan started from a rack spot: 'Add reviewed'", () => {
   }) => {
     test.slow();
     const { householdId, fridgeId, call, wineIds } = await furnish(page, request, "plrtaken");
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatchAt(page, `/scan?place=${fridgeId}&row=3&col=4`, sizes);

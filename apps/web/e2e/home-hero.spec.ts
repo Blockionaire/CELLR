@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from "@playwright/test";
-import { apiClient, arrive, audit, makeJpeg, sql } from "./helpers";
+import { apiClient, arrive, audit, heardClosing, makeJpeg, sql } from "./helpers";
 import {
   makeBottlePng,
   makeRealisticBottlePng,
@@ -185,8 +185,11 @@ test.describe("Home's Tonight hero", () => {
     const sheet = page.getByRole("dialog", { name: "A photo of the bottle" });
     await expect(sheet).toContainText("Domaine Waiting Picture Waiting Picture");
     await expect(page).toHaveURL(/\/$/);
+    const closed = await heardClosing(sheet);
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(sheet).toBeHidden();
+    // ...and the page knows it is closed: opened again before that, it would shut by the first closing's late word
+    await closed();
     // by keyboard too
     await slot.focus();
     await page.keyboard.press("Enter");

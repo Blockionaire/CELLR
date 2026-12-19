@@ -1,4 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+// `test` with `deviceFiles`: the tests that look at a photo kept on the device ask for a browser that can keep one.
+import { expect, test } from "./device-files";
 import {
   apiClient,
   arrive,
@@ -21,6 +23,7 @@ import {
   workspaceRow,
   type PhotoSize,
 } from "./scan-helpers";
+import { photoSize } from "./photo-size";
 
 /**
  * Scanner 2.0, end to end: Bulk Scan (capture tray, workspace, review, completion), the batch kept on the device,
@@ -86,26 +89,18 @@ const LABELS: Record<WineKey, (over?: Record<string, unknown>) => Record<string,
     }),
 };
 
-/** Each photo has a size nobody else uses: that is how the fake model knows which answer to give. */
-let counter = 0;
-const uniqueSize = (): PhotoSize => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    // A size is how the fake model tells photos apart, and it remembers every call for as long as the local stack
-    // lives: a random part keeps a photo of this run from meeting one of an earlier run or another worker.
-    width: 487 + worker * 47 + counter * 3 + Math.floor(Math.random() * 397),
-    height: 631 + counter * 7 + worker * 17,
-  };
-};
+/** A photo size no other test has: the stack hands them out, a block of its own for this file (photo-size.ts). */
+const uniqueSize = () => photoSize("batch");
 /** The same, small: for tests that take many photos and only need them to be different. */
-const smallSize = (): PhotoSize => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 203 + worker * 37 + counter * 2 + Math.floor(Math.random() * 211),
-    height: 271 + counter * 5 + worker * 11,
-  };
+const smallSize = () => photoSize("small");
+/** So many sizes, one after the other. */
+const severalSizes = async (
+  count: number,
+  next: () => Promise<PhotoSize>,
+): Promise<PhotoSize[]> => {
+  const all: PhotoSize[] = [];
+  for (let i = 0; i < count; i += 1) all.push(await next());
+  return all;
 };
 
 type ApiRequest = Parameters<typeof apiClient>[0];
@@ -271,7 +266,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "s2happy");
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -370,7 +365,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "s2session", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     const completed: number[] = [];
@@ -414,7 +409,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "s2next");
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -479,7 +474,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
         { producer: "Clos Tweeling", name, type: "red", countryCode: "FR" },
         201,
       );
-    const sizes = [1, 2, 3, 4, 5, 6].map(() => uniqueSize());
+    const sizes = await severalSizes(6, uniqueSize);
     // 1: sure. 2: no year on the label. 3: hard to read. 4: two wines it could be. 5: a wine not in the cellar.
     // 6: not read at all.
     await programModel(sizes[0]!, { content: LABELS.margaux() });
@@ -585,7 +580,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "s2merge", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.margaux() });
     await programModel(sizes[2]!, { content: LABELS.leflaive() });
@@ -679,7 +674,7 @@ test.describe("Bulk Scan: from the photos to the cellar", () => {
     request,
   }) => {
     await furnish(page, request, "s2tray", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatch(page, sizes);
@@ -713,7 +708,7 @@ test.describe("Bulk Scan: a batch survives the app", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "s2resume");
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -818,66 +813,70 @@ test.describe("Bulk Scan: a batch survives the app", () => {
     expect(await modelCalls(sizes)).toBe(3);
   });
 
-  test("a photo that was still being read when the app went away comes back paused: it is read only when asked", async ({
-    page,
-    request,
-  }) => {
-    test.slow();
-    await furnish(page, request, "s2paused", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
-    await programModel(sizes[0]!, { content: LABELS.margaux() });
-    await programModel(sizes[1]!, { content: LABELS.leflaive() });
-    // The second photo's request is held back before it reaches the server: the model never hears of it.
-    let hold = false;
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let readings = 0;
-    await page.route("**/api/v1/scans", async (route) => {
-      readings += 1;
-      if (hold) {
-        await gate;
-        // the page that asked is gone by now
-        return route.abort().catch(() => undefined);
-      }
-      return route.continue();
+  test.describe(() => {
+    // The photo is looked for on the device: WebKit's usual (private) context keeps none (device-files.ts).
+    test.use({ deviceFiles: true });
+    test("a photo that was still being read when the app went away comes back paused: it is read only when asked", async ({
+      page,
+      request,
+    }) => {
+      test.slow();
+      await furnish(page, request, "s2paused", ["margaux", "leflaive"]);
+      const sizes = [await uniqueSize(), await uniqueSize()];
+      await programModel(sizes[0]!, { content: LABELS.margaux() });
+      await programModel(sizes[1]!, { content: LABELS.leflaive() });
+      // The second photo's request is held back before it reaches the server: the model never hears of it.
+      let hold = false;
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let readings = 0;
+      await page.route("**/api/v1/scans", async (route) => {
+        readings += 1;
+        if (hold) {
+          await gate;
+          // the page that asked is gone by now
+          return route.abort().catch(() => undefined);
+        }
+        return route.continue();
+      });
+      await startBatch(page, [sizes[0]!]);
+      hold = true;
+      await choosePhotos(page, [sizes[1]!]);
+      const tray = page.getByTestId("capture-tray");
+      await expect(tray.locator('li[data-status="reading"]')).toHaveCount(1);
+      // The photo itself is kept on the device while it has no answer.
+      await expect
+        .poll(async () => {
+          const stored = await storedBatch(page);
+          return { items: stored?.items.length, photos: stored?.photos };
+        })
+        .toEqual({ items: 2, photos: 1 });
+      // (the request leaves once the photo is prepared on the device, which takes a moment)
+      await expect.poll(() => readings).toBe(2);
+
+      await page.reload();
+      hold = false;
+      release();
+      await page.getByTestId("batch-resume").getByRole("button", { name: "Continue" }).click();
+      const row = workspaceRow(page, 2);
+      await expect(row).toHaveAttribute("data-status", "paused");
+      await expect(row).toHaveAttribute("data-group", "reading");
+      await expect(row).toContainText("Not read yet");
+      await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
+      const paused = page.getByRole("status").filter({ hasText: "Reading stopped" });
+      await expect(paused).toContainText("1 photo was not sent");
+      // Left alone, nothing is sent.
+      await page.waitForTimeout(1500);
+      expect(readings).toBe(2);
+      expect(await modelCalls([sizes[1]!])).toBe(0);
+
+      await paused.getByRole("button", { name: "Read it now" }).click();
+      await expect(row).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
+      await expect(row).toContainText("Domaine Leflaive Puligny-Montrachet");
+      expect(readings).toBe(3);
+      expect(await modelCalls([sizes[1]!])).toBe(1);
+      expect(await modelCalls([sizes[0]!])).toBe(1);
     });
-    await startBatch(page, [sizes[0]!]);
-    hold = true;
-    await choosePhotos(page, [sizes[1]!]);
-    const tray = page.getByTestId("capture-tray");
-    await expect(tray.locator('li[data-status="reading"]')).toHaveCount(1);
-    // The photo itself is kept on the device while it has no answer.
-    await expect
-      .poll(async () => {
-        const stored = await storedBatch(page);
-        return { items: stored?.items.length, photos: stored?.photos };
-      })
-      .toEqual({ items: 2, photos: 1 });
-    // (the request leaves once the photo is prepared on the device, which takes a moment)
-    await expect.poll(() => readings).toBe(2);
-
-    await page.reload();
-    hold = false;
-    release();
-    await page.getByTestId("batch-resume").getByRole("button", { name: "Continue" }).click();
-    const row = workspaceRow(page, 2);
-    await expect(row).toHaveAttribute("data-status", "paused");
-    await expect(row).toHaveAttribute("data-group", "reading");
-    await expect(row).toContainText("Not read yet");
-    await expect(workspaceRow(page, 1)).toHaveAttribute("data-status", "ready");
-    const paused = page.getByRole("status").filter({ hasText: "Reading stopped" });
-    await expect(paused).toContainText("1 photo was not sent");
-    // Left alone, nothing is sent.
-    await page.waitForTimeout(1500);
-    expect(readings).toBe(2);
-    expect(await modelCalls([sizes[1]!])).toBe(0);
-
-    await paused.getByRole("button", { name: "Read it now" }).click();
-    await expect(row).toHaveAttribute("data-status", "ready", { timeout: 20_000 });
-    await expect(row).toContainText("Domaine Leflaive Puligny-Montrachet");
-    expect(readings).toBe(3);
-    expect(await modelCalls([sizes[1]!])).toBe(1);
-    expect(await modelCalls([sizes[0]!])).toBe(1);
   });
 
   test("discarding a batch is asked first; what was added stays, the rest is let go for good", async ({
@@ -885,7 +884,7 @@ test.describe("Bulk Scan: a batch survives the app", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "s2discard", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatch(page, sizes);
@@ -921,12 +920,15 @@ test.describe("Bulk Scan: a batch survives the app", () => {
 });
 
 test.describe("Bulk Scan: a batch is the person's own", () => {
+  // The photo is looked for on the device: WebKit's usual (private) context keeps none (device-files.ts).
+  test.use({ deviceFiles: true });
+
   test("signing out lets go of the batch kept on this device: nothing of it is left for whoever uses the phone next", async ({
     page,
     request,
   }) => {
     await furnish(page, request, "s2signout", ["margaux"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     // The second photo fails to be read: its file stays on the device, to be tried again.
     let readings = 0;
@@ -966,7 +968,7 @@ test.describe("Bulk Scan: when something goes wrong", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "s2once", ["margaux"]);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     const bodies: { idempotencyKey?: string; quantity: number }[] = [];
     const answers: { status: number; body: { bottleIds: string[]; replayed?: boolean } }[] = [];
@@ -1061,7 +1063,7 @@ test.describe("Bulk Scan: when something goes wrong", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "s2locked");
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -1125,7 +1127,7 @@ test.describe("Bulk Scan: when something goes wrong", () => {
   }) => {
     test.slow();
     const { householdId } = await furnish(page, request, "s2partial");
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -1189,7 +1191,7 @@ test.describe("Bulk Scan: when something goes wrong", () => {
   }) => {
     test.slow();
     await furnish(page, request, "s2offline", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await startBatch(page, [sizes[0]!]);
@@ -1237,7 +1239,7 @@ test.describe("Bulk Scan: twenty photos", () => {
   }) => {
     test.setTimeout(240_000);
     const { householdId } = await furnish(page, request, "s2twenty", ["margaux"]);
-    const sizes = Array.from({ length: 22 }, () => smallSize());
+    const sizes = await severalSizes(22, smallSize);
     for (const s of sizes) await programModel(s, { content: LABELS.margaux() });
     // Long tasks of the page, for the guard at the end (see there for what it is worth).
     await page.addInitScript(() => {
@@ -1337,7 +1339,7 @@ test.describe("the single scan", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "s2single", ["margaux"]);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     let readings = 0;
     const adds: { quantity: number; idempotencyKey?: string }[] = [];
@@ -1391,7 +1393,7 @@ test.describe("the single scan", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "s2singleonce", ["margaux"]);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     const keys: (string | undefined)[] = [];
     await page.route("**/api/v1/bottles", async (route) => {
@@ -1438,7 +1440,7 @@ test.describe("Bulk Scan under the Premium policy", () => {
     const { email, householdId } = await arrive(page, "s2gate");
     const { call, token } = await apiClient(request, email);
     await call("post", "/wines", WINES.margaux, 201);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     let sessions = 0;
     page.on("request", (r) => {
@@ -1567,7 +1569,7 @@ test.describe("Bulk Scan under the Premium policy", () => {
     const b = await arrive(pageB, "s2gateb");
     await sql("select public.scan_plan_set($1, 'premium')", [b.householdId]);
     const clientB = await apiClient(request, b.email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     const photo = await makeJpeg(pageB, size);
     const send = (token: string, sessionId?: string) =>
@@ -1628,7 +1630,7 @@ test.describe("the new scanner is accessible", () => {
         { producer: "Clos Tweeling", name, type: "red", countryCode: "FR" },
         201,
       );
-    const sizes = [1, 2, 3, 4, 5].map(() => uniqueSize());
+    const sizes = await severalSizes(5, uniqueSize);
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.margaux() });
     await programModel(sizes[2]!, { content: LABELS.leflaive({ vintage: null }) });
@@ -1760,7 +1762,7 @@ test.describe("the new scanner is accessible", () => {
     request,
   }) => {
     await furnish(page, request, "s2targets", ["margaux", "leflaive"]);
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.margaux() });
     await programModel(sizes[2]!, { content: LABELS.leflaive({ vintage: null }) });
@@ -1841,7 +1843,7 @@ test.describe("with reduced motion", () => {
     expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(
       true,
     );
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     await programModel(sizes[0]!, { content: LABELS.margaux() });
     await programModel(sizes[1]!, { content: LABELS.leflaive() });
     await programModel(sizes[2]!, { content: LABELS.tempier() });
@@ -1904,7 +1906,7 @@ test.describe("the new scanner fits the phone", () => {
       const page = await context.newPage();
       await furnish(page, request, "s2fit", ["margaux"]);
       // More photos than the tray shows at once on any of these screens.
-      const sizes = Array.from({ length: 9 }, () => smallSize());
+      const sizes = await severalSizes(9, smallSize);
       for (const s of sizes) await programModel(s, { content: LABELS.margaux() });
       await openBulk(page);
       await choosePhotos(page, sizes);
@@ -1997,7 +1999,7 @@ test.describe("the new scanner fits the phone", () => {
     });
     const page = await context.newPage();
     await furnish(page, request, "s2fitsingle", ["margaux"]);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await programModel(size, { content: LABELS.margaux() });
     await page.goto("/scan");
     await chooseFile(page.locator('input[type="file"]').first(), {
