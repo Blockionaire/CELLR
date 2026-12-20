@@ -1,7 +1,7 @@
 # CELLR — working agreements for Claude Code
 
 Node 22.18 or newer (type stripping; `engines` in package.json). pnpm monorepo: `apps/web` (Next.js App Router, Supabase) and `packages/domain` (pure TypeScript). Run everything from
-the repository root. Communicate with the owner in Dutch; code, comments and docs in English.
+the repository root. Communicate with the owner in English; code, comments and docs in English too.
 
 ## Before you finish any change
 
@@ -43,3 +43,5 @@ How-to, and exactly what is detected, enforced or left to judgement: `docs/sprin
   pull request; a credential is never one entry for Production and Preview together. Never weaken or bypass the
   isolation check (`apps/web/src/lib/database-isolation.ts`) to get a build through: fix the variable.
 - No merge, deploy, production migration or credential change without the owner's explicit approval.
+- A change that adds, removes or changes the role of an external service, account or tool updates `docs/TOOLS.md`
+  in the same pull request.
