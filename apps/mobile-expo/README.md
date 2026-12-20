@@ -172,6 +172,14 @@ Which environment the phone can reach is the open part:
   written with a trailing dot is refused anyway. It is a guard against a mistake in `.env.local`, not against
   someone who wants to get round it: another name for the same server (a CNAME, an IP address) is not on the list.
   Only the hashes are in the repository, never the host names.
+- **The staging deployment for the phone.** A Vercel preview cannot be called from the app: Vercel Authentication
+  guards every preview URL. The one fixed staging API the phone can call is the Production target of the second
+  Vercel project, `cellr-staging` (`docs/TOOLS.md`): it builds `main`, is connected to the staging Supabase project,
+  and the web app treats it as a preview, Smart Cellar writes to staging included
+  (`apps/web/src/lib/staging-deployment.ts`). For it, `.env.local` holds `EXPO_PUBLIC_CELLR_ENV=staging`,
+  `EXPO_PUBLIC_API_BASE_URL` = that project's production address (from the Vercel dashboard), and the staging
+  Supabase project's URL and publishable key. That address goes **only in `.env.local`**, never in the repository,
+  an issue or a pull request.
 
 The App Store version of Expo Go runs one SDK. It is on SDK 58, which this app uses, and "will update to SDK 59 in
 early January" ([SDK 59 beta](https://expo.dev/changelog/sdk-59-beta)). From then on the app has to move to SDK 59

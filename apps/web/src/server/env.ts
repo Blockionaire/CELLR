@@ -75,9 +75,13 @@ export function isPrototypeGalleryEnabled(): boolean {
  * Whether the Smart Cellar API reads and writes here (CELLR_SMART_CELLAR: off | read | write). Writes open on
  * production only as the authorized release (lib/smart-cellar-release.ts:
  * CELLR_SMART_CELLAR_PRODUCTION_DATABASE, the exact production database host, on a Vercel production deployment). The rule: lib/smart-cellar-gate.ts.
+ *
+ * Every Smart Cellar gate below is handed the approved staging projects' hosts, so the fixed staging deployment
+ * (lib/staging-deployment.ts: a Vercel production deployment on an approved staging project, `cellr-staging`) is
+ * judged as a preview. This file is the only one that may read that list (lib/staging-databases.ts).
  */
 export function getSmartCellarAccess(): SmartCellarAccess {
-  return smartCellarAccessIn(process.env);
+  return smartCellarAccessIn(process.env, APPROVED_STAGING_DATABASE_HOSTS);
 }
 
 /**
@@ -87,7 +91,11 @@ export function getSmartCellarAccess(): SmartCellarAccess {
  * rule and its reasons: lib/smart-cellar-renderer-gate.ts.
  */
 export function isSmartCellarRendererEnabled(): boolean {
-  return smartCellarRendererOpenIn(process.env, getSmartCellarAccess());
+  return smartCellarRendererOpenIn(
+    process.env,
+    getSmartCellarAccess(),
+    APPROVED_STAGING_DATABASE_HOSTS,
+  );
 }
 
 /**
@@ -96,7 +104,7 @@ export function isSmartCellarRendererEnabled(): boolean {
  * rule and its reasons: lib/smart-cellar-builder-gate.ts.
  */
 export function getBuilderAccess(): BuilderAccess {
-  return builderAccessIn(process.env, getSmartCellarAccess());
+  return builderAccessIn(process.env, getSmartCellarAccess(), APPROVED_STAGING_DATABASE_HOSTS);
 }
 
 /**
@@ -105,7 +113,7 @@ export function getBuilderAccess(): BuilderAccess {
  * be written (never in this version). The rule and its reasons: lib/smart-cellar-placement-gate.ts.
  */
 export function getPlacementAccess(): PlacementAccess {
-  return placementAccessIn(process.env, getSmartCellarAccess());
+  return placementAccessIn(process.env, getSmartCellarAccess(), APPROVED_STAGING_DATABASE_HOSTS);
 }
 
 /**
@@ -113,7 +121,7 @@ export function getPlacementAccess(): PlacementAccess {
  * Read-only, never more than the placement gate.
  */
 export function isAdviceOpen(): boolean {
-  return adviceOpenIn(process.env, getPlacementAccess());
+  return adviceOpenIn(process.env, getPlacementAccess(), APPROVED_STAGING_DATABASE_HOSTS);
 }
 
 export interface AiEnv {
