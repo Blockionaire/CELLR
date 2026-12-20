@@ -1529,7 +1529,7 @@ const components = [
     status: "unverified",
     summary: "Next.js runtime (fra1), HTTP cron",
     responsibility:
-      "Builds and runs the app and calls the cron endpoint. Its environment variables and settings are outside the repository. apps/web/vercel.json sets the install command to the web app and its workspace dependencies only (pnpm install --frozen-lockfile --filter=@cellr/web...), so a build does not install apps/mobile-expo and its React Native tree; a vercel.json install command takes precedence over the project setting, but that a deployment ran it is unverified until a build log shows it. Since 1.29.0 a second project, cellr-staging (same repository, root apps/web, builds main only, previews off; docs/TOOLS.md), serves one fixed staging deployment the native app can call, because Vercel Authentication guards every preview URL: its Production target is configured with the staging project, and the app recognises it as the staging deployment by its markers and its database address (lib/staging-deployment.ts). The project, its settings and its variables are hosted configuration, unverified here; its URL is not recorded in the repository. It runs vercel.json's cron against staging too: without CRON_SECRET there, each daily call is answered 503 with no log line (docs/review-environment/PREVIEW-ISOLATION.md, section 9).",
+      "Builds and runs the app and calls the cron endpoint. Its environment variables and settings are outside the repository. apps/web/vercel.json sets the install command to the web app, its workspace dependencies and scripts/catalog-tools only (pnpm install --frozen-lockfile --filter=@cellr/web... --filter=@cellr/catalog-tools; next build type-checks e2e/review-cellars.spec.ts, which imports the review scenarios, and a build without a warm cache failed on their @cellr/domain import otherwise), so a build does not install apps/mobile-expo and its React Native tree; a vercel.json install command takes precedence over the project setting, but that a deployment ran it is unverified until a build log shows it. Since 1.29.0 a second project, cellr-staging (same repository, root apps/web, builds main only, previews off; docs/TOOLS.md), serves one fixed staging deployment the native app can call, because Vercel Authentication guards every preview URL: its Production target is configured with the staging project, and the app recognises it as the staging deployment by its markers and its database address (lib/staging-deployment.ts). The project, its settings and its variables are hosted configuration, unverified here; its URL is not recorded in the repository. It runs vercel.json's cron against staging too: without CRON_SECRET there, each daily call is answered 503 with no log line (docs/review-environment/PREVIEW-ISOLATION.md, section 9).",
     inputs: ["Git pushes", "Environment variables"],
     outputs: ["Running deployment", "Scheduled calls"],
     sources: ["apps/web/vercel.json"],
@@ -3584,7 +3584,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.29.0",
+  version: "1.29.1",
   reviewedOn: "2026-12-20",
   repository: "Blockionaire/CELLR",
   components,
