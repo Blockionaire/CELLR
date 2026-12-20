@@ -10,7 +10,8 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > target; each dry run listed exactly the expected files. After: `migration list` shows every version on both sides,
 > and the types generated from each hosted database match `database.types.ts`, except on production the accepted
 > leftover overload `admin_wine_visuals(text, text, int)` of `production-accepted.txt`. `compare.sh` was not run (no
-> local Postgres on the release machine). A new migration's version must be later than `20261225000075`.
+> local Postgres on the release machine). A new migration's version must be later than `20261225000075`; SEC-2
+> (§2b) takes 0076–0078.
 >
 > **Update 2026-12-19:** production and staging still hold **0001–0063** (checked read-only with `migration list`).
 > 0064–0069 are applied nowhere hosted. The direct-client release of §2a puts 0065 and 0070–0075 next. 0064 (#198)
@@ -77,6 +78,8 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Migration 0073 (close Smart Cellar writes) | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250). Template, capacity, semantics, appearance, slot index and zone writes and the layout and swap functions become server-only; a templated place cannot be resized from a session                                                                                                                                                                                                                                                                                                                                                                      |
 > | Migration 0074 (household catalogue links) | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250). Scans existing references, repairs only through a verified catalogue link and the vintage of the same year, then installs the household-scope triggers. Anything else stops it with a `0074:` message and changes nothing; no row is deleted. Run the read-only pre-check of §2a first                                                                                                                                                                                                                                                              |
 > | Migration 0075 (drop catalogue repair)     | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250), last. Drops the one-off repair function of 0074                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+> | Migration 0076 (RLS in-place fixes)        | **Not applied.** Step 2 of §2b (SEC-2, PR (a)). Works with the app that is live: scan outcomes and edited or deleted tastings need a current membership, raw source snapshots are no longer readable (credits come from `wine_origin_notices`), a provenance names only a verified link, recommendations end with the friendship, a friend request spends its budget first, `merge_wines` no longer tells an unknown wine from an unseen one, and a drink reminder is marked known only for a wine in the person's cellars                                                                                                                    |
+> | Migration 0077 (server calls, expand)      | **Not applied.** Step 2 of §2b, with 0076. Additive: service-role calls that act as the verified person (`*_as_user`) for the seven functions 0078 takes away from sessions, and `my_profile()`                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 >
 > Live without any switch since the releases:
 >
@@ -295,6 +298,79 @@ fixed; the dry run then lists exactly what is left.
 nowhere hosted. Once 0070 is applied, `db push` refuses any local version older than the newest remote one (only
 `--include-all` would run it, and that is forbidden), so each of them must take a version above
 `20261225000075` before it can ship.
+
+## 2b. Release 0076–0078 (SEC-2, the rest of the direct-client hardening): expand, deploy, close
+
+The same pattern as §2a: two pull requests and four steps, **never one `db push` for all of it**, each step with the
+owner's go for that step, staging first, then production.
+
+- **PR (a), "SEC-2 (a)":** `20261226000076_rls_in_place_fixes.sql` and `20261227000077_server_calls_expand.sql`,
+  their tests and the generated types. No app code.
+- **PR (b), "SEC-2 (b)":** the app that calls the server-only paths, and `20261228000078_server_calls_close.sql`.
+
+What each step changes for the app that is live at that moment:
+
+- **0076** changes rules the live app already keeps. It edits tastings and marks reminders only in the person's own
+  households, lists recommendations through `my_recommendations` (friends only), reads source credits through
+  `wine_origin_notices`, and does not call `catalog_record_provenance`. `merge_wines` and
+  `send_friend_request` give the same answers, except that an unseen wine is now "not found" like an unknown one.
+- **0077** only adds functions.
+- **0078** takes from signed-in sessions what only the app of PR (b) no longer uses:
+  - `catalog_search`, `catalog_vintage`, `catalog_record_confirmation`, `merge_wines`, `send_friend_request`,
+    `submit_bottle_photo(s)` and `withdraw_bottle_photos` become server-only (their `*_as_user` calls);
+  - analytics events and beta feedback are inserted by the server only;
+  - the scan measurements on `bottle_images` and the shared-profile cache columns on `vintage_insights` are written
+    by the server only;
+  - a household sees of its members only name, picture, handle, language and active household; a person's own
+    friend code and choices come from `my_profile()`.
+
+**Before you start.** PR (a) and PR (b) are approved; a recent production backup is checked
+(`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261225000075` as
+the last version applied remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Merge PR (a).** Only 0076, 0077, their tests and the generated types enter `main`.
+
+**Step 2. Apply 0076 and 0077, staging first, then production.** From a fresh checkout of `main` at the merge of
+PR (a), with no other migration merged after it:
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0075
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0076 and 0077
+pnpm exec supabase db push --linked --skip-vault
+```
+
+Then `migration list` shows every version on both sides and `compare.sh` (§2) reports `equivalent`, with
+`staging-accepted.txt` for staging and `production-accepted.txt` for production.
+
+**Step 3. Merge PR (b) (merge gate)** only when `migration list --linked` **on production** shows 0077 on both sides.
+Vercel then deploys the new app. Check on production that a catalogue search answers, a bottle of a catalogue wine
+can be added, a friend request can be sent, the friends page shows the friend code, feedback can be sent, and (where
+the bottle library is open) a bottle photo can be sent and withdrawn. Until step 4 the old paths stay open; Vercel's
+_Instant Rollback_ is safe in this window, because 0076 and 0077 work with the old app too.
+
+**Step 4. Apply 0078, staging first, then production.** From a fresh checkout of `main` at the merge of PR (b):
+
+```bash
+pnpm install
+pnpm exec supabase migration list --linked                  # 0076 and 0077 on both sides, nothing remote after 0077
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0078
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list`, `compare.sh` and `pnpm db:types:check`. From here on the app from before
+PR (b) no longer works against the database: its search, adds of catalogue wines, merges, friend requests, photo
+contributions, feedback, analytics and own-profile reads are refused. Do not roll the app back past PR (b); fix
+forward.
+
+**If a step aborts.** `db push` applies each file with its history row in one transaction and stops at the first
+that fails; nothing after it runs. 0076–0078 contain no data repair: read the error, fix the cause, rerun the step
+(the dry run lists exactly what is left). If 0076 went in and 0077 did not, the live app is unaffected; do not merge
+PR (b) until 0077 is applied on production.
+
+**Other pending migrations.** Once 0076 is applied, `db push` refuses any local version older than the newest
+remote one, so 0064 (#198) and 0066–0069 must then take versions above the newest SEC-2 migration applied.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

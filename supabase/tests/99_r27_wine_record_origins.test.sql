@@ -14,6 +14,11 @@ create function test.r27_origins(w uuid) returns setof public.wine_record_origin
   select * from public.wine_record_origins where wine_id = w order by id
 $$;
 grant execute on function test.r27_origins(uuid) to public;
+-- every stored origin, read past the members' missing privilege (since 20261226000076 they read credits only)
+create function test.r27_all() returns setof public.wine_record_origins language sql security definer as $$
+  select * from public.wine_record_origins
+$$;
+grant execute on function test.r27_all() to public;
 
 do $$
 declare h1 uuid; h2 uuid; cp uuid; cw uuid; pp uuid; pw uuid; pw2 uuid; pw3 uuid; pp2 uuid; ow uuid; run uuid; prun uuid;
@@ -71,16 +76,16 @@ begin
     (select provider_id = 'r27src' and external_id = 'R1' and dataset_version = 'r27-1' and retrieved_at = '2026-11-10'::timestamptz
             and license = 'CC BY 4.0' and attribution = 'Fixture R27 dataset' and record_producer = 'Domaine Herkomst'
             and record_name = 'Cuvée Een' and record_type = 'red' and matches_record and created_by = test.uid(1)
-       from public.wine_record_origins where wine_id = pw));
+       from test.r27_all() where wine_id = pw));
   -- (the call first, then the check: Postgres does not promise the order of evaluation inside one expression)
   r := public.record_wine_origin(h1, pw2, test.r27_record('R2'));
   perform test.rec('r27 create: a wine the person corrected is recorded as not matching the record',
-    r = 'created' and not (select matches_record from public.wine_record_origins where wine_id = pw2));
+    r = 'created' and not (select matches_record from test.r27_all() where wine_id = pw2));
 
   -- ---- re-use: the same wine and record again is one origin ---------------------------------------------------------
   perform test.rec('r27 reuse: the same record again is "exists", never a second row',
     public.record_wine_origin(h1, pw, test.r27_record('R1')) = 'exists'
-    and (select count(*) from public.wine_record_origins where wine_id = pw) = 1);
+    and (select count(*) from test.r27_all() where wine_id = pw) = 1);
 
   -- ---- nothing is promoted ----------------------------------------------------------------------------------------
   perform test.su();
@@ -91,7 +96,7 @@ begin
 
   -- ---- privacy and refusals -----------------------------------------------------------------------------------------
   perform test.as_user(2);
-  perform test.rec('r27 privacy: another household cannot read the origins', (select count(*) from public.wine_record_origins) = 0);
+  perform test.rec('r27 privacy: another household cannot read the origins', test.cannot_read('select 1 from public.wine_record_origins'));
   perform test.rec('r27 privacy: nor their credits', public.wine_origin_notices(h1, pw) is null or public.wine_origin_notices(h1, pw) = '[]'::jsonb);
   perform test.rec('r27 refuse: another household''s wine', public.record_wine_origin(h2, pw, test.r27_record('R3')) = 'not_yours');
   perform test.rec('r27 refuse: another household''s id', public.record_wine_origin(h1, pw3, test.r27_record('R3')) = 'not_yours');
@@ -119,6 +124,10 @@ begin
     and j->0->>'externalId' = 'R1' and j->0->>'datasetVersion' = 'r27-1' and (j->0->>'modified')::boolean
     and (j->0->>'matchesRecord')::boolean and j->0->>'scope' = 'public');
 
+  perform test.rec('r27 privacy: members read the credits only, never the stored snapshot itself',
+    test.cannot_read('select 1 from public.wine_record_origins')
+    and not has_table_privilege('authenticated', 'public.wine_record_origins', 'select'));
+
   -- ---- a withdrawn record: no new origins from it; the credit of the data already taken stays --------------------
   perform test.as_service();
   run := public.catalog_import_run_start('r27src', 'r27-2', null, null, null, '2026-11-15');
@@ -130,20 +139,20 @@ begin
   perform test.as_user(1);
   perform test.rec('r27 withdrawn: a withdrawn record gives no new origin', public.record_wine_origin(h1, pw3, test.r27_record('R3')) = 'unavailable');
   perform test.rec('r27 history: the earlier snapshot is unchanged by a newer import run',
-    (select dataset_version = 'r27-1' and retrieved_at = '2026-11-10'::timestamptz from public.wine_record_origins where wine_id = pw));
+    (select dataset_version = 'r27-1' and retrieved_at = '2026-11-10'::timestamptz from test.r27_all() where wine_id = pw));
 
   -- ---- unlink: kept as history, no longer credited; a later link is a new row --------------------------------------
-  select id into oid from public.wine_record_origins where wine_id = pw2;
+  select id into oid from test.r27_all() where wine_id = pw2;
   perform test.rec('r27 unlink: unlinked', public.unlink_wine_origin(h1, oid) = 'unlinked');
   perform test.rec('r27 unlink: no longer credited', public.wine_origin_notices(h1, pw2) = '[]'::jsonb);
   perform test.rec('r27 unlink: kept as history, with who and when',
-    (select unlinked_at is not null and unlinked_by = test.uid(1) from public.wine_record_origins where id = oid));
+    (select unlinked_at is not null and unlinked_by = test.uid(1) from test.r27_all() where id = oid));
   perform test.rec('r27 unlink: twice is not_found', public.unlink_wine_origin(h1, oid) = 'not_found');
   r := public.record_wine_origin(h1, pw2, test.r27_record('R2'));
   perform test.rec('r27 relink: a later link is a new row; history stays',
     r = 'created'
-    and (select count(*) from public.wine_record_origins where wine_id = pw2) = 2
-    and (select count(*) from public.wine_record_origins where wine_id = pw2 and unlinked_at is null) = 1);
+    and (select count(*) from test.r27_all() where wine_id = pw2) = 2
+    and (select count(*) from test.r27_all() where wine_id = pw2 and unlinked_at is null) = 1);
   perform test.as_user(2);
   perform test.rec('r27 unlink: another household cannot unlink (checked as that household)',
     public.unlink_wine_origin(h2, oid) = 'not_found' and public.unlink_wine_origin(h1, oid) = 'not_yours');
@@ -154,7 +163,7 @@ begin
   perform test.as_user(1);
   perform test.rec('r27 off: no credit once the source is switched off', public.wine_origin_notices(h1, pw) = '[]'::jsonb);
   perform test.rec('r27 off: no new origins from it', public.record_wine_origin(h1, pw3, test.r27_record('R2')) = 'unavailable');
-  perform test.rec('r27 off: the stored origin stays (history)', (select count(*) from public.wine_record_origins where wine_id = pw) = 1);
+  perform test.rec('r27 off: the stored origin stays (history)', (select count(*) from test.r27_all() where wine_id = pw) = 1);
   perform test.rec('r27 off: the household''s wine and bottles are untouched',
     (select count(*) from public.bottles b join public.wine_vintages wv on wv.id = b.vintage_id where wv.wine_id = pw) = 1
     and (select name from public.wines where id = pw) = 'Cuvée Een');
@@ -169,8 +178,8 @@ begin
   perform test.as_user(1);
   perform public.merge_wines(pw3, pw);
   perform test.rec('r27 merge: the extra''s origin moved to the target, kept as history when the target already has it',
-    (select count(*) from public.wine_record_origins where wine_id = pw) = 2
-    and (select count(*) from public.wine_record_origins where wine_id = pw and unlinked_at is null) = 1);
+    (select count(*) from test.r27_all() where wine_id = pw) = 2
+    and (select count(*) from test.r27_all() where wine_id = pw and unlinked_at is null) = 1);
   perform test.su();
   perform test.rec('r27 merge: the extra is gone and its bottle moved to the target, as before',
     (select count(*) from public.wines where id = pw3) = 0
@@ -193,12 +202,12 @@ begin
   perform public.merge_wines(ow, cw);
   perform test.su();
   perform test.rec('r27 merge into a catalogue wine: each household keeps its own active origin',
-    (select count(*) from public.wine_record_origins where wine_id = cw and unlinked_at is null and household_id = h1) = 1
-    and (select count(*) from public.wine_record_origins where wine_id = cw and unlinked_at is null and household_id = h2) = 1
-    and (select count(*) from public.wine_record_origins where household_id = h2 and unlinked_at is not null) = 0);
+    (select count(*) from test.r27_all() where wine_id = cw and unlinked_at is null and household_id = h1) = 1
+    and (select count(*) from test.r27_all() where wine_id = cw and unlinked_at is null and household_id = h2) = 1
+    and (select count(*) from test.r27_all() where household_id = h2 and unlinked_at is not null) = 0);
   perform test.as_user(2);
-  perform test.rec('r27 merge into a catalogue wine: a household sees only its own origins',
-    (select count(*) from public.wine_record_origins where wine_id = cw) = 1);
+  perform test.rec('r27 merge into a catalogue wine: a household reads no stored origin directly, its own included',
+    test.cannot_read(format('select 1 from public.wine_record_origins where wine_id = %L', cw)));
 
   -- ---- deleting the household removes its origins (privacy) --------------------------------------------------------
   perform test.su();

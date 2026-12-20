@@ -221,7 +221,9 @@ begin
 
   -- an unlinked origin gives nothing
   perform test.as_user(1);
+  perform test.su();   -- members read no stored origin directly (20261226000076)
   select id into r1 from public.wine_record_origins where wine_id = pw and unlinked_at is null;
+  perform test.as_user(1);
   perform public.unlink_wine_origin(h1, r1);
   perform test.rec('ratings wine: after "not this record" the ratings are gone', public.catalog_wine_ratings(h1, pw) is null);
 
