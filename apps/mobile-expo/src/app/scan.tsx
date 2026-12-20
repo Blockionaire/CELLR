@@ -19,7 +19,13 @@ import { ApiError } from "../api/client";
 import { fetchMe, meKey, racksKey } from "../api/cellar";
 import type { WriteFaults } from "../api/faults";
 import { getRuntime, type Runtime } from "../runtime";
-import { proposalOf, uncertain, type PhotoSource, type StartResult } from "../scan/flow";
+import {
+  leaveWhenGone,
+  proposalOf,
+  uncertain,
+  type PhotoSource,
+  type StartResult,
+} from "../scan/flow";
 import type { ScanDraft, WineChoice } from "../scan/store";
 import {
   apiMessage,
@@ -54,6 +60,9 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
     queryFn: ({ signal }) => fetchMe(runtime.api, signal),
   });
   const householdId = me.data?.activeHouseholdId ?? null;
+
+  // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
+  useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
 
   const start = async (source: PhotoSource) => {
     setNotice(null);
