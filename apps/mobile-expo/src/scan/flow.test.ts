@@ -8,6 +8,7 @@ import { contentOf, deferred, fakeFiles, jsonResponse, settle } from "../test/fa
 import {
   createScanFlow,
   defaultChoice,
+  leaveWhenGone,
   proposalOf,
   readMayHaveReached,
   uncertain,
@@ -306,6 +307,34 @@ describe("reading again only when it cannot count twice", () => {
       expect(ctx.server.requests).toEqual([]);
     },
   );
+
+  it("a scanner dismissed by the swipe (the screen goes away, no button) while the photo is prepared sends nothing", async () => {
+    const ctx = setup();
+    const shutter = deferred<LocalPhoto>();
+    vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+      const photo = await shutter.promise;
+      ctx.disk.files.add(photo.uri);
+      ctx.photoFiles.add(photo.uri);
+      return photo;
+    });
+    const gone = leaveWhenGone(ctx.flow); // what the screen's effect hands back for its unmount
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    gone();
+    shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+    expect(await started).toEqual({ status: "cancelled" });
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.server.requests).toEqual([]);
+  });
+
+  it("a scanner dismissed by the swipe during a save keeps the scan and its key", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    const saving = ctx.flow.save();
+    leaveWhenGone(ctx.flow)();
+    await saving;
+    expect(ctx.store.get()?.saved).not.toBeNull();
+  });
 
   it("of two scans started one after the other, only the later one's photo is used", async () => {
     const ctx = setup();

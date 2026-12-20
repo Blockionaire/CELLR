@@ -6,7 +6,8 @@ import type { TokenStore } from "./token-store";
  * (contract §3.2, protocol T12). The marker holds nothing: its existence is the fact.
  *
  * The session manager also takes it away when a wipe could not remove the session from the Keychain: the next launch
- * then deletes before it reads, and an ended session is not signed in again (auth/session.ts).
+ * then deletes before it reads, and an ended session is not signed in again (auth/session.ts). When that launch's
+ * delete fails as well, the session manager remembers it, and runs this wipe again before it writes a new session.
  */
 export interface InstallMarker {
   exists(): Promise<boolean>;

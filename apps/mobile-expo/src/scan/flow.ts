@@ -315,3 +315,12 @@ export function createScanFlow(deps: {
     },
   };
 }
+
+/**
+ * For the scanner screen's effect: whenever the screen goes away (Done, Cancel, the iOS swipe that dismisses a modal,
+ * the guard after a sign-out), the scan is left as `leave` leaves it. The swipe calls no button, so without this a
+ * photo still being taken or prepared would be uploaded after the scanner was gone. Leaving twice is harmless.
+ */
+export const leaveWhenGone = (flow: Pick<ScanFlow, "leave">) => () => {
+  void flow.leave();
+};
