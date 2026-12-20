@@ -6,8 +6,8 @@ import { smartCellarMayShowIn } from "./smart-cellar-renderer-gate";
  * server.
  *
  * ONE SETTING, CELLR_SMART_CELLAR_ADVICE, read on the server only. Open only when it is exactly "1" AND the deployment
- * is one where unreleased work may be shown (`next dev`, a Vercel preview; never production, never a deployment that
- * cannot be told) AND the placement experience is open (advice lives in its panel).
+ * is one where unreleased work may be shown (`next dev`, a Vercel preview, the staging deployment of
+ * lib/staging-deployment.ts; never production, never a deployment that cannot be told) AND the placement experience is open (advice lives in its panel).
  *
  * Advice is READ-ONLY: it grants no write of any kind. Acting on it is the Sprint 4 move, which keeps its own gate and
  * write-target checks; on a preview that may not write, advice can be read and "place here" stays unavailable.
@@ -15,6 +15,14 @@ import { smartCellarMayShowIn } from "./smart-cellar-renderer-gate";
  */
 export type AdviceEnv = Readonly<Record<string, string | undefined>>;
 
-export function adviceOpenIn(env: AdviceEnv, placement: PlacementAccess): boolean {
-  return env.CELLR_SMART_CELLAR_ADVICE === "1" && smartCellarMayShowIn(env) && placement.open;
+export function adviceOpenIn(
+  env: AdviceEnv,
+  placement: PlacementAccess,
+  stagingHosts: readonly string[] = [],
+): boolean {
+  return (
+    env.CELLR_SMART_CELLAR_ADVICE === "1" &&
+    smartCellarMayShowIn(env, stagingHosts) &&
+    placement.open
+  );
 }

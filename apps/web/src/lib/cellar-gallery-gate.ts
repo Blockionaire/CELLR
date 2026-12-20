@@ -13,7 +13,10 @@
  *    A custom environment (staging, qa: VERCEL_TARGET_ENV names it) is not a preview for this purpose.
  *
  * CLOSED, whatever is set:
- * - a Vercel production deployment: no flag and no combination of flags opens it;
+ * - a Vercel production deployment: no flag and no combination of flags opens it. That includes the fixed staging
+ *   deployment (lib/staging-deployment.ts, the `cellr-staging` project), on purpose (2026-12-20): unlike a preview its
+ *   address is not behind Vercel Authentication, and the native app it serves needs no gallery. The Smart Cellar gates
+ *   treat it as a preview; this one does not;
  * - a production build that carries no Vercel marker at all. The app cannot prove such a place is somebody's own
  *   machine and not a production host that does not say what it is, so there is NO switch for "a local production
  *   build": not DESIGN_GALLERY, not any second flag. (There was one, CELLAR_GALLERY_LOCAL_BUILD, for the browser
