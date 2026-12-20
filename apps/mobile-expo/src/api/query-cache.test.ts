@@ -67,6 +67,43 @@ describe("refreshing after a bottle was saved or placed", () => {
     unsubscribe();
   });
 
+  it("cancels the places' old answer also while the cellar's refetch is slow", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const cellar = cellarKey("user-a", "house-a");
+    const racks = racksKey("user-a", "house-a");
+    const slowCellar = deferred<{ items: string[] }>();
+    const oldRacks = deferred<{ units: string[] }>();
+    let cellarCalls = 0;
+    let racksCalls = 0;
+    // Both screens' first fetches are in flight; the cellar's refetch will hang.
+    const cellarObserver = new QueryObserver(client, {
+      queryKey: cellar,
+      queryFn: () =>
+        ++cellarCalls === 1 ? Promise.resolve({ items: ["before"] }) : slowCellar.promise,
+    });
+    const racksObserver = new QueryObserver(client, {
+      queryKey: racks,
+      queryFn: () =>
+        ++racksCalls === 1 ? oldRacks.promise : Promise.resolve({ units: ["placed"] }),
+    });
+    const unsubscribe = [cellarObserver.subscribe(() => {}), racksObserver.subscribe(() => {})];
+    await settle();
+
+    const refreshing = refreshAfterChange(client, "user-a"); // the placement succeeded meanwhile
+    await settle();
+    oldRacks.resolve({ units: ["before the placement"] }); // the cellar's refetch is still hanging
+    await settle();
+
+    expect(client.getQueryData(racks)).not.toEqual({ units: ["before the placement"] });
+    expect(racksCalls).toBe(2);
+    expect(client.getQueryData(racks)).toEqual({ units: ["placed"] });
+    slowCellar.resolve({ items: ["placed"] });
+    await refreshing;
+    for (const stop of unsubscribe) stop();
+  });
+
   it("refreshes the person's cellar and places, and nothing of anyone else", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
     client.setQueryData(cellarKey("user-a", "house-a"), { items: [] });

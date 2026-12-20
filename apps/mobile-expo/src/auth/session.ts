@@ -1,3 +1,4 @@
+import type { InstallMarker } from "./install-marker";
 import type { TokenStore } from "./token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "./tokens";
 
@@ -16,6 +17,11 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  *   generation that asked for it is still the current one when its turn comes. So a wipe's delete always comes after
  *   any write asked for before it, and a slow write of an ended session can neither overwrite nor delete the next
  *   person's session.
+ * - A wipe that could not remove the session from the Keychain (neither the delete nor the tombstone worked) is never
+ *   silent, also when the session ended by itself (a refused renewal): `wipeIncomplete()` says so to the signed-out
+ *   screen, which offers to try again (`finishWipe`), and the install marker is taken away, so the next launch
+ *   deletes every Keychain item before it reads one (install-marker.ts). A cleaner that failed is reported the same
+ *   way. The marker comes back once the Keychain holds nothing old: a later delete or a sign-in's write worked.
  * - A session's generation (`epoch()`) goes up whenever it changes hands. A request belongs to the generation it
  *   started in: a 401 for a token of an ended generation is never answered with the next person's token, and the API
  *   client neither retries nor resolves a request whose generation has ended (api/client.ts).
@@ -71,9 +77,14 @@ export interface SessionManager {
   /** Forgets the session everywhere on this device and runs every cleaner. Safe to call twice. */
   wipe(): Promise<void>;
   /**
-   * For a sign-out whose session already ended by itself meanwhile (a refused renewal wipes quietly): when that
-   * wipe could not remove the session from the Keychain and nobody has signed in since, tries the delete again, and
-   * throws WipeIncompleteError when it still cannot. Otherwise does nothing.
+   * Signed out, but the last wipe did not finish: the session may still be in the Keychain, or a cleaner failed.
+   * Subscribers are told when this changes. A wipe that ended a session by itself reports here, not to a caller.
+   */
+  wipeIncomplete(): boolean;
+  /**
+   * Finishes a wipe that did not finish (`wipeIncomplete`), while nobody has signed in since: deletes the Keychain
+   * item again and runs the cleaners again, and throws WipeIncompleteError when that still fails. Otherwise does
+   * nothing. For the signed-out screen's "try again", and for a sign-out whose session already ended by itself.
    */
   finishWipe(): Promise<void>;
 }
@@ -84,12 +95,17 @@ export function createSessionManager(options: {
   refresh: (refreshToken: string) => Promise<TokenSet>;
   /** Runs before the Keychain is first read (the fresh-install wipe). A failure means: do not read. */
   beforeFirstRead?: () => Promise<void>;
+  /**
+   * The install marker that `beforeFirstRead` checks. Taken away when a wipe cannot remove the session from the
+   * Keychain, so that the next launch deletes it before reading; written again once the Keychain holds nothing old.
+   */
+  installMarker?: Pick<InstallMarker, "remove" | "write">;
   /** Run on every wipe, after the Keychain item is gone: query caches, the Auth client, anything household-scoped. */
   cleaners?: readonly Cleaner[];
   /** Seconds since the epoch. */
   now?: () => number;
 }): SessionManager {
-  const { store, refresh, beforeFirstRead, cleaners = [] } = options;
+  const { store, refresh, beforeFirstRead, installMarker, cleaners = [] } = options;
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
 
   let tokens: TokenSet | null = null;
@@ -103,7 +119,22 @@ export function createSessionManager(options: {
   let wiping: Promise<void> | null = null;
   /** The last wipe could not remove the session from the Keychain (it may still be there). */
   let unremoved = false;
+  /** A cleaner of the last wipe failed. */
+  let uncleaned = false;
+  /** The install marker was taken away because of `unremoved` and is not back yet. */
+  let markerTaken = false;
   const listeners = new Set<() => void>();
+  const tell = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const isIncomplete = () => tokens === null && (unremoved || uncleaned);
+  /** Runs `change`, and tells subscribers if `wipeIncomplete()` changed with it. */
+  const reporting = <T>(change: () => T): T => {
+    const before = isIncomplete();
+    const result = change();
+    if (isIncomplete() !== before) tell();
+    return result;
+  };
 
   /** The one queue for the Keychain: each access starts when the previous one has finished, whatever its outcome. */
   let keychain: Promise<unknown> = Promise.resolve();
@@ -112,19 +143,61 @@ export function createSessionManager(options: {
     keychain = run.catch(() => {});
     return run;
   };
+  /** The Keychain holds nothing old any more: the next launch may read it again without deleting first. */
+  const giveMarkerBack = async () => {
+    if (!markerTaken || !installMarker) return;
+    try {
+      await installMarker.write();
+      markerTaken = false;
+    } catch {
+      // Still missing: the next launch deletes before it reads, which costs a sign-in at most.
+    }
+  };
+  /** Inside the queue: deletes the session item; when that fails, the next launch is made to delete it first. */
+  const clearOrDoubt = async (): Promise<unknown[]> => {
+    try {
+      await store.clear();
+      reporting(() => (unremoved = false));
+      await giveMarkerBack();
+      return [];
+    } catch (error) {
+      reporting(() => (unremoved = true));
+      if (!installMarker) return [error];
+      try {
+        await installMarker.remove();
+        markerTaken = true;
+        return [error];
+      } catch (markerError) {
+        return [error, markerError];
+      }
+    }
+  };
+  /** Runs every cleaner, also when one fails; answers the failures. */
+  const runCleaners = async (): Promise<unknown[]> => {
+    const failures: unknown[] = [];
+    for (const clean of cleaners) {
+      try {
+        await clean();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    return failures;
+  };
   /** Writes this generation's pair; skipped (false) when the generation ended before the write's turn came. */
   const saveFor = (owner: number, next: TokenSet): Promise<boolean> =>
     inOrder(async () => {
       if (owner !== generation) return false;
       await store.save(next);
       unremoved = false; // the item now holds this session, not the old one
+      await giveMarkerBack();
       return true;
     });
 
   const publish = (next: SessionSnapshot) => {
     if (next.status === snapshot.status && next.userId === snapshot.userId) return;
     snapshot = next;
-    for (const listener of [...listeners]) listener();
+    tell();
   };
 
   const wipe = (): Promise<void> => {
@@ -138,24 +211,11 @@ export function createSessionManager(options: {
     const previous = wiping;
     const run = (async () => {
       await previous?.catch(() => {});
-      const failures: unknown[] = [];
-      try {
-        // Queued after every write asked for before this wipe, so none of them can land after it.
-        await inOrder(async () => {
-          await store.clear();
-          unremoved = false;
-        });
-      } catch (error) {
-        unremoved = true;
-        failures.push(error);
-      }
-      for (const clean of cleaners) {
-        try {
-          await clean();
-        } catch (error) {
-          failures.push(error);
-        }
-      }
+      // Queued after every write asked for before this wipe, so none of them can land after it.
+      const failures = await inOrder(clearOrDoubt);
+      const cleaning = await runCleaners();
+      reporting(() => (uncleaned = cleaning.length > 0));
+      failures.push(...cleaning);
       if (failures.length > 0) throw new WipeIncompleteError(failures);
     })();
     const tracked = run.finally(() => {
@@ -297,20 +357,35 @@ export function createSessionManager(options: {
     renew,
     epoch: () => generation,
     wipe,
+    wipeIncomplete: isIncomplete,
 
     async finishWipe() {
       const owner = generation;
       await wiping?.catch(() => {});
-      if (!unremoved || tokens || owner !== generation) return;
-      await inOrder(async () => {
-        if (!unremoved || owner !== generation) return; // signed in since: that save replaced the item
-        try {
-          await store.clear();
-          unremoved = false;
-        } catch (error) {
-          throw new WipeIncompleteError([error]);
+      if (!isIncomplete() || owner !== generation) return;
+      // Tracked as a wipe, so a sign-in asked meanwhile waits for it and its cleaners never touch the next session.
+      const run = (async () => {
+        const failures: unknown[] = [];
+        if (unremoved)
+          failures.push(
+            ...(await inOrder(async () =>
+              // Signed in since: that write replaced the item.
+              unremoved && owner === generation ? clearOrDoubt() : [],
+            )),
+          );
+        if (uncleaned && owner === generation) {
+          const cleaning = await runCleaners();
+          reporting(() => (uncleaned = cleaning.length > 0));
+          failures.push(...cleaning);
         }
+        if (failures.length > 0) throw new WipeIncompleteError(failures);
+      })();
+      const tracked = run.finally(() => {
+        if (wiping === tracked) wiping = null;
       });
+      tracked.catch(() => {});
+      wiping = tracked;
+      return tracked;
     },
   };
 }

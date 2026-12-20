@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FORBIDDEN_HOST_SHA256, parseConfig, type RawEnv } from "./env";
 import { sha256Hex } from "./sha256";
 
@@ -154,6 +154,52 @@ describe("the forbidden-host guard", () => {
         forbidden,
       ),
     ).toEqual([]);
+  });
+
+  it.each([
+    ["a trailing dot", "https://api.forbidden.test."],
+    ["two trailing dots", "https://api.forbidden.test.."],
+    ["a percent-encoded dot", "https://api.forbidden.test%2e"],
+    ["an ideographic full stop", "https://api.forbidden.test\u3002"],
+    ["a fullwidth full stop", "https://api.forbidden.test\uff0e"],
+    ["a halfwidth ideographic full stop", "https://api.forbidden.test\uff61"],
+  ])("refuses a listed host written with %s (DNS names the same host)", (_how, url) => {
+    for (const name of ["EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_SUPABASE_URL"] as const)
+      expect(problems2({ ...STAGING, [name]: url }, forbidden)).toContain(
+        `${name} points at a host this client must never use (production).`,
+      );
+  });
+
+  it.each([
+    ["a percent-encoded dot", "api.forbidden.test%2E"],
+    ["an ideographic full stop", "api.forbidden.test\u3002"],
+    ["a fullwidth full stop", "api.forbidden.test\uff0e"],
+  ])("refuses it also from a URL parser that hands %s over unmapped", (_how, rawHost) => {
+    const Real = URL;
+    class Unmapping extends Real {
+      override get hostname() {
+        return rawHost;
+      }
+    }
+    vi.stubGlobal("URL", Unmapping);
+    try {
+      expect(
+        problems2({ ...STAGING, EXPO_PUBLIC_API_BASE_URL: "https://placeholder.test" }, forbidden),
+      ).toContain(
+        "EXPO_PUBLIC_API_BASE_URL points at a host this client must never use (production).",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses any host written with a trailing dot, listed or not", () => {
+    expect(
+      problems2(
+        { ...STAGING, EXPO_PUBLIC_API_BASE_URL: "https://staging.example.test." },
+        forbidden,
+      ),
+    ).toEqual(["EXPO_PUBLIC_API_BASE_URL must name its host without a trailing dot."]);
   });
 
   it("is filled: production's API host and Supabase project host (two hashes, no host name)", () => {

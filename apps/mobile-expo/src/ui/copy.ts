@@ -6,6 +6,7 @@ import {
 } from "@cellr/domain";
 import { ApiError } from "../api/client";
 import { SignInError, type SignInFailure } from "../auth/auth-errors";
+import type { ScanDraft } from "../scan/store";
 
 /**
  * The proof's wording, English only (the product's Dutch and English copy lives in the web app's messages; bringing
@@ -63,3 +64,14 @@ export function savedMessage(saved: AddBottlesResult): string {
 /** Under a failed save: why trying again is safe. */
 export const SAVE_RETRY_NOTE =
   "It may have been saved already. Trying again cannot add a second bottle: it is sent with the same key.";
+
+/**
+ * The scanner's way out, named for what it does (scan/flow.ts, `leave`). During a save it does not cancel anything:
+ * the request goes on and the scan is kept with its key, so it never says "Cancel" then.
+ */
+export function leaveLabel(draft: Pick<ScanDraft, "busy" | "saved" | "attempts"> | null): string {
+  if (draft?.saved) return "Done";
+  if (draft?.busy === "saving") return "Leave (saving continues)";
+  if (draft && draft.attempts > 0) return "Leave (the scan is kept)";
+  return "Cancel";
+}

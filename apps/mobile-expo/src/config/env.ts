@@ -20,7 +20,8 @@ export const ENVIRONMENTS = ["local", "staging"] as const;
  * SHA-256 (lowercase hex) of host names this client must never talk to, whatever EXPO_PUBLIC_CELLR_ENV says:
  * production's API host and its Supabase project host. Only hashes, so no production host appears in this public
  * repository. A hash keeps the name out of sight; it does not make it secret from someone who guesses it.
- * Exact host names, lowercased, without scheme or port. To add one:
+ * Exact host names, lowercased, without scheme, port or trailing dot (a URL's host is compared the same way, its
+ * trailing dots dropped, and a host written with one is refused anyway). To add one:
  *   node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" <host>
  *
  * The gate for builds against a hosted environment (protocol E2; README, "Which environment"): production's API host
@@ -80,6 +81,19 @@ function keyProblem(key: string): string | null {
   return "is not a publishable key (sb_publishable_…, or a legacy key whose role is anon)";
 }
 
+/**
+ * The host as DNS sees it, for the forbidden-host check: lowercase, without the trailing dot(s) of a fully qualified
+ * name ("host." is the same host as "host"). A URL parser may hand such a dot over as ".", as "%2e", or as a Unicode
+ * full stop it did not map (U+3002, U+FF0E, U+FF61): each of them counts as a dot.
+ */
+function dnsName(hostname: string): string {
+  return hostname
+    .toLowerCase()
+    .replace(/%2e/g, ".")
+    .replace(/[\u3002\uff0e\uff61]/g, ".")
+    .replace(/\.+$/, "");
+}
+
 function parseOrigin(
   name: string,
   value: string,
@@ -101,7 +115,10 @@ function parseOrigin(
   if (url.search || url.hash) problems.push(`${name} must not carry a query or a fragment.`);
   if (url.pathname !== "/" && url.pathname !== "")
     problems.push(`${name} must be an origin, without a path.`);
-  if (forbiddenHosts.includes(sha256Hex(url.hostname.toLowerCase())))
+  const host = dnsName(url.hostname);
+  if (host !== url.hostname.toLowerCase())
+    problems.push(`${name} must name its host without a trailing dot.`);
+  if (forbiddenHosts.includes(sha256Hex(host)))
     problems.push(`${name} points at a host this client must never use (production).`);
   return problems.length > 0 ? problems : `${url.protocol}//${url.host}`;
 }

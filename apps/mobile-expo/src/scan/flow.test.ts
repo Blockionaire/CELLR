@@ -285,6 +285,47 @@ describe("reading again only when it cannot count twice", () => {
     expect(ctx.home.bottles).toHaveLength(0);
   });
 
+  it.each(["leave", "discard"] as const)(
+    "a scan ended (%s) while the photo is still being taken or prepared sends nothing and makes no draft",
+    async (end) => {
+      const ctx = setup();
+      const shutter = deferred<LocalPhoto>();
+      vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+        const photo = await shutter.promise;
+        ctx.disk.files.add(photo.uri);
+        ctx.photoFiles.add(photo.uri);
+        return photo;
+      });
+      const started = ctx.flow.start("user-a", "camera");
+      await settle();
+      await ctx.flow[end](); // no draft yet: Cancel while the camera or the copy is still busy
+      shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+      expect(await started).toEqual({ status: "cancelled" });
+      expect(ctx.store.get()).toBeNull();
+      expect(ctx.disk.files.size).toBe(0);
+      expect(ctx.server.requests).toEqual([]);
+    },
+  );
+
+  it("of two scans started one after the other, only the later one's photo is used", async () => {
+    const ctx = setup();
+    const shutter = deferred<LocalPhoto>();
+    vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+      const photo = await shutter.promise;
+      ctx.disk.files.add(photo.uri);
+      ctx.photoFiles.add(photo.uri);
+      return photo;
+    });
+    const first = ctx.flow.start("user-a", "camera");
+    await settle();
+    await ctx.flow.leave();
+    const second = ctx.flow.start("user-a", "library"); // its photo comes at once
+    expect(await second).toEqual({ status: "started" });
+    shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+    expect(await first).toEqual({ status: "cancelled" });
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toHaveLength(1);
+  });
+
   it("a scan left while its files are still being read sends nothing", async () => {
     const ctx = setup();
     const reading = deferred<void>();

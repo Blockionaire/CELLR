@@ -14,4 +14,8 @@ export const installMarkerFile: InstallMarker = {
   async write() {
     marker().create({ overwrite: true });
   },
+  async remove() {
+    const file = marker();
+    if (file.exists) file.delete();
+  },
 };

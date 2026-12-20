@@ -10,6 +10,9 @@ function fakeMarker(present: boolean): InstallMarker & { present: boolean } {
     async write() {
       this.present = true;
     },
+    async remove() {
+      this.present = false;
+    },
   };
 }
 

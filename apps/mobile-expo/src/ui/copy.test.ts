@@ -1,6 +1,7 @@
 import type { AddBottlesResult } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { savedMessage, savedWine, unreadMessage } from "./copy";
+import type { ScanDraft } from "../scan/store";
+import { leaveLabel, savedMessage, savedWine, unreadMessage } from "./copy";
 
 const saved = (extra: Partial<AddBottlesResult> = {}) =>
   ({ bottleIds: ["b"], placed: 0, unplaced: 1, ...extra }) as AddBottlesResult;
@@ -35,5 +36,20 @@ describe("the scanner's wording", () => {
   it("words every reason a label was not read", () => {
     for (const reason of ["ai-off", "ai-down", "limit", "budget", "not-a-label", null] as const)
       expect(unreadMessage(reason)).toMatch(/\.$/);
+  });
+});
+
+describe("the scanner's way out", () => {
+  const draft = { busy: null, saved: null, attempts: 0 } as const;
+  it("never says Cancel while a save is under way: it goes on, and the scan is kept", () => {
+    expect(leaveLabel({ ...draft, busy: "saving", attempts: 1 })).toBe("Leave (saving continues)");
+    expect(leaveLabel({ ...draft, attempts: 1 })).toBe("Leave (the scan is kept)");
+  });
+  it("is Cancel before any save, and Done once saved", () => {
+    expect(leaveLabel(null)).toBe("Cancel");
+    expect(leaveLabel({ ...draft, busy: "reading" })).toBe("Cancel");
+    expect(
+      leaveLabel({ ...draft, attempts: 1, saved: {} as NonNullable<ScanDraft["saved"]> }),
+    ).toBe("Done");
   });
 });

@@ -53,6 +53,7 @@ export function createRuntime(config: AppConfig): Runtime {
     store,
     refresh: (refreshToken) => auth.refresh(refreshToken),
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
+    installMarker: installMarkerFile,
     cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
