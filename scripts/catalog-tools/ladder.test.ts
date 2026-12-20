@@ -462,14 +462,15 @@ describe("messages: one read-only transaction each", () => {
       /\b(insert|update|delete|merge|create|alter|drop|truncate|grant|admin_)\b/i,
     );
   });
-  it("the people's path: the household member's claims before each search", () => {
+  it("the people's path: as the server runs it, the service role naming the household's member", () => {
     const sql = messageSql([{ q: "muga", type: null, country: null, household: h, user: u }], {
       path: "public",
       ...O,
     });
-    expect(sql).toContain("set local role authenticated");
-    expect(sql).toContain(`set_config('request.jwt.claim.sub', '${u}', true)`);
-    expect(sql).toContain("from public.catalog_search('cccc");
+    expect(sql).toContain("set local role service_role");
+    expect(sql).not.toContain("role authenticated");
+    expect(sql).toContain("set_config('request.jwt.claim.sub', '', true)");
+    expect(sql).toContain(`from public.catalog_search_as_user('${u}'::uuid, 'cccc`);
     expect(() =>
       messageSql([{ q: "muga", type: null, country: null, household: h }], {
         path: "public",
@@ -734,12 +735,14 @@ describe("the read-only guard", () => {
       "set role none",
       "reset role",
       "set local role anon",
+      // people's searches run as the server runs them (20261228000078), never as a session
+      "set local role authenticated",
     ])
       expect(() => assertReadStatement(bad), bad).toThrow(/read-only guard/);
     // a word inside a wine's name is text, not SQL
     expect(() =>
       assertReadStatement(
-        "select count(*)::int as n from public.catalog_search('x'::uuid, 'update delete; drop()', null, null, null, 20)",
+        "select count(*)::int as n from public.catalog_search_as_user('u'::uuid, 'x'::uuid, 'update delete; drop()', null, null, null, 20)",
       ),
     ).not.toThrow();
   });

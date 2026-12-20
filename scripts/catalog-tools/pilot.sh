@@ -121,8 +121,9 @@ sed 's/^/  refused: /' "$OUT/damaged-file-refusals.txt"
 "${PSQL[@]}" -X -At -c "select 'after the refusals: active=' || count(*) filter (where status = 'active') || ' withdrawn=' || count(*) filter (where status = 'withdrawn') || ' open runs=' || (select count(*) from public.catalog_import_runs where finished_at is null) from public.catalog_external_records where provider_id = 'xwines'" | tee -a "$OUT/damaged-file-refusals.txt"
 
 echo "• people's search never returns pilot records (a signed-in member of the test household)"
-SEEN=$("${PSQL[@]}" -X -At -c "select set_config('request.jwt.claim.sub', '$USER_ID', false); set role authenticated;
-  select count(*) filter (where source = 'provider') from public.catalog_search('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
+# the person's search as the server runs it for them (20261228000078)
+SEEN=$("${PSQL[@]}" -X -At -c "set role service_role;
+  select count(*) filter (where source = 'provider') from public.catalog_search_as_user('$USER_ID', '$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
 PILOT=$("${PSQL[@]}" -X -At -c "set role service_role;
   select count(*) filter (where source = 'provider') from public.catalog_search_pilot('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
 echo "  provider rows for 'muga reserva': people's search $SEEN, pilot search $PILOT" | tee "$OUT/pilot-separation.txt"

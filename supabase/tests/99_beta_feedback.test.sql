@@ -6,22 +6,28 @@ begin
   -- Users 1 and 2 share a household; feedback must still never be visible between them.
   perform test.as_user(1); h1 := public.create_household('Shared');
 
-  -- ---- adding: only signed-in people, only as themselves -----------------------------------------------------
+  -- ---- adding: the server, for the signed-in person, after its budget (20261228000078) -------------------------
   perform test.as_user(1);
-  perform test.rec('I can send feedback', test.affected(
-    'insert into public.beta_feedback (category, message, location, device) values (''bug'', ''The shutter did nothing after the second photo.'', ''Scan'', ''iPhone · Safari'')') = 1);
-  perform test.rec('optional context may be left out', test.affected(
-    'insert into public.beta_feedback (category, message) values (''idea'', ''A way to sort my journal by region.'')') = 1);
-  perform test.rec('it is mine, whatever I would claim', test.denied(format(
-    'insert into public.beta_feedback (user_id, category, message) values (%L, ''other'', ''Pretending to be someone else.'')',
-    test.uid(2))));
+  perform test.rec('a session cannot store feedback directly, not even its own',
+    test.denied('insert into public.beta_feedback (category, message) values (''idea'', ''A way to sort my journal by region.'')')
+    and test.denied(format(
+      'insert into public.beta_feedback (user_id, category, message) values (%L, ''other'', ''Pretending to be someone else.'')',
+      test.uid(2))));
+  perform test.as_service();
+  perform test.rec('the server stores feedback for a person', test.affected(format(
+    'insert into public.beta_feedback (user_id, category, message, location, device) values (%L, ''bug'', ''The shutter did nothing after the second photo.'', ''Scan'', ''iPhone · Safari'')',
+    test.uid(1))) = 1);
+  perform test.rec('optional context may be left out', test.affected(format(
+    'insert into public.beta_feedback (user_id, category, message) values (%L, ''idea'', ''A way to sort my journal by region.'')',
+    test.uid(1))) = 1);
   perform test.rec('nonsense is refused: unknown category, too short, too long',
-    test.denied('insert into public.beta_feedback (category, message) values (''praise'', ''This is long enough to pass.'')')
-    and test.denied('insert into public.beta_feedback (category, message) values (''bug'', ''   short   '')')
-    and test.denied(format('insert into public.beta_feedback (category, message) values (''bug'', %L)', repeat('x', 2001)))
-    and test.denied(format('insert into public.beta_feedback (category, message, location) values (''bug'', ''Long enough message here.'', %L)', repeat('x', 121))));
+    test.denied(format('insert into public.beta_feedback (user_id, category, message) values (%L, ''praise'', ''This is long enough to pass.'')', test.uid(1)))
+    and test.denied(format('insert into public.beta_feedback (user_id, category, message) values (%L, ''bug'', ''   short   '')', test.uid(1)))
+    and test.denied(format('insert into public.beta_feedback (user_id, category, message) values (%L, ''bug'', %L)', test.uid(1), repeat('x', 2001)))
+    and test.denied(format('insert into public.beta_feedback (user_id, category, message, location) values (%L, ''bug'', ''Long enough message here.'', %L)', test.uid(1), repeat('x', 121))));
 
   -- ---- reading, changing, deleting: nobody through the app ---------------------------------------------------
+  perform test.as_user(1);
   perform test.rec('I cannot read it back', test.denied('select 1 from public.beta_feedback'));
   perform test.rec('nor change or delete it',
     test.denied('update public.beta_feedback set message = ''Changed after the fact.''')

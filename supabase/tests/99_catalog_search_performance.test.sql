@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- People's search after the performance work (migration 20261203000055, docs/sprints/ratings/PERF-OPTIMISATION.md).
 -- 1. The new implementation returns EXACTLY what the one of 20261119000042 returned: every column, every row, in the
 --    same order, for a fixed set of queries, filters, limits and scopes over a catalogue with aliases, household wines,
@@ -204,8 +205,8 @@ declare h1 uuid; h2 uuid; cp uuid; cp2 uuid; cp3 uuid; cp4 uuid; cp5 uuid; cw uu
   '{"license":"CC0-1.0","attribution":"Fixture","may_store":true,"may_display":true,"commercial_use":true,"rights_status":"verified","rights_evidence":"written by CELLR for tests","rights_verified_at":"2026-11-13","rights_verified_by":"test suite"}';
 begin
   perform test.mk_users(2);
-  perform test.as_user(1); h1 := public.create_household('Perf 1');
-  perform test.as_user(2); h2 := public.create_household('Perf 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Perf 1');
+  perform test.as_api_caller(2); h2 := public.create_household('Perf 2');
   perform test.su();
   -- a pilot database (what pilot.sh does as the database owner), so a pilot source can exist next to a public one
   insert into private.catalog_settings (environment, set_by) values ('pilot', 'test suite')
@@ -237,7 +238,7 @@ begin
       from generate_series(1, 25) i;
 
   -- ---- the households: own wines, bottles, and another household's 450 look-alikes ---------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Domaine Zéphyrine', 'FR', 'provisional', h1, 'user_entered') returning id into hp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -245,7 +246,7 @@ begin
   perform test.su();
   insert into public.wine_vintages (wine_id, year) values (cw3, 2016) returning id into v;
   insert into public.bottles (household_id, vintage_id) values (h1, v), (h1, v);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Domaine Zéphyrine', 'FR', 'provisional', h2, 'user_entered') returning id into hp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -357,7 +358,7 @@ begin
   perform test.rec(format('... and most of them found something (%s of %s)', nonempty, n), nonempty > n / 2);
 
   -- ---- 2. the rules, one by one (as a signed-in person, through public.catalog_search) -----------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.p55(h1, 'ventisquero reserva');
   perform test.rec('typo tolerance next to a few regular results: the regular one first, the near-miss offered as fuzzy',
     arr = array['Bodega Ventisquero | Ventisquero Reserva | catalog | exact | true',
@@ -388,7 +389,7 @@ begin
              where s.provider_id = 'p55pilot' and s.provider_scope = 'pilot' and s.name = 'Vin'));
   perform test.rec('pilot search: never a source that is off',
     not exists (select 1 from public.catalog_search_pilot(h1, 'ventisquero oculto', null, null, null, 20) s where s.provider_id = 'p55off'));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
 
   arr := test.p55(h1, 'leoville poyferre', null, null, null, 20);
   perform test.rec('verified link: the record is hidden behind its catalogue wine, which is verified',
@@ -447,8 +448,9 @@ begin
   perform test.as_anon();
   perform test.rec('anonymous callers may not search', test.denied(format('select * from public.catalog_search(%L, %L)', h1, 'leoville')));
   perform test.su();
-  perform test.rec('grants: people and the service role may search, anonymous callers may not',
-    has_function_privilege('authenticated', 'public.catalog_search(uuid, text, text, text, text, int)', 'execute')
+  perform test.rec('grants: the server searches for a person (20261228000078); sessions and anonymous callers may not',
+    not has_function_privilege('authenticated', 'public.catalog_search(uuid, text, text, text, text, int)', 'execute')
+    and has_function_privilege('service_role', 'public.catalog_search_as_user(uuid, uuid, text, text, text, text, int)', 'execute')
     and has_function_privilege('service_role', 'public.catalog_search(uuid, text, text, text, text, int)', 'execute')
     and not has_function_privilege('anon', 'public.catalog_search(uuid, text, text, text, text, int)', 'execute'));
   perform test.rec('grants: no API role may call the implementation',

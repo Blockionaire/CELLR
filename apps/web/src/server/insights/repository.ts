@@ -8,8 +8,9 @@ import {
   type BottleExtrasView,
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
-import { isMissingTable, mapDbError, missingColumn } from "@/server/db/errors";
+import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
+import { recordProfileCache } from "@/server/privileged/server-calls";
 import type { InsightRow, InsightsRepository } from "./types";
 
 const isEmpty = (e: BottleExtras) =>
@@ -42,8 +43,6 @@ export function createInsightsRepository(db: Db): InsightsRepository {
       model?: string;
       generated_at?: string;
       my_value_cents?: number | null;
-      cache_result?: "hit" | "miss";
-      cache_checked_at?: string;
     },
   ): Promise<boolean> {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -54,13 +53,6 @@ export function createInsightsRepository(db: Db): InsightsRepository {
         .eq("vintage_id", vintageId)
         .select("id");
       if (updated.error && isMissingTable(updated.error)) return false;
-      // Before the shared-profile step (20261030000022) the cache columns do not exist: save without them.
-      if (updated.error && missingColumn(updated.error) && "cache_result" in values) {
-        values = { ...values };
-        delete values.cache_result;
-        delete values.cache_checked_at;
-        continue;
-      }
       if (updated.error) throw mapDbError(updated.error);
       if (updated.data.length > 0) return true;
       const inserted = await db
@@ -116,15 +108,17 @@ export function createInsightsRepository(db: Db): InsightsRepository {
       return { row };
     },
 
-    saveInsight: (householdId, vintageId, insight) =>
-      saveInsightRow(householdId, vintageId, {
+    async saveInsight(householdId, vintageId, insight) {
+      const saved = await saveInsightRow(householdId, vintageId, {
         output: insight.output,
         model: insight.model,
         generated_at: insight.generatedAt,
-        ...(insight.cacheResult
-          ? { cache_result: insight.cacheResult, cache_checked_at: new Date().toISOString() }
-          : {}),
-      }),
+      });
+      // whether it came from the shared cache: the server's own measurement, written by the server (0078)
+      if (saved && insight.cacheResult)
+        await recordProfileCache(householdId, vintageId, insight.cacheResult);
+      return saved;
+    },
 
     async getShared(vintageId, language) {
       const { data, error } = await db.rpc("shared_wine_profile", {

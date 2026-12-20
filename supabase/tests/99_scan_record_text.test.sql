@@ -92,15 +92,21 @@ begin
   perform public.admin_catalog_provider_rights('srtsrc', rights::jsonb || '{"search_scope":"public"}', 'restored', 'test suite');
 
   -- ---- measuring, household-private ------------------------------------------------------------------------------
+  -- The person stores the photo; the server writes what it measured (20261228000078).
   perform test.as_user(1);
-  insert into public.bottle_images (household_id, side, original_path, cache_result, text_result, text_record_id,
-                                    text_year, ocr_ms, lookup_ms)
-    values (h1, 'front', h1 || '/r1/photo.jpg', 'miss', 'record_hit', test.srt_record('N1'), 2019, 1500, 20)
-    returning id into img;
-  insert into public.bottle_images (household_id, side, original_path, cache_result, text_result, text_record_id)
-    values (h1, 'front', h1 || '/r2/photo.jpg', 'miss', 'record_hit', test.srt_record('N2')) returning id into img2;
-  insert into public.bottle_images (household_id, side, original_path, cache_result, text_result, text_record_id)
-    values (h1, 'front', h1 || '/r3/photo.jpg', 'miss', 'record_hit', test.srt_record('N3')) returning id into img3;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/r1/photo.jpg') returning id into img;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/r2/photo.jpg') returning id into img2;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/r3/photo.jpg') returning id into img3;
+  perform test.as_service();
+  update public.bottle_images set cache_result = 'miss', text_result = 'record_hit', text_record_id = test.srt_record('N1'),
+                                  text_year = 2019, ocr_ms = 1500, lookup_ms = 20 where id = img;
+  update public.bottle_images set cache_result = 'miss', text_result = 'record_hit', text_record_id = test.srt_record('N2')
+   where id = img2;
+  update public.bottle_images set cache_result = 'miss', text_result = 'record_hit', text_record_id = test.srt_record('N3')
+   where id = img3;
   perform test.rec('srt: a proposed record is only kept with a record hit, a proposed wine never with one',
     test.denied(format('insert into public.bottle_images (household_id, side, original_path, text_result, text_record_id) values (%L, %L, %L, %L, %L)',
                        h1, 'front', h1 || '/x/photo.jpg', 'hit', test.srt_record('N1')))
@@ -110,6 +116,7 @@ begin
                            h1, 'front', h1 || '/x/photo.jpg', 'miss', 2019)));
 
   -- photo 1: the wine made from the record (R-27), saved with the year read; photo 2: saved as another wine; 3: not yet
+  perform test.as_user(1);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Bodegas Lejanas', 'ES', 'provisional', h1, 'user_entered') returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -120,13 +127,14 @@ begin
   insert into public.bottles (household_id, vintage_id, front_image_id) values (h1, v, img);
   insert into public.bottles (household_id, vintage_id, front_image_id) values (h1, v, img2);
 
-  -- the app's report of the readings (numbers and fixed words; one hostile row cannot put text on the page)
-  insert into public.analytics_events (name, props) values
-    ('wine_scan_completed', '{"outcome":"new","path":"label_record","scan_ms":1800,"ocr_ms":900,"request_ms":600}'),
-    ('wine_scan_completed', '{"outcome":"found","path":"vision","scan_ms":7400,"ocr_ms":1200,"request_ms":6000}'),
-    ('wine_scan_completed', '{"outcome":"found","path":"<b>Bodegas</b>","scan_ms":99999999}');
-
+  -- the app's report of the readings, stored by the server (numbers and fixed words; one hostile row cannot put text
+  -- on the page)
   perform test.as_service();
+  insert into public.analytics_events (user_id, name, props) values
+    (test.uid(1), 'wine_scan_completed', '{"outcome":"new","path":"label_record","scan_ms":1800,"ocr_ms":900,"request_ms":600}'),
+    (test.uid(1), 'wine_scan_completed', '{"outcome":"found","path":"vision","scan_ms":7400,"ocr_ms":1200,"request_ms":6000}'),
+    (test.uid(1), 'wine_scan_completed', '{"outcome":"found","path":"<b>Bodegas</b>","scan_ms":99999999}');
+
   s := public.admin_recognition_paths(now() - interval '1 day', now() + interval '1 day');
   perform test.rec('srt: record hits are counted apart from text hits, and count as text attempts',
     (s->>'recordHits')::int = 3 and (s->>'recordHitsWithYear')::int = 1 and (s->>'textHits')::int = 0

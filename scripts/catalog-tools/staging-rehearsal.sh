@@ -151,8 +151,9 @@ j "$OUT/import-xwines-restored.json" "'  original restored: ' + JSON.stringify({
 echo "• 7. quality, separation, invariants, sizes"
 "${T[@]}" quality.ts --db "$PGURL" --provider xwines --file "$XW" --out "$OUT" >/dev/null
 j "$OUT/quality-xwines.json" "'  quality: ' + JSON.stringify({records:r.file.records,producers:r.file.unique.producers_normalised,identities:r.file.unique.identities,identical_groups:r.file.identical_identities.groups,spelling_variants:r.file.producer_spelling_variants.groups,nv_only:r.file.vintages.records_nv_only})"
-SEEN=$("${PSQL[@]}" -X -At -c "select set_config('request.jwt.claim.sub', '$USER_ID', false); set role authenticated;
-  select count(*) filter (where source = 'provider') from public.catalog_search('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
+# the person's search as the server runs it for them (20261228000078)
+SEEN=$("${PSQL[@]}" -X -At -c "set role service_role;
+  select count(*) filter (where source = 'provider') from public.catalog_search_as_user('$USER_ID', '$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
 PILOT=$("${PSQL[@]}" -X -At -c "set role service_role; select count(*) filter (where source = 'provider') from public.catalog_search_pilot('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
 PROV=$("${PSQL[@]}" -X -At -c "select set_config('request.jwt.claim.sub', '$USER_ID', false); set role authenticated;
   select (select r.record_id from public.catalog_search_pilot('$HOUSEHOLD', 'muga', null, null, null, 1) r) is null" 2>&1 | tail -1 || true)

@@ -32,14 +32,15 @@ export function createContributionService(db: Db, userId: string) {
   }
 
   async function choice(): Promise<boolean | null> {
+    // the person's own choice is theirs alone (0078): read through my_profile, never from the table
     const { data, error } = await db
-      .from("profiles")
-      .select("catalog_contribute")
-      .eq("id", userId)
+      .rpc("my_profile")
+      .select("id, catalog_contribute")
       .maybeSingle();
-    if (error && missingColumn(error)) return null;
+    if (error && (missingColumn(error) || error.code === "PGRST202" || error.code === "42883"))
+      return null;
     if (error) throw mapDbError(error);
-    return data?.catalog_contribute ?? null;
+    return data?.id === userId ? (data.catalog_contribute ?? null) : null;
   }
 
   return {

@@ -9,7 +9,7 @@ $$;
 grant execute on function test.t_reads() to public;
 
 do $$
-declare h1 uuid; h2 uuid; cp uuid; cw uuid; cw_white uuid; v18 uuid; v19 uuid; own_p uuid; own_w uuid; other_p uuid;
+declare img4 uuid; h1 uuid; h2 uuid; cp uuid; cw uuid; cw_white uuid; v18 uuid; v19 uuid; own_p uuid; own_w uuid; other_p uuid;
         other_w uuid; linked_w uuid; img uuid; img2 uuid; img3 uuid; s jsonb; r text;
         label constant text[] := array['domaine alpha', 'cuvee silex', 'alpha', 'silex', 'cuvee', '2019'];
 begin
@@ -76,17 +76,27 @@ begin
     test.denied(format('select * from public.find_wines_by_label_text(%L, %L::text[])', h1, label)));
 
   -- ---- measuring, household-private --------------------------------------------------------------------------
+  -- The person stores the photos; the server writes what it measured (20261228000078).
   perform test.as_user(1);
-  insert into public.bottle_images (household_id, side, original_path, cache_result, text_result, text_wine_id,
-                                    text_year, ocr_ms, lookup_ms)
-    values (h1, 'front', h1 || '/s1/photo.jpg', 'miss', 'hit', cw, 2019, 1800, 40) returning id into img;
-  insert into public.bottle_images (household_id, side, original_path, cache_result, text_result, ocr_ms, lookup_ms)
-    values (h1, 'front', h1 || '/s2/photo.jpg', 'miss', 'miss', 2500, 30) returning id into img2;
-  insert into public.bottle_images (household_id, side, original_path, cache_result, text_result)
-    values (h1, 'front', h1 || '/s3/photo.jpg', 'miss', 'no_text') returning id into img3;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/s1/photo.jpg') returning id into img;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/s2/photo.jpg') returning id into img2;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/s3/photo.jpg') returning id into img3;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/s4/photo.jpg') returning id into img4;
+  perform test.rec('a session cannot write what the server measured',
+    test.denied(format('insert into public.bottle_images (household_id, side, original_path, text_result, text_wine_id, text_year) values (%L, %L, %L, %L, %L, %L)',
+                       h1, 'front', h1 || '/x/photo.jpg', 'hit', cw, 2019))
+    and test.denied(format('update public.bottle_images set text_result = %L where id = %L', 'hit', img2)));
+  perform test.as_service();
+  update public.bottle_images set cache_result = 'miss', text_result = 'hit', text_wine_id = cw, text_year = 2019,
+                                  ocr_ms = 1800, lookup_ms = 40 where id = img;
+  update public.bottle_images set cache_result = 'miss', text_result = 'miss', ocr_ms = 2500, lookup_ms = 30 where id = img2;
+  update public.bottle_images set cache_result = 'miss', text_result = 'no_text' where id = img3;
   -- an identical-photo cache hit: the phone had read the text anyway; only that time is kept
-  insert into public.bottle_images (household_id, side, original_path, cache_result, ocr_ms)
-    values (h1, 'front', h1 || '/s4/photo.jpg', 'hit', 700);
+  update public.bottle_images set cache_result = 'hit', ocr_ms = 700 where id = img4;
   perform test.rec('a proposed wine is only kept with a text hit',
     test.denied(format('insert into public.bottle_images (household_id, side, original_path, text_result, text_wine_id) values (%L, %L, %L, %L, %L)',
                        h1, 'front', h1 || '/x/photo.jpg', 'miss', cw)));
@@ -95,6 +105,7 @@ begin
                        h1, 'front', h1 || '/x/photo.jpg', 'maybe'))
     and test.denied(format('insert into public.bottle_images (household_id, side, original_path, ocr_ms) values (%L, %L, %L, %L)',
                            h1, 'front', h1 || '/x/photo.jpg', 999999)));
+  perform test.as_user(1);
   perform test.rec('none of it can be changed afterwards through the app',
     test.denied(format('update public.bottle_images set text_result = %L where id = %L', 'hit', img2)));
   perform test.as_user(2);

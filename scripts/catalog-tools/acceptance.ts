@@ -285,7 +285,7 @@ async function snapshotOf(client: Client, provider: string): Promise<Snapshot> {
   if (q) {
     await client.query("begin transaction read only");
     try {
-      // a real member and their household (realistic claims), used here only, never returned
+      // a real member and their household, used here only, never returned
       const m = (
         await client.query<{ h: string; u: string }>(
           `select household_id::text as h, user_id::text as u from public.household_members
@@ -293,16 +293,13 @@ async function snapshotOf(client: Client, provider: string): Promise<Snapshot> {
         )
       ).rows[0];
       if (m) {
-        await client.query(
-          `select set_config('request.jwt.claims', json_build_object('sub', $1::text, 'role', 'authenticated')::text, true),
-                  set_config('request.jwt.claim.sub', $1::text, true)`,
-          [m.u],
-        );
-        await client.query("set local role authenticated");
+        // people search through the server since 20261228000078: the service role, for that member
+        await client.query("set local role service_role");
         person = (
           await client.query<{ n: number }>(
-            `select count(*)::int as n from public.catalog_search($1::uuid, $2, null, null, null, 20) where provider_id = $3`,
-            [m.h, q, provider],
+            `select count(*)::int as n from public.catalog_search_as_user($4::uuid, $1::uuid, $2, null, null, null, 20)
+              where provider_id = $3`,
+            [m.h, q, provider, m.u],
           )
         ).rows[0]!.n;
         await client.query("set local role none");

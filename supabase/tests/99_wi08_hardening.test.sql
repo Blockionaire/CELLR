@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- Hardening after the independent review of WI-05 and WI-06 (migration 20261119000042):
 --  1. a source that is not shown to people can no longer push CELLR's and the household's own wines out of search;
 --  2. an approved link does not survive a change of the record's identity.
@@ -23,14 +24,14 @@ declare h1 uuid; cp uuid; cw uuid; cw2 uuid; pp uuid; run_a uuid; run_b uuid; j 
   '{"license":"CC0-1.0","attribution":"Fixture","may_store":true,"may_display":true,"commercial_use":true,"rights_status":"verified","rights_evidence":"written by CELLR for tests","rights_verified_at":"2026-11-13","rights_verified_by":"test suite"}';
 begin
   perform test.mk_users(1);
-  perform test.as_user(1); h1 := public.create_household('Hardening');
+  perform test.as_api_caller(1); h1 := public.create_household('Hardening');
   perform test.su();
   -- NO catalog_settings row: this database is "production", exactly where the defect mattered
   insert into public.producers (name, country_code, status, origin) values ('Chateau Echt', 'FR', 'canonical', 'verified')
     returning id into cp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, origin)
     values (cp, 'Grand Vin de Bordeaux', 'red', 'FR', 'canonical', 'verified') returning id into cw;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Chateau Eigen Huis', 'FR', 'provisional', h1, 'user_entered') returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -49,7 +50,7 @@ begin
        from generate_series(1, 600) i), true);
   perform public.catalog_import_run_finish(run_a, false, '{}');
   perform test.rec('setup: 600 records of a source that is not shown to people', (j->>'inserted')::int = 600);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('search: a hidden source with 600 shorter matches does not push the catalogue and own wines out',
     test.wi8_names(h1, 'chateau') = before);
   perform test.rec('search: nor is anything of it returned', test.wi8_names(h1, 'chateau') not like '%provider%'
@@ -60,7 +61,7 @@ begin
   -- shown to people: its records are offered, and the CELLR wines are still there, ranked first
   perform test.as_service();
   perform public.admin_catalog_provider_rights('wi8big', '{"search_scope":"public"}', 'show it', 'test suite');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('search: when the source is shown, its records are offered next to the CELLR wines',
     test.wi8_names(h1, 'chateau') like '%|provider%'
     and test.wi8_names(h1, 'chateau echt') like '%Chateau Echt|Grand Vin de Bordeaux|catalog%'
@@ -68,7 +69,7 @@ begin
   -- switched off from the admin page: gone at once, and the search is whole again
   perform test.as_service();
   perform public.admin_catalog_provider_disable('wi8big', 'licence withdrawn', 'owner', true);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('search: switched off and blocked: the answer is exactly what it was before the source existed',
     test.wi8_names(h1, 'chateau') = before);
 
@@ -81,7 +82,7 @@ begin
     $b$[{"external_id":"A1","producer":"Chateau Echt","name":"Grand Vin de Bordeaux","wine_type":"red","country_code":"FR","region":"Bordeaux"}]$b$, true);
   perform public.catalog_import_run_finish(run_b, false, '{}');
   perform public.admin_catalog_record_decide(test.wi8_record('A1'), cw, 'verified', 'same wine', test.uid(1));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('link: approved, so the wine credits the source',
     jsonb_array_length(public.wine_source_notices(h1, cw)) = 1);
 
@@ -107,7 +108,7 @@ begin
   perform test.rec('link: it is in the admin''s review queue again',
     (public.admin_catalog_link_queue('suggested', 25, 0, 'wi8src')->>'total')::int = 1
     and (public.admin_catalog_link_queue('verified', 25, 0, 'wi8src')->>'total')::int = 0);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('link: the catalogue wine no longer credits the source for it',
     public.wine_source_notices(h1, cw) = '[]'::jsonb);
   perform test.rec('link: and the record, under its new identity, is offered as the source''s own again',

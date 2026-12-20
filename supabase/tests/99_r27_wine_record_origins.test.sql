@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- R-27 (Sprint 004C): a household's own wine made from an external record keeps where its data came from.
 
 create function test.r27_env(e text) returns void language sql security definer as $$
@@ -26,8 +27,8 @@ declare h1 uuid; h2 uuid; cp uuid; cw uuid; pp uuid; pw uuid; pw2 uuid; pw3 uuid
         rights text := '{"license":"CC BY 4.0","license_url":"https://creativecommons.org/licenses/by/4.0/","attribution":"Fixture R27 dataset","may_store":true,"may_display":true,"commercial_use":true,"rights_status":"verified","rights_evidence":"written by CELLR for tests","rights_verified_at":"2026-11-20","rights_verified_by":"test suite"}';
 begin
   perform test.mk_users(3);
-  perform test.as_user(1); h1 := public.create_household('Herkomst 1');
-  perform test.as_user(2); h2 := public.create_household('Herkomst 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Herkomst 1');
+  perform test.as_api_caller(2); h2 := public.create_household('Herkomst 2');
   perform test.su();
   perform test.r27_env('pilot');
   insert into public.producers (name, country_code, status, origin) values ('Domaine Canon', 'FR', 'canonical', 'verified') returning id into cp;
@@ -52,7 +53,7 @@ begin
   perform public.catalog_import_run_finish(prun, false, '{}');
 
   -- the household's own wines, made from the records (what the app's createWine does as the person)
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Domaine Herkomst', 'FR', 'provisional', h1, 'user_entered') returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -63,14 +64,14 @@ begin
     values (pp, 'Cuvée Drie', 'red', 'FR', 'provisional', h1, 'user_entered') returning id into pw3;
   insert into public.wine_vintages (wine_id, year) values (pw, 2019) returning id into v;
   insert into public.bottles (household_id, vintage_id) values (h1, v);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Ander Huis', 'FR', 'provisional', h2, 'user_entered') returning id into pp2;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
     values (pp2, 'Andere Wijn', 'red', 'FR', 'provisional', h2, 'user_entered') returning id into ow;
 
   -- ---- create -------------------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('r27 create: an origin is recorded', public.record_wine_origin(h1, pw, test.r27_record('R1')) = 'created');
   perform test.rec('r27 create: the snapshot holds provider, record id, dataset version, retrieval date, licence and credit',
     (select provider_id = 'r27src' and external_id = 'R1' and dataset_version = 'r27-1' and retrieved_at = '2026-11-10'::timestamptz
@@ -95,12 +96,12 @@ begin
     and (select status from public.wines where id = pw) = 'provisional');
 
   -- ---- privacy and refusals -----------------------------------------------------------------------------------------
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('r27 privacy: another household cannot read the origins', test.cannot_read('select 1 from public.wine_record_origins'));
   perform test.rec('r27 privacy: nor their credits', public.wine_origin_notices(h1, pw) is null or public.wine_origin_notices(h1, pw) = '[]'::jsonb);
   perform test.rec('r27 refuse: another household''s wine', public.record_wine_origin(h2, pw, test.r27_record('R3')) = 'not_yours');
   perform test.rec('r27 refuse: another household''s id', public.record_wine_origin(h1, pw3, test.r27_record('R3')) = 'not_yours');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('r27 refuse: a catalogue wine gets no origin (its sources are admin-verified links)',
     public.record_wine_origin(h1, cw, test.r27_record('R1')) = 'not_yours');
   perform test.rec('r27 refuse: a pilot source gives no data to anyone', public.record_wine_origin(h1, pw3, test.r27_record('P1')) = 'unavailable');
@@ -109,14 +110,14 @@ begin
     test.denied(format('insert into public.wine_record_origins (wine_id, household_id, provider_id, external_id, license, record_producer, record_name, matches_record) values (%L, %L, %L, %L, %L, %L, %L, true)', pw3, h1, 'r27src', 'R3', 'x', 'x', 'x'))
     and test.denied(format('update public.wine_record_origins set external_id = %L', 'X'))
     and test.denied('delete from public.wine_record_origins'));
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('r27 refuse: a person outside the household', public.record_wine_origin(h1, pw3, test.r27_record('R3')) = 'not_yours');
   perform test.as_anon();
   perform test.rec('r27 refuse: anonymous callers', test.denied(format('select public.record_wine_origin(%L, %L, %L)', h1, pw3, gen_random_uuid()))
     and test.denied(format('select public.wine_origin_notices(%L, %L)', h1, pw)));
 
   -- ---- credits -------------------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   j := public.wine_origin_notices(h1, pw);
   perform test.rec('r27 credit: shown while the source is public, with what a licence asks for',
     jsonb_array_length(j) = 1 and j->0->>'providerName' = 'Fixture R27' and j->0->>'license' = 'CC BY 4.0'
@@ -136,7 +137,7 @@ begin
     {"external_id":"R2","producer":"Domaine Herkomst","name":"Cuvée Twee","wine_type":"white","country_code":"FR"}
   ]$b$, true);
   perform public.catalog_import_run_finish(run, true, '{}');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('r27 withdrawn: a withdrawn record gives no new origin', public.record_wine_origin(h1, pw3, test.r27_record('R3')) = 'unavailable');
   perform test.rec('r27 history: the earlier snapshot is unchanged by a newer import run',
     (select dataset_version = 'r27-1' and retrieved_at = '2026-11-10'::timestamptz from test.r27_all() where wine_id = pw));
@@ -153,14 +154,14 @@ begin
     r = 'created'
     and (select count(*) from test.r27_all() where wine_id = pw2) = 2
     and (select count(*) from test.r27_all() where wine_id = pw2 and unlinked_at is null) = 1);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('r27 unlink: another household cannot unlink (checked as that household)',
     public.unlink_wine_origin(h2, oid) = 'not_found' and public.unlink_wine_origin(h1, oid) = 'not_yours');
 
   -- ---- the source switched off: no credit, no new origins; the stored origin and the bottles stay ----------------
   perform test.as_service();
   perform public.admin_catalog_provider_disable('r27src', 'licence question', 'test suite');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('r27 off: no credit once the source is switched off', public.wine_origin_notices(h1, pw) = '[]'::jsonb);
   perform test.rec('r27 off: no new origins from it', public.record_wine_origin(h1, pw3, test.r27_record('R2')) = 'unavailable');
   perform test.rec('r27 off: the stored origin stays (history)', (select count(*) from test.r27_all() where wine_id = pw) = 1);
@@ -175,7 +176,7 @@ begin
   -- a bottle on the extra, to see it move
   insert into public.wine_vintages (wine_id, year) values (pw3, 2020) returning id into v;
   insert into public.bottles (household_id, vintage_id) values (h1, v);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.merge_wines(pw3, pw);
   perform test.rec('r27 merge: the extra''s origin moved to the target, kept as history when the target already has it',
     (select count(*) from test.r27_all() where wine_id = pw) = 2
@@ -188,7 +189,7 @@ begin
 
   -- ---- two households merge their own wine from the same record into the same catalogue wine (review of 004C) ------
   -- one household's origin must decide nothing about the other's: each keeps its own, active
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Domaine Herkomst', 'FR', 'provisional', h2, 'user_entered') returning id into pp2;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -196,16 +197,16 @@ begin
   perform test.su();
   insert into public.wine_record_origins (wine_id, household_id, record_id, provider_id, external_id, license, record_producer, record_name, matches_record)
     values (ow, h2, test.r27_record('R1'), 'r27src', 'R1', 'CC BY 4.0', 'Domaine Herkomst', 'Cuvée Een', true);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.merge_wines(pw, cw);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform public.merge_wines(ow, cw);
   perform test.su();
   perform test.rec('r27 merge into a catalogue wine: each household keeps its own active origin',
     (select count(*) from test.r27_all() where wine_id = cw and unlinked_at is null and household_id = h1) = 1
     and (select count(*) from test.r27_all() where wine_id = cw and unlinked_at is null and household_id = h2) = 1
     and (select count(*) from test.r27_all() where household_id = h2 and unlinked_at is not null) = 0);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('r27 merge into a catalogue wine: a household reads no stored origin directly, its own included',
     test.cannot_read(format('select 1 from public.wine_record_origins where wine_id = %L', cw)));
 

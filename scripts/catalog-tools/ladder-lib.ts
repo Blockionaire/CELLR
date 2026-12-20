@@ -12,7 +12,8 @@
  * - judgeGate: the PROPOSED release gate (SQL p95 under 250 ms at 4 concurrent, 8 reported). Reported, never
  *   enforced: the owner has not approved it yet. Its thresholds are parameters.
  * - messageSql's paths: `pilot` (public.catalog_search_pilot, pilot and staging databases), `public` (people's
- *   public.catalog_search with a member's claims) and `hidden` (private.catalog_search_impl, the code both of them
+ *   search as the server runs it since 20261228000078: public.catalog_search_as_user for a member, as the service
+ *   role) and `hidden` (private.catalog_search_impl, the code both of them
  *   run, with the scopes `array['off']`: a provider's records while its scope is still off, as the connection's
  *   owner role; the production acceptance, ACTIVATION.md B6.5).
  */
@@ -45,7 +46,7 @@ export const KINDS: readonly Kind[] = [
 
 /**
  * The mix (shares of the measured stream, summing to 1), aligned with what the app sends (PERF-LADDER.md section 2):
- * - every caller of `public.catalog_search` sends limit 20 and no filter: the autocomplete
+ * - every caller of the people's search sends limit 20 and no filter: the autocomplete
  *   (features/wine-search/use-wine-search.ts: `limit=${CATALOG_SEARCH.maxLimit}`, q only) and the scan resolver
  *   (server/catalog/resolver.ts: type, country and region null, limit maxLimit). The API accepts type and country,
  *   but nothing in the app sends them, so `filtered` is 0 by default (kept for `--mix`);
@@ -748,7 +749,7 @@ export interface MessageItem {
   type: string | null;
   country: string | null;
   household: string;
-  /** People's path only: the household's member, whose claims the search runs with. */
+  /** People's path only: the household's member, for whom the server runs the search. */
   user?: string;
 }
 
@@ -761,7 +762,7 @@ export type LadderPath = "pilot" | "public" | "hidden";
  */
 export const SEARCH_FUNCTION: Readonly<Record<LadderPath, string>> = {
   pilot: "public.catalog_search_pilot",
-  public: "public.catalog_search",
+  public: "public.catalog_search_as_user",
   hidden: "private.catalog_search_impl",
 };
 
@@ -796,33 +797,32 @@ export function messageSql(
   const fn = SEARCH_FUNCTION[o.path];
   if (!fn) throw new Error("the path is pilot, public or hidden");
   const now = "(extract(epoch from clock_timestamp()) * 1000)::float8";
-  const role = { pilot: "service_role", public: "authenticated", hidden: "none" }[o.path];
+  // people's searches run as the server runs them (20261228000078): the service role, for the member named in the call
+  const role = { pilot: "service_role", public: "service_role", hidden: "none" }[o.path];
   const parts = [`set local role ${role}`, `set local statement_timeout = ${o.timeoutMs}`];
   if (o.transactionTimeoutMs !== null) {
     if (!Number.isInteger(o.transactionTimeoutMs) || o.transactionTimeoutMs < 1000)
       throw new Error("the transaction timeout is a whole number of milliseconds (at least 1000)");
     parts.push(`set local transaction_timeout = ${o.transactionTimeoutMs}`);
   }
-  // the service role (and the owner role, hidden path) acts without a person's claims (pool.ts transactionPreamble)
-  if (o.path !== "public")
-    parts.push(
-      "select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true)",
-    );
+  // the service role (and the owner role, hidden path) acts without a person's claims (pool.ts transactionPreamble);
+  // on the people's path the search call itself names the member (catalog_search_as_user)
+  parts.push(
+    "select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true)",
+  );
   for (const it of items) {
     if (!UUID.test(it.household)) throw new Error("a household id must be a uuid");
+    let actor = "";
     if (o.path === "public") {
       if (!it.user || !UUID.test(it.user))
         throw new Error("the people's path needs the household's member (a uuid) for every search");
-      const claims = JSON.stringify({ sub: it.user, role: "authenticated" });
-      parts.push(
-        `select set_config('request.jwt.claims', ${lit(claims)}, true), set_config('request.jwt.claim.sub', ${lit(it.user)}, true)`,
-      );
+      actor = `${lit(it.user)}::uuid, `;
     }
     parts.push(`select ${now} as t0, pg_backend_pid() as pid`);
     // the hidden path: the implementation's own last argument, the scopes, fixed to `off`
     const scopes = o.path === "hidden" ? `, ${HIDDEN_SCOPES}` : "";
     parts.push(
-      `select count(*)::int as n from ${fn}(${lit(it.household)}::uuid, ${lit(it.q)}, ${lit(it.type)}, ${lit(it.country)}, null, ${o.limit}${scopes})`,
+      `select count(*)::int as n from ${fn}(${actor}${lit(it.household)}::uuid, ${lit(it.q)}, ${lit(it.type)}, ${lit(it.country)}, null, ${o.limit}${scopes})`,
     );
     parts.push(`select ${now} as t1`);
   }
@@ -834,7 +834,7 @@ export function messageSql(
 /** Functions a statement inside the ladder's transactions may call. Anything else is refused before it is sent. */
 const READ_FUNCTIONS = new Set([
   "public.catalog_search_pilot",
-  "public.catalog_search",
+  "public.catalog_search_as_user",
   // the hidden path only, and only with the scopes array['off'] (assertReadStatement)
   "private.catalog_search_impl",
   "set_config",
@@ -855,7 +855,7 @@ const withoutLiterals = (s: string) => s.replace(/'(?:[^']|'')*'/g, "''");
 
 /**
  * One statement that may run inside the ladder's read-only transaction: a `select` calling only READ_FUNCTIONS, or
- * a `set local` of the role (the service role, `authenticated`, or `none`: the connection's own login role, for the
+ * a `set local` of the role (the service role, or `none`: the connection's own login role, for the
  * hidden path), statement_timeout or transaction_timeout. The implementation (private.catalog_search_impl) only as
  * the hidden path calls it: its last argument the scopes `array['off']`, nothing that a person could see. Throws
  * otherwise. Pure.
@@ -863,11 +863,7 @@ const withoutLiterals = (s: string) => s.replace(/'(?:[^']|'')*'/g, "''");
 export function assertReadStatement(statement: string): void {
   const s = withoutLiterals(statement).trim();
   if (s.includes(";")) throw new Error("read-only guard: one statement at a time");
-  if (
-    /^set local (role (service_role|authenticated|none)|(statement|transaction)_timeout = \d+)$/i.test(
-      s,
-    )
-  )
+  if (/^set local (role (service_role|none)|(statement|transaction)_timeout = \d+)$/i.test(s))
     return;
   const implCalls = s.match(/private\.catalog_search_impl\s*\(/gi)?.length ?? 0;
   if (

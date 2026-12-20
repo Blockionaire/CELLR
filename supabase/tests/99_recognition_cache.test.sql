@@ -20,15 +20,22 @@ begin
   perform test.su();
 
   -- ---- storing a fingerprint ----------------------------------------------------------------------------------
+  -- The person stores the photo; the server writes its fingerprint and cache result (20261228000078).
   perform test.as_user(1);
-  insert into public.bottle_images (household_id, side, original_path, fingerprint, cache_result)
-    values (h1, 'front', h1 || '/a/photo.jpg', fp, 'miss') returning id into img;
-  perform test.rec('a scan photo keeps its fingerprint and cache result', img is not null);
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/a/photo.jpg') returning id into img;
+  perform test.rec('a session cannot write a fingerprint or a cache result itself',
+    test.denied(format('insert into public.bottle_images (household_id, side, original_path, fingerprint, cache_result) values (%L, %L, %L, %L, %L)', h1, 'front', h1 || '/x/photo.jpg', fp, 'miss')));
+  perform test.as_service();
+  update public.bottle_images set fingerprint = fp, cache_result = 'miss' where id = img;
+  perform test.rec('a scan photo keeps its fingerprint and cache result',
+    (select row(fingerprint, cache_result) = row(fp, 'miss') from public.bottle_images where id = img));
   perform test.rec('a fingerprint must be a SHA-256 hex digest',
     test.denied(format('insert into public.bottle_images (household_id, side, original_path, fingerprint) values (%L, %L, %L, %L)', h1, 'front', h1 || '/x/photo.jpg', 'not-a-hash'))
     and test.denied(format('insert into public.bottle_images (household_id, side, original_path, fingerprint) values (%L, %L, %L, %L)', h1, 'front', h1 || '/x/photo.jpg', upper(fp))));
   perform test.rec('the cache result is hit or miss only',
     test.denied(format('insert into public.bottle_images (household_id, side, original_path, cache_result) values (%L, %L, %L, %L)', h1, 'front', h1 || '/x/photo.jpg', 'verified')));
+  perform test.as_user(1);
   perform test.rec('neither can be changed afterwards through the app',
     test.denied(format('update public.bottle_images set fingerprint = %L where id = %L', fp2, img))
     and test.denied(format('update public.bottle_images set cache_result = %L where id = %L', 'hit', img)));
@@ -47,8 +54,11 @@ begin
   perform test.rec('a malformed fingerprint recalls nothing',
     test.count_of(format('select 1 from public.recall_confirmed_scan(%L, %L)', h1, '')) = 0);
   -- The same photo scanned again is a new row with the same fingerprint (and no bottle yet): still one answer.
-  insert into public.bottle_images (household_id, side, original_path, fingerprint, cache_result)
-    values (h1, 'front', h1 || '/b/photo.jpg', fp, 'hit') returning id into img_again;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h1, 'front', h1 || '/b/photo.jpg') returning id into img_again;
+  perform test.as_service();
+  update public.bottle_images set fingerprint = fp, cache_result = 'hit' where id = img_again;
+  perform test.as_user(1);
   perform test.rec('repeated scans of it do not duplicate the answer',
     test.count_of(format('select 1 from public.recall_confirmed_scan(%L, %L)', h1, fp)) = 1);
   perform test.as_user(3);
@@ -59,8 +69,11 @@ begin
   perform test.as_user(2);
   perform test.rec('another household cannot recall it, even naming the household',
     test.count_of(format('select 1 from public.recall_confirmed_scan(%L, %L)', h1, fp)) = 0);
-  insert into public.bottle_images (household_id, side, original_path, fingerprint)
-    values (h2, 'front', h2 || '/c/photo.jpg', fp) returning id into img_h2;
+  insert into public.bottle_images (household_id, side, original_path)
+    values (h2, 'front', h2 || '/c/photo.jpg') returning id into img_h2;
+  perform test.as_service();
+  update public.bottle_images set fingerprint = fp where id = img_h2;
+  perform test.as_user(2);
   perform test.rec('nor by scanning the identical photo in its own household',
     test.count_of(format('select 1 from public.recall_confirmed_scan(%L, %L)', h2, fp)) = 0);
   perform test.rec('nor can it see the other household''s fingerprints',

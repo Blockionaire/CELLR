@@ -6,16 +6,21 @@ begin
   perform test.as_user(1); h1 := public.create_household('One');
   perform test.as_user(2); h2 := public.create_household('Two');
 
-  -- ---- analytics: insert-only ---------------------------------------------------------------------
+  -- ---- analytics: written by the server only (20261228000078), never read back by clients --------------------
   perform test.as_user(1);
-  perform test.rec('a user can record an event', test.affected(format('insert into public.analytics_events (household_id, name, props) values (%L, %L, %L)', h1, 'bottle_added', '{"source":"scan"}')) = 1);
-  perform test.rec('...without a household', test.affected($q$insert into public.analytics_events (name) values ('account_created')$q$) = 1);
+  perform test.rec('a session cannot record an event directly, not even its own',
+    test.denied(format('insert into public.analytics_events (household_id, name, props) values (%L, %L, %L)', h1, 'bottle_added', '{"source":"scan"}'))
+    and test.denied($q$insert into public.analytics_events (name) values ('account_created')$q$));
   perform test.rec('events cannot be read back by clients', test.cannot_read('select 1 from public.analytics_events'));
   perform test.rec('user_id cannot be forged', test.denied(format('insert into public.analytics_events (user_id, name) values (%L, %L)', test.uid(2), 'x')));
   perform test.rec('cannot attribute an event to a household you are not in', test.denied(format('insert into public.analytics_events (household_id, name) values (%L, %L)', h2, 'bottle_added')));
-  perform test.rec('event names are constrained', test.denied($q$insert into public.analytics_events (name) values ('Bad Name!')$q$));
-  perform test.rec('event payloads are size-bounded', test.denied(format('insert into public.analytics_events (name, props) values (%L, %L::jsonb)', 'x', json_build_object('k', repeat('a', 5000)))));
   perform test.rec('events cannot be edited or deleted by clients', test.denied('update public.analytics_events set name = ''x''') and test.denied('delete from public.analytics_events'));
+  perform test.as_service();
+  perform test.rec('the server records an event for a person',
+    test.affected(format('insert into public.analytics_events (user_id, household_id, name, props) values (%L, %L, %L, %L)', test.uid(1), h1, 'bottle_added', '{"source":"scan"}')) = 1
+    and test.affected(format('insert into public.analytics_events (user_id, name) values (%L, %L)', test.uid(1), 'account_created')) = 1);
+  perform test.rec('event names are constrained', test.denied(format('insert into public.analytics_events (user_id, name) values (%L, %L)', test.uid(1), 'Bad Name!')));
+  perform test.rec('event payloads are size-bounded', test.denied(format('insert into public.analytics_events (user_id, name, props) values (%L, %L, %L::jsonb)', test.uid(1), 'x', json_build_object('k', repeat('a', 5000)))));
   perform test.su();
   perform test.rec('stored events carry the right user', (select count(*) from public.analytics_events where user_id = test.uid(1)) = 2);
   perform test.as_anon();

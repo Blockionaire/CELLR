@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 do $$
 declare h1 uuid; r jsonb; w uuid; wp uuid; pp uuid; v1 uuid; v2 uuid; v3 uuid; s jsonb;
         good jsonb := '[{
@@ -14,7 +15,7 @@ declare h1 uuid; r jsonb; w uuid; wp uuid; pp uuid; v1 uuid; v2 uuid; v3 uuid; s
         }]';
 begin
   perform test.mk_users(2);
-  perform test.as_user(1); h1 := public.create_household('One');
+  perform test.as_api_caller(1); h1 := public.create_household('One');
 
   -- ---- who may import -----------------------------------------------------------------------------------------
   perform test.rec('people cannot import into the catalogue', test.denied(format('select public.catalog_import(%L::jsonb, true)', good)));
@@ -92,7 +93,7 @@ begin
 
   -- ---- a year the catalogue does not list yet ------------------------------------------------------------------
   select id into w from public.wines where name = 'Cuvée Alpha';
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('people still cannot write catalogue vintages directly',
     test.denied(format('insert into public.wine_vintages (wine_id, year) values (%L, 2015)', w)));
   v1 := public.catalog_vintage(w, 2015);
@@ -118,10 +119,10 @@ begin
   perform test.rec('visitors cannot add vintages', test.denied(format('select public.catalog_vintage(%L, 2016)', w)));
 
   -- ---- a household's bottle of a catalogue wine ------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a household can keep bottles of a catalogue vintage',
     test.affected(format('insert into public.bottles (household_id, vintage_id) values (%L, %L)', h1, v1)) = 1);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('another household sees the catalogue wine but not the first household''s bottles',
     test.count_of(format('select 1 from public.wines where id = %L', w)) = 1
     and test.count_of('select 1 from public.bottles') = 0);
