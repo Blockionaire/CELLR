@@ -145,6 +145,51 @@ describe("a call to /api/v1", () => {
     expect(error).toMatchObject({ code: "NETWORK", retryable: true });
   });
 
+  it("checks the caller's beforeSend right before every send: a cancel during the token wait sends nothing", async () => {
+    const token = deferred<string>();
+    const session = { ...fakeSession(), accessToken: vi.fn(() => token.promise) };
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    let cancelled = false;
+    const call = createApiClient({ baseUrl: BASE, session, fetch }).post(
+      "/scans",
+      {},
+      {
+        beforeSend: () => {
+          if (cancelled) throw new Error("the scan was ended");
+        },
+      },
+    );
+    await settle();
+    cancelled = true; // Cancel while the token is being renewed
+    token.resolve("access-1");
+    await expect(call).rejects.toThrow("the scan was ended");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("…and a cancel during the renewal after a 401 sends no second request", async () => {
+    const renewed = deferred<string>();
+    const session = { ...fakeSession(), renew: vi.fn(() => renewed.promise) };
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+    let cancelled = false;
+    const call = createApiClient({ baseUrl: BASE, session, fetch }).post(
+      "/scans",
+      {},
+      {
+        beforeSend: () => {
+          if (cancelled) throw new Error("the scan was ended");
+        },
+      },
+    );
+    await settle();
+    expect(session.renew).toHaveBeenCalledTimes(1);
+    cancelled = true;
+    renewed.resolve("access-2");
+    await expect(call).rejects.toThrow("the scan was ended");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("passes the screen's own cancellation through as it is", async () => {
     const controller = new AbortController();
     const fetch = vi.fn(

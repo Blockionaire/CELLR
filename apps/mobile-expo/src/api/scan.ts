@@ -50,7 +50,8 @@ export async function scanBody(
 /**
  * Reads the files and uploads them. The session generation is taken BEFORE the first file is read, and the request
  * belongs to it: a photo read for A is never sent with B's token, however long the reads take. `beforeSend` runs
- * right before the request and may throw to stop it (the scan it was for has ended).
+ * after the reads and again right before every send (after any wait for a token, and before the retry after a 401):
+ * throwing stops the upload (the scan it was for has ended).
  */
 export async function scanLabel(
   api: ApiClient,
@@ -64,5 +65,6 @@ export async function scanLabel(
   return api.postMultipart<ScanResult>("/scans", body, {
     generation,
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.beforeSend ? { beforeSend: options.beforeSend } : {}),
   });
 }

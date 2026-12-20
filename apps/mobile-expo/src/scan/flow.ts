@@ -177,7 +177,9 @@ export function createScanFlow(deps: {
       async (draft) => {
         try {
           const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
-            beforeSend: () => ensureCurrent(draft), // the files may have taken a while
+            // After the file reads, after any wait for a token and before a retry: a scan cancelled meanwhile
+            // sends nothing.
+            beforeSend: () => ensureCurrent(draft),
           });
           return {
             result,
@@ -248,20 +250,28 @@ export function createScanFlow(deps: {
         (d) => d.result !== null && d.choice !== null && d.saved === null,
         async (draft) => {
           const generation = api.generation();
+          /** Before every send of this save (also after a wait for a token): not for a draft that is gone. */
+          const current = { beforeSend: () => ensureCurrent(draft) };
           const attempts = draft.attempts + 1;
           store.update(draft.id, { attempts });
           const choice = draft.choice!;
           const wineId =
             draft.wineId ??
-            (choice.kind === "existing" ? choice.wine.id : (await createWine(api, choice.wine)).id);
+            (choice.kind === "existing"
+              ? choice.wine.id
+              : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const saved = await addBottle(api, {
-            wineId,
-            year: draft.year,
-            imageId: draft.result?.image.id ?? null,
-            idempotencyKey: draft.key,
-          });
+          const saved = await addBottle(
+            api,
+            {
+              wineId,
+              year: draft.year,
+              imageId: draft.result?.image.id ?? null,
+              idempotencyKey: draft.key,
+            },
+            current,
+          );
           announce(draft, generation);
           return { saved };
         },

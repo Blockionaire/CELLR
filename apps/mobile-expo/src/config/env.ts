@@ -23,11 +23,13 @@ export const ENVIRONMENTS = ["local", "staging"] as const;
  * Exact host names, lowercased, without scheme or port. To add one:
  *   node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" <host>
  *
- * Empty for now, which is safe only while builds point at the local stack (protocol §1.1, E1): GATE, before the
- * first build against any hosted environment (E2), the owner adds production's two hosts here (README, "Which
- * environment").
+ * The gate for builds against a hosted environment (protocol E2; README, "Which environment"): production's API host
+ * and production's Supabase project host. A build whose API or Supabase URL names either is refused at start.
  */
-export const FORBIDDEN_HOST_SHA256: readonly string[] = [];
+export const FORBIDDEN_HOST_SHA256: readonly string[] = [
+  "42c2ce15b74f80d74f464d6e81717459b31357ad544491a6b0479175a293c385", // production API host
+  "0b3a7e92d8c69f50c067ee3e94df970477a34cb9eab67160b15c9c324723ea95", // production Supabase project host
+];
 export type Environment = (typeof ENVIRONMENTS)[number];
 
 export interface AppConfig {

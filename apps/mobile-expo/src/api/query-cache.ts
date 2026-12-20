@@ -25,6 +25,20 @@ export function createQueryCacheCleaner(client: QueryClient): Cleaner {
 }
 
 /**
+ * After a bottle was saved or placed: the cellar's and the places' answers are fetched again. An answer already on
+ * its way may predate the change, and `invalidateQueries` alone hands that one out as the refetch when nothing is
+ * cached yet (query-core 5.104 `Query.fetch` reuses an in-flight fetch without data, `cancelRefetch` or not), so
+ * it is cancelled first.
+ */
+export async function refreshAfterChange(client: QueryClient, userId: string): Promise<void> {
+  for (const kind of ["cellar", "racks"] as const) {
+    const filters = { queryKey: [kind, userId] };
+    await client.cancelQueries(filters);
+    await client.invalidateQueries(filters);
+  }
+}
+
+/**
  * After the active household changed: drops what was cached for the person's other households before the new one
  * is shown (contract §3.7). Keys are `[kind, userId, householdId]` (api/cellar.ts).
  */

@@ -58,7 +58,7 @@ describe("the bottle calls", () => {
     const r = recordingApi();
     const wine = { producer: "P", name: "N", type: "red" as const };
     await createWine(r.api, wine);
-    expect(r.post).toHaveBeenCalledWith("/wines", wine);
+    expect(r.post).toHaveBeenCalledWith("/wines", wine, undefined);
     expect(CreateWineSchema.safeParse(wine).success).toBe(true);
   });
 });

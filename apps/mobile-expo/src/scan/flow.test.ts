@@ -114,6 +114,7 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     photoFiles,
     camera,
     changed,
+    session,
     signOut: () => (user = null),
     /** The session changes hands (a wipe, another sign-in): its generation goes up. */
     nextGeneration: () => (generation += 1),
@@ -255,6 +256,33 @@ describe("reading again only when it cannot count twice", () => {
     expect(readMayHaveReached(new ApiError("RATE_LIMITED", "", false))).toBe(false);
     expect(readMayHaveReached(new ApiError("UPLOAD_REJECTED", "", false))).toBe(false);
     expect(readMayHaveReached(new Error("cannot read file"))).toBe(false); // nothing was sent
+  });
+
+  it("a scan left while the upload waits for a renewed token sends nothing", async () => {
+    const ctx = setup();
+    const token = deferred<string>();
+    ctx.session.accessToken.mockImplementationOnce(() => token.promise);
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    expect(ctx.store.get()?.busy).toBe("reading");
+    expect(await ctx.flow.leave()).toBe(false);
+    token.resolve("access-1");
+    await started;
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toEqual([]);
+  });
+
+  it("a save discarded while POST /bottles waits for a renewed token sends no bottle", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    const token = deferred<string>();
+    ctx.session.accessToken.mockImplementationOnce(() => token.promise);
+    const saving = ctx.flow.save();
+    await settle();
+    await ctx.flow.discard();
+    token.resolve("access-1");
+    await saving;
+    expect(ctx.server.adds()).toEqual([]);
+    expect(ctx.home.bottles).toHaveLength(0);
   });
 
   it("a scan left while its files are still being read sends nothing", async () => {

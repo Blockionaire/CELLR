@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { queryClient } from "./api/query-cache";
+import { queryClient, refreshAfterChange } from "./api/query-cache";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
 import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-out";
@@ -71,10 +71,7 @@ export function createRuntime(config: AppConfig): Runtime {
     newKey: randomUUID,
     currentUser: () => session.getSnapshot().userId,
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
-    changed: (userId) => {
-      void queryClient.invalidateQueries({ queryKey: ["cellar", userId] });
-      void queryClient.invalidateQueries({ queryKey: ["racks", userId] });
-    },
+    changed: (userId) => void refreshAfterChange(queryClient, userId),
   });
   return {
     config,

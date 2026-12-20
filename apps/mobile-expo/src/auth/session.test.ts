@@ -122,14 +122,17 @@ describe("restoring the session at launch", () => {
     expect(storage.calls).toEqual([`get ${KEY}`]);
   });
 
-  it("does not overwrite a sign-in that finished while it was still reading", async () => {
+  it("does not overwrite a sign-in made while it was still reading, and its fresh-install wipe cannot delete it", async () => {
     const storage = fakeStorage();
     const gate = deferred<void>();
     const { session } = setup({ storage, beforeFirstRead: () => gate.promise });
     const restoring = session.restore();
-    await session.adopt(tokens(7, { userId: "user-b" }));
+    // The sign-in's write waits for the fresh-install wipe (one Keychain queue), so that wipe never deletes it.
+    const signingIn = session.adopt(tokens(7, { userId: "user-b" }));
     gate.resolve();
     await restoring;
+    await signingIn;
+    expect(stored(storage)).toEqual(tokens(7, { userId: "user-b" }));
     expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
     expect(await session.accessToken()).toBe("access-7");
   });
@@ -446,6 +449,7 @@ describe("a wipe", () => {
     const { session, storage } = setup({ cleaners: [cleaner] });
     await session.adopt(tokens(1));
     storage.failing.delete = true;
+    storage.failing.set = true; // no tombstone either
 
     await expect(session.wipe()).rejects.toBeInstanceOf(WipeIncompleteError);
     expect(session.getSnapshot().status).toBe("signedOut");
@@ -546,6 +550,87 @@ describe("one queue for the Keychain: a slow write of an ended session never tou
     await settle();
     expect(stored(storage)).toEqual(tokens(8, { userId: "user-b" }));
     expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+  });
+});
+
+describe("a sign-in and the wipes around it", () => {
+  /** Holds the next Keychain delete until `release`. */
+  function holdNextDelete(storage: FakeStorage) {
+    const gate = deferred<void>();
+    const deleteItem = storage.deleteItem.bind(storage);
+    let held = true;
+    storage.deleteItem = async (key) => {
+      if (held) {
+        held = false;
+        await gate.promise;
+      }
+      await deleteItem(key);
+    };
+    return () => gate.resolve();
+  }
+
+  it("a wipe asked after a sign-in that was waiting for an earlier wipe cancels it, also after a restart", async () => {
+    const { session, storage } = setup();
+    await session.adopt(tokens(1));
+    const release = holdNextDelete(storage);
+    const first = session.wipe(); // A signs out; the delete is slow
+    const signingIn = session.adopt(tokens(5)); // a sign-in, waiting for that wipe
+    signingIn.catch(() => {});
+    const second = session.wipe(); // then another wipe (a session that ended, a second sign-out)
+    release();
+    await first;
+    await second;
+
+    await expect(signingIn).rejects.toBeInstanceOf(SignedOutError);
+    expect(session.getSnapshot().status).toBe("signedOut");
+    expect(stored(storage)).toBeNull();
+    const relaunch = setup({ storage });
+    await relaunch.session.restore();
+    expect(relaunch.session.getSnapshot().status).toBe("signedOut");
+  });
+
+  it("a sign-in that waited for an earlier wipe, with nothing after it, goes through", async () => {
+    const { session, storage } = setup();
+    await session.adopt(tokens(1));
+    const release = holdNextDelete(storage);
+    const wiping = session.wipe();
+    const signingIn = session.adopt(tokens(5, { userId: "user-b" }));
+    release();
+    await wiping;
+    await signingIn;
+    expect(session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    expect(stored(storage)).toEqual(tokens(5, { userId: "user-b" }));
+  });
+
+  it("a session the Keychain would not delete is overwritten, so a restart does not bring it back", async () => {
+    const { session, storage } = setup();
+    await session.adopt(tokens(1));
+    storage.failing.delete = true; // the tombstone write still works
+    await session.wipe();
+    const relaunch = setup({ storage });
+    await relaunch.session.restore();
+    expect(relaunch.session.getSnapshot().status).toBe("signedOut");
+  });
+
+  it("the fresh-install wipe waits its turn in the Keychain queue", async () => {
+    const storage = fakeStorage();
+    const gate = deferred<void>();
+    const setItem = storage.setItem.bind(storage);
+    storage.setItem = async (key, value) => {
+      await gate.promise;
+      await setItem(key, value);
+    };
+    const beforeFirstRead = vi.fn(async () => {});
+    const { session } = setup({ storage, beforeFirstRead });
+    const signingIn = session.adopt(tokens(1));
+    await settle(); // its write is under way
+    const restoring = session.restore();
+    await settle();
+    expect(beforeFirstRead).not.toHaveBeenCalled();
+    gate.resolve();
+    await signingIn;
+    await restoring;
+    expect(beforeFirstRead).toHaveBeenCalledTimes(1);
   });
 });
 

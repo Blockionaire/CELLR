@@ -11,7 +11,8 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  * - A refused renewal (4xx) means the session is over: everything is wiped. No answer, a 5xx or a rate limit keeps
  *   the tokens, and the caller shows offline.
  * - A wipe is final for whatever was in flight: a renewal that finishes after it is thrown away, never stored.
- * - Every Keychain access goes through one queue, in the order it was asked for, and a write runs only if the
+ * - Every Keychain access of the session manager (the fresh-install wipe included) goes through one queue, in the
+ *   order it was asked for, and a write runs only if the
  *   generation that asked for it is still the current one when its turn comes. So a wipe's delete always comes after
  *   any write asked for before it, and a slow write of an ended session can neither overwrite nor delete the next
  *   person's session.
@@ -69,6 +70,12 @@ export interface SessionManager {
   epoch(): number;
   /** Forgets the session everywhere on this device and runs every cleaner. Safe to call twice. */
   wipe(): Promise<void>;
+  /**
+   * For a sign-out whose session already ended by itself meanwhile (a refused renewal wipes quietly): when that
+   * wipe could not remove the session from the Keychain and nobody has signed in since, tries the delete again, and
+   * throws WipeIncompleteError when it still cannot. Otherwise does nothing.
+   */
+  finishWipe(): Promise<void>;
 }
 
 export function createSessionManager(options: {
@@ -94,6 +101,8 @@ export function createSessionManager(options: {
   let inflight: Promise<string> | null = null;
   let restoring: Promise<void> | null = null;
   let wiping: Promise<void> | null = null;
+  /** The last wipe could not remove the session from the Keychain (it may still be there). */
+  let unremoved = false;
   const listeners = new Set<() => void>();
 
   /** The one queue for the Keychain: each access starts when the previous one has finished, whatever its outcome. */
@@ -108,6 +117,7 @@ export function createSessionManager(options: {
     inOrder(async () => {
       if (owner !== generation) return false;
       await store.save(next);
+      unremoved = false; // the item now holds this session, not the old one
       return true;
     });
 
@@ -131,8 +141,12 @@ export function createSessionManager(options: {
       const failures: unknown[] = [];
       try {
         // Queued after every write asked for before this wipe, so none of them can land after it.
-        await inOrder(() => store.clear());
+        await inOrder(async () => {
+          await store.clear();
+          unremoved = false;
+        });
       } catch (error) {
+        unremoved = true;
         failures.push(error);
       }
       for (const clean of cleaners) {
@@ -223,8 +237,11 @@ export function createSessionManager(options: {
         const started = generation;
         let stored: TokenSet | null = null;
         try {
-          await beforeFirstRead?.();
-          stored = await inOrder(() => store.load());
+          // The fresh-install wipe goes through the same queue as every other Keychain access.
+          stored = await inOrder(async () => {
+            await beforeFirstRead?.();
+            return store.load();
+          });
         } catch {
           stored = null; // unreadable now; nothing is deleted, the next launch tries again
         }
@@ -241,8 +258,13 @@ export function createSessionManager(options: {
     },
 
     async adopt(next) {
-      if (tokens) await wipe();
+      // The sign-in belongs to the moment it was asked: a wipe asked after that (a sign-out, a session that ended)
+      // wins, also when it was queued behind an earlier wipe this sign-in was still waiting for.
+      const ownWipe = tokens ? wipe() : null; // bumps the generation at once
+      const asked = generation;
+      if (ownWipe) await ownWipe;
       else await wiping?.catch(() => {});
+      if (generation !== asked) throw new SignedOutError();
       generation += 1;
       const started = generation;
       await saveFor(started, next);
@@ -275,5 +297,20 @@ export function createSessionManager(options: {
     renew,
     epoch: () => generation,
     wipe,
+
+    async finishWipe() {
+      const owner = generation;
+      await wiping?.catch(() => {});
+      if (!unremoved || tokens || owner !== generation) return;
+      await inOrder(async () => {
+        if (!unremoved || owner !== generation) return; // signed in since: that save replaced the item
+        try {
+          await store.clear();
+          unremoved = false;
+        } catch (error) {
+          throw new WipeIncompleteError([error]);
+        }
+      });
+    },
   };
 }

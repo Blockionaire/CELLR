@@ -156,6 +156,11 @@ describe("the forbidden-host guard", () => {
     ).toEqual([]);
   });
 
+  it("is filled: production's API host and Supabase project host (two hashes, no host name)", () => {
+    expect(FORBIDDEN_HOST_SHA256).toHaveLength(2);
+    expect(new Set(FORBIDDEN_HOST_SHA256).size).toBe(2);
+  });
+
   it("holds only well-formed SHA-256 hashes", () => {
     for (const hash of FORBIDDEN_HOST_SHA256) expect(hash).toMatch(/^[0-9a-f]{64}$/);
   });

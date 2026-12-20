@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENVIRONMENTS } from "../config/env";
 import { fakeStorage, tokens } from "../test/fakes";
-import { createTokenStore, sessionKey } from "./token-store";
+import { createTokenStore, sessionKey, TOMBSTONE } from "./token-store";
 
 const BINDING = "local|http://192.168.1.20:3000|http://192.168.1.20:54321";
 const make = (storage = fakeStorage(), binding = BINDING) => ({
@@ -91,6 +91,25 @@ describe("the token store", () => {
     await store.save(tokens(1));
     await store.clear();
     expect(storage.items.size).toBe(0);
+  });
+
+  it("when the Keychain refuses the delete, overwrites the session with a tombstone that is never loaded", async () => {
+    const { storage, store } = make();
+    await store.save(tokens(1));
+    storage.failing.delete = true;
+    await store.clear(); // the tokens are gone, though the item is still there
+    expect(storage.items.get(sessionKey("local"))).toBe(TOMBSTONE);
+    storage.failing.delete = false;
+    expect(await store.load()).toBeNull(); // damaged: deleted, not used
+    expect(storage.items.size).toBe(0);
+  });
+
+  it("reports a clear when neither the delete nor the tombstone worked", async () => {
+    const { storage, store } = make();
+    await store.save(tokens(1));
+    storage.failing.delete = true;
+    storage.failing.set = true;
+    await expect(store.clear()).rejects.toThrow("keychain delete failed");
   });
 
   it("clearAll removes the sessions of every environment", async () => {
