@@ -18,7 +18,8 @@ import { PRODUCTION_DATABASE_HOSTS } from "./smart-cellar-write-target";
 import { APPROVED_STAGING_DATABASE_HOSTS } from "./staging-databases";
 import { stagingDeploymentIn } from "./staging-deployment";
 
-const PROD = "vvelgyhbjfmjvxkzekyz.supabase.co";
+/** Production's own database host, taken from the list in code rather than written out again. */
+const PROD = PRODUCTION_DATABASE_HOSTS[0]!;
 /** A stand-in for an approved staging project (the real list is passed in by server/env.ts). */
 const STAGING = "approvedstaging.supabase.co";
 const HOSTS = [STAGING];

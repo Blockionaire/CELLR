@@ -34,7 +34,7 @@ export const SMART_CELLAR_CLOSED: SmartCellarAccess = Object.freeze({
 });
 
 /**
- * Whether this environment is one where a write MAY be opened (never production; see above). `stagingHosts`: the
+ * Whether this environment is one where a write MAY be opened (never on the production database through this gate; see above). `stagingHosts`: the
  * approved staging projects' hosts (server/env.ts passes lib/staging-databases.ts). With none, no deployment is the
  * staging deployment.
  */
