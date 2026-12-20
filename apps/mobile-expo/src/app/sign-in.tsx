@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { getRuntime, type Runtime } from "../runtime";
 import { signInMessage } from "../ui/copy";
 import { colors, shared } from "../ui/theme";
-import { useSession } from "../ui/use-session";
+import { useSession, useWipeIncomplete } from "../ui/use-session";
 
 /**
  * Sign-in with the e-mail code, straight against Supabase Auth (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.1). The
@@ -100,6 +100,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
           <Text style={shared.title}>CELLR</Text>
           <Text style={shared.muted}>Proof client · {runtime.config.environment} environment</Text>
+          <WipeProblem runtime={runtime} />
 
           {step === "email" ? (
             <>
@@ -166,6 +167,39 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   );
 }
 
+/**
+ * A wipe that did not finish is never silent, also when the session ended by itself (a refused renewal): the
+ * previous session may still be on this device. Trying again deletes it again (the next launch also deletes it
+ * before reading anything, unless the install marker could not be taken away either: auth/session.ts).
+ */
+function WipeProblem({ runtime }: { runtime: Runtime }) {
+  const incomplete = useWipeIncomplete(runtime.session);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!incomplete) return null;
+  const retry = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await runtime.session.finishWipe();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View accessibilityLiveRegion="polite" style={styles.problem}>
+      <Text style={shared.error}>
+        The previous session could not be removed from this device completely.
+        {failed ? " It still could not be removed." : ""} Try again before anyone else uses this
+        phone.
+      </Text>
+      <Button busy={busy} label="Try again" onPress={() => void retry()} />
+    </View>
+  );
+}
+
 function Button({ busy, label, onPress }: { busy: boolean; label: string; onPress: () => void }) {
   return (
     <Pressable
@@ -187,4 +221,5 @@ function Button({ busy, label, onPress }: { busy: boolean; label: string; onPres
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   form: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 16 },
+  problem: { gap: 8 },
 });

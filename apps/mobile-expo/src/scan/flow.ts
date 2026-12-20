@@ -143,6 +143,11 @@ export function createScanFlow(deps: {
   changed?: (userId: string) => void;
 }): ScanFlow {
   const { api, store, camera, files, newKey, currentUser } = deps;
+  /**
+   * Which `start` is preparing a photo (camera open, file being copied). There is no draft yet for `leave` to clear,
+   * so `leave`, `discard` and a newer `start` move this on, and the older preparation sends nothing and makes no draft.
+   */
+  let preparing = 0;
 
   /** After every wait: a draft that was discarded or wiped meanwhile sends nothing more. */
   const ensureCurrent = (draft: ScanDraft) => {
@@ -177,7 +182,9 @@ export function createScanFlow(deps: {
       async (draft) => {
         try {
           const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
-            beforeSend: () => ensureCurrent(draft), // the files may have taken a while
+            // After the file reads, after any wait for a token and before a retry: a scan cancelled meanwhile
+            // sends nothing.
+            beforeSend: () => ensureCurrent(draft),
           });
           return {
             result,
@@ -196,10 +203,13 @@ export function createScanFlow(deps: {
     async start(userId, source) {
       const previous = store.get();
       if (uncertain(previous)) return { status: "pending" };
+      // Before there is a draft, `leave` and `discard` have nothing to clear: they end this preparation instead.
+      const preparation = ++preparing;
       if (previous) {
         store.clear();
         await files.forget(previous.photo);
       }
+      if (preparation !== preparing) return { status: "cancelled" };
       let photo: LocalPhoto | null;
       try {
         photo = await camera.take(source);
@@ -207,9 +217,9 @@ export function createScanFlow(deps: {
         return { status: "failed", error }; // the camera deleted what it had made
       }
       if (!photo) return { status: "cancelled" };
-      if (currentUser() !== userId || store.get() !== null) {
-        // Signed out (or in as someone else) while the camera was open, or another scan began: this photo is not
-        // this scan's.
+      if (preparation !== preparing || currentUser() !== userId || store.get() !== null) {
+        // Left (or another scan began) while the camera was open, or signed out (or in as someone else) meanwhile:
+        // this photo is not this scan's, and nothing is sent.
         await files.forget(photo);
         return { status: "cancelled" };
       }
@@ -248,20 +258,28 @@ export function createScanFlow(deps: {
         (d) => d.result !== null && d.choice !== null && d.saved === null,
         async (draft) => {
           const generation = api.generation();
+          /** Before every send of this save (also after a wait for a token): not for a draft that is gone. */
+          const current = { beforeSend: () => ensureCurrent(draft) };
           const attempts = draft.attempts + 1;
           store.update(draft.id, { attempts });
           const choice = draft.choice!;
           const wineId =
             draft.wineId ??
-            (choice.kind === "existing" ? choice.wine.id : (await createWine(api, choice.wine)).id);
+            (choice.kind === "existing"
+              ? choice.wine.id
+              : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const saved = await addBottle(api, {
-            wineId,
-            year: draft.year,
-            imageId: draft.result?.image.id ?? null,
-            idempotencyKey: draft.key,
-          });
+          const saved = await addBottle(
+            api,
+            {
+              wineId,
+              year: draft.year,
+              imageId: draft.result?.image.id ?? null,
+              idempotencyKey: draft.key,
+            },
+            current,
+          );
           announce(draft, generation);
           return { saved };
         },
@@ -282,6 +300,7 @@ export function createScanFlow(deps: {
 
     async leave() {
       if (uncertain(store.get())) return true;
+      preparing += 1; // a photo still being taken or prepared is not used
       const draft = store.get();
       store.clear();
       if (draft) await files.forget(draft.photo);
@@ -289,6 +308,7 @@ export function createScanFlow(deps: {
     },
 
     async discard() {
+      preparing += 1;
       const draft = store.get();
       store.clear();
       if (draft) await files.forget(draft.photo);

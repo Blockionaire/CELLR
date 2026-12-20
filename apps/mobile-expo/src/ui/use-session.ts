@@ -11,3 +11,13 @@ export function useSession(session: SessionManager | null): SessionSnapshot {
     session ? session.getSnapshot : () => NO_SESSION,
   );
 }
+
+const complete = () => false;
+
+/** Whether the last wipe did not finish (auth/session.ts, `wipeIncomplete`): the signed-out screen says so. */
+export function useWipeIncomplete(session: SessionManager | null): boolean {
+  return useSyncExternalStore(
+    session ? session.subscribe : noSubscription,
+    session ? session.wipeIncomplete : complete,
+  );
+}

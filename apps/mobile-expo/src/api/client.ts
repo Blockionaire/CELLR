@@ -48,6 +48,11 @@ export interface RequestOptions {
    * first): taken from `generation()` at that moment. The request is refused (SignedOutError) if it has ended.
    */
   generation?: number;
+  /**
+   * Runs right before every send, the first and the retry after a 401, so after any wait for a token: throwing
+   * stops the request there (the work it was for has been cancelled). A request already sent is not called back.
+   */
+  beforeSend?: () => void;
 }
 
 export interface ApiClient {
@@ -217,12 +222,14 @@ export function createApiClient(options: {
     stillOurs(); // work begun for a session that has ended since sends nothing
     let accessToken = await token(() => session.accessToken());
     stillOurs();
+    options.beforeSend?.();
     let answer = await send(method, path, accessToken, payload, signal);
     stillOurs(); // an answer (body included) for someone signed out since: not retried, not used
     if (answer.status === 401) {
       const rejected = accessToken;
       accessToken = await token(() => session.renew(rejected));
       stillOurs();
+      options.beforeSend?.(); // cancelled while the token was renewed: no second request
       answer = await send(method, path, accessToken, payload, signal);
       stillOurs();
     }

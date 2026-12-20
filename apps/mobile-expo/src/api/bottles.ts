@@ -6,7 +6,7 @@ import type {
   RackView,
   WineSummary,
 } from "@cellr/domain";
-import type { ApiClient } from "./client";
+import type { ApiClient, RequestOptions } from "./client";
 
 /**
  * The writes this proof makes, through the same /api/v1 routes the web app uses, with the bearer token. Never a
@@ -14,8 +14,11 @@ import type { ApiClient } from "./client";
  */
 
 /** `POST /api/v1/wines`: the wine, or the existing one when the household or the catalogue already has it. */
-export const createWine = (api: ApiClient, wine: CreateWine): Promise<WineSummary> =>
-  api.post<WineSummary>("/wines", wine);
+export const createWine = (
+  api: ApiClient,
+  wine: CreateWine,
+  options?: RequestOptions,
+): Promise<WineSummary> => api.post<WineSummary>("/wines", wine, options);
 
 export interface NewBottle {
   wineId: string;
@@ -31,15 +34,23 @@ export interface NewBottle {
  * `idempotencyKey` (`add_bottles_once`): a retry after a lost answer gets the first answer back with `replayed`, and
  * no second bottle.
  */
-export const addBottle = (api: ApiClient, bottle: NewBottle): Promise<AddBottlesResult> =>
-  api.post<AddBottlesResult>("/bottles", {
-    wineId: bottle.wineId,
-    year: bottle.year,
-    quantity: 1,
-    locationId: null,
-    ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
-    idempotencyKey: bottle.idempotencyKey,
-  });
+export const addBottle = (
+  api: ApiClient,
+  bottle: NewBottle,
+  options?: RequestOptions,
+): Promise<AddBottlesResult> =>
+  api.post<AddBottlesResult>(
+    "/bottles",
+    {
+      wineId: bottle.wineId,
+      year: bottle.year,
+      quantity: 1,
+      locationId: null,
+      ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
+      idempotencyKey: bottle.idempotencyKey,
+    },
+    options,
+  );
 
 /** `GET /api/v1/racks`: every place of the household with what sits in each spot. */
 export const fetchRacks = (api: ApiClient, signal?: AbortSignal): Promise<RackView> =>

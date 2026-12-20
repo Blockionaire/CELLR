@@ -230,11 +230,49 @@ describe("sign-out", () => {
   it("reports a Keychain item it could not remove, with everything else already gone", async () => {
     const { session, storage, queryClient } = await signedInAsA();
     storage.failing.delete = true;
+    storage.failing.set = true; // no tombstone either
     await expect(signOut({ session, endServerSession: ended })).rejects.toThrow(
       "The session was not removed completely.",
     );
     expect(session.getSnapshot().status).toBe("signedOut");
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+});
+
+describe("sign-out whose session ends by itself on the way (a refused renewal wipes quietly)", () => {
+  async function aboutToExpireWithRefusal() {
+    const ctx = app(
+      vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => {
+        throw new RenewalError("refused");
+      }),
+    );
+    await ctx.session.adopt(tokens(1, { expiresAt: NOW + 10 }));
+    return ctx;
+  }
+
+  it("reports a Keychain delete that failed in that quiet wipe, instead of swallowing it", async () => {
+    const { session, storage } = await aboutToExpireWithRefusal();
+    storage.failing.delete = true;
+    storage.failing.set = true;
+    await expect(signOut({ session, endServerSession: ended })).rejects.toThrow(
+      "The session was not removed completely.",
+    );
+    expect(session.getSnapshot().status).toBe("signedOut");
+  });
+
+  it("tries that delete again, and is a clean sign-out when it works the second time", async () => {
+    const { session, storage } = await aboutToExpireWithRefusal();
+    const deleteItem = storage.deleteItem.bind(storage);
+    let failures = 1;
+    storage.failing.set = true; // no tombstone: only the retried delete can remove it
+    storage.deleteItem = async (key) => {
+      if (failures-- > 0) throw new Error("keychain delete failed");
+      await deleteItem(key);
+    };
+    expect(await signOut({ session, endServerSession: ended })).toEqual({
+      serverSessionEnded: false,
+    });
+    expect(storage.items.has(KEY)).toBe(false);
   });
 });
 

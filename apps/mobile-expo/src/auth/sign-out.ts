@@ -13,7 +13,8 @@ import type { SessionManager } from "./session";
  * 3. ALWAYS wipe this device, also when the steps above failed or the phone is offline: the Keychain item, the tokens
  *    in memory and every cache a cleaner speaks for. Nothing of this account may be visible to the next one. The
  *    wipe is this session's: when the session already ended meanwhile (its renewal was refused, and the session
- *    manager wiped), it is not run again, because by then it could end the next person's session.
+ *    manager wiped), it is not run again, because by then it could end the next person's session; but when that
+ *    wipe could not remove the Keychain item, the delete is tried again, and a failure reaches the screen.
  *
  * The access token already issued stays valid until it expires (register risk R-NAT-1); the wipe deletes this
  * device's copy.
@@ -58,7 +59,7 @@ export function createServerSignOut(options: { baseUrl: string; fetch?: Fetch })
 }
 
 export async function signOut(options: {
-  session: Pick<SessionManager, "accessToken" | "renew" | "wipe" | "epoch">;
+  session: Pick<SessionManager, "accessToken" | "renew" | "wipe" | "epoch" | "finishWipe">;
   endServerSession: EndServerSession;
   timeoutMs?: number;
 }): Promise<SignOutResult> {
@@ -90,6 +91,9 @@ export async function signOut(options: {
     done();
     // Still the same session: wipe it. Otherwise it was wiped when it ended, and someone else may be signed in now.
     if (session.epoch() === started) await session.wipe();
+    // It ended by itself (a refused renewal wiped quietly): make sure that wipe reached the Keychain, and say so if
+    // it did not (WipeIncompleteError reaches the sign-out screen).
+    else await session.finishWipe();
   }
   return { serverSessionEnded };
 }

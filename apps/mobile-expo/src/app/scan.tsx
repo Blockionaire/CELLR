@@ -21,7 +21,14 @@ import type { WriteFaults } from "../api/faults";
 import { getRuntime, type Runtime } from "../runtime";
 import { proposalOf, uncertain, type PhotoSource, type StartResult } from "../scan/flow";
 import type { ScanDraft, WineChoice } from "../scan/store";
-import { apiMessage, SAVE_RETRY_NOTE, savedMessage, savedWine, unreadMessage } from "../ui/copy";
+import {
+  apiMessage,
+  leaveLabel,
+  SAVE_RETRY_NOTE,
+  savedMessage,
+  savedWine,
+  unreadMessage,
+} from "../ui/copy";
 import { colors, shared } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
@@ -66,7 +73,7 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
       <View style={styles.header}>
         <Text style={shared.title}>Scan a label</Text>
         <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void done()}>
-          <Text style={shared.link}>{draft?.saved ? "Done" : "Cancel"}</Text>
+          <Text style={shared.link}>{leaveLabel(draft)}</Text>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
