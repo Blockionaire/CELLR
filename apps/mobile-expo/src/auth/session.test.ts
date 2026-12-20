@@ -696,7 +696,11 @@ describe("a wipe that could not finish is never silent, also when the session en
     return marker;
   };
   /** A launch as runtime.ts wires it: the fresh-install wipe checks the marker before the Keychain is read. */
-  function launch(storage: FakeStorage, marker: InstallMarker, cleaners: (() => void)[] = []) {
+  function launch(
+    storage: FakeStorage,
+    marker: InstallMarker,
+    cleaners: (() => void | Promise<void>)[] = [],
+  ) {
     const keychain = createTokenStore({
       storage,
       environment: "local",
@@ -712,7 +716,7 @@ describe("a wipe that could not finish is never silent, also when the session en
     });
   }
   /** Signed in as A with a token about to expire; then the Keychain refuses to delete or overwrite anything. */
-  async function endedByItselfButStuck(cleaners: (() => void)[] = []) {
+  async function endedByItselfButStuck(cleaners: (() => void | Promise<void>)[] = []) {
     const storage = fakeStorage();
     const marker = sandboxMarker();
     const ctx = launch(storage, marker, cleaners);
@@ -791,5 +795,104 @@ describe("a wipe that could not finish is never silent, also when the session en
     await ctx.session.finishWipe();
     expect(cleaner).toHaveBeenCalledTimes(2);
     expect(ctx.session.wipeIncomplete()).toBe(false);
+  });
+
+  it("a new session after a launch whose fresh-install wipe failed survives the launch after that", async () => {
+    // (1) A's renewal is refused and the Keychain will not delete or overwrite: the marker is taken away.
+    const { storage, marker } = await endedByItselfButStuck();
+    // (2) The next launch: the fresh-install wipe fails again, so nothing is read, and the screen says so.
+    const second = launch(storage, marker);
+    const told = vi.fn();
+    second.session.subscribe(told);
+    await second.session.restore();
+    expect(second.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+    expect(second.session.wipeIncomplete()).toBe(true);
+    expect(told).toHaveBeenCalled();
+    // (3) The Keychain recovers and B signs in: the wipe is finished first, the marker written, then B is stored.
+    storage.failing.delete = false;
+    storage.failing.set = false;
+    await second.session.adopt(tokens(5, { userId: "user-b" }));
+    expect(marker.present).toBe(true);
+    expect(second.session.wipeIncomplete()).toBe(false);
+    // (4) The launch after that keeps B.
+    const third = launch(storage, marker);
+    await third.session.restore();
+    expect(third.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+  });
+
+  it("a sign-in waits while that failed fresh-install wipe still cannot be done, and stores nothing", async () => {
+    const { storage, marker } = await endedByItselfButStuck();
+    const second = launch(storage, marker);
+    await second.session.restore();
+    storage.failing.set = false; // a write would work, the delete still does not
+    await expect(second.session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
+      WipeIncompleteError,
+    );
+    expect(second.session.getSnapshot().status).toBe("signedOut");
+    expect(stored(storage)?.userId).toBe("user-a"); // B was not written where the next launch would delete it
+    expect(marker.present).toBe(false);
+  });
+
+  it("try again on that launch finishes the fresh-install wipe", async () => {
+    const { storage, marker } = await endedByItselfButStuck();
+    const second = launch(storage, marker);
+    await second.session.restore();
+    storage.failing.delete = false;
+    storage.failing.set = false;
+    await second.session.finishWipe();
+    expect(second.session.wipeIncomplete()).toBe(false);
+    expect(stored(storage)).toBeNull();
+    expect(marker.present).toBe(true);
+  });
+
+  it("finishWipe calls made while one runs share it, and its cleaners never touch the session signed in after", async () => {
+    let fail = true;
+    const slow = deferred<void>();
+    let calls = 0;
+    const cleanedFor: (string | null)[] = [];
+    const ctx = launch(fakeStorage(), sandboxMarker(), [
+      async () => {
+        if (fail) throw new Error("photo files would not delete");
+        if (++calls === 1) await slow.promise; // the first retry's cleanup is slow
+        cleanedFor.push(ctx.session.getSnapshot().userId);
+      },
+    ]);
+    await ctx.session.adopt(tokens(1, { expiresAt: NOW + 10 }));
+    await expect(ctx.session.accessToken()).rejects.toBeInstanceOf(SessionEndedError);
+    await settle();
+    fail = false;
+    const tryAgain = ctx.session.finishWipe(); // "Try again"
+    const signOut = ctx.session.finishWipe(); // a sign-out of the session that had already ended
+    const signingIn = ctx.session.adopt(tokens(5, { userId: "user-b" }));
+    await settle();
+    slow.resolve();
+    await Promise.all([tryAgain, signOut, signingIn]);
+    expect(calls).toBe(1);
+    expect(cleanedFor).toEqual([null]); // before B, never after
+    expect(ctx.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+  });
+
+  it("a finishWipe asked once a sign-in is under way runs no cleaner over the new session", async () => {
+    let fail = true;
+    const slow = deferred<void>();
+    const cleanedFor: (string | null)[] = [];
+    const ctx = launch(fakeStorage(), sandboxMarker(), [
+      async () => {
+        if (fail) throw new Error("photo files would not delete");
+        await slow.promise;
+        cleanedFor.push(ctx.session.getSnapshot().userId);
+      },
+    ]);
+    await ctx.session.adopt(tokens(1, { expiresAt: NOW + 10 }));
+    await expect(ctx.session.accessToken()).rejects.toBeInstanceOf(SessionEndedError);
+    await settle();
+    fail = false;
+    const signingIn = ctx.session.adopt(tokens(5, { userId: "user-b" })); // nothing to wait for yet
+    const tryAgain = ctx.session.finishWipe(); // asked in the same moment
+    await settle();
+    slow.resolve();
+    await Promise.all([signingIn, tryAgain]);
+    expect(cleanedFor).toEqual([]); // the sign-in came first: nothing is cleared under it
+    expect(ctx.session.getSnapshot().userId).toBe("user-b");
   });
 });
