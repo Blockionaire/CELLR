@@ -5,6 +5,13 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 
 > ## Current state (2026-11-18): all 46 migrations applied and recorded (0001–0046)
 >
+> **Update 2026-12-21, evening:** §2c is done. #265 (SEC-3) was merged and deployed with no runtime errors; then 0079
+> was applied, staging first. Production and staging hold **0001–0063, 0065 and 0070–0079**. Each dry run listed
+> exactly 0079; after the push `migration list` shows it on both sides, the types generated from staging match
+> `database.types.ts` and on production differ only by the accepted overload, and on both targets `authenticated` can
+> no longer delete wine profiles, write their AI columns or insert valuations, while the service role can. A new
+> migration's version must be later than `20261229000079`.
+>
 > **Update 2026-12-21, later:** §2b is done. PR (b) (#258) was merged after 0077 was on production, and both
 > deployments were ready with no runtime errors; then step 4 applied 0078, staging first. Production and staging hold
 > **0001–0063, 0065 and 0070–0078**. Each dry run listed exactly 0078; after the push `migration list` shows it on
@@ -96,6 +103,7 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Migration 0076 (RLS in-place fixes)        | **Applied 2026-12-21 by step 2 of §2b** (staging, then production). Works with the app that is live: scan outcomes and edited or deleted tastings need a current membership, raw source snapshots are no longer readable (credits come from `wine_origin_notices`), a provenance names only a verified link, recommendations end with the friendship, a friend request spends its budget first, `merge_wines` no longer tells an unknown wine from an unseen one, and a drink reminder is marked known only for a wine in the person's cellars                                                                                                |
 > | Migration 0077 (server calls, expand)      | **Applied 2026-12-21 by step 2 of §2b** (staging, then production), with 0076. Additive: service-role calls that act as the verified person (`*_as_user`) for the seven functions 0078 takes away from sessions, and `my_profile()`                                                                                                                                                                                                                                                                                                                                                                                                           |
 > | Migration 0078 (server calls, close)       | **Applied 2026-12-21 by step 4 of §2b** (staging, then production), after the app of PR (b) was live. Takes from sessions the eight functions, the event and feedback inserts, the scan and cache measurements and the hidden profile columns; an unknown friend request is an answer that spends the budget                                                                                                                                                                                                                                                                                                                                  |
+> | Migration 0079 (SEC-3 review fixes)        | **Applied 2026-12-21 by step 2 of §2c** (staging, then production), after #265 was live. Others' friend codes are no longer returned; wine profiles and valuations are written by the server only, and members no longer delete profiles; a drink reminder is marked known only for a wine still in a cellar                                                                                                                                                                                                                                                                                                                                  |
 >
 > Live without any switch since the releases:
 >
