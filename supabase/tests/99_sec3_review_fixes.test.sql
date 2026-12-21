@@ -43,7 +43,9 @@ begin
        from public.my_recommendations()));
   perform test.rec('my own code still comes from my_profile',
     (select count(*) = 1 and bool_and(friend_code ~ '^[A-Z2-9]{8}$') from public.my_profile()));
-  perform test.rec('no function a person can run returns someone else''s friend code from the table',
+  -- A text guard on top of the behaviour above, not a proof: it only catches the select-list pattern the three old
+  -- functions used, so a new public function that lists p.friend_code that way fails here and gets looked at.
+  perform test.rec('guard: no public function but my_profile lists p.friend_code in its select list',
     not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                  where n.nspname = 'public' and p.prosrc ~ 'p\.friend_code\s*,'
                    and p.proname not in ('my_profile')));
@@ -79,6 +81,13 @@ begin
   perform test.rec('...which the household reads',
     test.count_of('select 1 from public.vintage_insights where output is not null') = 1
     and test.count_of('select 1 from public.vintage_valuations') = 1);
+  perform test.rec('a member cannot delete the household''s profile either',
+    test.denied(format('delete from public.vintage_insights where household_id = %L', h1))
+    and not has_table_privilege('authenticated', 'public.vintage_insights', 'delete')
+    and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'vintage_insights'
+                                                  and cmd = 'DELETE'));
+  perform test.rec('...so it is still there',
+    test.count_of('select 1 from public.vintage_insights where output is not null') = 1);
 
   -- ---- 3. drink reminders: bottles still in a cellar --------------------------------------------------------------
   perform test.su();

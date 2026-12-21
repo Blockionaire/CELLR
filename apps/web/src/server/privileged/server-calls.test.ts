@@ -8,6 +8,7 @@ const { calls, answers, service } = vi.hoisted(() => {
     members: 1,
     updated: [] as Array<{ id: string }>,
     insertError: null as { code: string } | null,
+    memberError: null as { code: string; message: string } | null,
   };
   const query = (table: string) => {
     const chain: Record<string, unknown> = {};
@@ -20,10 +21,21 @@ const { calls, answers, service } = vi.hoisted(() => {
     for (const op of ["eq", "update"]) chain[op] = record(op);
     chain.select = (...args: unknown[]) => {
       calls.push({ table, op: "select", args });
-      if (table === "household_members")
-        return {
-          eq: () => ({ eq: async () => ({ count: answers.members, error: null }) }),
+      if (table === "household_members") {
+        // both predicates are recorded: the membership asked about is this person in this household
+        const eq = (...a: unknown[]) => {
+          calls.push({ table, op: "eq", args: a });
+          return {
+            eq: async (...b: unknown[]) => {
+              calls.push({ table, op: "eq", args: b });
+              return answers.memberError
+                ? { count: null, error: answers.memberError }
+                : { count: answers.members, error: null };
+            },
+          };
         };
+        return { eq };
+      }
       return Promise.resolve({ data: answers.updated, error: null });
     };
     chain.insert = async (...args: unknown[]) => {
@@ -51,6 +63,7 @@ beforeEach(() => {
   answers.members = 1;
   answers.updated = [];
   answers.insertError = null;
+  answers.memberError = null;
 });
 
 describe("the server's calls as the person", () => {
@@ -90,10 +103,37 @@ describe("wine profiles and valuations, written by the server (0079)", () => {
     expect(calls.filter((c) => c.op === "update" || c.op === "insert")).toEqual([]);
   });
 
-  it("checks the membership of this request's person in that household", async () => {
+  it("checks the membership of this request's person in that household, before either write", async () => {
     answers.updated = [{ id: "row" }];
+    const membership = () =>
+      calls.filter((c) => c.table === "household_members").map((c) => [c.op, ...c.args]);
     await profileWrites(me).saveProfile(home, vintage, profile);
     expect(calls[0]).toMatchObject({ table: "household_members", op: "select" });
+    expect(membership()).toEqual([
+      ["select", "user_id", { count: "exact", head: true }],
+      ["eq", "household_id", home],
+      ["eq", "user_id", me],
+    ]);
+    calls.length = 0;
+    await profileWrites(me).addValuation(home, vintage, valuation, "m");
+    expect(calls[0]).toMatchObject({ table: "household_members", op: "select" });
+    expect(membership()).toEqual([
+      ["select", "user_id", { count: "exact", head: true }],
+      ["eq", "household_id", home],
+      ["eq", "user_id", me],
+    ]);
+  });
+
+  it("writes nothing when the membership cannot be read", async () => {
+    answers.memberError = {
+      code: "57014",
+      message: "canceling statement due to statement timeout",
+    };
+    await expect(profileWrites(me).saveProfile(home, vintage, profile)).rejects.toBeTruthy();
+    await expect(
+      profileWrites(me).addValuation(home, vintage, valuation, "m"),
+    ).rejects.toBeTruthy();
+    expect(calls.filter((c) => c.op === "update" || c.op === "insert")).toEqual([]);
   });
 
   it("updates the household's profile, with the shared-cache result alongside", async () => {
@@ -109,7 +149,9 @@ describe("wine profiles and valuations, written by the server (0079)", () => {
       generated_at: profile.generatedAt,
       cache_result: "hit",
     });
-    expect(calls.filter((c) => c.op === "eq").map((c) => c.args)).toEqual([
+    expect(
+      calls.filter((c) => c.op === "eq" && c.table === "vintage_insights").map((c) => c.args),
+    ).toEqual([
       ["household_id", home],
       ["vintage_id", vintage],
     ]);

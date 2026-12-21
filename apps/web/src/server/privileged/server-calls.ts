@@ -103,7 +103,12 @@ export async function recordImageMeasurements(
   if (error) logError("bottle_image_measurements_failed", error, { code: error.code ?? null });
 }
 
-/** The person is a member of the household now: a household they have left is not theirs to write for. */
+/**
+ * The person is a member of the household now: a household they have left is not theirs to write for.
+ * KNOWN RACE (accepted, follow-up): this check and the write after it are two requests, not one transaction. A
+ * person removed from the household in between can still have that one write, already under way, go through. Closing
+ * it needs the check and the write in one database function (an RPC).
+ */
 async function assertMember(db: ReturnType<typeof writer>, userId: string, householdId: string) {
   const { count, error } = await db
     .from("household_members")

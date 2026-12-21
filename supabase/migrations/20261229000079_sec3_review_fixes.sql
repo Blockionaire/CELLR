@@ -8,10 +8,12 @@
 --    the caller typed it.
 -- 2. A household's wine profile (the AI's answer) and its valuation history are written by the server only, after
 --    its own checks and budgets: members cannot store a profile, a drinking window, a value or source links of their
---    own making for the rest of the household. Their own value (my_value_cents) stays theirs to set.
+--    own making for the rest of the household, nor delete the profile the household paid for (the app never does;
+--    merge_wines, security definer, still moves it). Their own value (my_value_cents) stays theirs to set.
 -- 3. A drink reminder can be marked known only for a vintage the person's households still hold in a cellar
 --    (20261226000076 also counted bottles that were opened, given away or removed).
--- Nothing here repairs data. Waiting for a table lock is bounded: a busy table aborts the step cleanly, to be retried.
+-- Nothing here repairs data, and every statement can run again. Waiting for a table lock is bounded: a busy table
+-- aborts the step cleanly, to be retried.
 set local lock_timeout = '5s';
 
 -- ---- 1. Friend codes ----------------------------------------------------------------------------------------------
@@ -76,12 +78,14 @@ $$;
 -- The person keeps reading them (RLS as before) and setting the household's own value.
 revoke insert (output, model, generated_at), update (output, model, generated_at)
   on public.vintage_insights from authenticated;
+drop policy if exists vintage_insights_delete on public.vintage_insights;
+revoke delete on public.vintage_insights from authenticated;
 
-drop policy vintage_valuations_insert on public.vintage_valuations;
+drop policy if exists vintage_valuations_insert on public.vintage_valuations;
 revoke insert on public.vintage_valuations from authenticated;
 
 -- ---- 3. Drink reminders marked known: bottles still in a cellar --------------------------------------------------
-drop policy drink_notices_insert on public.drink_notices;
+drop policy if exists drink_notices_insert on public.drink_notices;
 create policy drink_notices_insert on public.drink_notices for insert to authenticated
   with check (user_id = (select auth.uid())
               and exists (select 1 from public.bottles b
