@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- Wine Intelligence WI-01: link suggestions never merge different wines; a partial import is never mistaken for a
 -- complete one; switching a provider off (or its rights being withdrawn) removes its records from people's search
 -- and provenance at once, and leaves household wines and the catalogue alone.
@@ -38,8 +39,8 @@ declare h1 uuid; h2 uuid; cp uuid; res uuid; gran uuid; cl_red uuid; cl_white uu
         full_file jsonb;
 begin
   perform test.mk_users(2);
-  perform test.as_user(1); h1 := public.create_household('WI 1');
-  perform test.as_user(2); h2 := public.create_household('WI 2');
+  perform test.as_api_caller(1); h1 := public.create_household('WI 1');
+  perform test.as_api_caller(2); h2 := public.create_household('WI 2');
   perform test.su();
   perform test.wi_env('pilot');
 
@@ -57,7 +58,7 @@ begin
   insert into public.wine_aliases (wine_id, alias) values (res, 'Reserva Especial');
 
   -- household 1's own wine, with a word the provider records share
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Finca Ejemplo Privada', 'ES', 'provisional', h1, 'user_entered') returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -117,7 +118,7 @@ begin
   j := public.catalog_external_import('fixture', run_a, full_file, true);
   perform test.rec('decide: importing the same file again never resurrects a suggestion over a decision',
     (j->>'unchanged')::int = 10 and test.wi_link('S1') = 'rejected:Reserva');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('decide: people cannot decide a link', test.denied(
     format('select public.admin_catalog_record_decide(%L, %L, %L, null, %L)', rec, res, 'verified', test.uid(1))));
   perform test.rec('decide: nor read links or staged records', test.cannot_read('select 1 from public.catalog_record_links')
@@ -126,7 +127,7 @@ begin
   -- ---- a run that failed half-way ----------------------------------------------------------------------------------
   -- run A above was never finished (the importer "crashed"). People cannot close it: they have no right to these
   -- functions at all (asserted on an OPEN run, so "refused" can only mean "not allowed", never "nothing to close").
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('restart: people may not finish a run', test.wi_forbidden(
     format('select public.catalog_import_run_finish(%L, true, %L::jsonb)', run_a, '{}')));
   perform test.rec('restart: people may not abandon a run', test.wi_forbidden(
@@ -209,7 +210,7 @@ begin
 
   -- ---- the off switch, and rights withdrawn while people are searching ---------------------------------------------
   perform public.admin_catalog_provider_rights('fixture', '{"search_scope":"public"}', 'show the fixture', 'test suite');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.wi_search(h1, 'ejemplo');
   perform test.rec('visible: a public, verified provider''s active record is found',
     'Bodegas Ejemplo | Reserva Selección | provider' = any (arr));
@@ -227,7 +228,7 @@ begin
   perform test.rec('off switch: needs a reason and an actor',
     test.denied($q$select public.admin_catalog_provider_disable('fixture', '', 'a')$q$)
     and test.denied($q$select public.admin_catalog_provider_disable('fixture', 'r', ' ')$q$));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('off switch: people cannot use it',
     test.denied($q$select public.admin_catalog_provider_disable('fixture', 'r', 'a')$q$));
   perform test.as_service();
@@ -239,7 +240,7 @@ begin
           and reason = 'licence withdrawn by the source' and before->>'search_scope' = 'public'
           and after->>'search_scope' = 'off' and after->>'rights_status' = 'blocked'$q$) = 1);
 
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.wi_search(h1, 'ejemplo');
   perform test.rec('off: none of its records is found any more',
     not exists (select 1 from unnest(arr) x where x like '% | provider'));
@@ -248,7 +249,7 @@ begin
     and 'Bodegas Ejemplo | Gran Reserva | catalog' = any (arr));
   perform test.rec('off: the household''s own wine is untouched',
     'Finca Ejemplo Privada | Tinto de Casa | household' = any (arr));
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('off: and stays private to its household',
     not exists (select 1 from unnest(test.wi_search(h2, 'ejemplo')) x where x like 'Finca Ejemplo Privada%'));
 
@@ -273,7 +274,7 @@ begin
   perform public.admin_catalog_provider_rights('fixture',
     '{"rights_status":"verified","rights_evidence":"written permission, on file","rights_verified_at":"2026-11-13","rights_verified_by":"owner","search_scope":"public"}',
     'permission confirmed in writing', 'owner');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.wi_search(h1, 'ejemplo');
   perform test.rec('restored: the active record is found again, the withdrawn ones still are not',
     'Bodegas Ejemplo | Reserva Selección | provider' = any (arr)
@@ -297,7 +298,7 @@ begin
   perform public.admin_catalog_provider_disable('fixture', 'evaluation over', 'owner');
   perform test.rec('off switch: without blocking, rights stay verified and only the scope changes', test.count_of(
     $q$select 1 from public.catalog_providers where id = 'fixture' and search_scope = 'off' and rights_status = 'verified'$q$) = 1);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.wi_search(h1, 'gran reserva');
   perform test.rec('off: a catalogue wine with a verified provider record is still found, once, as the catalogue''s',
     (select count(*) from unnest(arr) x where x = 'Bodegas Ejemplo | Gran Reserva | catalog') = 1

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "@cellr/domain";
-import type { Db } from "@/server/db/clients";
 import { createFeedbackRepository } from "./repository";
 import { createFeedbackService } from "./service";
 import type { FeedbackRepository } from "./types";
 
 vi.mock("server-only", () => ({}));
+const serviceDb = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@/server/privileged/client", () => ({ createServiceClient: () => serviceDb.current }));
 
 const good = {
   category: "bug" as const,
@@ -58,7 +59,7 @@ describe("beta feedback", () => {
 describe("the feedback query", () => {
   function recordingDb(error: { code?: string } | null = null) {
     const inserted: unknown[] = [];
-    const db = {
+    serviceDb.current = {
       from(table: string) {
         expect(table).toBe("beta_feedback");
         return {
@@ -69,30 +70,20 @@ describe("the feedback query", () => {
         };
       },
     };
-    return { db: db as unknown as Db, inserted };
+    return { inserted };
   }
+  const row = { ...good, location: null, device: null };
 
-  it("never sends a user id: the database takes it from the session", async () => {
-    const { db, inserted } = recordingDb();
-    await createFeedbackRepository(db).add({ ...good, location: null, device: null });
-    expect(inserted).toEqual([{ ...good, location: null, device: null }]);
-    expect(inserted[0]).not.toHaveProperty("user_id");
+  it("is stored by the server, for the verified person only", async () => {
+    const { inserted } = recordingDb();
+    await createFeedbackRepository("u-verified").add(row);
+    expect(inserted).toEqual([{ user_id: "u-verified", ...row }]);
   });
 
   it("a missing table reads as 'not yet', any other error is an error", async () => {
-    expect(
-      await createFeedbackRepository(recordingDb({ code: "PGRST205" }).db).add({
-        ...good,
-        location: null,
-        device: null,
-      }),
-    ).toBe(false);
-    await expect(
-      createFeedbackRepository(recordingDb({ code: "42501" }).db).add({
-        ...good,
-        location: null,
-        device: null,
-      }),
-    ).rejects.toBeTruthy();
+    recordingDb({ code: "PGRST205" });
+    expect(await createFeedbackRepository("u1").add(row)).toBe(false);
+    recordingDb({ code: "42501" });
+    await expect(createFeedbackRepository("u1").add(row)).rejects.toBeTruthy();
   });
 });

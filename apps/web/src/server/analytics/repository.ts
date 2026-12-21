@@ -1,23 +1,20 @@
 import "server-only";
-import type { Db } from "@/server/db/clients";
+import type { RequestContext } from "@/server/context";
 import type { Json } from "@/server/db/database.types";
-import { mapDbError } from "@/server/db/errors";
+import { recordAnalyticsEvent } from "@/server/privileged/server-calls";
 import type { TrackEvent } from "@cellr/domain";
 
 export interface AnalyticsRepository {
   record(event: TrackEvent): Promise<void>;
 }
 
-/** Insert-only: clients can write events but never read them back, not even their own. */
-export function createAnalyticsRepository(db: Db): AnalyticsRepository {
+/**
+ * Insert-only, and only by the server (0078): after the event budget is spent, for this request's person, with a
+ * household of theirs. Nobody reads events back through the app, not even their own.
+ */
+export function createAnalyticsRepository(ctx: RequestContext): AnalyticsRepository {
   return {
-    async record({ name, props, householdId }) {
-      const { error } = await db.from("analytics_events").insert({
-        name,
-        props: props as NonNullable<Json>,
-        ...(householdId ? { household_id: householdId } : {}),
-      });
-      if (error) throw mapDbError(error);
-    },
+    record: ({ name, props, householdId }) =>
+      recordAnalyticsEvent(ctx, { name, props: props as NonNullable<Json>, householdId }),
   };
 }

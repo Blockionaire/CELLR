@@ -117,8 +117,9 @@ import)
   echo "  complete (100,646, 0 invalid) and idempotent (second run: all unchanged)"
   "${T[@]}" quality.ts "${DB[@]}" --provider xwines --file "$XW" --out "$OUT" >/dev/null
   j "$OUT/quality-xwines.json" "'• quality: ' + JSON.stringify({records:r.file.records,identities:r.file.unique.identities,identical_groups:r.file.identical_identities.groups,records_in_db:r.database.records_by_status,cellr_wines_written:r.database.cellr_wines_written_by_imports})"
-  SEEN=$(psqlq -c "select set_config('request.jwt.claims', json_build_object('sub','$USER_ID','role','authenticated')::text, false); set role authenticated;
-    select count(*) filter (where source = 'provider') from public.catalog_search('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
+  # the person's search as the server runs it for them (20261228000078)
+  SEEN=$(psqlq -c "set role service_role;
+    select count(*) filter (where source = 'provider') from public.catalog_search_as_user('$USER_ID', '$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
   PILOT=$(psqlq -c "set role service_role; select count(*) filter (where source = 'provider') from public.catalog_search_pilot('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
   DENIED=$(psqlq -c "select set_config('request.jwt.claims', json_build_object('sub','$USER_ID','role','authenticated')::text, false); set role authenticated;
     select count(*) from public.catalog_search_pilot('$HOUSEHOLD', 'muga', null, null, null, 1);" 2>&1 | grep -c "permission denied" || true)

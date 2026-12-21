@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Db } from "@/server/db/clients";
 import { createCatalogSearchRepository } from "./search-repository";
 
-/** A database client whose `rpc` returns a query builder that resolves to `answer`, and records `.abortSignal`. */
+/** A server call that returns a query builder that resolves to `answer`, and records `.abortSignal`. */
 function fakeDb(answer: { data: unknown; error: unknown }) {
   const abortSignal = vi.fn();
   const builder = {
@@ -14,8 +13,8 @@ function fakeDb(answer: { data: unknown; error: unknown }) {
       return Promise.resolve(answer).then(resolve);
     },
   };
-  const rpc = vi.fn(() => builder);
-  return { db: { rpc } as unknown as Db, rpc, abortSignal };
+  const rpc = vi.fn<(args: unknown) => typeof builder>(() => builder);
+  return { db: { catalogSearch: rpc } as never, rpc, abortSignal };
 }
 
 const args = {
@@ -32,10 +31,7 @@ describe("catalog search repository", () => {
     const { db, rpc, abortSignal } = fakeDb({ data: [], error: null });
     const signal = new AbortController().signal;
     expect(await createCatalogSearchRepository(db).search(args, signal)).toEqual([]);
-    expect(rpc).toHaveBeenCalledWith(
-      "catalog_search",
-      expect.objectContaining({ p_query: "muga" }),
-    );
+    expect(rpc).toHaveBeenCalledWith(expect.objectContaining({ p_query: "muga" }));
     expect(abortSignal).toHaveBeenCalledWith(signal);
   });
 

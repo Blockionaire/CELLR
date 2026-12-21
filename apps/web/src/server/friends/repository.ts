@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  DomainError,
   DEFAULT_SHARING,
   SHARE_ITEMS,
   type FriendEntry,
@@ -12,6 +13,7 @@ import {
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
+import type { ServerCalls } from "@/server/privileged/server-calls";
 import type { FriendsRepository } from "./types";
 
 /** The friends step not taken yet: a missing table, function or column. */
@@ -23,17 +25,23 @@ const notReady = (error: { code?: string | undefined }) =>
 
 const stars = (score: number | null) => (score === null ? null : score / 2);
 
-export function createFriendsRepository(db: Db): FriendsRepository {
+/** Reads as the person; a friend request is sent by the server as them (0078). */
+export function createFriendsRepository(
+  db: Db,
+  calls: Pick<ServerCalls, "sendFriendRequest">,
+): FriendsRepository {
   return {
+    // A person's own friend code is theirs alone (0078): read through my_profile, never from the table.
     async me(userId) {
       const { data, error } = await db
-        .from("profiles")
-        .select("handle, friend_code")
-        .eq("id", userId)
+        .rpc("my_profile")
+        .select("id, handle, friend_code")
         .maybeSingle();
       if (error && notReady(error)) return null;
       if (error) throw mapDbError(error);
-      return data ? { handle: data.handle, friendCode: data.friend_code } : null;
+      return data && data.id === userId
+        ? { handle: data.handle, friendCode: data.friend_code }
+        : null;
     },
 
     async setHandle(userId, handle) {
@@ -77,8 +85,10 @@ export function createFriendsRepository(db: Db): FriendsRepository {
     },
 
     async send(userId) {
-      const { data, error } = await db.rpc("send_friend_request", { p_user: userId });
+      const { data, error } = await calls.sendFriendRequest({ p_user: userId });
       if (error) throw mapDbError(error);
+      // since 0078 an unknown person is an answer, so the budget spent on the attempt stays spent
+      if (data === "not_found") throw new DomainError("NOT_FOUND");
       return data === "accepted" ? "accepted" : data === "already" ? "already" : "sent";
     },
 

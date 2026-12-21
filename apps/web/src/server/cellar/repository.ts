@@ -20,6 +20,7 @@ import type { Db } from "@/server/db/clients";
 import type { Database } from "@/server/db/database.types";
 import { isMissingTable, mapDbError, missingColumn } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
+import type { ServerCalls } from "@/server/privileged/server-calls";
 import type {
   ActiveHousehold,
   BottleRow,
@@ -184,7 +185,21 @@ export function legacyEditRefusal(problem: LegacyEditProblem): DomainError {
   }
 }
 
-export function createCellarRepository(db: Db): CellarRepository {
+/**
+ * `calls`: the server's own calls, as the person (0078), for a year of a catalogue wine, a catalogue confirmation
+ * and a merge. Without them (a repository on another client) those three refuse.
+ */
+export function createCellarRepository(
+  db: Db,
+  calls: Pick<
+    ServerCalls,
+    "catalogVintage" | "recordCatalogConfirmation" | "mergeWines"
+  > | null = null,
+): CellarRepository {
+  const server = () => {
+    if (!calls) throw new DomainError("INTERNAL");
+    return calls;
+  };
   async function usedByLocation(householdId: string): Promise<Map<string, number>> {
     const { data, error } = await allRows((from, to) =>
       db
@@ -421,11 +436,11 @@ export function createCellarRepository(db: Db): CellarRepository {
     },
 
     async catalogVintage(wineId, year) {
-      const { data, error } = await db.rpc("catalog_vintage", {
+      const { data, error } = await server().catalogVintage({
         p_wine_id: wineId,
         p_year: year as number,
       });
-      // Before 20261031000023 the function does not exist.
+      // Before 20261227000077 the function does not exist.
       if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
       if (error) throw mapDbError(error);
       return data;
@@ -444,12 +459,12 @@ export function createCellarRepository(db: Db): CellarRepository {
     },
 
     async recordCatalogConfirmation(wineId, year, imageId) {
-      const { data, error } = await db.rpc("catalog_record_confirmation", {
+      const { data, error } = await server().recordCatalogConfirmation({
         p_wine_id: wineId,
         p_year: year as number,
         p_image_id: imageId as string,
       });
-      // Before 20261101000024 the function does not exist.
+      // Before 20261227000077 the function does not exist.
       if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
       if (error) throw mapDbError(error);
       return data;
@@ -782,7 +797,7 @@ export function createCellarRepository(db: Db): CellarRepository {
       }));
     },
     async mergeWines(sourceWineId, targetWineId) {
-      const { data, error } = await db.rpc("merge_wines", {
+      const { data, error } = await server().mergeWines({
         p_source: sourceWineId,
         p_target: targetWineId,
       });

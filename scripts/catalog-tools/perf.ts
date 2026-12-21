@@ -16,7 +16,8 @@
  * Every search runs through the same search implementation:
  *   --mode pilot  (default) public.catalog_search_pilot as the service role, so pilot-scope provider records (the 100k
  *                 evaluation set) are searched; pilot or staging databases only;
- *   --mode public public.catalog_search as the signed-in person (row-level security and the membership check apply);
+ *   --mode public the people's search as the server runs it since 20261228000078: public.catalog_search_as_user for
+ *                 --user, as the service role (that person's row-level security and membership check apply);
  *                 only 'public' providers are searched, so in a pilot database this measures CELLR's own wines only.
  * One warm-up pass is not counted. Latency is measured at the client: database time plus the round trip to the
  * database (on a remote target that includes the network), not the API layer. In transaction-pooler mode only the
@@ -32,7 +33,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Client } from "pg";
-import { actAs, isLocalHost, parseArgs, percentile, shuffled, str } from "./lib";
+import { actAsService, isLocalHost, parseArgs, percentile, shuffled, str } from "./lib";
 import { measuredFields, type Interval } from "./perf-accept";
 import {
   assertClientLimit,
@@ -75,7 +76,7 @@ export interface Resources {
  */
 export async function snapshot(
   c: Client,
-  pattern = "%public.catalog_search(%",
+  pattern = "%public.catalog_search_as_user(%",
 ): Promise<Resources> {
   const db = (
     await c.query<Resources["database"]>(
@@ -198,7 +199,12 @@ async function main() {
   let syntheticHits = 0;
   const mode = str(args, "mode", "pilot");
   if (mode !== "pilot" && mode !== "public") throw new Error("--mode pilot|public");
-  const fn = mode === "pilot" ? "public.catalog_search_pilot" : "public.catalog_search";
+  const fn = mode === "pilot" ? "public.catalog_search_pilot" : "public.catalog_search_as_user";
+  if (
+    mode === "public" &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user)
+  )
+    throw new Error("--user must be a uuid");
   const all: Array<{
     ms: number;
     clientMs?: number;
@@ -273,11 +279,18 @@ async function main() {
     if (mode === "public" && !perTransaction)
       for (const c of clients) {
         await c.query("reset role");
-        await actAs(c, user);
+        await actAsService(c);
       }
     const search = async (c: Client, item: Q) => {
-      const sql = `select * from ${fn}($1, $2, $3, $4, null, 8)`;
-      const params = [household, item.q, item.type, item.country];
+      // the people's path names the person first (catalog_search_as_user), as the server calls it
+      const sql =
+        mode === "public"
+          ? `select * from ${fn}($1::uuid, $2, $3, $4, $5, null, 8)`
+          : `select * from ${fn}($1, $2, $3, $4, null, 8)`;
+      const params =
+        mode === "public"
+          ? [user, household, item.q, item.type, item.country]
+          : [household, item.q, item.type, item.country];
       if (!preamble) {
         const t0 = performance.now();
         const r = await c.query(sql, params);
@@ -289,7 +302,7 @@ async function main() {
         const text =
           `${preamble}; select (extract(epoch from clock_timestamp()) * 1000)::float8 as t, pg_backend_pid() as pid; ` +
           `select count(*)::int as n, count(*) filter (where provider_id = ${lit(synthetic)})::int as s ` +
-          `from ${fn}(${lit(household)}::uuid, ${lit(item.q)}, ${lit(item.type)}, ${lit(item.country)}, null, 8); ` +
+          `from ${fn}(${mode === "public" ? `${lit(user)}::uuid, ` : ""}${lit(household)}::uuid, ${lit(item.q)}, ${lit(item.type)}, ${lit(item.country)}, null, 8); ` +
           `select (extract(epoch from clock_timestamp()) * 1000)::float8 as t; commit`;
         const t0 = performance.now();
         try {
@@ -353,7 +366,7 @@ async function main() {
     if (sampleActivity) {
       probe = await connectToTarget(db, args);
       await probe.query("reset role");
-      resourcesBefore = await snapshot(probe);
+      resourcesBefore = await snapshot(probe, `%${fn}(%`);
       const samples: number[] = [];
       // active with no wait event: on a CPU or waiting for one (a 2-vCPU database runs at most 2 at once)
       const onCpu: number[] = [];
@@ -395,7 +408,7 @@ async function main() {
       seconds = (performance.now() - started) / 1000;
       measuring = false;
       await stopSampler();
-      if (probe) resourcesAfter = await snapshot(probe);
+      if (probe) resourcesAfter = await snapshot(probe, `%${fn}(%`);
     } finally {
       measuring = false;
       if (probe) await probe.end().catch(() => undefined);

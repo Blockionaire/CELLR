@@ -1,6 +1,7 @@
 -- Smart Cellar 3D, sprint 1B (0044): temperature zones. A split of a place's shelves, a household's own, a setting.
 begin;
 \ir _cellar_writer.sql
+\ir _api_caller.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; c1 uuid; c2 uuid; cooler uuid; rack uuid; theirs uuid;
         z1 uuid; req uuid; j jsonb; t text; n bigint;
@@ -126,7 +127,7 @@ begin
     test.commit_error_of(format(ins || '(%L, %L, 1, 1, 4, %L, null)', theirs, h2, 'storage')) = '');
 
   -- ---- friends see the cellar they were shown, never the temperatures ---------------------------------------------
-  perform test.as_cellar_writer(3); perform public.send_friend_request(test.uid(1));
+  perform test.as_api_caller(3); perform public.send_friend_request(test.uid(1));
   perform test.as_cellar_writer(1);
   select friendship_id into req from public.my_friends() where direction = 'incoming';
   perform public.respond_friend_request(req, true);

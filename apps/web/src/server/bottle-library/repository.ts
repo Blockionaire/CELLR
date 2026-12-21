@@ -12,6 +12,7 @@ import {
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
+import type { ServerCalls } from "@/server/privileged/server-calls";
 
 export interface BottleLibraryRepository {
   /**
@@ -87,11 +88,18 @@ function mapPhotoError(error: { code?: string; message?: string }): DomainError 
   }
 }
 
-/** The library as the signed-in person: row-level security and the storage policy apply to every read. */
-export function createBottleLibraryRepository(db: Db): BottleLibraryRepository {
+/**
+ * The library as the signed-in person: row-level security and the storage policy apply to every read. Sending and
+ * withdrawing a contribution are the server's calls, as the person (0078): the server measured the photos it sends,
+ * and removes the files of a withdrawal.
+ */
+export function createBottleLibraryRepository(
+  db: Db,
+  calls: Pick<ServerCalls, "submitBottlePhotos" | "withdrawBottlePhotos">,
+): BottleLibraryRepository {
   return {
     async submit({ vintageId, photos, consent }) {
-      const { data, error } = await db.rpc("submit_bottle_photos", {
+      const { data, error } = await calls.submitBottlePhotos({
         p_vintage_id: vintageId,
         p_photos: photos,
         p_consent: consent,
@@ -128,7 +136,7 @@ export function createBottleLibraryRepository(db: Db): BottleLibraryRepository {
     },
 
     async withdraw(submissionId) {
-      const { data, error } = await db.rpc("withdraw_bottle_photos", {
+      const { data, error } = await calls.withdrawBottlePhotos({
         p_submission_id: submissionId,
       });
       if (error && notThere(error)) return "missing";

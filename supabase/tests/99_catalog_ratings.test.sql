@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- Catalogue ratings (20261129000051): aggregates per exact record and vintage, imported under a run that must add
 -- up, shown only for a public source whose ratings may be shown, and only for the one record a wine belongs to.
 
@@ -28,8 +29,8 @@ declare h1 uuid; h2 uuid; cp uuid; cw uuid; cw2 uuid; pp uuid; pw uuid; pw2 uuid
         ]$u$;
 begin
   perform test.mk_users(3);
-  perform test.as_user(1); h1 := public.create_household('Ratings 1');
-  perform test.as_user(2); h2 := public.create_household('Ratings 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Ratings 1');
+  perform test.as_api_caller(2); h2 := public.create_household('Ratings 2');
   perform test.su();
   perform test.cr_env('pilot');
   insert into public.producers (name, country_code, status, origin) values ('Domaine Canon', 'FR', 'canonical', 'verified') returning id into cp;
@@ -50,7 +51,7 @@ begin
   perform public.catalog_import_run_finish(run, false, '{}');
 
   -- ---- permissions ---------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('ratings perm: a person cannot read the aggregates table', test.cannot_read('select * from public.catalog_rating_aggregates'));
   perform test.rec('ratings perm: a person cannot read the runs table', test.cannot_read('select * from public.catalog_rating_runs'));
   perform test.rec('ratings perm: a person cannot start a run',
@@ -143,7 +144,7 @@ begin
   rr2 := public.catalog_rating_run_start('crsrc', 'cr-r4', null, repeat('f', 64), '2026-11-13', 'latest-per-rater-v1', 1, 1);
   perform public.catalog_rating_import('crsrc', rr2, '[{"external_id":"R1","vintage":null,"count":1,"sum_half":2,"distribution":[0,1,0,0,0,0,0,0,0,0]}]', true);
   perform public.catalog_rating_run_abandon(rr2, 'failed half-way');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   j := public.catalog_record_ratings(test.cr_record('crsrc','R1'));
   perform test.rec('ratings abandoned: a unit last written by an abandoned run is hidden, the rest of the record stays',
     jsonb_array_length(j->'vintages') = 1 and (j->'vintages'->0->>'year')::int = 2019 and j->>'datasetVersion' = 'cr-r3');
@@ -165,7 +166,7 @@ begin
     jsonb_array_length(public.catalog_record_ratings_pilot(test.cr_record('crpilot','P1'))->'vintages') = 1);
 
   -- ---- what people read --------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   j := public.catalog_record_ratings(test.cr_record('crsrc','R1'));
   perform test.rec('ratings read: a public record''s ratings, per vintage, NV last, with the exact average',
     j->'vintages'->0->>'year' = '2019' and (j->'vintages'->0->>'count')::int = 2 and (j->'vintages'->0->>'average')::numeric = 4.5
@@ -192,7 +193,7 @@ begin
   perform test.rec('ratings wine: a wine the household renamed (no longer the record''s identity) has none',
     public.catalog_wine_ratings(h1, pw2) is null);
   perform test.rec('ratings wine: another household''s id gives nothing', public.catalog_wine_ratings(h2, pw) is null);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('ratings wine: a person outside the household gets nothing', public.catalog_wine_ratings(h1, pw) is null);
   perform test.rec('ratings wine: not through the person''s own household either', public.catalog_wine_ratings(h2, pw) is null);
 
@@ -201,9 +202,9 @@ begin
   perform test.rec('ratings identity: a household wine renamed after it was made from a record no longer has its ratings',
     public.catalog_wine_ratings(h1, pw) is null);
   update public.wines set name = 'Cuvée Een' where id = pw;
-  perform test.su(); update public.wines set wine_type = 'white' where id = pw; perform test.as_user(1);
+  perform test.su(); update public.wines set wine_type = 'white' where id = pw; perform test.as_api_caller(1);
   perform test.rec('ratings identity: retyped (white, the record is red) gives none either', public.catalog_wine_ratings(h1, pw) is null);
-  perform test.su(); update public.wines set wine_type = 'red' where id = pw; perform test.as_user(1);
+  perform test.su(); update public.wines set wine_type = 'red' where id = pw; perform test.as_api_caller(1);
   perform test.rec('ratings identity: the same identity again gives the ratings again',
     public.catalog_wine_ratings(h1, pw)->>'recordId' = test.cr_record('crsrc','R1')::text);
   -- merged into another of the household's wines (a different identity): the origin moves, the ratings do not follow
@@ -220,37 +221,37 @@ begin
   end;
 
   -- an unlinked origin gives nothing
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.su();   -- members read no stored origin directly (20261226000076)
   select id into r1 from public.wine_record_origins where wine_id = pw and unlinked_at is null;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.unlink_wine_origin(h1, r1);
   perform test.rec('ratings wine: after "not this record" the ratings are gone', public.catalog_wine_ratings(h1, pw) is null);
 
   -- canonical wines: only a verified link, and only exactly one
   perform test.su();
   insert into public.catalog_record_links (record_id, wine_id, state) values (test.cr_record('crsrc','R1'), cw, 'suggested');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('ratings canonical: a suggested link gives nothing', public.catalog_wine_ratings(h1, cw) is null);
   perform test.su();
   update public.catalog_record_links set state = 'verified', decided_at = now() where record_id = test.cr_record('crsrc','R1');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('ratings canonical: a verified link gives that record''s ratings',
     public.catalog_wine_ratings(h1, cw)->>'recordId' = test.cr_record('crsrc','R1')::text);
   perform test.su();
   insert into public.catalog_record_links (record_id, wine_id, state, decided_at) values (test.cr_record('crsrc','R2'), cw, 'verified', now());
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('ratings canonical: two verified records for one wine is ambiguous and gives none', public.catalog_wine_ratings(h1, cw) is null);
 
   -- ---- switching off ----------------------------------------------------------------------------------------------
   perform test.as_service();
   perform public.admin_catalog_provider_rights('crsrc', '{"may_display_ratings":false}', 'ratings withdrawn', 'test suite');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('ratings off: without the ratings decision a public record shows no ratings', public.catalog_record_ratings(test.cr_record('crsrc','R1')) is null);
   perform test.as_service();
   perform public.admin_catalog_provider_rights('crsrc', '{"may_display_ratings":true}', 'ratings back', 'test suite');
   perform public.admin_catalog_provider_disable('crsrc', 'switched off', 'test suite');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('ratings off: a switched-off source shows no ratings', public.catalog_record_ratings(test.cr_record('crsrc','R1')) is null);
   perform test.su();
   perform test.rec('ratings off: switching off deletes nothing', test.cr_units('crsrc') = 2);

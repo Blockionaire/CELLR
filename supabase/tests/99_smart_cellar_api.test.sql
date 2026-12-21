@@ -7,6 +7,7 @@
 --   * the depth switch is off, and saving more than one bottle per cell is refused whoever calls.
 begin;
 \ir _cellar_writer.sql
+\ir _api_caller.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; cel uuid; cooler uuid; req uuid; j jsonb; r text;
   zones jsonb := '[{"from_row":1,"to_row":4,"purpose":"storage","target_temp_c":12},{"from_row":5,"to_row":8,"purpose":"serving","target_temp_c":7.5}]';
@@ -42,8 +43,8 @@ begin
       '{"v":1,"material":"metal","color":"black","lighting":"cool","door":"glass"}', zones) = 'saved');
 
   -- friends
-  perform test.as_cellar_writer(2); perform public.send_friend_request(test.uid(1));
-  perform test.as_cellar_writer(1); perform public.send_friend_request(test.uid(2));  -- asking back accepts
+  perform test.as_api_caller(2); perform public.send_friend_request(test.uid(1));
+  perform test.as_api_caller(1); perform public.send_friend_request(test.uid(2));  -- asking back accepts
 
   perform test.as_cellar_writer(2);
   select public.friend_racks(test.uid(1)) into j;

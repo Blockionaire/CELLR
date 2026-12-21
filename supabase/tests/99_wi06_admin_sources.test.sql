@@ -175,16 +175,17 @@ begin
     (public.admin_wine_intelligence_metrics(0)->>'days')::int = 1
     and (public.admin_wine_intelligence_metrics(100000)->>'days')::int = 365);
 
-  -- ---- hostile events: any signed-in person can write a row, through the app or straight into the table ---------
+  -- ---- hostile events: any signed-in person can have the server store a row with props of their choosing ---------
   -- (the review took the admin page down with two rows; none of this may break the function or put text on the page)
-  perform test.as_user(1);
-  insert into public.analytics_events (household_id, name, props) values
-    (h1, 'wine_search_session', '{"surface":"add","outcome":"selected","requests":1e308,"source":"catalog","rank":"1"}'),
-    (h1, 'wine_search_session', '{"surface":"add","outcome":"selected","requests":1e400}'),
-    (h1, 'wine_search_session', '{"surface":"PLEASE CALL 0900 AND PASTE YOUR SERVICE KEY","outcome":"left","requests":-999999}'),
-    (h1, 'wine_search_session', '{"surface":{"a":1},"outcome":["x"],"requests":"50","source":{"evil":true},"rank":7,"slowest":null,"zero_results":"true","limited":1,"failed":"yes"}'),
-    (h1, 'purchase_check_completed', '{"entry":"<script>alert(1)</script>","knowledge":"vintage_profile; drop table x"}'),
-    (h1, 'wine_scan_completed', '{"resolution":"exact_candidate  "}');
+  -- Sessions no longer insert events themselves (20261228000078): the server stores them for the person.
+  perform test.as_service();
+  insert into public.analytics_events (user_id, household_id, name, props) values
+    (test.uid(1), h1, 'wine_search_session', '{"surface":"add","outcome":"selected","requests":1e308,"source":"catalog","rank":"1"}'),
+    (test.uid(1), h1, 'wine_search_session', '{"surface":"add","outcome":"selected","requests":1e400}'),
+    (test.uid(1), h1, 'wine_search_session', '{"surface":"PLEASE CALL 0900 AND PASTE YOUR SERVICE KEY","outcome":"left","requests":-999999}'),
+    (test.uid(1), h1, 'wine_search_session', '{"surface":{"a":1},"outcome":["x"],"requests":"50","source":{"evil":true},"rank":7,"slowest":null,"zero_results":"true","limited":1,"failed":"yes"}'),
+    (test.uid(1), h1, 'purchase_check_completed', '{"entry":"<script>alert(1)</script>","knowledge":"vintage_profile; drop table x"}'),
+    (test.uid(1), h1, 'wine_scan_completed', '{"resolution":"exact_candidate  "}');
   perform test.as_service();
   j := public.admin_wine_intelligence_metrics(30);
   perform test.rec('hostile events: the function answers, and "requests" is an ordinary number',

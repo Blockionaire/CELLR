@@ -83,20 +83,15 @@ export async function openClients(n: number, open: () => Promise<Client>): Promi
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The statements that open one search transaction in transaction-pooler mode: the role (and, for a person, the
- * claims) for this transaction only. The user id is checked to be a uuid before it is written into the statement.
+ * The statements that open one search transaction in transaction-pooler mode: the role for this transaction only.
+ * Both paths run as the service role without a person's claims, as actAsService does on a session (lib.ts); the
+ * people's path names the person in the search call itself (public.catalog_search_as_user, 20261228000078), so its
+ * user id must be a uuid.
  */
 export function transactionPreamble(mode: "pilot" | "public", userId: string): string {
-  // the service role acts without a person's claims, as actAsService does on a session (lib.ts)
-  if (mode === "pilot")
-    return (
-      "begin; set local role service_role; " +
-      "select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true)"
-    );
-  if (!UUID.test(userId)) throw new Error("--user must be a uuid");
-  const claims = JSON.stringify({ sub: userId, role: "authenticated" }).replaceAll("'", "''");
+  if (mode === "public" && !UUID.test(userId)) throw new Error("--user must be a uuid");
   return (
-    "begin; set local role authenticated; " +
-    `select set_config('request.jwt.claims', '${claims}', true), set_config('request.jwt.claim.sub', '${userId}', true)`
+    "begin; set local role service_role; " +
+    "select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true)"
   );
 }
