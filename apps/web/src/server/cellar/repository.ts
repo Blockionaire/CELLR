@@ -268,6 +268,16 @@ export function createCellarRepository(
     return created.data.id;
   }
 
+  /** The vintage of a wine and year that the person can see, if there is one. Reads only. */
+  async function findVintage(wineId: string, year: number | null): Promise<string | null> {
+    const base = db.from("wine_vintages").select("id").eq("wine_id", wineId);
+    const { data, error } = await (year === null ? base.is("year", null) : base.eq("year", year))
+      .limit(1)
+      .maybeSingle();
+    if (error) throw mapDbError(error);
+    return data?.id ?? null;
+  }
+
   return {
     async getActiveHousehold(userId): Promise<ActiveHousehold | null> {
       // The profile and its active household in one round trip (every signed-in route asks this first). RLS only
@@ -504,17 +514,10 @@ export function createCellarRepository(
       return found;
     },
 
+    findVintage: (wineId, year) => findVintage(wineId, year),
+
     async findOrCreateVintage(wineId, year) {
-      const find = async (): Promise<string | null> => {
-        const base = db.from("wine_vintages").select("id").eq("wine_id", wineId);
-        const { data, error } = await (
-          year === null ? base.is("year", null) : base.eq("year", year)
-        )
-          .limit(1)
-          .maybeSingle();
-        if (error) throw mapDbError(error);
-        return data?.id ?? null;
-      };
+      const find = () => findVintage(wineId, year);
       const existing = await find();
       if (existing) return existing;
       const { data, error } = await db

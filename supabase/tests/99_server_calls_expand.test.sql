@@ -64,9 +64,10 @@ begin
   v := public.catalog_vintage_as_user(test.uid(1), cw, 2019);
   perform test.rec('server calls: a year of a catalogue wine is written for the person',
     v is not null and v = public.catalog_vintage_as_user(test.uid(3), cw, 2019));
-  perform test.rec('server calls: catalogue search runs for a member of the household',
-    test.count_of(format('select 1 from public.catalog_search_as_user(%L, %L, %L)', test.uid(1), h1, 'canon')) >= 0
-    and test.error_of(format('select * from public.catalog_search_as_user(%L, %L, %L)', test.uid(1), h1, 'canon')) = '');
+  perform test.rec('server calls: catalogue search runs for a member of the household, and finds the catalogue wine',
+    test.error_of(format('select * from public.catalog_search_as_user(%L, %L, %L)', test.uid(1), h1, 'canon')) = ''
+    and test.count_of(format('select 1 from public.catalog_search_as_user(%L, %L, %L) where wine_id = %L',
+                             test.uid(1), h1, 'canon', cw)) = 1);
   perform test.rec('server calls: ...and finds nothing for someone outside it',
     test.count_of(format('select 1 from public.catalog_search_as_user(%L, %L, %L)', test.uid(3), h1, 'canon')) = 0);
   perform test.rec('server calls: a merge is refused for someone outside the household',

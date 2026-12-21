@@ -51,7 +51,7 @@ export function RecommendationsCard({ initial }: { initial: RecommendationsView 
                 <div className="flex items-center gap-2 text-small text-ink-2">
                   <PersonAvatar person={r.from} />
                   <span className="min-w-0 flex-1">
-                    <span className="font-medium text-ink">{personName(r.from)}</span>{" "}
+                    <span className="font-medium text-ink">{personName(r.from, t("someone"))}</span>{" "}
                     {t("recommendsYou")}
                     <span className="block text-caption text-ink-3">{ago(r.createdAt)}</span>
                   </span>

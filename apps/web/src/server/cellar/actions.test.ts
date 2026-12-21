@@ -117,6 +117,9 @@ function fake(
     async findOrCreateVintage() {
       return "v1";
     },
+    async findVintage() {
+      return "v1";
+    },
     async catalogVintage() {
       return null;
     },

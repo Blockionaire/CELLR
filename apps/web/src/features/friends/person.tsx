@@ -1,24 +1,37 @@
 import type { ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import type { PersonCard } from "@cellr/domain";
 import { cn } from "@/ui/cn";
 import { CheckIcon } from "@/ui/icons";
 
-/** What to call someone: the name they gave, else their account name, else their friend code. */
-export const personName = (p: Pick<PersonCard, "displayName" | "handle" | "friendCode">) =>
-  p.displayName?.trim() || (p.handle ? `@${p.handle}` : p.friendCode);
+type Named = Pick<PersonCard, "displayName" | "handle" | "friendCode">;
+
+/**
+ * What to call someone: the name they gave, else their account name, else the friend code they were just found by,
+ * else `someone` (another person's code is never shown otherwise).
+ */
+export const personName = (p: Named, someone: string) =>
+  p.displayName?.trim() || (p.handle ? `@${p.handle}` : p.friendCode || someone);
+
+/** `personName`, with "someone" in the person's language. */
+export function usePersonName() {
+  const t = useTranslations("friends");
+  return (p: Named) => personName(p, t("someone"));
+}
 
 /** A round monogram in a colour of its own, so a list of friends is not a list of identical dots. */
 export function PersonAvatar({
   person,
   size = "md",
 }: {
-  person: Pick<PersonCard, "displayName" | "handle" | "friendCode">;
+  person: Pick<PersonCard, "userId" | "displayName" | "handle" | "friendCode">;
   size?: "md" | "lg";
 }) {
-  const name = personName(person).replace(/^@/, "");
+  const name = personName(person, "").replace(/^@/, "");
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? "?";
+  // The colour follows the person (their id), the same in every list.
   let hash = 0;
-  for (const ch of person.friendCode) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+  for (const ch of person.userId) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
   return (
     <span
       aria-hidden="true"
@@ -46,7 +59,7 @@ export function PersonRow({
   detail?: ReactNode;
   actions?: ReactNode;
 }) {
-  const name = personName(person);
+  const name = usePersonName()(person);
   return (
     // On a narrow phone the buttons move under the name rather than squeezing it to nothing.
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -100,6 +113,7 @@ export function FriendCheck({
   checked: boolean;
   onChange: () => void;
 }) {
+  const nameOf = usePersonName();
   return (
     <label
       className={cn(
@@ -109,7 +123,7 @@ export function FriendCheck({
     >
       <input type="checkbox" className="peer sr-only" checked={checked} onChange={onChange} />
       <PersonAvatar person={friend} />
-      <span className="min-w-0 flex-1 truncate text-body text-ink">{personName(friend)}</span>
+      <span className="min-w-0 flex-1 truncate text-body text-ink">{nameOf(friend)}</span>
       <span
         aria-hidden="true"
         className={cn(

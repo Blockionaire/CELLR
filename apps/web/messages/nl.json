@@ -1071,7 +1071,8 @@
       "sameCompartment": "Twee flessen in één vak kunnen niet van plaats wisselen: een vak heeft geen volgorde.",
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
-      "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra."
+      "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
+      "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
     }
   },
   "offline": {

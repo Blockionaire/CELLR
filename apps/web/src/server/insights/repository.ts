@@ -1,16 +1,16 @@
 import "server-only";
 import {
   InsightOutputSchema,
-  type InsightOutput,
   type ValuationSource,
   type AcquiredHow,
   type BottleExtras,
   type BottleExtrasView,
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
+import type { Json } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
-import { recordProfileCache } from "@/server/privileged/server-calls";
+import type { ProfileWrites } from "@/server/privileged/server-calls";
 import type { InsightRow, InsightsRepository } from "./types";
 
 const isEmpty = (e: BottleExtras) =>
@@ -30,20 +30,23 @@ function readSources(value: unknown): ValuationSource[] {
   });
 }
 
-export function createInsightsRepository(db: Db): InsightsRepository {
+/**
+ * Reads as the person. The household's own value is set as the person; a wine profile and a valuation are written by
+ * the server (`writes`, 0079), which only a request of a signed-in person has (a job that only reads has none).
+ */
+export function createInsightsRepository(db: Db, writes?: ProfileWrites): InsightsRepository {
+  const server = () => {
+    if (!writes) throw new Error("profile writes need a signed-in person");
+    return writes;
+  };
   /**
    * Update the row if there is one, else insert it. (A one-statement upsert would also "update" the key
    * columns, which clients are deliberately not allowed to change.)
    */
-  async function saveInsightRow(
+  async function saveMyValueRow(
     householdId: string,
     vintageId: string,
-    values: {
-      output?: InsightOutput;
-      model?: string;
-      generated_at?: string;
-      my_value_cents?: number | null;
-    },
+    values: { my_value_cents: number | null },
   ): Promise<boolean> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const updated = await db
@@ -108,17 +111,14 @@ export function createInsightsRepository(db: Db): InsightsRepository {
       return { row };
     },
 
-    async saveInsight(householdId, vintageId, insight) {
-      const saved = await saveInsightRow(householdId, vintageId, {
-        output: insight.output,
+    // checked by the service before it gets here; written by the server, with whether it came from the shared cache
+    saveInsight: (householdId, vintageId, insight) =>
+      server().saveProfile(householdId, vintageId, {
+        output: insight.output as Json,
         model: insight.model,
-        generated_at: insight.generatedAt,
-      });
-      // whether it came from the shared cache: the server's own measurement, written by the server (0078)
-      if (saved && insight.cacheResult)
-        await recordProfileCache(householdId, vintageId, insight.cacheResult);
-      return saved;
-    },
+        generatedAt: insight.generatedAt,
+        cacheResult: insight.cacheResult,
+      }),
 
     async getShared(vintageId, language) {
       const { data, error } = await db.rpc("shared_wine_profile", {
@@ -140,7 +140,7 @@ export function createInsightsRepository(db: Db): InsightsRepository {
     },
 
     saveMyValue: (householdId, vintageId, cents) =>
-      saveInsightRow(householdId, vintageId, { my_value_cents: cents }),
+      saveMyValueRow(householdId, vintageId, { my_value_cents: cents }),
 
     async listValuations(householdId, vintageId) {
       const { data, error } = await db
@@ -162,21 +162,8 @@ export function createInsightsRepository(db: Db): InsightsRepository {
       }));
     },
 
-    async addValuation(householdId, vintageId, v, model) {
-      const { error } = await db.from("vintage_valuations").insert({
-        household_id: householdId,
-        vintage_id: vintageId,
-        low_cents: v.lowCents,
-        high_cents: v.highCents,
-        currency: v.currency,
-        basis: v.basis,
-        sources: v.sources.map((s) => ({ name: s.name, url: s.url })),
-        model,
-      });
-      if (error && isMissingTable(error)) return false;
-      if (error) throw mapDbError(error);
-      return true;
-    },
+    addValuation: (householdId, vintageId, v, model) =>
+      server().addValuation(householdId, vintageId, v, model),
 
     allValuations,
 

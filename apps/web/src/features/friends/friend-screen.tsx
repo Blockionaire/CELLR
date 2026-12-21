@@ -41,7 +41,7 @@ export function FriendScreen({ initial }: { initial: FriendView }) {
   const [confirming, setConfirming] = useState(false);
   const firstShared = (["taste", "ratings", "cellar"] as const).find((i) => data.access[i]);
   const [tab, setTab] = useState<ShareItem>(firstShared ?? "taste");
-  const name = personName(data.person);
+  const name = personName(data.person, t("someone"));
   const since = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(
     new Date(data.since),
   );

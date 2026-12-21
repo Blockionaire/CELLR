@@ -25,6 +25,15 @@ const notReady = (error: { code?: string | undefined }) =>
 
 const stars = (score: number | null) => (score === null ? null : score / 2);
 
+/** A query read as a friend code, as find_person reads it: letters and digits only, in capitals. */
+export const codeTyped = (query: string) =>
+  query
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, "")
+    .replace(/[^a-z0-9]/g, "")
+    .toUpperCase();
+
 /** Reads as the person; a friend request is sent by the server as them (0078). */
 export function createFriendsRepository(
   db: Db,
@@ -60,7 +69,7 @@ export function createFriendsRepository(
         userId: r.user_id,
         handle: r.handle,
         displayName: r.display_name,
-        friendCode: r.friend_code,
+        friendCode: null, // never someone else's code (0079)
         status: r.status === "accepted" ? "accepted" : "pending",
         direction: r.direction === "incoming" ? "incoming" : "outgoing",
         since: r.since,
@@ -71,12 +80,14 @@ export function createFriendsRepository(
       const { data, error } = await db.rpc("find_person", { p_query: query });
       if (error) throw mapDbError(error);
       const r = data[0];
+      // The code they were found by, which the searcher typed; never their code when found by account name (0079).
+      const typed = codeTyped(query);
       return r
         ? {
             userId: r.id,
             handle: r.handle,
             displayName: r.display_name,
-            friendCode: r.friend_code,
+            friendCode: r.friend_code === typed ? typed : null,
             relation:
               (["requested", "incoming", "friends"] as const).find((x) => x === r.relation) ??
               "none",
@@ -228,7 +239,7 @@ export function createFriendsRepository(
           userId: r.sender,
           handle: r.handle,
           displayName: r.display_name,
-          friendCode: r.friend_code,
+          friendCode: null, // never the sender's code (0079)
         },
         producer: r.producer,
         wine: r.wine,

@@ -320,6 +320,12 @@ describe("what a bottle is worth", () => {
     expect(s.repo.addValuation).not.toHaveBeenCalled();
   });
 
+  it("a valuation that cannot be kept is an error, not a value shown as kept", async () => {
+    const s = setup({}, answer(["https://shop.example/w"]));
+    vi.mocked(s.repo.addValuation).mockResolvedValueOnce(false);
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+
   it("at most once a month", async () => {
     const base = setup({}, answer(["https://shop.example/w"]));
     const recent: Valuation = {

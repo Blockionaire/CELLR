@@ -90,7 +90,7 @@ import { createScanSessionService } from "@/server/scan-sessions/service";
 import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { verifiedCellarWrites } from "@/server/privileged/cellar-writes";
-import { serverCalls } from "@/server/privileged/server-calls";
+import { profileWrites, serverCalls } from "@/server/privileged/server-calls";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
 import { createTasteRepository } from "@/server/taste/repository";
@@ -150,7 +150,8 @@ export function servicesFor(ctx: RequestContext) {
     email: ctx.email,
     afterDelete: purgeBottleArtFiles,
   });
-  const insightsRepo = createInsightsRepository(ctx.db);
+  // profiles and valuations are written by the server for this person (0079); the rest is read as them
+  const insightsRepo = createInsightsRepository(ctx.db, profileWrites(ctx.userId));
   const insights = createInsightsService({
     repo: insightsRepo,
     household,
@@ -413,8 +414,8 @@ export function servicesFor(ctx: RequestContext) {
           wineId: created.id,
           year,
           note: (note
-            ? t("wishNoteWith", { name: recommendedBy, note })
-            : t("wishNote", { name: recommendedBy })
+            ? t("wishNoteWith", { name: recommendedBy ?? t("someone"), note })
+            : t("wishNote", { name: recommendedBy ?? t("someone") })
           ).slice(0, 500),
           maxPriceCents: null,
         });

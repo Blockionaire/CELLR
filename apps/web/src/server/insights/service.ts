@@ -459,7 +459,9 @@ export function createInsightsService(deps: InsightsDeps) {
       const valuation = checkValuation(result.value, currency, result.consulted ?? [], detail.year);
       if (!valuation)
         throw new DomainError("NOT_FOUND", "No price with a trustworthy source was found.");
-      await deps.repo.addValuation(id, vintageId, valuation, result.usage.model);
+      // as with a profile: a lookup that cannot be kept (its database step missing) is said so, not shown as kept
+      if (!(await deps.repo.addValuation(id, vintageId, valuation, result.usage.model)))
+        throw new DomainError("INTERNAL", NOT_READY);
       return view(id, currency, vintageId);
     },
 

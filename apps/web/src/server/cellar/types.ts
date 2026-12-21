@@ -196,6 +196,8 @@ export interface CellarRepository {
   recordWineOrigin(householdId: string, wineId: string, recordId: string): Promise<string | null>;
   /** `year` null = non-vintage. Returns the vintage id. */
   findOrCreateVintage(wineId: string, year: number | null): Promise<string>;
+  /** The vintage of a wine and year, if there is one: reads only, never writes (a repeated add is answered so). */
+  findVintage(wineId: string, year: number | null): Promise<string | null>;
   /**
    * The vintage of a catalogue (canonical) wine, added when the catalogue does not list that year yet (people
    * cannot write the catalogue; a narrow database function does just this). Null = that step is not set up yet.
