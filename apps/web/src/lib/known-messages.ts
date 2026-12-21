@@ -31,6 +31,7 @@ export const KNOWN_MESSAGES = {
   "That colour does not come in this material.": "colourNotInMaterial",
   "This kind of place does not come like that.": "lookNotOffered",
   // Answers from the server.
+  "These bottles were already added, and they are no longer in the cellar.": "addedAndGone",
   "This setting is not available yet.": "settingNotYet",
   "Ratings go in tenths of a star.": "ratingTenths",
   "Links, web or e-mail addresses are not allowed, and a review is at most 1500 characters. If you meant an abbreviation, put a space after the full stop.":
