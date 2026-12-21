@@ -27,8 +27,8 @@ export type SaveToWishlist = (wine: {
   region: string | null;
   countryCode: string | null;
   year: number | null;
-  /** Who recommended it, and what they said. */
-  recommendedBy: string;
+  /** Who recommended it (null: they gave neither a name nor an account name), and what they said. */
+  recommendedBy: string | null;
   note: string | null;
 }) => Promise<void>;
 
@@ -209,10 +209,7 @@ export function createFriendsService(deps: {
   };
 }
 
-const personLabel = (p: {
-  displayName: string | null;
-  handle: string | null;
-  friendCode: string;
-}) => p.displayName?.trim() || (p.handle ? `@${p.handle}` : p.friendCode);
+const personLabel = (p: { displayName: string | null; handle: string | null }) =>
+  p.displayName?.trim() || (p.handle ? `@${p.handle}` : null);
 
 export type FriendsService = ReturnType<typeof createFriendsService>;

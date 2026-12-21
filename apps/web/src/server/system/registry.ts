@@ -1023,7 +1023,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1771,7 +1771,7 @@ const components = [
         title:
           "A second direct-client hardening pass is open before the publishable key is distributed",
         detail:
-          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. The follow-up pass (SEC-2) is under way: 0076 fixes in place what the live app keeps working with (scan outcomes and tastings need a current membership, raw source snapshots are no longer readable, recommendations end with the friendship, a friend request spends its budget first, merge_wines no longer tells unknown from unseen wines), and 0077 adds service-role calls that act as the verified person. The closing step 0078 (with the app that uses those calls) takes the eight server-only functions, event and feedback inserts, scan and profile-cache measurements and the private profile columns away from sessions. Until 0078 is applied on production, the key stays server-side only.",
+          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. The follow-up pass (SEC-2, 0076-0078) fixes in place what the old app kept working with (scan outcomes and tastings need a current membership, raw source snapshots are no longer readable, recommendations end with the friendship, a friend request spends its budget first, merge_wines no longer tells unknown from unseen wines), adds service-role calls that act as the verified person (0077), and takes the eight server-only functions, event and feedback inserts, scan and profile-cache measurements and the private profile columns away from sessions (0078). The review of that pass (SEC-3, 0079, applied after its app) stops returning other people's friend codes, makes wine profiles and valuations server-written, and counts only bottles still in a cellar for drink reminders. Until 0079 is applied on production, the key stays server-side only.",
       },
     ],
   },
@@ -2141,8 +2141,10 @@ const edges: SystemEdge[] = [
     "svc-insights",
     "privileged-ops",
     "data-write",
-    "whether a wine profile came from the shared cache (0078)",
-    web("server/insights/repository.ts", "recordProfileCache(householdId,"),
+    "write the household's wine profile (with whether it came from the shared cache) and valuations, for a member (0079)",
+    web(SERVICES, "createInsightsRepository(ctx.db, profileWrites(ctx.userId))"),
+    web("server/insights/repository.ts", "server().saveProfile(householdId, vintageId, {"),
+    web("server/insights/repository.ts", "server().addValuation(householdId, vintageId, v, model)"),
   ),
   edge(
     "privileged-ops",
@@ -2177,7 +2179,7 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-read",
-    "verify household membership before uploads, cellar writes and events",
+    "verify household membership before uploads, cellar writes, events, wine profiles and valuations",
     web("server/privileged/processed-images.ts", '.from("household_members")'),
     web("server/privileged/server-calls.ts", '.from("household_members")'),
     web("server/privileged/cellar-writes.ts", '.from("household_members")'),
@@ -2601,7 +2603,7 @@ const edges: SystemEdge[] = [
     "svc-insights",
     "data-intelligence",
     "data-write",
-    "vintage insights and valuations; a shared profile read and kept for the household (reuse, no model)",
+    "read wine profiles and valuations, set the household's own value; a shared profile read (reuse, no model)",
     web("server/insights/repository.ts", '.from("vintage_insights")'),
     web("server/insights/repository.ts", '.from("vintage_valuations")'),
     web("server/insights/repository.ts", '.rpc("shared_wine_profile"'),
@@ -2902,9 +2904,10 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-intelligence",
     "data-write",
-    "publish shared wine profiles; the shared-cache result of a household's profile",
+    "publish shared wine profiles; a household's wine profile with its shared-cache result, and its valuations (0079)",
     web("server/privileged/shared-profiles.ts", '.rpc("publish_shared_wine_profile"'),
     web("server/privileged/server-calls.ts", '.from("vintage_insights")'),
+    web("server/privileged/server-calls.ts", '.from("vintage_valuations")'),
   ),
   edge(
     "privileged-ops",
@@ -3633,7 +3636,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.30.0",
+  version: "1.31.0",
   reviewedOn: "2026-12-21",
   repository: "Blockionaire/CELLR",
   components,

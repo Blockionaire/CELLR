@@ -1158,10 +1158,18 @@ export function createCellarService(
       if (first && unit && (first.row > unit.rows || first.col > unit.cols))
         throw new DomainError("VALIDATION", "That spot doesn't exist in this place.");
 
-      const vintageId = await vintageOf(wine, input.year);
-      const answered = (answer: BottleAddAnswer, different = false): AddBottlesResult => ({
+      // The vintage is found, or written (a catalogue wine's year the catalogue does not list yet), only after all that
+      // this add is checked for: a request refused for its photo or for a taken spot leaves no year behind. (A spot
+      // taken in the instant between that check and the insert is the exception: the year of a valid request stays.)
+      // A repeat of an add that went through finds the vintage its first try wrote.
+      let resolved: string | null = null;
+      const vintage = async () => (resolved ??= await vintageOf(wine, input.year));
+      const answered = async (
+        answer: BottleAddAnswer,
+        different = false,
+      ): Promise<AddBottlesResult> => ({
         wine,
-        vintageId,
+        vintageId: await vintage(),
         year: input.year,
         bottleIds: answer.bottleIds,
         placed: answer.placed,
@@ -1185,7 +1193,6 @@ export function createCellarService(
       // A photo given now is used; otherwise a new bottle shares the photo of its siblings.
       if (input.imageId && !(await repo.getImageRef(householdId, input.imageId)))
         throw new DomainError("NOT_FOUND", "We couldn't find that photo.");
-      const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
 
       for (let attempt = 1; ; attempt++) {
         const slots = unit
@@ -1205,6 +1212,8 @@ export function createCellarService(
           if (mine) return repeatOf(mine);
           throw new DomainError("CONFLICT", "That spot was just taken. Pick another.");
         }
+        const vintageId = await vintage();
+        const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
         const rows: NewBottle[] = Array.from({ length: input.quantity }, (_, i) => {
           const slot = slots[i];
           return {

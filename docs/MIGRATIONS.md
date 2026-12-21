@@ -373,6 +373,7 @@ _Instant Rollback_ is safe in this window, because 0076 and 0077 work with the o
 
 ```bash
 pnpm install
+pnpm exec supabase link --project-ref <project-ref>
 pnpm exec supabase migration list --linked                  # 0076 and 0077 on both sides, nothing remote after 0077
 pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0078
 pnpm exec supabase db push --linked --skip-vault
@@ -390,6 +391,60 @@ PR (b) until 0077 is applied on production.
 
 **Other pending migrations.** Once 0076 is applied, `db push` refuses any local version older than the newest
 remote one, so 0064 (#198) and 0066–0069 must then take versions above the newest SEC-2 migration applied.
+
+## 2c. Release 0079 (SEC-3, the review of SEC-2): deploy, then close
+
+One pull request, "SEC-3", and two steps, each with the owner's go for that step, staging first, then production. It
+has the shape of §2b's PR (b) with step 4, and no expand step: the app of the pull request needs nothing new from the
+database. It works against 0001–0078 as they are, and `20261229000079_sec3_review_fixes.sql` only takes away from
+signed-in sessions what that app no longer uses. So the app goes first and the migration after it, the reverse of the
+usual order in §2.
+
+What 0079 changes:
+
+- **Friend codes.** `find_person`, `my_friends` and `my_recommendations` no longer return another person's
+  friend code (`find_person` still returns the code it was found by, which the caller typed). One's own code comes
+  from `my_profile()` (0077). The app of SEC-3 already passes on no one else's code, whatever the database returns.
+- **Wine profiles and valuations** are written by the server only: sessions lose insert and update of `output`,
+  `model` and `generated_at` on `vintage_insights`, and every insert on `vintage_valuations`. A member keeps
+  reading both and setting the household's own value (`my_value_cents`). The app of SEC-3 writes them with the
+  service role, for the person, in a household they are a member of.
+- **Drink reminders** can be marked known only for a vintage the person's households still hold a bottle of in a
+  cellar (`status = 'in_cellar'`); 0076 also counted bottles that were opened, given away or removed.
+- It waits at most 5 seconds for a table lock (`set local lock_timeout`).
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20261228000078` as the last version applied
+remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Merge the pull request.** Vercel then deploys the new app; 0079 is on `main` and applied nowhere. Check on
+production that the friends page shows friends and requests with their names and your own friend code, a search by
+account name and by friend code finds the person, a wine profile is shown or written (where profiles are on) and a
+value is looked up (where value history is on). Until step 2 nothing is closed: Vercel's _Instant Rollback_ is safe in
+this window.
+
+**Step 2. Apply 0079, staging first, then production.** From a fresh checkout of `main` at the merge, with no other
+migration merged after it:
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0078
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0079
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check` (0079 changes no signature, so the types do not change). From here on the app from before
+SEC-3 no longer works against the database: its wine profiles and valuations are refused, and its friends screens need
+a friend code for every person. Do not roll the app back past SEC-3; fix forward.
+
+**If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0079 is applied.
+It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
+quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0079 again).
+
+**Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
+`20261229000079`.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

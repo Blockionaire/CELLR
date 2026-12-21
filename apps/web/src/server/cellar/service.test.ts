@@ -1441,6 +1441,37 @@ describe("the shared catalogue", () => {
     });
     expect(state.catalogVintages).toHaveLength(0);
   });
+
+  it("an add refused for its photo or its spot writes no catalogue year (checked first)", async () => {
+    const unit = { id: "u1", label: "Rack 1", kind: "rack" as const, rows: 2, cols: 2, used: 1 };
+    const { repo, state } = fakeRepo({
+      known: [catalogWine],
+      unit,
+      occupied: [{ row: 1, col: 1 }],
+    });
+    const service = createCellarService(repo, { userId: "me" });
+    const add = (over: Partial<Parameters<typeof service.addBottles>[0]>) =>
+      service.addBottles({
+        wineId: "cw",
+        year: 2011,
+        quantity: 1,
+        locationId: null,
+        priceCents: null,
+        purchasedAt: null,
+        formatMl: 750,
+        ...over,
+      });
+    await expect(add({ imageId: "not-mine" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(add({ locationId: "u1", slot: { row: 1, col: 1 } })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(state.catalogVintages).toEqual([]);
+    expect(state.inserts).toEqual([]);
+    // the same add, valid: the year is written, once, and the bottle goes into it
+    const ok = await add({ locationId: "u1", slot: { row: 2, col: 2 } });
+    expect(state.catalogVintages).toEqual(["cw:2011"]);
+    expect(state.inserts[0]?.[0]?.vintageId).toBe(ok.vintageId);
+  });
 });
 
 describe("catalogue learning", () => {

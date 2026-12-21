@@ -264,7 +264,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 67, "latest": "20261228000078_server_calls_close.sql" },
+  "migrations": { "count": 68, "latest": "20261229000079_sec3_review_fixes.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -616,6 +616,7 @@
     { "area": "server/privileged/", "table": "profiles" },
     { "area": "server/privileged/", "table": "push_subscriptions" },
     { "area": "server/privileged/", "table": "vintage_insights" },
+    { "area": "server/privileged/", "table": "vintage_valuations" },
     { "area": "server/privileged/", "table": "wine_bottle_art" },
     { "area": "server/privileged/", "table": "wine_recommendations" },
     { "area": "server/purchase-check/", "table": "shared_wine_profiles" },
@@ -1040,7 +1041,6 @@
     { "from": "server/images/", "to": "server/privileged/" },
     { "from": "server/insights/", "to": "server/ai/" },
     { "from": "server/insights/", "to": "server/db/" },
-    { "from": "server/insights/", "to": "server/privileged/" },
     { "from": "server/me.ts", "to": "server/context.ts" },
     { "from": "server/me.ts", "to": "server/services.ts" },
     { "from": "server/privileged/", "to": "server/admin/" },

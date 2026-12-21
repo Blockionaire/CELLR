@@ -33,9 +33,14 @@ begin
     test.denied(format('insert into public.wishlist_items(household_id,wine_id) values (%L,%L)',h1,w2)));
   perform test.rec('insights keep their own vintage scope',
     test.denied(format('insert into public.vintage_insights(household_id,vintage_id) values (%L,%L)',h1,v2)));
-  perform test.rec('valuations keep their own vintage scope',
-    test.denied(format('insert into public.vintage_valuations(household_id,vintage_id,low_cents,high_cents,currency)
-                        values (%L,%L,100,200,''EUR'')',h1,v2)));
+  -- Profiles and valuations are written by the server (20261229000079): the scope holds for it too.
+  perform test.as_service();
+  perform test.rec('valuations keep their own vintage scope, also when the server writes them',
+    test.error_of(format('insert into public.vintage_valuations(household_id,vintage_id,low_cents,high_cents,currency)
+                          values (%L,%L,100,200,''EUR'')',h1,v2)) like '23514:%catalog_scope_mismatch%');
+  perform test.rec('...and so do profiles',
+    test.error_of(format('insert into public.vintage_insights(household_id,vintage_id,output,model,generated_at)
+                          values (%L,%L,''{}''::jsonb,''m'',now())',h1,v2)) like '23514:%catalog_scope_mismatch%');
 
   perform test.as_service();
   insert into public.producers(name,status,origin) values ('Shared','canonical','verified') returning id into cp;
