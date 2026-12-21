@@ -8,6 +8,7 @@ import { contentOf, deferred, fakeFiles, jsonResponse, settle } from "../test/fa
 import {
   createScanFlow,
   defaultChoice,
+  leaveWhenGone,
   proposalOf,
   readMayHaveReached,
   uncertain,
@@ -114,6 +115,7 @@ function setup(configure: (h: FakeHousehold) => void = (h) => (h.scan = found)) 
     photoFiles,
     camera,
     changed,
+    session,
     signOut: () => (user = null),
     /** The session changes hands (a wipe, another sign-in): its generation goes up. */
     nextGeneration: () => (generation += 1),
@@ -255,6 +257,102 @@ describe("reading again only when it cannot count twice", () => {
     expect(readMayHaveReached(new ApiError("RATE_LIMITED", "", false))).toBe(false);
     expect(readMayHaveReached(new ApiError("UPLOAD_REJECTED", "", false))).toBe(false);
     expect(readMayHaveReached(new Error("cannot read file"))).toBe(false); // nothing was sent
+  });
+
+  it("a scan left while the upload waits for a renewed token sends nothing", async () => {
+    const ctx = setup();
+    const token = deferred<string>();
+    ctx.session.accessToken.mockImplementationOnce(() => token.promise);
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    expect(ctx.store.get()?.busy).toBe("reading");
+    expect(await ctx.flow.leave()).toBe(false);
+    token.resolve("access-1");
+    await started;
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toEqual([]);
+  });
+
+  it("a save discarded while POST /bottles waits for a renewed token sends no bottle", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    const token = deferred<string>();
+    ctx.session.accessToken.mockImplementationOnce(() => token.promise);
+    const saving = ctx.flow.save();
+    await settle();
+    await ctx.flow.discard();
+    token.resolve("access-1");
+    await saving;
+    expect(ctx.server.adds()).toEqual([]);
+    expect(ctx.home.bottles).toHaveLength(0);
+  });
+
+  it.each(["leave", "discard"] as const)(
+    "a scan ended (%s) while the photo is still being taken or prepared sends nothing and makes no draft",
+    async (end) => {
+      const ctx = setup();
+      const shutter = deferred<LocalPhoto>();
+      vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+        const photo = await shutter.promise;
+        ctx.disk.files.add(photo.uri);
+        ctx.photoFiles.add(photo.uri);
+        return photo;
+      });
+      const started = ctx.flow.start("user-a", "camera");
+      await settle();
+      await ctx.flow[end](); // no draft yet: Cancel while the camera or the copy is still busy
+      shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+      expect(await started).toEqual({ status: "cancelled" });
+      expect(ctx.store.get()).toBeNull();
+      expect(ctx.disk.files.size).toBe(0);
+      expect(ctx.server.requests).toEqual([]);
+    },
+  );
+
+  it("a scanner dismissed by the swipe (the screen goes away, no button) while the photo is prepared sends nothing", async () => {
+    const ctx = setup();
+    const shutter = deferred<LocalPhoto>();
+    vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+      const photo = await shutter.promise;
+      ctx.disk.files.add(photo.uri);
+      ctx.photoFiles.add(photo.uri);
+      return photo;
+    });
+    const gone = leaveWhenGone(ctx.flow); // what the screen's effect hands back for its unmount
+    const started = ctx.flow.start("user-a", "camera");
+    await settle();
+    gone();
+    shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+    expect(await started).toEqual({ status: "cancelled" });
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.server.requests).toEqual([]);
+  });
+
+  it("a scanner dismissed by the swipe during a save keeps the scan and its key", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    const saving = ctx.flow.save();
+    leaveWhenGone(ctx.flow)();
+    await saving;
+    expect(ctx.store.get()?.saved).not.toBeNull();
+  });
+
+  it("of two scans started one after the other, only the later one's photo is used", async () => {
+    const ctx = setup();
+    const shutter = deferred<LocalPhoto>();
+    vi.mocked(ctx.camera.take).mockImplementationOnce(async () => {
+      const photo = await shutter.promise;
+      ctx.disk.files.add(photo.uri);
+      ctx.photoFiles.add(photo.uri);
+      return photo;
+    });
+    const first = ctx.flow.start("user-a", "camera");
+    await settle();
+    await ctx.flow.leave();
+    const second = ctx.flow.start("user-a", "library"); // its photo comes at once
+    expect(await second).toEqual({ status: "started" });
+    shutter.resolve({ uri: "file:///cache/x.jpg", width: 1, height: 1, thumbUri: null });
+    expect(await first).toEqual({ status: "cancelled" });
+    expect(ctx.server.requests.filter((r) => r.path === "/scans")).toHaveLength(1);
   });
 
   it("a scan left while its files are still being read sends nothing", async () => {

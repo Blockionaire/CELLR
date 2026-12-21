@@ -16,7 +16,11 @@ export interface TokenStore {
   /** The stored session, or null when there is none, it is damaged, or it belongs to another environment. */
   load(): Promise<TokenSet | null>;
   save(tokens: TokenSet): Promise<void>;
-  /** Removes this environment's session. */
+  /**
+   * Removes this environment's session. When the Keychain refuses the delete, the item is overwritten with a
+   * tombstone instead, which `load` treats as damaged (deleted, never used): the tokens are gone either way. Throws
+   * only when neither worked, and then the tokens may still be there.
+   */
   clear(): Promise<void>;
   /** Removes every Keychain item this app owns, in every environment (first launch after an install). */
   clearAll(): Promise<void>;
@@ -29,6 +33,9 @@ interface StoredRecord extends TokenSet {
   /** The environment and origins the tokens were issued for. */
   binding: string;
 }
+
+/** What a session item holds when it could not be deleted: no tokens, and `load` refuses it. */
+export const TOMBSTONE = "wiped";
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
@@ -99,7 +106,15 @@ export function createTokenStore(options: {
     },
 
     async clear() {
-      await storage.deleteItem(key);
+      try {
+        await storage.deleteItem(key);
+      } catch (error) {
+        try {
+          await storage.setItem(key, TOMBSTONE);
+        } catch {
+          throw error; // the tokens may still be there: the wipe is incomplete
+        }
+      }
     },
 
     async clearAll() {

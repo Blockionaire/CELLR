@@ -19,9 +19,22 @@ import { ApiError } from "../api/client";
 import { fetchMe, meKey, racksKey } from "../api/cellar";
 import type { WriteFaults } from "../api/faults";
 import { getRuntime, type Runtime } from "../runtime";
-import { proposalOf, uncertain, type PhotoSource, type StartResult } from "../scan/flow";
+import {
+  leaveWhenGone,
+  proposalOf,
+  uncertain,
+  type PhotoSource,
+  type StartResult,
+} from "../scan/flow";
 import type { ScanDraft, WineChoice } from "../scan/store";
-import { apiMessage, SAVE_RETRY_NOTE, savedMessage, savedWine, unreadMessage } from "../ui/copy";
+import {
+  apiMessage,
+  leaveLabel,
+  SAVE_RETRY_NOTE,
+  savedMessage,
+  savedWine,
+  unreadMessage,
+} from "../ui/copy";
 import { colors, shared } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
@@ -48,6 +61,9 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
   });
   const householdId = me.data?.activeHouseholdId ?? null;
 
+  // The swipe that dismisses this modal presses no button: leaving is tied to the screen going away instead.
+  useEffect(() => leaveWhenGone(runtime.scan), [runtime.scan]);
+
   const start = async (source: PhotoSource) => {
     setNotice(null);
     const result = await runtime.scan.start(userId, source);
@@ -66,7 +82,7 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
       <View style={styles.header}>
         <Text style={shared.title}>Scan a label</Text>
         <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void done()}>
-          <Text style={shared.link}>{draft?.saved ? "Done" : "Cancel"}</Text>
+          <Text style={shared.link}>{leaveLabel(draft)}</Text>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.content}>

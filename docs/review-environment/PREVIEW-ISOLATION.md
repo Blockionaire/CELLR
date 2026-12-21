@@ -116,6 +116,7 @@ the check.
 | Production (a push to `main`)                                                                                                                    | production                       | none      |
 | Preview of any branch                                                                                                                            | staging                          | "Staging" |
 | Preview of a branch with its own branch-scoped values                                                                                            | what that branch names (staging) | "Staging" |
+| `cellr-staging`, the second Vercel project: its Production target, from `main` (§9)                                                              | staging                          | "Staging" |
 | `next dev`, the end-to-end suites, the demo                                                                                                      | the local stack on this machine  | none      |
 | `next dev` on a project of your own                                                                                                              | that project                     | none      |
 | `next dev` or a build given the production address                                                                                               | none: refused (§1.2)             | —         |
@@ -296,3 +297,41 @@ far as §3.4 is kept.
 - Tools that talk to staging directly (`scripts/catalog-tools`, the manual staging workflow) have their own guard
   (`staging-guard.ts`, `approved-targets.json`) and are unchanged. The app reads the same list
   (`apps/web/src/lib/staging-databases.ts`).
+
+## 9. The fixed staging deployment for the native app (`cellr-staging`)
+
+Vercel Authentication guards every preview URL, so the native app (`apps/mobile-expo`) cannot call one. The one fixed
+staging API it can call is a second Vercel project, `cellr-staging`: the same repository, root `apps/web`, building
+`main` only, with preview deployments switched off (`docs/TOOLS.md`; free on Hobby). Its URL is never written in this
+repository; the native app's own `.env.local` holds it (`apps/mobile-expo/README.md`).
+
+Its deployments are Vercel **Production** deployments (VERCEL_ENV and VERCEL_TARGET_ENV `production`) connected to the
+staging project. The app recognises exactly that combination as the **staging deployment**
+(`apps/web/src/lib/staging-deployment.ts`): production's markers, and a database address that is an approved staging
+project (`approved-targets.json`, read through `lib/staging-databases.ts`) and not production's. Anything else on
+production's markers is production, as before. What follows from it:
+
+| Place                                                                         | On the staging deployment                                                                                                                                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Smart Cellar API, 3D renderer, Rack Builder, placement, advice                | As on a preview: each opens with its own setting; writes need `CELLR_SMART_CELLAR=write` and `CELLR_SMART_CELLAR_WRITE_DATABASE` naming the staging host (the database check is unchanged) |
+| The Smart Cellar production release                                           | Never: `CELLR_SMART_CELLAR_PRODUCTION_DATABASE` opens only for production's own database                                                                                                   |
+| Design galleries (`/design`, `/design/cellar-3d`, `/design/prototypes`)       | Closed, as on production: unlike a preview the address is not behind Vercel Authentication, and the native app needs no gallery                                                            |
+| `CELLR_DEMO_ORIGINS`                                                          | Ignored, as on production                                                                                                                                                                  |
+| Preview isolation (layers 2 and 3)                                            | Unchanged: a production build may be given any database, and the staging address is an approved one either way. The "Staging" pill shows                                                   |
+| Feature switches, AI budgets, scan allowances, admin list, Sommelier, weights | No environment branch: whatever the project's variables say                                                                                                                                |
+
+Its variables are the **Preview** ones: §3.1's Preview column (staging's address and keys, the test model key with
+its hard limit, small AI budgets, staging's admin ids), §3.3's `CELLR_SMART_CELLAR_WRITE_DATABASE` (`DESIGN_GALLERY`
+opens nothing there), and §3.4 as on Preview. **Nothing of §3.2**: no `CELLR_SMART_CELLAR_PRODUCTION_DATABASE`, no
+`CELLR_HEALTH_*`, no production push keys, no ledger credentials.
+
+Its crons: Vercel runs the cron in `apps/web/vercel.json` (`/api/cron/drink-reminders`, daily) on this project's
+production deployments too, against staging. Without `CRON_SECRET` on the project the call is answered 503 ("not set
+up"), once a day, with no log line and nothing done. That is the intended state. To test reminders on staging, give
+the project a `CRON_SECRET` and a VAPID key pair of its own, never production's. The health round
+(`/api/cron/health`) is called by the external heartbeat, not by Vercel; without `CELLR_HEALTH_ROUND_SECRET` and
+`CRON_SECRET` it answers 503 `not_configured`, and without `CELLR_HEALTH_READY_TOKEN` `/api/health/ready` answers 404,
+both without a log line.
+
+Auth e-mails and their links come from the staging Supabase project's own settings (Site URL, redirect allow-list):
+hosted configuration, not checked here.
