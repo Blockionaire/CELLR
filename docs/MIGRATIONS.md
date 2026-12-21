@@ -406,7 +406,8 @@ What 0079 changes:
   friend code (`find_person` still returns the code it was found by, which the caller typed). One's own code comes
   from `my_profile()` (0077). The app of SEC-3 already passes on no one else's code, whatever the database returns.
 - **Wine profiles and valuations** are written by the server only: sessions lose insert and update of `output`,
-  `model` and `generated_at` on `vintage_insights`, and every insert on `vintage_valuations`. A member keeps
+  `model` and `generated_at` on `vintage_insights`, delete on `vintage_insights` (the app never deletes a profile;
+  `merge_wines` still moves one), and every insert on `vintage_valuations`. A member keeps
   reading both and setting the household's own value (`my_value_cents`). The app of SEC-3 writes them with the
   service role, for the person, in a household they are a member of.
 - **Drink reminders** can be marked known only for a vintage the person's households still hold a bottle of in a
