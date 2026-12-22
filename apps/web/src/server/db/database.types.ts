@@ -3429,6 +3429,15 @@ export type Database = {
         Returns: boolean;
       };
       admin_publish_catalog_label: { Args: { p_actor: string; p_label: string }; Returns: boolean };
+      admin_rate_limit_usage: {
+        Args: { p_window_seconds: number };
+        Returns: {
+          bucket: string;
+          busiest: number;
+          calls: number;
+          people: number;
+        }[];
+      };
       admin_recognition_cache: { Args: { p_from: string; p_to: string }; Returns: Json };
       admin_recognition_paths: { Args: { p_from: string; p_to: string }; Returns: Json };
       admin_remove_bottle_art: { Args: { p_art: string }; Returns: string };
@@ -3560,6 +3569,10 @@ export type Database = {
       ai_budget_hold: {
         Args: { p_daily: number; p_estimate: number; p_monthly: number; p_task: string };
         Returns: string;
+      };
+      app_rate_limit_retry_after: {
+        Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
+        Returns: number;
       };
       attach_back_label_if_empty: {
         Args: { p_image_id: string; p_vintage_id: string };

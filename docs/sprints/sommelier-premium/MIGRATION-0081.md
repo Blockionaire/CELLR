@@ -3,7 +3,7 @@
 `supabase/migrations/20261231000081_sommelier_multi_conversations.sql`. Written as 0069 (#225) and renumbered to 0081
 when the stack was brought up to date with `main` (applied migrations there end at 0079). Tested locally and in CI
 only. **Not applied to staging or production**; that needs the owner's separate go and follows `docs/MIGRATIONS.md`
-§2d.
+§2e. **It requires 0080 (`20261230000080_rate_limit_visibility.sql`) first**: section 10 repeats 0080's budgets.
 
 ## 1. What it does
 
@@ -17,7 +17,7 @@ only. **Not applied to staging or production**; that needs the owner's separate 
 | `public.sommelier_purge_expired` (0046)              | Replaced, same signature: `single` as before, `multi` by its retention. The pg_cron job is not touched                                                                                      |
 | Nine new public functions, eight private ones        | The history: `MASTER_PLAN.md` §4.2. None of the person's eight is granted to a client role                                                                                                  |
 | Eight `*_as_user` calls                              | The server's way to the person's eight, as the verified person (`private.act_as`, 0077). Service role only                                                                                  |
-| `private.app_rate_limits` (0070)                     | Replaced, same signature: 0070's budgets unchanged, plus `sommelier_search` and `sommelier_history` (`LIMITS` in `server/ratelimit/service.ts`)                                             |
+| `private.app_rate_limits` (0070, 0080)               | Replaced, same signature: 0080's budgets unchanged (uploads 500, scans 200), plus `sommelier_search` and `sommelier_history` (`LIMITS` in `server/ratelimit/service.ts`)                    |
 
 No row is changed by the migration. The existing rows get `kind = 'single'` through the column's default, which
 Postgres stores without rewriting the table.
@@ -44,7 +44,7 @@ not written in advance.
 
 ## 4. Order for production (for the owner's go, not done)
 
-1. Release the migration by `docs/MIGRATIONS.md` §2d (merge with the switch off, then apply, staging first). Nothing
+1. Release the migration by `docs/MIGRATIONS.md` §2e, after 0080 (merge with the switch off, then apply, staging first). Nothing
    visible changes; the database suite runs against the real stack in CI; check
    `select jobname, active from cron.job where jobname = 'sommelier-conversations-purge'` still shows the job.
 2. Decide D1 and D2 (`RETENTION-AND-PRIVACY.md`), and update the privacy statement if D1 is not 7 days.

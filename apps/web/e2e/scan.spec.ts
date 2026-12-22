@@ -249,6 +249,37 @@ test.describe("scanning a label", () => {
     expect(made!.n).toBe(2);
   });
 
+  test("a grape without a kind on the label: the kind is suggested, says so, and can be changed", async ({
+    page,
+    request,
+  }) => {
+    await furnish(page, request, "scangrape");
+    const size = await uniqueSize();
+    await program(size, {
+      content: label({
+        producer: "Domaine des Essais",
+        wine_name: "Chardonnay",
+        wine_type: null,
+        region: null,
+        appellation: null,
+        grapes: ["Chardonnay"],
+      }),
+    });
+    await page.goto("/scan");
+    await takePhoto(page, await makeJpeg(page, size));
+    await expect(page.getByTestId("scan-review-new")).toBeVisible();
+    await expect(page.getByTestId("scan-type-note")).toContainText("we suggest: White");
+    const source = page.locator('[data-testid="field-source"][data-field="type"]');
+    await expect(source).toHaveAttribute("data-source", "suggested");
+    const kinds = page.getByRole("group", { name: "Colour or style" });
+    await expect(kinds.getByRole("button", { name: "White" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await kinds.getByRole("button", { name: "Red" }).click();
+    await expect(source).toHaveCount(0);
+  });
+
   test("when the AI is down the photo is still kept and the form is waiting beside it", async ({
     page,
     request,

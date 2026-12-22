@@ -92,11 +92,11 @@ for the owner; the link is in the sprint's report.
 ## 5. Release order (nothing of this is done; each step needs the owner's go)
 
 1. Decide D1 to D5 (§6). The switch must not go on before D1.
-2. Merge the foundation pull request (A and B, replacing #225 and #226), then the screens (C, D and E, replacing
+2. Merge 0080's pull request (#273), then the foundation pull request (A and B, replacing #225 and #226), then the screens (C, D and E, replacing
    #227 to #229; never C or D without E). With the switch off, production's screen and API are those of today.
    CI's production profile proves it on `main`, nightly and by hand, not on pull requests: run it by hand on the
    last branch before the first merge.
-3. Apply migration 0081 by `docs/MIGRATIONS.md` §2d, staging first, then production. It is additive; the 7-day
+3. Apply migration 0081 by `docs/MIGRATIONS.md` §2e, only where 0080 is applied, staging first, then production. It is additive; the 7-day
    rule and every existing conversation stay as they are.
 4. Confirm the clean-up job `sommelier-conversations-purge` is scheduled and has run (hard gate, MIGRATION-0081.md
    §4).

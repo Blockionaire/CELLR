@@ -786,7 +786,7 @@ const components = [
       {
         name: "sommelier_conversations",
         kind: "feature",
-        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history, and the Sommelier page shows it (a panel on a desktop, a sheet on a phone, each conversation under its own id) with the redrawn screen (start screen, docked question box); off, the screen of before (docs/sprints/sommelier-premium/MASTER_PLAN.md, REDESIGN.md). Needs migration 0081 first (docs/MIGRATIONS.md §2d).",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history, and the Sommelier page shows it (a panel on a desktop, a sheet on a phone, each conversation under its own id) with the redrawn screen (start screen, docked question box); off, the screen of before (docs/sprints/sommelier-premium/MASTER_PLAN.md, REDESIGN.md). Needs migration 0081 first, which needs 0080 (docs/MIGRATIONS.md §2e).",
       },
     ],
     risks: [
@@ -1031,10 +1031,21 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The database fixes bucket names, windows and default budgets. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0081 repeats them and adds the sommelier history's two, searching it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
     inputs: ["Task and person"],
-    outputs: ["Allow or RATE_LIMITED"],
+    outputs: [
+      "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
+    ],
     sources: [W + "server/ratelimit/"],
+    risks: [
+      {
+        id: "R-RL-1",
+        severity: "low",
+        title: "Higher hourly limits raise the most one person can spend in an hour",
+        detail:
+          "Since migration 0080 a person may make 200 label readings and 500 uploads an hour (were 40 and 60); wine profiles stay at 40. Worst case per person per hour at reference prices: about $0.11 for readings ($0.32 at the budget's hold figure) and about $1 for profiles; uploads cost storage, not model calls. The purchase check's label recognition shares the scans bucket and so rose from 40 to 200 an hour too. The daily and monthly AI budget stays the ceiling for the platform (R-AI-2 for when it is not configured). The upload budget applies as soon as 0080 is applied, also to the app deployed before it; the scan allowance only once the new app passes 200.",
+      },
+    ],
   },
   {
     id: "privileged-ops",
@@ -2833,8 +2844,9 @@ const edges: SystemEdge[] = [
     "rate-limiter",
     "privileged-ops",
     "data-write",
-    "spend the signed-in person's budget",
+    "spend the signed-in person's budget, and ask when a refused person can go on",
     web("server/ratelimit/repository.ts", "consumeAppRateLimit"),
+    web("server/ratelimit/repository.ts", "appRateLimitRetryAfter"),
   ),
   edge(
     "privileged-ops",
@@ -2870,6 +2882,10 @@ const edges: SystemEdge[] = [
     "data-write",
     "app rate limits, scan plans and batch sessions with per-photo answers while a batch is open",
     web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
+    // reads only: when a refused person can go on (0080)
+    web("server/privileged/rate-limits.ts", '.rpc("app_rate_limit_retry_after"'),
+    // admin reads only: the use of each limit, counts without user ids (0080)
+    web("server/privileged/admin.ts", '"admin_rate_limit_usage"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
     web("server/privileged/scan-sessions.ts", 'call("scan_plan_of"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_start"'),
@@ -2998,6 +3014,13 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "admin-service",
+    "rate-limiter",
+    "request",
+    "the per-person limits as this deployment enforces them, for the limits overview",
+    web("server/admin/service.ts", 'from "@/server/ratelimit/service"'),
+  ),
+  edge(
+    "admin-service",
     "architecture-registry",
     "request",
     "this map",
@@ -3095,6 +3118,15 @@ const edges: SystemEdge[] = [
     ev(".github/workflows/ci.yml", "bash scripts/db-add-once-concurrency.sh"),
     ev("package.json", '"db:test:add-once": "bash scripts/db-add-once-concurrency.sh"'),
     ev("scripts/db-add-once-concurrency.sh", "add_bottles_once"),
+  ),
+  edge(
+    "github-actions",
+    "svc-scan-sessions",
+    "verifies",
+    "a reading the hourly scan limit refused is given back, also with many at once, on a throwaway database, on every PR",
+    ev(".github/workflows/ci.yml", "bash scripts/db-scan-refusal-concurrency.sh"),
+    ev("package.json", '"db:test:refusals": "bash scripts/db-scan-refusal-concurrency.sh"'),
+    ev("scripts/db-scan-refusal-concurrency.sh", "scan_session_record"),
   ),
   edge(
     "github-actions",
@@ -3673,7 +3705,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.33.0",
+  version: "1.34.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,

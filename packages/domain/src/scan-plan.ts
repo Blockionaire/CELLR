@@ -115,9 +115,13 @@ export interface ScanAllowance {
   windowSeconds: number;
 }
 
-/** Today's allowance, for both plans: 40 readings an hour. */
+/**
+ * The default allowance, for both plans: 200 readings an hour. This is a technical safety limit (a person
+ * digitising a whole cellar is fine, a script is not), not a commercial plan limit: a deployment may still give a
+ * plan its own number (`CELLR_SCAN_ALLOWANCE_*`), and the daily and monthly AI budget bound the platform as a whole.
+ */
 export const DEFAULT_SCAN_ALLOWANCE: ScanAllowance = Object.freeze({
-  limit: 40,
+  limit: 200,
   windowSeconds: 3600,
 });
 

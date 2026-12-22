@@ -40,7 +40,7 @@ scanner part (two passes, 30–50 photos plus batches of 5, 10 and 20) is roughl
 Opening wine pages can start other AI tasks (insight, valuation: about $0.03 each) on the same daily budget: avoid
 that during the scans. When the budget is used up the scanner takes its no-AI path, which would spoil pass A; Claude
 watches staging's `ai_usage` during the passes and says so at once. A person may make 40 paid readings an hour by
-default; P1's 150 for the staging branch only keeps a pass from being cut off (production keeps 40).
+default; P1's 150 for the staging branch only keeps a pass from being cut off (production kept 40 then; 200 since the Scanner 2.0 rate limit improvement).
 
 ### The session
 

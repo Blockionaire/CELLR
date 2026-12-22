@@ -34,6 +34,7 @@
     "db:test:placement": "bash scripts/db-placement-concurrency.sh",
     "db:test:layout-cas": "bash scripts/db-layout-cas-concurrency.sh",
     "db:test:add-once": "bash scripts/db-add-once-concurrency.sh",
+    "db:test:refusals": "bash scripts/db-scan-refusal-concurrency.sh",
     "db:test:upgrade": "bash scripts/db-smart-cellar-upgrade.sh",
     "db:test:sommelier-conversations": "bash scripts/db-sommelier-conversations-concurrency.sh",
     "db:test:sommelier-upgrade": "bash scripts/db-sommelier-conversations-upgrade.sh",
@@ -56,6 +57,7 @@
     ],
     "overrides": {
       "cross-spawn": "7.1.2",
+      "simple-plist>plist": "5.0.1",
       "@react-native/metro-config": "0.88.2",
       "react-native-reanimated": "4.7.1",
       "react-native-worklets": "0.13.3",
