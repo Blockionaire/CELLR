@@ -17,7 +17,7 @@ const project = () => test.info().project.name;
 
 const label = (over: Record<string, unknown> = {}) => ({
   is_wine_label: true,
-  producer: "Château Margaux",
+  producer: "ChÃ¢teau Margaux",
   wine_name: "Pavillon Rouge",
   vintage: 2015,
   non_vintage: false,
@@ -70,7 +70,7 @@ test.describe("scanning a label", () => {
       "post",
       "/wines",
       {
-        producer: "Château Margaux",
+        producer: "ChÃ¢teau Margaux",
         name: "Pavillon Rouge",
         type: "red",
         countryCode: "FR",
@@ -98,7 +98,7 @@ test.describe("scanning a label", () => {
     await expect(page.getByRole("button", { name: "Yes, add bottles" })).toHaveCount(0);
     await page.getByRole("button", { name: "One more" }).click();
     await page.getByRole("button", { name: "Add 2 bottles" }).click();
-    await expect(page.getByText(/2 bottles of Château Margaux Pavillon Rouge 2015/)).toBeVisible();
+    await expect(page.getByText(/2 bottles of ChÃ¢teau Margaux Pavillon Rouge 2015/)).toBeVisible();
     await expect(page.getByText("In Wine fridge.")).toBeVisible();
     // The last step is the AI analysis: it ran by itself, so the card is there (written or, as here, offered again).
     await expect(page.getByTestId("added-profile")).toBeVisible();
@@ -111,7 +111,7 @@ test.describe("scanning a label", () => {
     );
     expect(rows[0]).toEqual({ n: "2", images: "1" });
 
-    // …and it shows in the cellar.
+    // â€¦and it shows in the cellar.
     await page.goto("/cellar");
     await expect(page.locator("article img")).toHaveAttribute(
       "src",
@@ -128,7 +128,7 @@ test.describe("scanning a label", () => {
     await program(size, {
       content: label({
         producer: "Bollinger",
-        wine_name: "Special Cuvée",
+        wine_name: "Special CuvÃ©e",
         vintage: null,
         non_vintage: true,
         wine_type: null,
@@ -144,10 +144,10 @@ test.describe("scanning a label", () => {
       page.getByText("Parts of this label were hard to read. Please check the details."),
     ).toBeVisible();
     await expect(
-      page.getByText("We couldn’t tell the kind of wine from the label. Choose it below."),
+      page.getByText("We couldnâ€™t tell the kind of wine from the label. Choose it below."),
     ).toBeVisible();
     await expect(page.getByLabel("Producer")).toHaveValue("Bollinger");
-    await expect(page.getByLabel("Wine name")).toHaveValue("Special Cuvée");
+    await expect(page.getByLabel("Wine name")).toHaveValue("Special CuvÃ©e");
     await expect(page.getByLabel("Country")).toHaveValue("FR");
     await expect(page.getByLabel("Region")).toHaveValue("Champagne");
     await page.screenshot({ path: shot(`scan-new-${project()}`), fullPage: true });
@@ -169,7 +169,7 @@ test.describe("scanning a label", () => {
     expect(posted).toBe(0);
     await page.getByRole("button", { name: "Sparkling" }).click();
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    await expect(page.getByText(/1 bottle of Bollinger Special Cuvée NV/)).toBeVisible();
+    await expect(page.getByText(/1 bottle of Bollinger Special CuvÃ©e NV/)).toBeVisible();
 
     const [wine] = await sql<{
       name: string;
@@ -183,7 +183,7 @@ test.describe("scanning a label", () => {
       [householdId],
     );
     expect(wine).toEqual({
-      name: "Special Cuvée",
+      name: "Special CuvÃ©e",
       wine_type: "sparkling",
       country_code: "FR",
       region: "Champagne",
@@ -202,7 +202,7 @@ test.describe("scanning a label", () => {
       await call(
         "post",
         "/wines",
-        { producer: "Château Margaux", name, type, countryCode: "FR" },
+        { producer: "ChÃ¢teau Margaux", name, type, countryCode: "FR" },
         201,
       );
     const size = await uniqueSize();
@@ -216,7 +216,7 @@ test.describe("scanning a label", () => {
     await expect(page.getByRole("button", { name: /Pavillon Blanc/ })).toBeVisible();
     await page.screenshot({ path: shot(`scan-choose-${project()}`), fullPage: true });
 
-    // Two cuvées of one producer: none is chosen for the person, and nothing is added until one is.
+    // Two cuvÃ©es of one producer: none is chosen for the person, and nothing is added until one is.
     await expect(page.locator('[data-testid="scan-candidate"][data-selected="true"]')).toHaveCount(
       0,
     );
@@ -235,18 +235,49 @@ test.describe("scanning a label", () => {
     ).toContainText("Pavillon Rouge");
     await page.getByRole("button", { name: "None of these: it is a new wine" }).click();
     await expect(page.getByTestId("scan-review-new")).toBeVisible();
-    await expect(page.getByLabel("Producer")).toHaveValue("Château Margaux");
+    await expect(page.getByLabel("Producer")).toHaveValue("ChÃ¢teau Margaux");
     await page.getByRole("button", { name: /Pavillon Blanc/ }).click();
     await expect(page.getByTestId("scan-review-new")).toHaveCount(0);
     await expect(page.getByLabel("Vintage")).toHaveValue("2014");
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    await expect(page.getByText(/1 bottle of Château Margaux Pavillon Blanc 2014/)).toBeVisible();
+    await expect(page.getByText(/1 bottle of ChÃ¢teau Margaux Pavillon Blanc 2014/)).toBeVisible();
     // No wine was made on the way.
     const [made] = await sql<{ n: number }>(
       "select count(*)::int as n from public.wines where owner_household_id = $1",
       [householdId],
     );
     expect(made!.n).toBe(2);
+  });
+
+  test("a grape without a kind on the label: the kind is suggested, says so, and can be changed", async ({
+    page,
+    request,
+  }) => {
+    await furnish(page, request, "scangrape");
+    const size = await uniqueSize();
+    await program(size, {
+      content: label({
+        producer: "Domaine des Essais",
+        wine_name: "Chardonnay",
+        wine_type: null,
+        region: null,
+        appellation: null,
+        grapes: ["Chardonnay"],
+      }),
+    });
+    await page.goto("/scan");
+    await takePhoto(page, await makeJpeg(page, size));
+    await expect(page.getByTestId("scan-review-new")).toBeVisible();
+    await expect(page.getByTestId("scan-type-note")).toContainText("we suggest: White");
+    const source = page.locator('[data-testid="field-source"][data-field="type"]');
+    await expect(source).toHaveAttribute("data-source", "suggested");
+    const kinds = page.getByRole("group", { name: "Colour or style" });
+    await expect(kinds.getByRole("button", { name: "White" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await kinds.getByRole("button", { name: "Red" }).click();
+    await expect(source).toHaveCount(0);
   });
 
   test("when the AI is down the photo is still kept and the form is waiting beside it", async ({
@@ -260,17 +291,17 @@ test.describe("scanning a label", () => {
     await takePhoto(page, await makeJpeg(page, size));
     await expect(page.getByRole("heading", { name: "Fill it in yourself" })).toBeVisible();
     await expect(
-      page.getByText(/We couldn’t read this label just now\. Your photo is saved/),
+      page.getByText(/We couldnâ€™t read this label just now\. Your photo is saved/),
     ).toBeVisible();
     await expect(page.getByRole("img", { name: "Your photo of the label" })).toBeVisible();
     await expect(page.getByLabel("Producer")).toHaveValue("");
     await page.screenshot({ path: shot(`scan-down-${project()}`), fullPage: true });
 
     await page.getByLabel("Producer").fill("Domaine Test");
-    await page.getByLabel("Wine name").fill("Cuvée Maison");
+    await page.getByLabel("Wine name").fill("CuvÃ©e Maison");
     await page.getByLabel("Vintage").fill("2020");
     await page.getByRole("button", { name: "Add 1 bottle" }).click();
-    await expect(page.getByText(/1 bottle of Domaine Test Cuvée Maison 2020/)).toBeVisible();
+    await expect(page.getByText(/1 bottle of Domaine Test CuvÃ©e Maison 2020/)).toBeVisible();
     // Typed by hand, and still wearing the photo that was taken.
     const [row] = await sql<{ photo: boolean }>(
       "select front_image_id is not null as photo from public.bottles where household_id = $1",
@@ -290,10 +321,10 @@ test.describe("scanning a label", () => {
     });
     await page.goto("/scan");
     await takePhoto(page, await makeJpeg(page, size));
-    await expect(page.getByText(/That doesn’t look like a wine label/)).toBeVisible();
+    await expect(page.getByText(/That doesnâ€™t look like a wine label/)).toBeVisible();
     await page.getByRole("button", { name: "Try another photo" }).click();
     await expect(page.getByRole("button", { name: /Take a photo/ })).toBeVisible();
-    await expect(page.getByText(/That doesn’t look like a wine label/)).toBeHidden();
+    await expect(page.getByText(/That doesnâ€™t look like a wine label/)).toBeHidden();
   });
 
   test("a dropped connection keeps the photo: 'try again' sends the same one", async ({
@@ -335,7 +366,7 @@ test.describe("scanning a label", () => {
       mimeType: "image/jpeg",
       buffer: Buffer.from("just some words"),
     });
-    await expect(page.getByText("We couldn’t open that photo. Try another one.")).toBeVisible();
+    await expect(page.getByText("We couldnâ€™t open that photo. Try another one.")).toBeVisible();
     expect(sent).toBe(0);
   });
 
@@ -344,7 +375,7 @@ test.describe("scanning a label", () => {
     request,
   }) => {
     const { householdId } = await furnish(page, request, "scanbig");
-    // 4000 × 3000 becomes 1600 × 1200 before it is sent: that is the size the fake model is asked about.
+    // 4000 Ã— 3000 becomes 1600 Ã— 1200 before it is sent: that is the size the fake model is asked about.
     await program({ width: 1600, height: 1200 }, { content: label() });
     await page.goto("/scan");
     await takePhoto(page, await makeJpeg(page, { width: 4000, height: 3000, exif: true }));
@@ -361,7 +392,7 @@ test.describe("scanning a label", () => {
     await call(
       "post",
       "/wines",
-      { producer: "Château Margaux", name: "Pavillon Rouge", type: "red", countryCode: "FR" },
+      { producer: "ChÃ¢teau Margaux", name: "Pavillon Rouge", type: "red", countryCode: "FR" },
       201,
     );
     await page.goto("/scan");
@@ -396,7 +427,7 @@ test.describe("several bottles in a row", () => {
       "post",
       "/wines",
       {
-        producer: "Château Margaux",
+        producer: "ChÃ¢teau Margaux",
         name: "Pavillon Rouge",
         type: "red",
         countryCode: "FR",
@@ -431,14 +462,14 @@ test.describe("several bottles in a row", () => {
 
     // A sure match: it opens on the same one-screen review, with the wine chosen and the bottles to add.
     await tray.getByTestId("row-open").first().click();
-    await expect(page.getByTestId("batch-position")).toContainText("Photo 1 · 2 left to review");
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 1 Â· 2 left to review");
     await page.getByRole("button", { name: "Confirm & next" }).click();
     await expect(
-      page.getByText(/Added 1 bottle of Château Margaux Pavillon Rouge/).first(),
+      page.getByText(/Added 1 bottle of ChÃ¢teau Margaux Pavillon Rouge/).first(),
     ).toBeVisible();
 
     // Straight on to the next photo, without going back first.
-    await expect(page.getByTestId("batch-position")).toContainText("Photo 2 · 1 left to review");
+    await expect(page.getByTestId("batch-position")).toContainText("Photo 2 Â· 1 left to review");
     await expect(page.getByTestId("workspace")).toHaveCount(0);
     await page.getByRole("button", { name: "Confirm & finish" }).click();
     // Nothing is left: what the batch came to (one wine, two vintages of it, two bottles).
@@ -468,7 +499,7 @@ test.describe("the same wine, several bottles", () => {
       "post",
       "/wines",
       {
-        producer: "Château Margaux",
+        producer: "ChÃ¢teau Margaux",
         name: "Pavillon Rouge",
         type: "red",
         countryCode: "FR",
@@ -496,7 +527,7 @@ test.describe("the same wine, several bottles", () => {
     await expect(page.getByRole("button", { name: "Add 1 bottle" })).toBeVisible();
     await page.getByRole("button", { name: "One more" }).click();
     await page.getByRole("button", { name: "Add 2 bottles" }).click();
-    await expect(page.getByText(/2 bottles of Château Margaux Pavillon Rouge/)).toBeVisible();
+    await expect(page.getByText(/2 bottles of ChÃ¢teau Margaux Pavillon Rouge/)).toBeVisible();
 
     expect(sent).toBe(1);
     const rows = await sql<{ bottles: number; vintages: number; photos: number }>(
@@ -522,7 +553,7 @@ test.describe("a batch of different wines", () => {
       "post",
       "/wines",
       {
-        producer: "Château Margaux",
+        producer: "ChÃ¢teau Margaux",
         name: "Pavillon Rouge",
         type: "red",
         countryCode: "FR",
@@ -593,7 +624,7 @@ test.describe("a batch of different wines", () => {
     await row(1).getByTestId("row-open").click();
     await page.getByRole("button", { name: "Confirm & next" }).dblclick();
     await expect(
-      page.getByText(/Added 1 bottle of Château Margaux Pavillon Rouge/).first(),
+      page.getByText(/Added 1 bottle of ChÃ¢teau Margaux Pavillon Rouge/).first(),
     ).toBeVisible();
 
     // On by itself to the next one: a new wine, checked and created once.
@@ -632,7 +663,7 @@ test.describe("a batch of different wines", () => {
       [householdId],
     );
     expect(wines).toEqual([
-      { producer: "Château Margaux", bottles: 1 },
+      { producer: "ChÃ¢teau Margaux", bottles: 1 },
       { producer: "Domaine Tempier", bottles: 2 },
     ]);
     const [tempiers] = await sql<{ n: number }>(
@@ -642,7 +673,7 @@ test.describe("a batch of different wines", () => {
     );
     expect(tempiers!.n).toBe(1);
     expect(sent).toBe(4);
-    // The audit is of the summary as it stands: drawn, and the last "Added 1 bottle…" message gone. That message
+    // The audit is of the summary as it stands: drawn, and the last "Added 1 bottleâ€¦" message gone. That message
     // leaves about now, and one caught half faded reads as low-contrast text (it is not, at rest).
     await settled(summary);
     await messagesGone(page);

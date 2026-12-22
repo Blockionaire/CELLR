@@ -13,8 +13,9 @@ import { ESTATE_WORDS, type LabelFacts } from "./scan";
  * 3. `cellar`     — the household's own wine record (what they entered or confirmed before);
  * 4. `remembered` — this exact photo was confirmed before in this household (no label was read this time);
  * 5. `record`     — an external source's record the person chose to start from: a suggestion to check, never a fact;
- * 6. `typed`      — what the person typed or changed here;
- * 7. `unknown`    — nothing says it. It stays empty: nothing is guessed.
+ * 6. `suggested`  — worked out from the label, not printed on it (the kind, from the grape): to check, never a fact;
+ * 7. `typed`      — what the person typed or changed here;
+ * 8. `unknown`    — nothing says it. It stays empty: nothing is guessed.
  *
  * Never: a database value shown as read off the label; a vintage taken from the vintages a wine has (a missing year
  * stays missing); a record's value shown as verified. A label reading that disagrees with the chosen wine's record is
@@ -26,6 +27,7 @@ export const FIELD_SOURCES = [
   "cellar",
   "remembered",
   "record",
+  "suggested",
   "typed",
   "unknown",
 ] as const;
@@ -154,18 +156,20 @@ export interface DraftFields {
 
 /**
  * Where each field of a NEW wine comes from: what it was started with (the label's reading, or a record the person
- * chose), unless the person changed it since. An empty field is unknown, whatever it was started from.
+ * chose), unless the person changed it since. An empty field is unknown, whatever it was started from. `suggested`:
+ * the fields of the start that were worked out, not read.
  */
 export function draftOrigins(
   value: DraftFields,
   start: DraftFields,
   startedFrom: "label" | "record" | "none",
+  suggested: readonly WineField[] = [],
 ): Record<WineField, FieldOrigin> {
   const one = (field: WineField): FieldOrigin => {
     const now = value[field];
     if (now === null || String(now).trim() === "") return { source: "unknown" };
     if (startedFrom !== "none" && String(start[field] ?? "").trim() === String(now).trim())
-      return { source: startedFrom };
+      return { source: suggested.includes(field) ? "suggested" : startedFrom };
     return { source: "typed" };
   };
   return {
