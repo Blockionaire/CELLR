@@ -7,5 +7,36 @@
   "historyComingSoon": {
     "title": "What you opened",
     "body": "Every bottle you opened, newest first, with the notes you made, is coming to the app."
+  },
+  "loading": "Loading your cellar…",
+  "loadingWine": "Loading this wine…",
+  "loadingHistory": "Loading your history…",
+  "failed": "Your cellar couldn't be loaded.",
+  "wineFailed": "This wine couldn't be loaded.",
+  "historyFailed": "Your history couldn't be loaded.",
+  "stale": "This couldn't be refreshed, so it may be out of date.",
+  "clearSearch": "Clear the search",
+  "filters": "Filter and sort",
+  "favoriteMark": "Favourite",
+  "photoAlt": "The label of {wine}",
+  "worth": "Worth now",
+  "starsHint": "Tap a star. Tap it again for half a star.",
+  "noStars": "No stars",
+  "words": "{count, plural, =0 {No words chosen} one {# word chosen} other {# words chosen}}",
+  "open": {
+    "uncertain": "It may have been opened already. Trying again can't open a second bottle: the server opens each bottle only once.",
+    "already": "It was opened already: the first try went through. No second bottle was opened.",
+    "locked": "Try this bottle again first, so nothing is opened twice.",
+    "undoUncertain": "It may be back in your cellar already. Trying again is safe: it can't be put back twice."
+  },
+  "save": {
+    "uncertain": "It may have been saved already. Trying again is safe: the same thing is saved once."
+  },
+  "edit": {
+    "catalogue": "This wine comes from the shared catalogue, so its name and region can't be changed here.",
+    "nothing": "Nothing has changed."
+  },
+  "putBack": {
+    "uncertain": "It may be back in your cellar already. Trying again is safe: it can't be put back twice."
   }
 }

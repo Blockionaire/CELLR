@@ -288,6 +288,22 @@ describe("a write to /api/v1", () => {
     expect(fetch.mock.calls[0]![1].body).toBe('{"action":"move"}');
   });
 
+  it("sends PUT the same way, and DELETE without a body", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    await api.put("/wines/w-1/favorite", { favorite: true });
+    await api.delete("/bottles/b-1/tasting");
+    const [put, del] = fetch.mock.calls.map((c) => c[1]);
+    expect(put!.method).toBe("PUT");
+    expect(put!.body).toBe('{"favorite":true}');
+    expect(del!.method).toBe("DELETE");
+    expect(del!.body).toBeUndefined();
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "http://192.168.1.20:3000/api/v1/wines/w-1/favorite",
+      "http://192.168.1.20:3000/api/v1/bottles/b-1/tasting",
+    ]);
+  });
+
   it("sends a multipart body as its bytes, with its type and its length (the server refuses an undeclared size)", async () => {
     const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
     const body = encodeMultipart([

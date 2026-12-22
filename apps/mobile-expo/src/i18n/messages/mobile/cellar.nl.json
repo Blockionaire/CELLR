@@ -7,5 +7,36 @@
   "historyComingSoon": {
     "title": "Wat je opende",
     "body": "Elke fles die je opende, de nieuwste bovenaan, met de notities die je maakte, komt naar de app."
+  },
+  "loading": "Je kelder laden…",
+  "loadingWine": "Deze wijn laden…",
+  "loadingHistory": "Je geschiedenis laden…",
+  "failed": "Je kelder kon niet geladen worden.",
+  "wineFailed": "Deze wijn kon niet geladen worden.",
+  "historyFailed": "Je geschiedenis kon niet geladen worden.",
+  "stale": "Dit kon niet ververst worden, dus het kan verouderd zijn.",
+  "clearSearch": "Zoekopdracht wissen",
+  "filters": "Filteren en sorteren",
+  "favoriteMark": "Favoriet",
+  "photoAlt": "Het etiket van {wine}",
+  "worth": "Nu waard",
+  "starsHint": "Tik op een ster. Tik nog eens voor een halve ster.",
+  "noStars": "Geen sterren",
+  "words": "{count, plural, =0 {Geen woorden gekozen} one {# woord gekozen} other {# woorden gekozen}}",
+  "open": {
+    "uncertain": "Misschien is hij al geopend. Opnieuw proberen kan geen tweede fles openen: de server opent elke fles maar één keer.",
+    "already": "Hij was al geopend: de eerste poging is gelukt. Er is geen tweede fles geopend.",
+    "locked": "Probeer eerst deze fles opnieuw, zodat er niets twee keer wordt geopend.",
+    "undoUncertain": "Misschien staat hij al weer in je kelder. Opnieuw proberen is veilig: hij kan niet twee keer teruggezet worden."
+  },
+  "save": {
+    "uncertain": "Misschien is het al opgeslagen. Opnieuw proberen is veilig: hetzelfde wordt één keer opgeslagen."
+  },
+  "edit": {
+    "catalogue": "Deze wijn komt uit de gedeelde catalogus, dus de naam en regio kun je hier niet wijzigen.",
+    "nothing": "Er is niets veranderd."
+  },
+  "putBack": {
+    "uncertain": "Misschien staat hij al weer in je kelder. Opnieuw proberen is veilig: hij kan niet twee keer teruggezet worden."
   }
 }
