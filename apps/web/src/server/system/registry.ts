@@ -492,7 +492,7 @@ const components = [
     name: "Scan recognition",
     layer: "service",
     status: "implemented",
-    summary: "Label photo â†’ recall, text match, vision AI, candidates",
+    summary: "Label photo → recall, text match, vision AI, candidates",
     responsibility:
       "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
@@ -797,7 +797,7 @@ const components = [
       {
         name: "sommelier_conversations",
         kind: "feature",
-        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history (docs/sprints/sommelier-premium/MASTER_PLAN.md). Needs migration 0084 first, applied last after 0080, 0082 and 0083 (docs/MIGRATIONS.md Â§2e).",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history (docs/sprints/sommelier-premium/MASTER_PLAN.md). Needs migration 0084 first, applied last after 0080, 0082 and 0083 (docs/MIGRATIONS.md §2e).",
       },
     ],
     risks: [
@@ -1463,7 +1463,7 @@ const components = [
     status: "implemented",
     summary: "E-mail OTP, JWT, user admin",
     responsibility:
-      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md Â§1.1, P3).",
+      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1, P3).",
     inputs: ["Sign-in requests"],
     outputs: ["Signed JWTs"],
     sources: ["supabase/config.toml", "supabase/templates/"],
@@ -1526,7 +1526,7 @@ const components = [
         severity: "low",
         title: "Job runs are watched, not alerted",
         detail:
-          "Since sprint 2 the health monitor reads cron.job_run_details and shows a failed or overdue job on System â€º Health; nothing alerts anyone about it yet (sprint 3).",
+          "Since sprint 2 the health monitor reads cron.job_run_details and shows a failed or overdue job on System › Health; nothing alerts anyone about it yet (sprint 3).",
       },
     ],
   },
@@ -1641,7 +1641,7 @@ const components = [
         severity: "medium",
         title: "A workflow can write the production catalogue",
         detail:
-          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md Â§9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200), and run 46449726353 was valid and accepted (B6.5).",
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md §9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200), and run 46449726353 was valid and accepted (B6.5).",
       },
       {
         id: "R-CI-1",
@@ -1676,7 +1676,7 @@ const components = [
         severity: "high",
         title: "No restore of the hosted project has been observed",
         detail:
-          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2). For milestone 1 the owner accepted this risk on 2026-11-30 and deliberately deferred B1.2â€“B1.5 (Storage backup, production export, separate restore, equivalence check): none of them was done for that release, and recovery rests on the daily hosted backup alone (ACTIVATION.md, R-BAK-1 decision). Stays open until B1.2â€“B1.5 and a hosted restore rehearsal with timing are done after milestone 1.",
+          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2). For milestone 1 the owner accepted this risk on 2026-11-30 and deliberately deferred B1.2–B1.5 (Storage backup, production export, separate restore, equivalence check): none of them was done for that release, and recovery rests on the daily hosted backup alone (ACTIVATION.md, R-BAK-1 decision). Stays open until B1.2–B1.5 and a hosted restore rehearsal with timing are done after milestone 1.",
       },
     ],
   },
@@ -1689,7 +1689,7 @@ const components = [
     status: "implemented",
     summary: "Probes, rounds, history; unknown when unmeasured",
     responsibility:
-      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System â€º Health and the health overlay on this map.",
+      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System › Health and the health overlay on this map.",
     inputs: ["Round trigger with its secret", "ai_usage", "pg_cron run history"],
     outputs: ["Health per probe and per component id", "Public liveness, token-guarded readiness"],
     sources: [
@@ -1809,7 +1809,7 @@ const components = [
         severity: "low",
         title: "Anyone can learn whether an address is on the guest list",
         detail:
-          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract Â§1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
       },
       {
         id: "R-NAT-3",
@@ -1826,7 +1826,7 @@ const components = [
     name: "Sommelier quality engine",
     layer: "planned",
     status: "planned",
-    summary: "Ratings â†’ evaluation â†’ better answers",
+    summary: "Ratings → evaluation → better answers",
     responsibility:
       "Evaluates answers with the stored ratings and feeds the result back into prompts or model choice.",
     inputs: ["sommelier_feedback"],
@@ -1838,7 +1838,7 @@ const components = [
     name: "Automatic 2D bottle art",
     layer: "planned",
     status: "planned",
-    summary: "Contributed photo â†’ generated art â†’ review",
+    summary: "Contributed photo → generated art → review",
     responsibility: "Generates bottle artwork from approved photos, with human review and rights.",
     inputs: ["Approved contributions"],
     outputs: ["Draft artwork"],
@@ -1884,7 +1884,7 @@ const wired = (from: ComponentId, to: ComponentId, label: string, contains: stri
   edge(from, to, "request", label, web(SERVICES, contains));
 
 const edges: SystemEdge[] = [
-  // Clients â†’ edge
+  // Clients → edge
   edge(
     "app-pwa",
     "api-v1",
@@ -1970,7 +1970,7 @@ const edges: SystemEdge[] = [
     web("app/admin/page.tsx", "@/server/admin/service"),
   ),
 
-  // Edge â†’ core
+  // Edge → core
   edge(
     "api-v1",
     "request-context",
@@ -2043,7 +2043,7 @@ const edges: SystemEdge[] = [
     web("server/push/cron.ts", "getCronSecret"),
   ),
 
-  // Composition root â†’ services (dependency injection)
+  // Composition root → services (dependency injection)
   wired("composition-root", "svc-cellar", "builds", "createCellarService(cellars"),
   wired("composition-root", "svc-smart-cellar", "builds", "createSmartCellarService({"),
   wired("composition-root", "svc-households", "builds", "createHouseholdService("),
@@ -2392,14 +2392,14 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "data-catalog",
     "data-read",
-    "label text â†’ wines",
+    "label text → wines",
     web("server/scans/repository.ts", '.rpc("find_wines_by_label_text"'),
   ),
   edge(
     "svc-scans",
     "data-providers",
     "data-read",
-    "label text â†’ records of sources shown to people (scan_record_text)",
+    "label text → records of sources shown to people (scan_record_text)",
     web("server/scans/repository.ts", '.rpc("find_records_by_label_text"'),
   ),
   edge(
@@ -2886,7 +2886,7 @@ const edges: SystemEdge[] = [
     // account purge: lists and removes what is left in the person's own folder of bottle-submissions
     web("server/privileged/bottle-library.ts", "sweepPhotoFolder(db.storage.from(PHOTOS), userId)"),
   ),
-  // The RPC name is a variable there (`db.rpc(name, â€¦)`): the inventory cannot see these calls.
+  // The RPC name is a variable there (`db.rpc(name, …)`): the inventory cannot see these calls.
   edge(
     "privileged-ops",
     "supabase-postgres",
@@ -3181,8 +3181,8 @@ const edges: SystemEdge[] = [
   ),
   // No edge from github-actions to web-foundation for the visual regression of /design, on purpose: it is named in
   // the github-actions component above, like the end-to-end run of the whole app. Drawn as an edge it joins CI to
-  // everything the foundation reaches (web-foundation â†’ app-pwa â†’ composition-root â†’ every service), so the trace of
-  // any component that leads to CI (scans â†’ â€¦ â†’ health-monitor â†’ github-actions) lit up almost the whole map, and
+  // everything the foundation reaches (web-foundation → app-pwa → composition-root → every service), so the trace of
+  // any component that leads to CI (scans → … → health-monitor → github-actions) lit up almost the whole map, and
   // it stopped telling a person what a component depends on (e2e/admin-system.spec.ts expects otherwise, rightly).
   edge(
     "backup-tooling",
@@ -3407,7 +3407,7 @@ const edges: SystemEdge[] = [
     "admin-service",
     "health-monitor",
     "request",
-    "System â€º Health, the overview's status, the map's overlay, Measure now",
+    "System › Health, the overview's status, the map's overlay, Measure now",
     web("server/admin/service.ts", "export async function adminHealthOverlay"),
   ),
   edge(
@@ -3640,7 +3640,7 @@ const step = (from: ComponentId, to: ComponentId, kind: EdgeKind) => edgeId({ fr
 const flows: SystemFlow[] = [
   {
     id: "scan-learning",
-    name: "Scanner â†’ a more reliable catalogue",
+    name: "Scanner → a more reliable catalogue",
     status: "partial",
     summary:
       "A label is read (recall, text, vision); the person confirms; the confirmation becomes signals and candidates; an admin reviews them; the reviewed catalogue improves later matches.",
@@ -3658,7 +3658,7 @@ const flows: SystemFlow[] = [
   },
   {
     id: "taste",
-    name: "Tasting â†’ personal taste",
+    name: "Tasting → personal taste",
     status: "proven",
     summary:
       "Ratings and stated preferences are stored; buildTasteProfile turns them into a profile that the sommelier, Tonight and Koopcheck use on the next request. Deterministic, no training.",
@@ -3673,7 +3673,7 @@ const flows: SystemFlow[] = [
   },
   {
     id: "sommelier-quality",
-    name: "Sommelier rating â†’ quality",
+    name: "Sommelier rating → quality",
     status: "partial",
     summary:
       "Answers are kept and rated. The loop back into evaluation, prompts or a model does not exist yet.",
@@ -3688,7 +3688,7 @@ const flows: SystemFlow[] = [
   },
   {
     id: "wine-knowledge",
-    name: "AI wine knowledge â†’ stored intelligence",
+    name: "AI wine knowledge → stored intelligence",
     status: "partial",
     summary:
       "An insight or value is asked from the model (optionally with web research), stored, reused instead of a new call, and published as a shared profile that Koopcheck can reuse. A household's own or a shared profile can also be taken without any model call (the insight route's PATCH); Bulk Scan's profile queue does that first for every wine of a batch.",
