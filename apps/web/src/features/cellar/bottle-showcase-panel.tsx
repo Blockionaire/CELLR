@@ -5,6 +5,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import {
   formatVintage,
   historyEvents,
+  placeLine,
   summarizePlaces,
   type PlacedBottle,
   type VintageDetail,
@@ -19,7 +20,6 @@ import { useDay, useMoney } from "./bottle-bits";
 import { nameSize, SlotMap } from "./bottle-portrait";
 import { FavoriteButton } from "./favorite-button";
 import { PANEL, type ShowcaseLayout } from "./three/layout";
-import { placeLine } from "./wine-visuals";
 
 interface PanelProps {
   /** The bottle on display (kept after it is put back, so the panel can slide out with its content). */

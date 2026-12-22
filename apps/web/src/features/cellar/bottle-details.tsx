@@ -9,6 +9,8 @@ import {
   formatVintage,
   MAX_BOTTLES_PER_ADD,
   parseMoneyToCents,
+  placeLine,
+  todayLocal,
   type AddBottlesResult,
   type RackView,
   type StorageUnitView,
@@ -16,7 +18,6 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import { ApiError, checkMessage, errorMessage } from "@/lib/api";
-import { todayLocal } from "@/lib/local-date";
 import { Skeleton } from "@/ui/skeleton";
 import { Button, buttonStyles } from "@/ui/button";
 import Link from "next/link";
@@ -39,7 +40,6 @@ import { NewPlaceSheet } from "./new-place-sheet";
 import { SpotPickerSheet } from "./spot-picker-sheet";
 import { WineStage } from "./wine-stage";
 import { uncertain as uncertainOutcome } from "./placement/placement-hooks";
-import { placeLine } from "./wine-visuals";
 
 interface BottleDetailsProps {
   /** The wine the bottles are of. Null while the caller still decides it (the scan's review, see `resolveWine`). */

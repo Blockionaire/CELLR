@@ -125,7 +125,7 @@ export interface SmartCellarDeps {
   advice?: boolean | undefined;
 }
 
-/** The words of a placement refusal (each has an English and a Dutch translation, lib/known-messages.ts). */
+/** The words of a placement refusal (each has an English and a Dutch translation, domain known-messages.ts). */
 export const PLACEMENT_MESSAGES = {
   stale: "That bottle was moved by someone else. Nothing was changed.",
   taken: "That spot was just taken. Pick another.",

@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   formatVintage,
+  placeLine,
   tasteHeadline,
   type FriendCellarWine,
   type FriendRack,
@@ -17,7 +18,6 @@ import {
 import { ConfirmSheet } from "@/features/account/confirm-sheet";
 import { RackGrid } from "@/features/cellar/rack-grid";
 import { EYEBROW } from "@/features/cellar/vintage-bits";
-import { placeLine } from "@/features/cellar/wine-visuals";
 import { BarList, Donut, wineFill } from "@/features/stats/charts";
 import { StageThumb } from "@/features/wishlist/stage-thumb";
 import { Button } from "@/ui/button";
