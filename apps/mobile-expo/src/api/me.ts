@@ -2,8 +2,8 @@ import type { Me, UpdateProfile } from "@cellr/domain";
 import type { ApiClient, RequestOptions } from "./client";
 
 /**
- * THE PERSON (WP8): their profile and their account, through the routes the web's Profile uses
- * (apps/web/src/app/api/v1/me/route.ts), with the bearer token. `GET /me` itself is read where the proof put it
+ * THE PERSON: their profile (Profile, WP8, and onboarding's name step, WP7) and their account, through the routes the
+ * web's Profile and onboarding use (apps/web/src/app/api/v1/me/route.ts), with the bearer token. `GET /me` itself is read where the proof put it
  * (api/cellar.ts `fetchMe`, key `meKey`): the root layout's guards and every scope read that one answer.
  *
  * - `PATCH /me { displayName?, locale? }` answers the whole `Me` again. The same patch twice is the same profile, so a

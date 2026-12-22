@@ -22,6 +22,7 @@ import {
 } from "./hooks";
 import { householdNameMatches, leaveBlock } from "./model";
 import { Field, LoadFailed, Section, WriteFailed } from "./parts";
+import { createRemovals } from "./writes";
 
 /**
  * ONE HOUSEHOLD (`?id=`), as the web's household part of Profile: its members (owners first), and for its owner an
@@ -29,9 +30,10 @@ import { Field, LoadFailed, Section, WriteFailed } from "./parts";
  * it (its name typed to confirm). Anyone can leave, unless that would strand it (model.ts `leaveBlock`). It works
  * for any of my households, not only the active one, so deleting the account can lead here to sort one out.
  *
- * Every write is the person's: never sent twice by the app. Removing someone, leaving and deleting answer 404 the
- * second time, which means done. After I left or deleted one, the active household is settled (cache.ts
- * `settleActive`): another of mine becomes active, or none is left and onboarding follows.
+ * Every write is the person's: never sent twice by the app. After I left or deleted one, the active household is
+ * settled (cache.ts `settleActive`): another of mine becomes active, or none is left and onboarding follows. A
+ * removal that went through is remembered, so "Try again" after a failed settling only settles; one that may have
+ * gone through and is answered 404 the second time is done (writes.ts `createRemovals`).
  */
 export function HouseholdScreen() {
   const scope = useAccountScope();
@@ -98,6 +100,7 @@ function Details({
   const removal = useAccountWrite(scope);
   const [code, setCode] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
+  const [removals] = useState(createRemovals);
   const anyBusy = invite.busy || members.busy || removal.busy;
   const block = leaveBlock(detail);
   const unnamed = t("profile.unnamed");
@@ -118,15 +121,15 @@ function Details({
 
   /** Remove someone, or leave (my own id). A second try answered 404 is done. */
   async function remove(member: HouseholdMemberView) {
-    const result = await members.run(async () => {
-      try {
-        await removeMember(scope.api, detail.id, member.userId);
-      } catch (error) {
-        if (!(members.uncertain && gone(error))) throw error;
-      }
-      if (member.isYou)
-        await settleActive({ api: scope.api, client: members.client, userId: scope.userId });
-    });
+    const result = await members.run(() =>
+      removals.run(
+        `member:${member.userId}`,
+        () => removeMember(scope.api, detail.id, member.userId),
+        member.isYou
+          ? () => settleActive({ api: scope.api, client: members.client, userId: scope.userId })
+          : undefined,
+      ),
+    );
     if (result.status !== "done") return;
     if (member.isYou) {
       AccessibilityInfo.announceForAccessibility(
@@ -157,14 +160,13 @@ function Details({
 
   async function destroy() {
     if (anyBusy || !householdNameMatches(typed, detail)) return;
-    const result = await removal.run(async () => {
-      try {
-        await deleteHousehold(scope.api, detail.id);
-      } catch (error) {
-        if (!(removal.uncertain && gone(error))) throw error;
-      }
-      await settleActive({ api: scope.api, client: removal.client, userId: scope.userId });
-    });
+    const result = await removal.run(() =>
+      removals.run(
+        "household",
+        () => deleteHousehold(scope.api, detail.id),
+        () => settleActive({ api: scope.api, client: removal.client, userId: scope.userId }),
+      ),
+    );
     if (result.status !== "done") return;
     AccessibilityInfo.announceForAccessibility(
       t("mobile.profile.household.deleted", { household: detail.name }),

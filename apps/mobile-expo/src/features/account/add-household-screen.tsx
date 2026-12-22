@@ -1,8 +1,6 @@
-import type { HouseholdSummary, Me } from "@cellr/domain";
-import { useRef, useState } from "react";
+import type { Me } from "@cellr/domain";
+import { useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
-import { fetchMe } from "../../api/cellar";
-import { createHousehold, joinHousehold, setActiveHousehold } from "../../api/households";
 import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
@@ -10,20 +8,18 @@ import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { afterSwitch } from "./cache";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
-import { appeared, checkHouseholdName, checkInviteCode } from "./model";
+import { checkHouseholdName, checkInviteCode } from "./model";
 import { Choice, Field, problemText, WriteFailed } from "./parts";
-
-type Mode = "create" | "join";
+import { createHouseholdAdder, type AddMode as Mode } from "./writes";
 
 /**
  * ANOTHER HOUSEHOLD, as the web's "Start or join another household": a new one by name (`POST /households`, me as
  * its owner), or one I was invited to (`POST /households/join { code }`). Either way it becomes the active one, as on
  * the web, and the tabs start again.
  *
- * Neither write may happen twice by accident. After an attempt that may have gone through (no answer), "Try again"
- * first reads my households: one that was not there when this screen opened (and, for a new one, has its name) is
- * that attempt's, and it is opened instead of sending again (model.ts `appeared`). One that was certainly made or
- * joined but could not be made active yet (whatever the reason) is remembered, and "Try again" only opens it.
+ * Neither write may happen twice by accident (writes.ts `createHouseholdAdder`): one that was made or joined but
+ * could not be made active yet is only made active by "Try again", and after an attempt that may have gone through,
+ * "Try again" first looks in my households for that attempt's.
  */
 export function AddHouseholdScreen() {
   const scope = useAccountScope();
@@ -35,11 +31,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const t = useText();
   const styles = useStyles();
   const write = useAccountWrite(scope);
-  const [before] = useState(() => new Set(me.households.map((h) => h.id)));
-  /** Per way in: an attempt may have gone through, so the next one looks before it sends. */
-  const maybe = useRef<Record<Mode, boolean>>({ create: false, join: false });
-  /** Per way in: made or joined, but not active yet. */
-  const pending = useRef<Record<Mode, HouseholdSummary | null>>({ create: null, join: null });
+  const [adder] = useState(() => createHouseholdAdder(scope.api, me.households));
   const [mode, setMode] = useState<Mode>("create");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -50,26 +42,14 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
     setProblem(null);
     const checked = mode === "create" ? checkHouseholdName(name) : checkInviteCode(code);
     if (!checked.ok) return setProblem(problemText(t, checked.problem));
-    const earlierMayHaveHappened = maybe.current[mode];
-    const result = await write.run(async () => {
-      let made = pending.current[mode];
-      if (!made && earlierMayHaveHappened) {
-        const now = await fetchMe(scope.api);
-        made = appeared(before, now.households, mode === "create" ? checked.value : undefined);
-      }
-      made ??=
-        mode === "create"
-          ? await createHousehold(scope.api, checked.value)
-          : await joinHousehold(scope.api, checked.value);
-      pending.current[mode] = made;
-      const next = await setActiveHousehold(scope.api, made.id);
+    await write.run(async () => {
+      const { household, me: next } = await adder.add(mode, checked.value);
       AccessibilityInfo.announceForAccessibility(
-        t("mobile.profile.households.switched", { household: made.name }),
+        t("mobile.profile.households.switched", { household: household.name }),
       );
       afterSwitch(write.client, scope.userId, next); // this screen goes away with the stack
       return next;
     });
-    if (result.status === "failed" && result.uncertain) maybe.current[mode] = true;
   }
 
   const busy = write.busy;

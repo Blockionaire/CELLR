@@ -54,12 +54,15 @@ describe("the profile and household calls (WP8): the web's routes, in bodies the
   it("PUT /households/active, POST /households, POST /households/join", async () => {
     const r = recordingApi();
     await setActiveHousehold(r.api, HOUSE);
-    await createHousehold(r.api, "Thuis");
+    await createHousehold(r.api, { name: "Thuis", currency: "EUR" });
     await joinHousehold(r.api, "aaaa-bbbb-cccc");
     expect(r.put).toHaveBeenCalledWith("/households/active", { householdId: HOUSE }, undefined);
     expect(SetActiveHouseholdSchema.safeParse({ householdId: HOUSE }).success).toBe(true);
-    expect(r.post.mock.calls[0]!.slice(0, 2)).toEqual(["/households", { name: "Thuis" }]);
-    expect(CreateHouseholdSchema.safeParse({ name: "Thuis" }).success).toBe(true);
+    expect(r.post.mock.calls[0]!.slice(0, 2)).toEqual([
+      "/households",
+      { name: "Thuis", currency: "EUR" },
+    ]);
+    expect(CreateHouseholdSchema.safeParse({ name: "Thuis", currency: "EUR" }).success).toBe(true);
     expect(r.post.mock.calls[1]!.slice(0, 2)).toEqual([
       "/households/join",
       { code: "aaaa-bbbb-cccc" },
