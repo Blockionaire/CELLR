@@ -6,7 +6,7 @@ import {
 } from "@cellr/domain";
 import { ApiError } from "../api/client";
 import { SignInError, type SignInFailure } from "../auth/auth-errors";
-import { WipeStillRunningError } from "../auth/session";
+import { WipeIncompleteError, WipeStillRunningError } from "../auth/session";
 import type { ScanDraft } from "../scan/store";
 
 /**
@@ -29,8 +29,13 @@ const SIGN_IN_MESSAGES: Record<SignInFailure, string> = {
 export const WIPE_STILL_RUNNING_MESSAGE =
   "The last sign-out is still clearing this device. Try again in a moment, or restart the app.";
 
+/** A sign-in refused because the last wipe is not finished (auth/session.ts, rule 4): nothing was stored. */
+export const WIPE_INCOMPLETE_MESSAGE =
+  "The previous session is not fully removed from this iPhone yet, so nobody can sign in now. Try again in a moment; if it keeps failing, restart the app.";
+
 export function signInMessage(error: unknown): string {
   if (error instanceof WipeStillRunningError) return WIPE_STILL_RUNNING_MESSAGE;
+  if (error instanceof WipeIncompleteError) return WIPE_INCOMPLETE_MESSAGE;
   return SIGN_IN_MESSAGES[error instanceof SignInError ? error.failure : "INTERNAL"];
 }
 

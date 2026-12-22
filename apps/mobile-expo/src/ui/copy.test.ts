@@ -1,7 +1,7 @@
 import type { AddBottlesResult } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { SignInError } from "../auth/auth-errors";
-import { WipeStillRunningError } from "../auth/session";
+import { WipeIncompleteError, WipeStillRunningError } from "../auth/session";
 import type { ScanDraft } from "../scan/store";
 import {
   leaveLabel,
@@ -9,6 +9,7 @@ import {
   savedWine,
   signInMessage,
   unreadMessage,
+  WIPE_INCOMPLETE_MESSAGE,
   WIPE_STILL_RUNNING_MESSAGE,
 } from "./copy";
 
@@ -67,6 +68,11 @@ describe("the sign-in screen's wording", () => {
   it("says a sign-out is still clearing the device, and that trying again works", () => {
     expect(signInMessage(new WipeStillRunningError())).toBe(WIPE_STILL_RUNNING_MESSAGE);
     expect(WIPE_STILL_RUNNING_MESSAGE).toMatch(/Try again/);
+  });
+
+  it("says why nobody can sign in while the previous session is not fully removed", () => {
+    expect(signInMessage(new WipeIncompleteError([]))).toBe(WIPE_INCOMPLETE_MESSAGE);
+    expect(WIPE_INCOMPLETE_MESSAGE).toMatch(/Try again/);
   });
 
   it("keeps the mapped sentences for everything else", () => {

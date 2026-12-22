@@ -883,30 +883,21 @@ describe("a wipe that could not finish is never silent, also when the session en
     expect(relaunch.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
   });
 
-  it("when that sign-in's write cannot be undone either, the leftover is reported and the next launch deletes it", async () => {
+  it("puts the marker back before it writes the new session, so B is never written unprotected", async () => {
     const { session, storage, marker } = await endedByItselfButStuck();
-    // The delete still fails; one write works (B's), then the Keychain refuses writes again, so the tombstone fails.
     storage.failing.set = false;
+    marker.failing.write = true;
+    storage.calls.length = 0;
+    const written: string[] = [];
     const setItem = storage.setItem.bind(storage);
-    let writes = 0;
     storage.setItem = async (key, value) => {
-      if (++writes > 1) throw new Error("keychain write failed");
+      written.push(value);
       await setItem(key, value);
     };
-    marker.failing.write = true;
     await expect(session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
       WipeIncompleteError,
     );
-    expect(session.getSnapshot().status).toBe("signedOut");
-    expect(session.wipeIncomplete()).toBe(true); // the signed-out screen offers to try again
-    expect(stored(storage)?.userId).toBe("user-b"); // left behind, unprotected by the marker...
-    expect(marker.present).toBe(false);
-    storage.failing.delete = false; // a new launch, where the Keychain and the sandbox work again
-    marker.failing.write = false;
-    const relaunch = launch(storage, marker); // ...so that launch deletes it before reading
-    await relaunch.session.restore();
-    expect(relaunch.session.getSnapshot().status).toBe("signedOut");
-    expect(stored(storage)).toBeNull();
+    expect(written.some((value) => value.includes("access-5"))).toBe(false); // not even for a moment
   });
 
   it("a cleaner that failed in that quiet wipe is reported too, and run again on try again", async () => {
@@ -1001,7 +992,7 @@ describe("a wipe that could not finish is never silent, also when the session en
     expect(ctx.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
   });
 
-  it("a finishWipe asked once a sign-in is under way runs no cleaner over the new session", async () => {
+  it("a sign-in runs the failed cleaners again before it is let in, and none of them after", async () => {
     let fail = true;
     const slow = deferred<void>();
     const cleanedFor: (string | null)[] = [];
@@ -1021,7 +1012,212 @@ describe("a wipe that could not finish is never silent, also when the session en
     await settle();
     slow.resolve();
     await Promise.all([signingIn, tryAgain]);
-    expect(cleanedFor).toEqual([]); // the sign-in came first: nothing is cleared under it
+    expect(cleanedFor).toEqual([null]); // once, before B: never over B's session
     expect(ctx.session.getSnapshot().userId).toBe("user-b");
+    expect(ctx.session.wipeIncomplete()).toBe(false);
+  });
+
+  /** A launch with a renewal that works, as runtime.ts wires it. */
+  function launchRenewing(storage: FakeStorage, marker: InstallMarker) {
+    const keychain = createTokenStore({
+      storage,
+      environment: "local",
+      environments: ENVIRONMENTS,
+      binding: BINDING,
+    });
+    return setup({
+      storage,
+      installMarker: marker,
+      beforeFirstRead: () => wipeKeychainOnFreshInstall(marker, keychain),
+      refresh: vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2)),
+    });
+  }
+  /** Holds the next Keychain write until `release`; deletes never run: the app is killed before their turn. */
+  function writeThenKilled(storage: FakeStorage) {
+    const gate = deferred<void>();
+    const setItem = storage.setItem.bind(storage);
+    const deleteItem = storage.deleteItem.bind(storage);
+    let held = true;
+    storage.setItem = async (key, value) => {
+      if (held) {
+        held = false;
+        await gate.promise;
+      }
+      await setItem(key, value);
+    };
+    storage.deleteItem = () => new Promise<void>(() => {}); // never runs: the process is gone
+    return {
+      release: () => gate.resolve(),
+      /** The next launch: a new process, with a working Keychain. */
+      relaunched: () => {
+        storage.setItem = setItem;
+        storage.deleteItem = deleteItem;
+      },
+    };
+  }
+
+  describe("which account a restart opens (review of #267)", () => {
+    it("1. two sign-ins at once: the one reported as failed is never what a restart opens", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launch(storage, marker);
+      await ctx.session.restore();
+      const gate = deferred<void>();
+      const setItem = storage.setItem.bind(storage);
+      let writes = 0;
+      storage.setItem = async (key, value) => {
+        writes += 1;
+        if (writes === 1) {
+          await gate.promise; // the first sign-in's write is slow
+          return setItem(key, value);
+        }
+        throw new Error("keychain write failed"); // and every later write fails, the second sign-in's included
+      };
+      const a = ctx.session.adopt(tokens(1));
+      await settle();
+      const b = ctx.session.adopt(tokens(5, { userId: "user-b" })); // B starts while A is writing
+      gate.resolve();
+      const results = await Promise.allSettled([a, b]);
+      storage.setItem = setItem;
+      const relaunch = launch(storage, marker);
+      await relaunch.session.restore();
+      // One at a time: A went through, then B replaced it and failed, so nobody is signed in after a restart.
+      expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+      expect(relaunch.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+    });
+
+    it("2. a marker write that fails (iOS did not create the file) means the session is not accepted", async () => {
+      // device/install-marker-file.test.ts covers the file itself; here, the write that throws because of it.
+      const { session, storage, marker } = await endedByItselfButStuck();
+      storage.failing.set = false;
+      marker.failing.write = true;
+      await expect(session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
+        WipeIncompleteError,
+      );
+      expect(session.getSnapshot().status).toBe("signedOut");
+      expect(stored(storage)).toBeNull();
+    });
+
+    it("3. a renewal still writing when the session is wiped, and the app killed before the delete: not reopened", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launchRenewing(storage, marker);
+      await ctx.session.restore();
+      await ctx.session.adopt(tokens(1, { expiresAt: NOW + 10 }));
+      const process = writeThenKilled(storage);
+      const renewing = ctx.session.accessToken(); // the renewed pair is being written
+      renewing.catch(() => {});
+      await settle();
+      void ctx.session.wipe(); // a sign-out: signed out at once...
+      expect(ctx.session.getSnapshot().status).toBe("signedOut");
+      expect(marker.present).toBe(false); // ...and only once the marker is gone
+      process.release(); // the write lands; the queued delete never runs
+      await settle();
+      expect(stored(storage)?.accessToken).toBe("access-2");
+      process.relaunched();
+      const relaunch = launchRenewing(storage, marker);
+      await relaunch.session.restore();
+      expect(relaunch.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+      expect(stored(storage)).toBeNull();
+    });
+
+    it("3. the same for a sign-in still writing when a wipe comes", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launch(storage, marker);
+      await ctx.session.restore();
+      const process = writeThenKilled(storage);
+      const signingIn = ctx.session.adopt(tokens(1));
+      signingIn.catch(() => {});
+      await settle();
+      void ctx.session.wipe();
+      expect(marker.present).toBe(false);
+      process.release();
+      await expect(signingIn).rejects.toBeInstanceOf(SignedOutError);
+      expect(stored(storage)?.userId).toBe("user-a"); // written, and the delete never ran
+      process.relaunched();
+      const relaunch = launch(storage, marker);
+      await relaunch.session.restore();
+      expect(relaunch.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+      expect(stored(storage)).toBeNull();
+    });
+
+    it("4. a cleaner that failed keeps the next person out, with the report, until it has run", async () => {
+      let fail = true;
+      const cleaner = vi.fn(() => {
+        if (fail) throw new Error("photo files would not delete");
+      });
+      const ctx = setup({ cleaners: [cleaner] });
+      await ctx.session.adopt(tokens(1));
+      await expect(ctx.session.wipe()).rejects.toBeInstanceOf(WipeIncompleteError); // A signs out
+      expect(ctx.session.wipeIncomplete()).toBe(true);
+      await expect(ctx.session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
+        WipeIncompleteError,
+      );
+      expect(ctx.session.getSnapshot().status).toBe("signedOut");
+      expect(ctx.session.wipeIncomplete()).toBe(true); // still said, with "Try again"
+      expect(stored(ctx.storage)).toBeNull();
+      fail = false; // not locked out: once the cleaner works, the sign-in goes through
+      await ctx.session.adopt(tokens(6, { userId: "user-b" }));
+      expect(cleaner).toHaveBeenCalledTimes(3);
+      expect(ctx.session.getSnapshot().userId).toBe("user-b");
+      expect(ctx.session.wipeIncomplete()).toBe(false);
+    });
+
+    it("5. a subscriber that signs in the moment signed-out is published waits for that wipe", async () => {
+      const ctx = setup();
+      await ctx.session.adopt(tokens(1));
+      let signingIn: Promise<void> | null = null;
+      ctx.session.subscribe(() => {
+        if (!signingIn && ctx.session.getSnapshot().status === "signedOut")
+          signingIn = ctx.session.adopt(tokens(5, { userId: "user-b" }));
+      });
+      await ctx.session.wipe();
+      await signingIn;
+      expect(ctx.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+      expect(stored(ctx.storage)).toEqual(tokens(5, { userId: "user-b" }));
+    });
+
+    it("6. the repeated fresh-install wipe is under the sign-in's deadline, and a late one stores nothing", async () => {
+      let freshWipeFails = true;
+      const hung = deferred<void>();
+      const beforeFirstRead = vi.fn(async () => {
+        if (freshWipeFails) throw new Error("keychain delete failed");
+        await hung.promise; // the second try does not return
+      });
+      const ctx = setup({ beforeFirstRead, wipeWaitMs: 20 });
+      await ctx.session.restore();
+      freshWipeFails = false;
+      await expect(ctx.session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
+        WipeStillRunningError,
+      );
+      hung.resolve(); // it returns at last
+      await settle();
+      expect(ctx.session.getSnapshot().status).toBe("signedOut");
+      expect(stored(ctx.storage)).toBeNull();
+      expect(ctx.session.wipeIncomplete()).toBe(false); // that wipe is done now
+      await ctx.session.adopt(tokens(6, { userId: "user-b" }));
+      expect(ctx.session.getSnapshot().userId).toBe("user-b");
+    });
+
+    it("6. a sign-in that gave up while its write was under way is not kept, also after a restart", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = setup({ storage, installMarker: marker, wipeWaitMs: 20 });
+      const gate = deferred<void>();
+      const setItem = storage.setItem.bind(storage);
+      storage.setItem = async (key, value) => {
+        await gate.promise; // the Keychain is slow
+        await setItem(key, value);
+      };
+      await expect(ctx.session.adopt(tokens(5, { userId: "user-b" }))).rejects.toBeInstanceOf(
+        WipeStillRunningError,
+      );
+      expect(marker.present).toBe(false); // a restart now deletes whatever the slow write leaves
+      gate.resolve();
+      await settle();
+      expect(ctx.session.getSnapshot().status).toBe("signedOut");
+      expect(stored(storage)).toBeNull(); // deleted in turn after the write
+    });
   });
 });
