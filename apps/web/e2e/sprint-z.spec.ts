@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { apiClient, arrive, audit, makeJpeg, sql, STACK, chooseFile } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * Sprint Z — Koopcheck: standing in a shop, photograph a bottle, correct what was read, and see whether it is worth
@@ -27,16 +28,6 @@ const label = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** Each test's photo has a size nobody else uses: that is how the fake model knows which answer to give. */
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 430 + worker * 37 + counter * 5 + (Date.now() % 71),
-    height: 560 + counter * 9 + worker * 11,
-  };
-};
 async function program(
   size: { width: number; height: number },
   plan: { content?: unknown; status?: number },
@@ -148,7 +139,7 @@ test("from the Sommelier: photograph, correct, compare with the real cellar and 
   await expect(page).toHaveURL(/\/sommelier\/purchase-check$/);
   await expect(page.getByRole("heading", { name: "Purchase Check", level: 1 })).toBeVisible();
 
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await program(size, { content: label() });
   // The chosen photo is shown, and can be removed before anything is sent.
   await choosePhoto(page, await makeJpeg(page, { ...size, words: "Koopcheck" }));
@@ -211,7 +202,7 @@ test("the label can't be read: type it in, with an empty cellar and no ratings t
   test.setTimeout(90_000);
   await arrive(page, "pcmanual");
   await page.goto("/sommelier/purchase-check");
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await program(size, { status: 500, content: { error: { message: "down" } } });
   await choosePhoto(page, await makeJpeg(page, size));
   await page.getByRole("button", { name: "Read this label" }).click();

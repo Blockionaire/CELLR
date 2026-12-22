@@ -150,6 +150,9 @@ function fakeRepo(
       if (!state.vintages.has(key)) state.vintages.set(key, `v${state.vintages.size + 1}`);
       return state.vintages.get(key)!;
     },
+    async findVintage(wineId, year) {
+      return state.vintages.get(`${wineId}:${year}`) ?? null;
+    },
     async listStorage() {
       return options.unit ? [options.unit] : [];
     },
@@ -306,6 +309,41 @@ const FRIDGE: StorageRow = {
   used: 0,
 };
 const wineId = WINE.id;
+
+/**
+ * The bottles of an earlier add, as the database reads them back: their vintage, its year and wine, and where they are.
+ * (A repeat of ANOTHER request is answered from these, never from what the repeat asks for.)
+ */
+function readBack(
+  repo: CellarRepository,
+  vintageId: string,
+  bottleIds: readonly string[],
+  where: { locationId: string; label: string } | null = null,
+) {
+  repo.getBottleVintage = async (_h, id) => (bottleIds.includes(id) ? vintageId : null);
+  repo.getVintage = async (_h, id) =>
+    id === vintageId
+      ? {
+          vintageId,
+          year: 2020,
+          wine: { ...WINE, appellation: null },
+          bottles: bottleIds.map((b) => ({
+            id: b,
+            status: "in_cellar" as const,
+            locationId: where?.locationId ?? null,
+            locationLabel: where?.label ?? null,
+            row: where ? 1 : null,
+            col: where ? 1 : null,
+            priceCents: null,
+            currency: null,
+            purchasedAt: null,
+            addedAt: "2026-12-01T10:00:00Z",
+            openedAt: null,
+          })),
+          image: null,
+        }
+      : null;
+}
 
 describe("adding bottles", () => {
   it("creates one physical bottle per unit of quantity, sharing one vintage", async () => {
@@ -1441,6 +1479,37 @@ describe("the shared catalogue", () => {
     });
     expect(state.catalogVintages).toHaveLength(0);
   });
+
+  it("an add refused for its photo or its spot writes no catalogue year (checked first)", async () => {
+    const unit = { id: "u1", label: "Rack 1", kind: "rack" as const, rows: 2, cols: 2, used: 1 };
+    const { repo, state } = fakeRepo({
+      known: [catalogWine],
+      unit,
+      occupied: [{ row: 1, col: 1 }],
+    });
+    const service = createCellarService(repo, { userId: "me" });
+    const add = (over: Partial<Parameters<typeof service.addBottles>[0]>) =>
+      service.addBottles({
+        wineId: "cw",
+        year: 2011,
+        quantity: 1,
+        locationId: null,
+        priceCents: null,
+        purchasedAt: null,
+        formatMl: 750,
+        ...over,
+      });
+    await expect(add({ imageId: "not-mine" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(add({ locationId: "u1", slot: { row: 1, col: 1 } })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(state.catalogVintages).toEqual([]);
+    expect(state.inserts).toEqual([]);
+    // the same add, valid: the year is written, once, and the bottle goes into it
+    const ok = await add({ locationId: "u1", slot: { row: 2, col: 2 } });
+    expect(state.catalogVintages).toEqual(["cw:2011"]);
+    expect(state.inserts[0]?.[0]?.vintageId).toBe(ok.vintageId);
+  });
 });
 
 describe("catalogue learning", () => {
@@ -1609,6 +1678,7 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
     expect(first).toMatchObject({ placed: 1, firstSlot: { row: 2, col: 3 } });
     // the retry meets a rack in which that spot is now taken (by the first try)
     const later = fakeRepo({ unit: FRIDGE, occupied: [{ row: 2, col: 3 }] });
+    later.repo.findVintage = async () => first.vintageId; // the same database: the vintage the first try wrote
     const again = await createCellarService(later.repo, { userId: "me", addOnce: once }).addBottles(
       at,
     );
@@ -1621,9 +1691,18 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
     const { once, state: kept } = fakeOnce();
     const service = createCellarService(repo, { userId: "me", addOnce: once });
     const first = await service.addBottles(add);
+    readBack(repo, first.vintageId, first.bottleIds);
     // the answer was lost; the person changed the quantity and the price and tried again
     const again = await service.addBottles({ ...add, quantity: 5, priceCents: 1900 });
-    expect(again).toEqual({ ...first, replayed: true, replayedDifferent: true });
+    expect(again).toMatchObject({
+      vintageId: first.vintageId,
+      year: 2020,
+      bottleIds: first.bottleIds,
+      placed: first.placed,
+      unplaced: first.unplaced,
+      replayed: true,
+      replayedDifferent: true,
+    });
     expect(again.bottleIds).toHaveLength(2); // the two that are in, not the five now asked for
     expect(kept.inserts).toHaveLength(1);
     expect(state.inserts).toHaveLength(0);
@@ -1677,7 +1756,7 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
     expect(kept.inserts).toHaveLength(1);
   });
 
-  it("a changed request that loses a race for the key adds nothing either", async () => {
+  it("a changed request that loses a race for the key adds nothing either, and never answers with its own vintage", async () => {
     const { repo, state } = fakeRepo();
     const { once, kept } = fakeOnce();
     const lookup = once.lookup.bind(once);
@@ -1689,8 +1768,16 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
       });
       return found;
     };
-    const result = await createCellarService(repo, { userId: "me", addOnce: once }).addBottles(add);
-    expect(result).toMatchObject({
+    const service = createCellarService(repo, { userId: "me", addOnce: once });
+    // their bottles cannot be read back: what they were cannot be told (never guessed from this request)
+    await expect(service.addBottles(add)).rejects.toMatchObject({ code: "CONFLICT" });
+    // (it was a new, checked add until its insert met the key: the only vintage is that of its own wine and year)
+    expect([...state.vintages.keys()]).toEqual([`${wineId}:2020`]);
+    // and when they can, they are the answer
+    readBack(repo, "their-vintage", ["theirs-0"]);
+    kept.clear();
+    expect(await service.addBottles(add)).toMatchObject({
+      vintageId: "their-vintage",
       bottleIds: ["theirs-0"],
       unplaced: 1,
       replayed: true,
@@ -1698,6 +1785,7 @@ describe("adding bottles once per key (Scanner 2.0)", () => {
     });
     expect(state.inserts).toHaveLength(0);
     expect(state.confirmations).toHaveLength(0);
+    expect([...state.vintages.keys()]).toEqual([`${wineId}:2020`]);
   });
 
   it("two requests with one key at once: the one that lost the race answers the winner's bottles", async () => {
@@ -1802,7 +1890,7 @@ describe("adding at the same moment: one key twice, and several people into one 
     };
     const bottles = new Map<string, Slot | null>(taken.map((s, i) => [`there-${i}`, s]));
     const kept = new Map<string, { hash: string; answer: BottleAddAnswer }>();
-    const log = { inserts: 0, refused: 0, outcomes: 0, confirmations: 0 };
+    const log = { inserts: 0, refused: 0, outcomes: 0, confirmations: 0, vintageWrites: 0 };
     const insert = (rows: NewBottle[]) => {
       const spots = new Set([...bottles.values()].flatMap((s) => (s ? [`${s.row}:${s.col}`] : [])));
       for (const r of rows) {
@@ -1839,6 +1927,19 @@ describe("adding at the same moment: one key twice, and several people into one 
     const request = (input: AddBottles) => {
       const { repo, state } = fakeRepo({ unit: FRIDGE });
       state.images.add("photo-1");
+      // one database: the vintage of the wine and year is "v1" once an add wrote it; bottles read back from it
+      const write = repo.findOrCreateVintage.bind(repo);
+      repo.findOrCreateVintage = async (...args) => {
+        log.vintageWrites += 1;
+        return write(...args);
+      };
+      const catalogue = repo.catalogVintage.bind(repo);
+      repo.catalogVintage = async (...args) => {
+        log.vintageWrites += 1;
+        return catalogue(...args);
+      };
+      repo.findVintage = async () => (log.vintageWrites > 0 ? "v1" : null);
+      repo.getBottleVintage = async (_h, id) => (bottles.has(id) ? "v1" : null);
       repo.occupiedSlots = async () => {
         await hops();
         return [...bottles.values()].flatMap((s) => (s ? [s] : []));
@@ -1901,6 +2002,7 @@ describe("adding at the same moment: one key twice, and several people into one 
     // a request that looked the key up before the first one was in: the key only shows when asked again
     const { repo } = fakeRepo({ unit: FRIDGE });
     repo.occupiedSlots = async () => [...w.bottles.values()].flatMap((s) => (s ? [s] : []));
+    repo.findVintage = async () => first.result!.vintageId;
     let lookups = 0;
     const late: BottleAddOnce = {
       lookup: async (h, k) => ((lookups += 1) === 1 ? null : (w.kept.get(`${h}/${k}`) ?? null)),
@@ -1934,6 +2036,10 @@ describe("adding at the same moment: one key twice, and several people into one 
     });
     const { repo } = fakeRepo({ unit: FRIDGE });
     repo.occupiedSlots = async () => [{ row: 1, col: 2 }];
+    readBack(repo, first.result!.vintageId, first.result!.bottleIds, {
+      locationId: FRIDGE.id,
+      label: FRIDGE.label,
+    });
     let lookups = 0;
     const late: BottleAddOnce = {
       lookup: async (h, k) => ((lookups += 1) === 1 ? null : (w.kept.get(`${h}/${k}`) ?? null)),
@@ -2028,15 +2134,15 @@ describe("adding at the same moment: one key twice, and several people into one 
     expect(w.bottles.size).toBe(0);
     const same = await w.request(input);
     expect(same.result).toEqual({ ...first.result, replayed: true });
-    // asked for something else: the bottles cannot be read back, the first answer's numbers still stand
-    const other = await w.request({ ...input, quantity: 6 });
-    expect(other.result).toMatchObject({
-      bottleIds: first.result!.bottleIds,
-      placed: 2,
-      unplaced: 0,
-      replayed: true,
-      replayedDifferent: true,
-    });
+    const writes = w.log.vintageWrites;
+    // asked for something else (another quantity; another wine and year, of the catalogue): the bottles cannot be
+    // read back, so what was added cannot be told. A conflict: nothing added, and no vintage written for the new ask.
+    for (const changed of [{ quantity: 6 }, { wineId: "cw", year: 2011 }]) {
+      const other = await w.request({ ...input, ...changed });
+      expect(other.result).toBeNull();
+      expect(other.error).toMatchObject({ code: "CONFLICT" });
+    }
+    expect(w.log.vintageWrites).toBe(writes);
     expect(w.bottles.size).toBe(0);
     expect(w.log.inserts).toBe(1);
   });

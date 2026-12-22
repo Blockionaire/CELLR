@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { FrameMessages } from "@/i18n/client-messages-provider";
+import { getEnvironmentLabel } from "@/server/env";
+import { EnvironmentBadge } from "@/ui/environment-badge";
 import { Providers } from "@/ui/providers";
 import { readThemeCookie, THEME_COOKIE } from "@/ui/theme-cookie";
 import { SPLASH_SCREENS } from "./splash-screens";
@@ -51,6 +53,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <FrameMessages>
           <Providers>{children}</Providers>
         </FrameMessages>
+        {getEnvironmentLabel() === "staging" && <EnvironmentBadge />}
       </body>
     </html>
   );

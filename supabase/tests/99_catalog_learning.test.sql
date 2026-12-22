@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- helpers for this file only (rolled back with it)
 create function test.j_wine(h uuid, producer text, wname text, wtype text, country text) returns uuid
   language plpgsql as $$
@@ -28,8 +29,8 @@ create function test.j_photo(h uuid, read_producer text default null, read_name 
   returns uuid language plpgsql as $$
 declare i uuid;
 begin
-  insert into public.bottle_images (household_id, side, original_path, cache_result)
-  values (h, 'front', h || '/' || gen_random_uuid() || '/photo.jpg', 'miss') returning id into i;
+  insert into public.bottle_images (household_id, side, original_path)
+  values (h, 'front', h || '/' || gen_random_uuid() || '/photo.jpg') returning id into i;
   if read_producer is not null then perform test.j_read(i, h, read_producer, read_name, read_type); end if;
   return i;
 end $$;
@@ -60,14 +61,14 @@ declare h uuid[] := '{}'; w uuid[] := '{}'; i int; r text; c uuid; c2 uuid; s js
 begin
   perform test.mk_users(12);
   for i in 1..11 loop
-    perform test.as_user(i);
+    perform test.as_api_caller(i);
     h := h || public.create_household('H' || i);
   end loop;
-  perform test.as_user(1); code := public.create_invite(h[1]);
-  perform test.as_user(12); perform public.join_household(code);   -- user 12 shares household 1
+  perform test.as_api_caller(1); code := public.create_invite(h[1]);
+  perform test.as_api_caller(12); perform public.join_household(code);   -- user 12 shares household 1
 
   -- ---- collection is off until the owner switches it on ---------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   w := w || test.j_wine(h[1], fp, fa, 'red', 'FR');
   r := test.j_scan_add(h[1], w[1], 2019, 5, fp, fa);
   perform test.rec('while learning is off, nothing is collected', r = 'off');
@@ -86,7 +87,7 @@ begin
   perform test.su();
 
   -- ---- one household is one confirmation, however many bottles, scans or retries ----------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   img := test.j_photo(h[1], fp, fa);
   perform test.j_bottles(h[1], w[1], 2019, 5, img);
   r := public.catalog_record_confirmation(w[1], 2019, img);
@@ -100,12 +101,12 @@ begin
 
   -- ---- other households confirm the same identity (spelt differently) ----------------------------------------
   for i in 2..10 loop
-    perform test.as_user(i);
+    perform test.as_api_caller(i);
     w := w || test.j_wine(h[i], case when i % 2 = 0 then 'DOMAINE EXEMPLE' else fp end,
                           case when i % 2 = 0 then 'cuvee alpha' else fa end, 'red', 'FR');
     perform test.j_scan_add(h[i], w[i], 2019, 1, fp, fa);
   end loop;
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.j_scan_add(h[2], w[2], 2020, 1, fp, fa);   -- another vintage
   perform test.as_service();
   select id into c from public.catalog_candidates where name_norm = 'cuvee alpha' and wine_type = 'red';
@@ -123,7 +124,7 @@ begin
   perform test.su();
 
   -- ---- a label confirmation needs a real reading of that photo, for that wine, on those bottles ------------------
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   w_z := test.j_wine(h[11], 'Domaine Exemple', 'Cuvée Zeta', 'red', 'FR');
   -- a photo read as another wine, put on Zeta's bottles
   img := test.j_photo(h[11], fp, fa);
@@ -133,7 +134,7 @@ begin
   perform test.rec('a photo read as another wine does not make a label confirmation (and its reading stays unused)',
     r = 'recorded' and exists (select 1 from public.catalog_scan_reads where image_id = img));
   perform test.su();
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   -- a photo never read by the model
   img2 := test.j_photo(h[11]);
   perform test.j_bottles(h[11], w_z, 2018, 1, img2);
@@ -150,7 +151,7 @@ begin
                      where k.name_norm = 'cuvee zeta' and e.source = 'scan'));
   perform test.su();
   -- the genuine reading, attached: label; then replaying it for another year or wine does nothing more
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   perform test.j_bottles(h[11], w_z, 2017, 1, img);
   r := public.catalog_record_confirmation(w_z, 2017, img);
   perform test.j_bottles(h[11], w_z, 2016, 1, img);
@@ -166,7 +167,7 @@ begin
 
   -- ---- scan readings follow each person's choice ---------------------------------------------------------------
   -- opt_out, user 11 made no choice: kept; a user who is not a member of the photo's household: never
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   img := test.j_photo(h[11]);
   perform test.as_service();
   perform test.rec('a reading is kept only for a member of the photo''s household',
@@ -176,7 +177,7 @@ begin
   perform test.rec('...and it is attributed to that person', (select user_id from public.catalog_scan_reads where image_id = img) = test.uid(11));
   -- opt_out after a refusal
   perform test.su();
-  perform test.as_user(8);
+  perform test.as_api_caller(8);
   update public.profiles set catalog_contribute = false where id = test.uid(8);
   perform test.rec('opt-out: nothing is kept for a person who said no', not test.j_read(test.j_photo(h[8]), h[8], fp, fa, 'red'));
   perform test.rec('...not even briefly', test.j_reads(test.uid(8)) = 0);
@@ -184,13 +185,13 @@ begin
   perform test.j_scan_add(h[8], w[8], 2019, 1, fp, fa);   -- household 8 helps again (its "no" removed its evidence)
   perform test.su();
   -- withdrawal removes that person's unused readings, not another member's
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   update public.profiles set catalog_contribute = true where id = test.uid(1);
   perform test.j_photo(h[1], fp, fa);
-  perform test.as_user(12);
+  perform test.as_api_caller(12);
   perform test.j_photo(h[1], fp, fa);
   perform test.rec('both members of household 1 have an unused reading', test.j_reads(test.uid(1)) = 1 and test.j_reads(test.uid(12)) = 1);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   update public.profiles set catalog_contribute = false where id = test.uid(1);
   perform test.rec('saying no deletes that person''s unused readings at once, and only theirs',
     test.j_reads(test.uid(1)) = 0 and test.j_reads(test.uid(12)) = 1);
@@ -203,7 +204,7 @@ begin
   perform test.rec('switching to opt-in drops the readings of people who did not say yes', test.j_reads(test.uid(12)) = 0
     and test.j_reads(test.uid(11)) = 0);
   perform test.su();
-  perform test.as_user(9);
+  perform test.as_api_caller(9);
   perform test.rec('opt-in without consent: nothing is kept', not test.j_read(test.j_photo(h[9]), h[9], fp, fa, 'red'));
   perform test.rec('...not even briefly (opt-in)', test.j_reads(test.uid(9)) = 0);
   update public.profiles set catalog_contribute = true where id = test.uid(9);
@@ -219,12 +220,12 @@ begin
   perform test.rec('switching learning off deletes every reading', (select count(*) from public.catalog_scan_reads) = 0);
   perform public.admin_catalog_set_mode('opt_out', null);
   perform test.su();
-  perform test.as_user(9);
+  perform test.as_api_caller(9);
   update public.profiles set catalog_contribute = null where id = test.uid(9);
   perform test.su();
 
   -- ---- readings never outlive their time, even when nobody scans ------------------------------------------------
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   img := test.j_photo(h[11], fp, 'Cuvée Eta');
   img2 := test.j_photo(h[11], fp, 'Cuvée Eta');
   w_y := test.j_wine(h[11], fp, 'Cuvée Eta', 'red', 'FR');
@@ -232,7 +233,7 @@ begin
   perform test.su();
   update public.catalog_scan_reads set read_at = now() - interval '23 hours 1 minute' where image_id = img;
   update public.catalog_scan_reads set read_at = now() - interval '22 hours' where image_id = img2;
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   r := public.catalog_record_confirmation(w_y, 2019, img);
   perform test.as_service();
   perform test.rec('an expired reading gives no label confirmation (typed only), and is purged on the way',
@@ -252,7 +253,7 @@ begin
   end if;
 
   -- ---- what is never merged ---------------------------------------------------------------------------------------
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   w_res := test.j_wine(h[11], fp, 'Cuvée Alpha Réserve', 'red', 'FR');
   perform test.j_scan_add(h[11], w_res, 2019, 1, fp, 'Cuvée Alpha Réserve');
   w_white := test.j_wine(h[11], fp, fa, 'white', 'FR');
@@ -265,7 +266,7 @@ begin
   perform test.su();
 
   -- ---- forged and unbacked signals ----------------------------------------------------------------------------------
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   r := public.catalog_record_confirmation(w[1], 2019, null);
   perform test.rec('a household cannot vote with another household''s wine', r = 'not_eligible');
   w_b := test.j_wine(h[11], fp, 'Cuvée Beta', 'red', 'FR');
@@ -292,14 +293,14 @@ begin
   perform test.su();
 
   -- ---- two people in one household, each with their own choice -------------------------------------------------
-  perform test.as_user(12);
+  perform test.as_api_caller(12);
   perform test.j_scan_add(h[1], w[1], 2019, 1, fp, fa);
   perform test.as_service();
   perform test.rec('both members have their own evidence row; the household still counts once',
     (select count(*) from public.catalog_evidence where candidate_id = c and household_id = h[1] and year = 2019) = 2
     and ((select x from jsonb_array_elements(public.admin_catalog_candidates()) x where x->>'id' = c::text)->>'scanHouseholds')::int = 10);
   perform test.su();
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   update public.profiles set catalog_contribute = false where id = test.uid(1);
   perform test.as_service();
   perform test.rec('when one member says no, the other member''s participation keeps the household counted',
@@ -309,7 +310,7 @@ begin
   -- opt-in: only people who said yes count
   perform public.admin_catalog_set_mode('opt_in', null);
   perform test.su();
-  perform test.as_user(12);
+  perform test.as_api_caller(12);
   r := test.j_scan_add(h[1], w[1], 2021, 1, fp, fa);
   perform test.rec('under opt-in, a member who made no choice is not counted', r = 'declined');
   update public.profiles set catalog_contribute = true where id = test.uid(12);
@@ -320,13 +321,13 @@ begin
   perform test.su();
 
   -- ---- corrections and deletions take only the right signals back ---------------------------------------------------
-  perform test.as_user(5);
+  perform test.as_api_caller(5);
   update public.profiles set catalog_contribute = false where id = test.uid(5);
   r := test.j_scan_add(h[5], w[5], 2019, 1, fp, fa);
   perform test.rec('saying no removes that person''s signals and stops new ones', r = 'declined');
-  perform test.as_user(4);
+  perform test.as_api_caller(4);
   update public.bottles set status = 'removed' where household_id = h[4];
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   update public.wines set name = 'Cuvée Alpha (old label)' where id = w[3];
   perform test.as_service();
   s := (select x from jsonb_array_elements(public.admin_catalog_candidates()) x where x->>'id' = c::text);
@@ -370,7 +371,7 @@ begin
     (select count(*) from public.catalog_audit where candidate_id = c) >= 4
     and not exists (select 1 from public.catalog_audit where detail::text ~ (h[1]::text)));
   perform test.su();
-  perform test.as_user(9);
+  perform test.as_api_caller(9);
   r := test.j_scan_add(h[9], w[9], 2019, 1, fp, fa);
   perform test.rec('once in the catalogue, the same identity makes no new candidate', r = 'catalog');
 
@@ -379,7 +380,7 @@ begin
   select id into c2 from public.catalog_candidates where name_norm = 'cuvee beta';
   perform test.rec('a candidate can be rejected', public.admin_catalog_set_status(c2, 'rejected', 'not a real wine', null));
   perform test.su();
-  perform test.as_user(10);
+  perform test.as_api_caller(10);
   w_x := test.j_wine(h[10], fp, 'Cuvée Beta', 'red', 'FR');
   perform test.j_scan_add(h[10], w_x, 2019, 1, fp, 'Cuvée Beta');
   perform test.as_service();
@@ -390,13 +391,13 @@ begin
 
   -- ---- merge keeps the strongest evidence ---------------------------------------------------------------------------
   -- household 10 typed "Les Terrasses" and scanned the same bottle as "Terrasses": same person, household and year
-  perform test.as_user(10);
+  perform test.as_api_caller(10);
   w_y := test.j_wine(h[10], fp, 'Les Terrasses', 'red', 'FR');
   perform test.j_bottles(h[10], w_y, 2019, 1);
   perform public.catalog_record_confirmation(w_y, 2019, null);
   w_z := test.j_wine(h[10], fp, 'Terrasses', 'red', 'FR');
   perform test.j_scan_add(h[10], w_z, 2019, 1, fp, 'Terrasses');
-  perform test.as_user(11);
+  perform test.as_api_caller(11);
   w_y := test.j_wine(h[11], fp, 'Terrasses', 'red', 'FR');
   perform test.j_scan_add(h[11], w_y, 2019, 1, fp, 'Terrasses');
   perform test.as_service();

@@ -224,7 +224,10 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# On: with the publishable key in a native app, a password sign-up (auth.signUp) for an address that is on the
+# allow-list but has no account must not get a session (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1, P3). Sign-in by
+# email code is unaffected: the confirmation email uses the same code template (otp.html below).
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.

@@ -1,0 +1,203 @@
+import "server-only";
+import { DomainError } from "@cellr/domain";
+import type { RequestContext } from "@/server/context";
+import type { Database, Json } from "@/server/db/database.types";
+import { isMissingTable, mapDbError } from "@/server/db/errors";
+import { logError } from "@/server/log";
+import { createServiceClient } from "./client";
+
+type Fns = Database["public"]["Functions"];
+type ArgsOf<F extends keyof Fns> = Omit<Fns[F]["Args"], "p_actor">;
+type ImageUpdate = Database["public"]["Tables"]["bottle_images"]["Update"];
+
+function writer() {
+  const db = createServiceClient();
+  if (!db) throw new DomainError("INTERNAL");
+  return db;
+}
+
+/**
+ * The database functions only the server may call (migration 0078), each run AS the verified person: `p_actor` is
+ * this request's session subject, never a value from the client, and the function applies that person's own checks
+ * (household membership, budgets, the sender's folder). Each returns the query itself, so the repositories keep
+ * their own handling of the answer.
+ */
+export function serverCalls(userId: string) {
+  // The actor goes last, so no field of the arguments can ever name someone else.
+  const as = <A extends object>(a: A) => ({ ...a, p_actor: userId });
+  return {
+    catalogSearch: (a: ArgsOf<"catalog_search_as_user">) =>
+      writer().rpc("catalog_search_as_user", as(a)),
+    catalogVintage: (a: ArgsOf<"catalog_vintage_as_user">) =>
+      writer().rpc("catalog_vintage_as_user", as(a)),
+    recordCatalogConfirmation: (a: ArgsOf<"catalog_record_confirmation_as_user">) =>
+      writer().rpc("catalog_record_confirmation_as_user", as(a)),
+    mergeWines: (a: ArgsOf<"merge_wines_as_user">) => writer().rpc("merge_wines_as_user", as(a)),
+    sendFriendRequest: (a: ArgsOf<"send_friend_request_as_user">) =>
+      writer().rpc("send_friend_request_as_user", as(a)),
+    submitBottlePhotos: (a: ArgsOf<"submit_bottle_photos_as_user">) =>
+      writer().rpc("submit_bottle_photos_as_user", as(a)),
+    withdrawBottlePhotos: (a: ArgsOf<"withdraw_bottle_photos_as_user">) =>
+      writer().rpc("withdraw_bottle_photos_as_user", as(a)),
+  };
+}
+export type ServerCalls = ReturnType<typeof serverCalls>;
+
+/** A product event, for this request's person. A household it names must be one of theirs (checked as them). */
+export async function recordAnalyticsEvent(
+  ctx: RequestContext,
+  event: { name: string; props: Json; householdId?: string | null | undefined },
+) {
+  if (event.householdId) {
+    const { data, error } = await ctx.db
+      .from("household_members")
+      .select("user_id")
+      .eq("household_id", event.householdId)
+      .eq("user_id", ctx.userId)
+      .maybeSingle();
+    if (error) throw mapDbError(error);
+    if (!data) throw new DomainError("FORBIDDEN");
+  }
+  const { error } = await writer()
+    .from("analytics_events")
+    .insert({
+      user_id: ctx.userId,
+      name: event.name,
+      ...(event.props !== null ? { props: event.props } : {}),
+      ...(event.householdId ? { household_id: event.householdId } : {}),
+    });
+  if (error) throw mapDbError(error);
+}
+
+/** Beta feedback from this request's person. False before its database step (20261028000020). */
+export async function addBetaFeedback(
+  userId: string,
+  input: { category: string; message: string; location: string | null; device: string | null },
+) {
+  const { error } = await writer()
+    .from("beta_feedback")
+    .insert({ user_id: userId, ...input });
+  if (error && (error.code === "PGRST205" || error.code === "42P01")) return false;
+  if (error) throw mapDbError(error);
+  return true;
+}
+
+/**
+ * What the server measured about a scan photo it has just stored (the recognition cache's fingerprint and outcome,
+ * the label text's result and timings): written by the server only, on the person's own new photo row. Measuring is
+ * never worth failing a scan for: a write that does not go through is logged and left out.
+ */
+export async function recordImageMeasurements(
+  userId: string,
+  householdId: string,
+  imageId: string,
+  values: ImageUpdate,
+) {
+  if (Object.keys(values).length === 0) return;
+  const { error } = await writer()
+    .from("bottle_images")
+    .update(values)
+    .eq("id", imageId)
+    .eq("household_id", householdId)
+    .eq("created_by", userId);
+  if (error) logError("bottle_image_measurements_failed", error, { code: error.code ?? null });
+}
+
+/**
+ * The person is a member of the household now: a household they have left is not theirs to write for.
+ * KNOWN RACE (accepted, follow-up): this check and the write after it are two requests, not one transaction. A
+ * person removed from the household in between can still have that one write, already under way, go through. Closing
+ * it needs the check and the write in one database function (an RPC).
+ */
+async function assertMember(db: ReturnType<typeof writer>, userId: string, householdId: string) {
+  const { count, error } = await db
+    .from("household_members")
+    .select("user_id", { count: "exact", head: true })
+    .eq("household_id", householdId)
+    .eq("user_id", userId);
+  if (error) throw mapDbError(error);
+  if (!count) throw new DomainError("FORBIDDEN");
+}
+
+/**
+ * What the AI found about a household's wine, after the server checked it and spent the budget for it: written by the
+ * server only (0079), for this request's person, in a household they belong to now (the database also keeps the
+ * vintage inside that household or the shared catalogue). Members read it and set their own value; they cannot
+ * store a profile or a value history of their own making. False before the database step for it.
+ */
+export function profileWrites(userId: string) {
+  return {
+    /** The profile, and whether it came from the shared cache (the server's own measurement, 0078). */
+    async saveProfile(
+      householdId: string,
+      vintageId: string,
+      profile: {
+        output: Json;
+        model: string;
+        generatedAt: string;
+        cacheResult?: "hit" | "miss" | undefined;
+      },
+    ): Promise<boolean> {
+      const db = writer();
+      await assertMember(db, userId, householdId);
+      const values = {
+        output: profile.output,
+        model: profile.model,
+        generated_at: profile.generatedAt,
+        ...(profile.cacheResult
+          ? { cache_result: profile.cacheResult, cache_checked_at: new Date().toISOString() }
+          : {}),
+      };
+      // Update the row if there is one, else insert it. Someone who inserted it a moment ago: update theirs.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const updated = await db
+          .from("vintage_insights")
+          .update(values)
+          .eq("household_id", householdId)
+          .eq("vintage_id", vintageId)
+          .select("id");
+        if (updated.error && isMissingTable(updated.error)) return false;
+        if (updated.error) throw mapDbError(updated.error);
+        if (updated.data.length > 0) return true;
+        const inserted = await db
+          .from("vintage_insights")
+          .insert({ household_id: householdId, vintage_id: vintageId, ...values });
+        if (!inserted.error) return true;
+        if (isMissingTable(inserted.error)) return false;
+        if (inserted.error.code !== "23505") throw mapDbError(inserted.error);
+      }
+      throw new Error("could not save the insight");
+    },
+
+    /** One more entry in a vintage's value history (it is never rewritten). */
+    async addValuation(
+      householdId: string,
+      vintageId: string,
+      valuation: {
+        lowCents: number;
+        highCents: number;
+        currency: string;
+        basis: string;
+        sources: ReadonlyArray<{ name: string; url: string }>;
+      },
+      model: string,
+    ): Promise<boolean> {
+      const db = writer();
+      await assertMember(db, userId, householdId);
+      const { error } = await db.from("vintage_valuations").insert({
+        household_id: householdId,
+        vintage_id: vintageId,
+        low_cents: valuation.lowCents,
+        high_cents: valuation.highCents,
+        currency: valuation.currency,
+        basis: valuation.basis,
+        sources: valuation.sources.map((s) => ({ name: s.name, url: s.url })),
+        model,
+      });
+      if (error && isMissingTable(error)) return false;
+      if (error) throw mapDbError(error);
+      return true;
+    },
+  };
+}
+export type ProfileWrites = ReturnType<typeof profileWrites>;

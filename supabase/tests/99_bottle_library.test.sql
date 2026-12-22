@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- the server's view of submissions (people can read only a few of their own columns)
 create function test.bp() returns setof public.bottle_photo_submissions language sql security definer as $$
   select * from public.bottle_photo_submissions
@@ -53,11 +54,11 @@ declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; cv uuid; cw2 uuid; pp uui
         path text; apath text; ppath text; opath text;
 begin
   perform test.mk_users(4);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   h1 := public.create_household('Library 1');
   code := public.create_invite(h1);
-  perform test.as_user(2); perform public.join_household(code);   -- users 1 and 2 share household 1
-  perform test.as_user(3); h2 := public.create_household('Library 2');
+  perform test.as_api_caller(2); perform public.join_household(code);   -- users 1 and 2 share household 1
+  perform test.as_api_caller(3); h2 := public.create_household('Library 2');
 
   -- two catalogue wines, and household 1's own wine
   perform test.su();
@@ -69,7 +70,7 @@ begin
     values (cp, 'Second Vin', 'red', 'FR', 'canonical', 'verified') returning id into cw2;
   insert into public.wine_vintages (wine_id, year) values (cw, 2016) returning id into cv;
 
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, owner_household_id) values ('Domaine Maison', 'FR', h1) returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
     values (pp, 'Cuvée Privée', 'white', 'FR', h1) returning id into pw;
@@ -78,7 +79,7 @@ begin
   insert into public.bottles (household_id, vintage_id) values (h1, pv);
 
   -- household 2 has a wine of its own (named exactly like household 1's: nothing may link them)
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   insert into public.producers (name, country_code, owner_household_id) values ('Domaine Maison', 'FR', h2) returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
     values (pp, 'Cuvée Privée', 'white', 'FR', h2) returning id into ow;
@@ -87,7 +88,7 @@ begin
   insert into public.bottles (household_id, vintage_id) values (h2, cv);
 
   -- ---- sending a photo ---------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.put_file('bottle-submissions', test.uid(1) || '/a.jpg');
   perform test.rec('a photo without consent is refused',
     test.error_of(format('select public.submit_bottle_photo(%L, %L, 1200, 1600, false)', cv, test.uid(1) || '/a.jpg'))
@@ -135,15 +136,15 @@ begin
     (select coalesce(sum(points), 0) from public.account_points) = 20
     and (select count(*) from public.account_points) = 2);
 
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   r := test.send(cv, 'mine.jpg');
   perform test.rec('another member is rewarded for the same wine once too', (r->>'points')::int = 10);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   s4 := (test.send(ov, 'theirs.jpg')->>'id')::uuid;
   s5 := (test.send(cv, 'catalogue.jpg')->>'id')::uuid;
 
   -- ---- who can see what ------------------------------------------------------------------------------------
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('a member sees only their own submissions',
     (select count(*) from (select id, status, reward_points from public.bottle_photo_submissions) x) = 1);
   perform test.rec('...and only their own points', (select count(*) from public.account_points) = 1);
@@ -203,7 +204,7 @@ begin
   perform test.rec('a picture can go on a household''s own wine', part is not null);
   perform test.rec('the path must be under the wine',
     test.denied(format('select public.admin_add_bottle_art(%L, %L, ''image/png'', 600, 1800, null, null)', pw, cw || '/a.png')));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a draft is not shown, nor readable from storage',
     (select count(*) from public.wine_bottle_art_for(array[cw, pw])) = 0
     and (select count(*) from public.wine_bottle_art) = 0
@@ -222,14 +223,14 @@ begin
     exists (select 1 from public.bottle_photo_submissions where id = s3 and status = 'used' and art_id = part
               and canonical_wine_id is null));
 
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('the household sees its wine''s picture, as a private one',
     exists (select 1 from public.wine_bottle_art_for(array[pw]) f where f.art_id = part and not f.shared)
     and exists (select 1 from public.wine_bottle_art where id = part)
     and test.can_read_art(ppath));
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('...every member of it', test.can_read_art(ppath));
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('another household cannot see it: not by id, not by row, not by storage path',
     (select count(*) from public.wine_bottle_art_for(array[pw])) = 0
     and not exists (select 1 from public.wine_bottle_art where id = part)
@@ -251,7 +252,7 @@ begin
     public.admin_publish_bottle_art(art, array[s1, s5], test.uid(4)));
   perform test.rec('...marks them used for it',
     (select count(*) from public.bottle_photo_submissions where id in (s1, s5) and status = 'used' and art_id = art) = 2);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('every household with the catalogue wine sees its picture, as a shared one',
     exists (select 1 from public.wine_bottle_art_for(array[cw]) f where f.art_id = art and f.shared)
     and test.can_read_art(apath));
@@ -263,7 +264,7 @@ begin
   perform test.rec('...is not silently replaced by another',
     not public.admin_review_bottle_photo(s4, 'approved', cw2, null, test.uid(4))
     and (select canonical_wine_id from public.bottle_photo_submissions where id = s4) = cw);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('a linked household wine without its own picture shows the catalogue one',
     exists (select 1 from public.wine_bottle_art_for(array[ow]) f where f.wine_id = ow and f.art_id = art and f.shared));
   perform test.as_service();
@@ -273,11 +274,11 @@ begin
   perform test.rec('...a catalogue picture may be made from that linked, reviewed photo',
     public.admin_publish_bottle_art(art, array[s4], test.uid(4)));
   perform public.admin_publish_bottle_art(oart, null, test.uid(4));
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('...and its own published picture comes first',
     exists (select 1 from public.wine_bottle_art_for(array[ow]) f where f.art_id = oart and not f.shared)
     and (select count(*) from public.wine_bottle_art_for(array[ow])) = 1);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('...still invisible to household 1', not test.can_read_art(opath));
 
   -- ---- replacing, taking off, removing -------------------------------------------------------------------
@@ -289,14 +290,14 @@ begin
     and exists (select 1 from public.wine_bottle_art where id = art2 and published_at is not null));
   perform test.rec('two published defaults for one wine are impossible',
     test.denied(format('update public.wine_bottle_art set published_at = now() where id = %L', art)));
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('the replaced picture''s file is no longer readable', not test.can_read_art(apath));
   perform test.as_service();
   path := public.admin_remove_bottle_art(art2);
   perform test.rec('removing a picture hands back its file path and queues the file',
     path = cw || '/b.png' and path in (select test.orphans()));
   perform test.rec('taking the household picture off', public.admin_unpublish_bottle_art(part));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('...the wine falls back, and its file is no longer readable',
     (select count(*) from public.wine_bottle_art_for(array[pw])) = 0 and not test.can_read_art(ppath));
 
@@ -319,10 +320,10 @@ begin
   -- ---- membership and deletion ------------------------------------------------------------------------------
   perform test.su();
   delete from public.household_members where household_id = h1 and user_id = test.uid(2);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('a person who left the household can no longer read its picture',
     not test.can_read_art(ppath) and (select count(*) from public.wine_bottle_art_for(array[pw])) = 0);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   delete from public.households where id = h2;
   perform test.rec('deleting a household removes its wines'' pictures and queues their files',
     opath in (select test.orphans()));

@@ -462,6 +462,12 @@ export function createCellarService(
   const vintageOf = async (wine: WineSummary, year: number | null): Promise<string> =>
     (wine.catalog ? await repo.catalogVintage(wine.id, year) : null) ??
     (await repo.findOrCreateVintage(wine.id, year));
+  /** A repeated add whose bottles can no longer be read back: what was added cannot be told, and nothing is added. */
+  const addedAndGone = () =>
+    new DomainError(
+      "CONFLICT",
+      "These bottles were already added, and they are no longer in the cellar.",
+    );
   /**
    * What an earlier "add" put in the cellar, read back from its bottles: the wine, the year and the place they
    * really got, not what a later request with the same key asks for. Null when the bottles can no longer be read
@@ -1142,9 +1148,12 @@ export function createCellarService(
       const prior = once && addOnce ? await addOnce.lookup(householdId, once.key) : null;
       // The retry asks for something else (another quantity, place, price…) after the first add went through and
       // its answer was lost: nothing is added, and the person is told what WAS added, from the bottles themselves.
+      // Bottles that can no longer be read (deleted since) cannot say what they were: that is a conflict, never a
+      // guess from this request, and nothing is written to answer it.
       if (prior && prior.hash !== requestHash) {
         const stored = await asAdded(householdId, prior.answer);
         if (stored) return stored;
+        throw addedAndGone();
       }
 
       const wine = await repo.getWine(input.wineId);
@@ -1158,34 +1167,47 @@ export function createCellarService(
       if (first && unit && (first.row > unit.rows || first.col > unit.cols))
         throw new DomainError("VALIDATION", "That spot doesn't exist in this place.");
 
-      const vintageId = await vintageOf(wine, input.year);
-      const answered = (answer: BottleAddAnswer, different = false): AddBottlesResult => ({
-        wine,
-        vintageId,
-        year: input.year,
-        bottleIds: answer.bottleIds,
-        placed: answer.placed,
-        unplaced: answer.unplaced,
-        placeLabel: unit?.label ?? null,
-        ...(first ? { firstSlot: answer.firstSlot } : {}),
-        replayed: true,
-        ...(different ? { replayedDifferent: true } : {}),
-      });
-      // The same request again: its first answer. (With another request whose bottles could not be read back, e.g.
-      // because they were removed since: still nothing is added, and the ids are those of the first add.)
+      // The same request again: its first answer, with the vintage its first try found or wrote, READ ONLY (a repeat
+      // never writes a vintage; one that is not there any more is a conflict, as above).
       // A REPEAT ANSWERS WHAT WAS ADDED THEN, NOT WHAT IS IN THE CELLAR NOW: bottles removed since are not added
       // again (the person took them out), and their ids are still the answer.
-      if (prior) return answered(prior.answer, prior.hash !== requestHash);
+      const replayOf = async (answer: BottleAddAnswer): Promise<AddBottlesResult> => {
+        const vintageId = await repo.findVintage(wine.id, input.year);
+        if (!vintageId) throw addedAndGone();
+        return {
+          wine,
+          vintageId,
+          year: input.year,
+          bottleIds: answer.bottleIds,
+          placed: answer.placed,
+          unplaced: answer.unplaced,
+          placeLabel: unit?.label ?? null,
+          ...(first ? { firstSlot: answer.firstSlot } : {}),
+          replayed: true,
+        };
+      };
+      if (prior) return replayOf(prior.answer);
       /** The key turned out to be used after all (the other request with it finished while this one was busy). */
-      const repeatOf = async (earlier: { hash: string; answer: BottleAddAnswer }) =>
-        earlier.hash === requestHash
-          ? answered(earlier.answer)
-          : ((await asAdded(householdId, earlier.answer)) ?? answered(earlier.answer, true));
+      const repeatOf = async (earlier: {
+        hash: string;
+        answer: BottleAddAnswer;
+      }): Promise<AddBottlesResult> => {
+        if (earlier.hash === requestHash) return replayOf(earlier.answer);
+        const stored = await asAdded(householdId, earlier.answer);
+        if (stored) return stored;
+        throw addedAndGone();
+      };
+
+      // The vintage is found, or written (a catalogue wine's year the catalogue does not list yet), only by a new add,
+      // and only after all that it is checked for: a request refused for its photo or for a taken spot leaves no year
+      // behind. (A spot taken in the instant between that check and the insert is the exception: the year of a valid
+      // request stays.)
+      let resolved: string | null = null;
+      const vintage = async () => (resolved ??= await vintageOf(wine, input.year));
 
       // A photo given now is used; otherwise a new bottle shares the photo of its siblings.
       if (input.imageId && !(await repo.getImageRef(householdId, input.imageId)))
         throw new DomainError("NOT_FOUND", "We couldn't find that photo.");
-      const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
 
       for (let attempt = 1; ; attempt++) {
         const slots = unit
@@ -1205,6 +1227,8 @@ export function createCellarService(
           if (mine) return repeatOf(mine);
           throw new DomainError("CONFLICT", "That spot was just taken. Pick another.");
         }
+        const vintageId = await vintage();
+        const frontImageId = input.imageId ?? (await repo.latestImageId(householdId, vintageId));
         const rows: NewBottle[] = Array.from({ length: input.quantity }, (_, i) => {
           const slot = slots[i];
           return {

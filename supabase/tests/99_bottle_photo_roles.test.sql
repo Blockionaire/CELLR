@@ -1,6 +1,7 @@
 -- 20261211000061_bottle_photo_roles.sql: roles, content hashes, withdrawal, the admin's duplicate count, and the
 -- retention proposal (switched off). Storage is the shim's storage.objects table: no real file is involved.
 begin;
+\ir _api_caller.sql
 create function test.r_put(path text) returns void language sql security definer as $$
   insert into storage.objects (bucket_id, name) values ('bottle-submissions', path)
 $$;
@@ -40,9 +41,9 @@ declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; cw2 uuid; cw3 uuid; cw4 u
         r jsonb; s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; old uuid; art uuid; j jsonb; act record;
 begin
   perform test.mk_users(4);
-  perform test.as_user(1); h1 := public.create_household('Roles 1'); code := public.create_invite(h1);
-  perform test.as_user(2); perform public.join_household(code);             -- users 1 and 2 share household 1
-  perform test.as_user(3); h2 := public.create_household('Roles 2');        -- user 3: another household
+  perform test.as_api_caller(1); h1 := public.create_household('Roles 1'); code := public.create_invite(h1);
+  perform test.as_api_caller(2); perform public.join_household(code);             -- users 1 and 2 share household 1
+  perform test.as_api_caller(3); h2 := public.create_household('Roles 2');        -- user 3: another household
 
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Domaine Rôle', 'FR', 'canonical', 'verified')
@@ -68,10 +69,13 @@ begin
     and not has_column_privilege('authenticated', 'public.bottle_photo_submissions', 'photos_purged_at', 'select')
     and not has_column_privilege('authenticated', 'public.account_points', 'submission_id', 'select')
     and not has_column_privilege('anon', 'public.bottle_photo_images', 'content_sha256', 'select'));
-  perform test.rec('sending, the active contribution and withdrawing are for signed-in people, never anonymous',
-    has_function_privilege('authenticated', 'public.submit_bottle_photos(uuid, jsonb, boolean)', 'execute')
+  perform test.rec('the active contribution is for signed-in people; sending and withdrawing go through the server '
+                   || '(20261228000078); none of it is for anonymous callers',
+    not has_function_privilege('authenticated', 'public.submit_bottle_photos(uuid, jsonb, boolean)', 'execute')
     and has_function_privilege('authenticated', 'public.bottle_photo_active(uuid[])', 'execute')
-    and has_function_privilege('authenticated', 'public.withdraw_bottle_photos(uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.withdraw_bottle_photos(uuid)', 'execute')
+    and has_function_privilege('service_role', 'public.submit_bottle_photos_as_user(uuid, uuid, jsonb, boolean)', 'execute')
+    and has_function_privilege('service_role', 'public.withdraw_bottle_photos_as_user(uuid, uuid)', 'execute')
     and not has_function_privilege('anon', 'public.submit_bottle_photos(uuid, jsonb, boolean)', 'execute')
     and not has_function_privilege('anon', 'public.bottle_photo_active(uuid[])', 'execute')
     and not has_function_privilege('anon', 'public.withdraw_bottle_photos(uuid)', 'execute'));
@@ -97,7 +101,7 @@ begin
     (select rejected_retention_days is null and published_retention_days is null from private.bottle_photo_settings));
 
   -- ---- a client that sends no roles and no hashes is served exactly as before -------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   r := public.submit_bottle_photos(v1, jsonb_build_array(test.r_photo('old1.jpg', '', ''), test.r_photo('old2.jpg', '', '')), true);
   old := (r->>'id')::uuid;
   perform test.rec('without roles: accepted, numbered in order, no role and no hash stored, the reward paid',
@@ -151,13 +155,13 @@ begin
   select * into act from public.bottle_photo_active(array[cw2]);
   perform test.rec('my active contribution: its id, what it earned, and that it can be withdrawn',
     act.submission_id = s1 and act.points = 10 and act.withdrawable);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('another member of my household sees no active contribution of mine',
     (select count(*) from public.bottle_photo_active(array[cw, cw2])) = 0);
   perform test.rec('...and cannot withdraw it, nor read it',
     test.error_of(format('select public.withdraw_bottle_photos(%L)', s1)) = 'P0001:not_found'
     and (select count(*) from public.bottle_photo_submissions) = 0);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('a person of another household cannot withdraw it either, and sees none of it',
     test.error_of(format('select public.withdraw_bottle_photos(%L)', s1)) = 'P0001:not_found'
     and (select count(*) from public.bottle_photo_active(array[cw2])) = 0
@@ -168,12 +172,12 @@ begin
     and test.denied(format('select * from public.bottle_photo_active(array[%L]::uuid[])', cw2)));
 
   -- ---- the same bytes from another person: accepted, said to nobody but the admin -----------------------------------
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   r := public.submit_bottle_photos(v2, jsonb_build_array(test.r_photo('g1.jpg', 'front', test.r_sha('a'))), true);
   s2 := (r->>'id')::uuid;
   perform test.rec('the same bytes from another person are accepted like any photo (and rewarded)',
     (r->>'points')::int = 10 and test.r_images(s2) = '1:front:a');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   r := public.submit_bottle_photos(v3, jsonb_build_array(test.r_photo('g2.jpg', 'front', test.r_sha('b'))), true);
   s3 := (r->>'id')::uuid;
   perform test.rec('the same bytes from the same person for ANOTHER wine are accepted',
@@ -197,7 +201,7 @@ begin
 
   -- ---- after a rejection: the very same bytes for the same wine are refused, new ones are welcome ------------------
   perform public.admin_review_bottle_photo(s1, 'rejected', null, 'not a bottle', test.uid(4));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a rejected contribution cannot be withdrawn (nothing is waiting)',
     test.error_of(format('select public.withdraw_bottle_photos(%L)', s1)) = 'P0001:not_withdrawable'
     and (select count(*) from public.bottle_photo_active(array[cw2])) = 0);
@@ -210,10 +214,10 @@ begin
       jsonb_build_array(test.r_photo('h3.jpg', '', test.r_sha('a'))))) = 'P0001:photo_rejected_before');
   perform test.rec('...my rejected bytes are still welcome for a wine they were not rejected for',
     (public.submit_bottle_photos(v4, jsonb_build_array(test.r_photo('h4.jpg', 'front', test.r_sha('a'))), true)->>'points')::int = 10);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('another person''s rejection says nothing to me: my own contribution with those bytes stands',
     (select count(*) from public.bottle_photo_active(array[cw2]) a where a.submission_id = s2) = 1);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   r := public.submit_bottle_photos(v2, jsonb_build_array(test.r_photo('i1.jpg', 'front', test.r_sha('d'))), true);
   s4 := (r->>'id')::uuid;
   perform test.rec('new photos after a rejection are accepted, and earn nothing more',
@@ -241,7 +245,7 @@ begin
 
   perform test.as_service();
   perform public.admin_review_bottle_photo(s3, 'approved', null, null, test.uid(4));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('an approved contribution can still be withdrawn',
     (select withdrawable from public.bottle_photo_active(array[cw3])));
   r := public.withdraw_bottle_photos(old);
@@ -251,7 +255,7 @@ begin
   -- a reward whose ledger row cannot be told for certain is never guessed
   perform test.su();
   update public.account_points set submission_id = null where submission_id = s3;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a rewarded contribution without a linked ledger row is refused, and nothing changes',
     test.error_of(format('select public.withdraw_bottle_photos(%L)', s3)) = 'P0001:points_not_reversible'
     and test.r_ledger(test.uid(1)) = 30 and test.r_status(cw3) = 'submitted:10');
@@ -262,11 +266,11 @@ begin
   perform test.as_service();
   art := public.admin_add_bottle_art(cw3, cw3 || '/art.png', 'image/png', 400, 1200, null, test.uid(4));
   perform public.admin_publish_bottle_art(art, array[s3], test.uid(4));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('once a picture was published from it, a contribution cannot be withdrawn',
     test.error_of(format('select public.withdraw_bottle_photos(%L)', s3)) = 'P0001:not_withdrawable'
     and test.r_ledger(test.uid(1)) = 30);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   r := public.withdraw_bottle_photos(s2);
   perform test.su();
   perform test.rec('withdrawing never removes a published picture',
@@ -276,7 +280,7 @@ begin
   -- s1: rejected (user 1, two photos). s3: used, picture published (user 1, one photo). Both made "old" here.
   update public.bottle_photo_submissions set reviewed_at = now() - interval '100 days' where id in (s1, s3);
   update public.wine_bottle_art set published_at = now() - interval '100 days' where id = art;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('the report and the purge are not for a signed-in person',
     test.denied('select public.bottle_photo_retention_report(30, 30)')
     and test.denied('select public.purge_bottle_photo_raws(10)'));
@@ -329,7 +333,7 @@ begin
   perform test.rec('a purged contribution no longer names files (so the sweep may take what is left of them)',
     not (public.bottle_photo_paths_of(test.uid(1)) && array[test.uid(1) || '/f1.jpg', test.uid(1) || '/f2.jpg'])
     and public.bottle_photo_paths_of(test.uid(1)) @> array[test.uid(1) || '/j1.jpg']);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('for the sender nothing changes: the wine still reads "rejected", with the points earned',
     test.r_status(cw2) = 'rejected:10');
   perform test.rec('...and the purged bytes are forgotten: sending them again is accepted',
@@ -355,7 +359,7 @@ begin
 
   -- ---- deleting the account still takes everything -----------------------------------------------------------------
   -- (user 2: a member, not the last owner of a household, so the account can go without handing anything over)
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   r := public.submit_bottle_photos(v4, jsonb_build_array(
          test.r_photo('z1.jpg', 'front', test.r_sha('e')), test.r_photo('z2.jpg', 'back', test.r_sha('f'))), true);
   s5 := (r->>'id')::uuid;

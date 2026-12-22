@@ -48,12 +48,23 @@ begin
     and test.count_of(format('select 1 from public.bottle_extras where bottle_id = %L', b1)) = 0);
 
   -- ---- insights ----------------------------------------------------------------------------------------------
+  -- What the AI said is written by the server only (20261229000079); a member sets the household's own value.
   perform test.as_user(1);
-  perform test.rec('a member can store what the AI said and their own value',
-    test.affected(format('insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at, my_value_cents) values (%L, %L, ''{"summary":"x"}''::jsonb, ''m'', now(), 4500)', h1, v)) = 1);
+  perform test.rec('a member cannot store what the AI said',
+    test.denied(format('insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at) values (%L, %L, ''{"summary":"x"}''::jsonb, ''m'', now())', h1, v)));
+  perform test.rec('a member can store their own value',
+    test.affected(format('insert into public.vintage_insights (household_id, vintage_id, my_value_cents) values (%L, %L, 4500)', h1, v)) = 1);
+  perform test.rec('...but cannot write an answer into that row',
+    test.denied(format('update public.vintage_insights set output = ''{"summary":"y"}''::jsonb where household_id = %L', h1))
+    and test.denied(format('update public.vintage_insights set model = ''m'', generated_at = now() where household_id = %L', h1)));
+  perform test.as_service();
+  perform test.rec('the server stores what the AI said',
+    test.affected(format('update public.vintage_insights set output = ''{"summary":"x"}''::jsonb, model = ''m'', generated_at = now() where household_id = %L and vintage_id = %L', h1, v)) = 1);
+  perform test.rec('the answer is bounded in size', test.denied(format('update public.vintage_insights set output = jsonb_build_object(''x'', repeat(''y'', 9000)) where household_id = %L', h1)));
+  perform test.as_user(1);
   perform test.rec('one row per household and vintage', test.denied(format('insert into public.vintage_insights (household_id, vintage_id) values (%L, %L)', h1, v)));
   perform test.rec('a value cannot be negative', test.denied(format('update public.vintage_insights set my_value_cents = -1 where household_id = %L', h1)));
-  perform test.rec('the answer is bounded in size', test.denied(format('update public.vintage_insights set output = jsonb_build_object(''x'', repeat(''y'', 9000)) where household_id = %L', h1)));
+  perform test.rec('...and can be changed by a member', test.affected(format('update public.vintage_insights set my_value_cents = 4600 where household_id = %L', h1)) = 1);
   perform test.rec('cannot write into a household you are not in', test.denied(format('insert into public.vintage_insights (household_id, vintage_id) values (%L, %L)', h2, v)));
   perform test.rec('the vintage cannot be swapped', test.denied(format('update public.vintage_insights set vintage_id = %L where household_id = %L', gen_random_uuid(), h1)));
 

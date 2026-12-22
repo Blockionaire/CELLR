@@ -335,7 +335,7 @@ function FriendsCard({ friends }: { friends: FriendEntry[] }) {
             <li key={f.userId}>
               <Link
                 href={`/friends/${f.userId}`}
-                aria-label={personName(f)}
+                aria-label={personName(f, t("someone"))}
                 className="flex items-center gap-2 rounded-[16px] px-2 py-2.5 transition-colors hover:bg-raised"
               >
                 <div className="min-w-0 flex-1">
@@ -376,7 +376,7 @@ function OutgoingCard({ requests }: { requests: FriendEntry[] }) {
         open={withdrawing !== null}
         onClose={() => setWithdrawing(null)}
         title={t("withdrawTitle")}
-        body={t("withdrawBody", { name: withdrawing ? personName(withdrawing) : "" })}
+        body={t("withdrawBody", { name: withdrawing ? personName(withdrawing, t("someone")) : "" })}
         confirmLabel={t("withdraw")}
         loading={remove.isPending}
         onConfirm={() =>

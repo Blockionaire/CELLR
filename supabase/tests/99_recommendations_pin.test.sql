@@ -1,11 +1,12 @@
 begin;
+\ir _api_caller.sql
 do $$
 declare h1 uuid; h2 uuid; h3 uuid; cp uuid; cw uuid; v uuid; own_w uuid; own_v uuid; rid uuid; n int;
 begin
   perform test.mk_users(3);
-  perform test.as_user(1); h1 := public.create_household('One');
-  perform test.as_user(2); h2 := public.create_household('Two');
-  perform test.as_user(3); h3 := public.create_household('Three');
+  perform test.as_api_caller(1); h1 := public.create_household('One');
+  perform test.as_api_caller(2); h2 := public.create_household('Two');
+  perform test.as_api_caller(3); h3 := public.create_household('Three');
 
   perform test.as_service();
   insert into public.producers (name, status, origin) values ('Canon', 'canonical', 'verified') returning id into cp;
@@ -19,11 +20,11 @@ begin
   perform test.su();
 
   -- 1 and 2 are friends; 3 is a stranger to both
-  perform test.as_user(1); perform public.send_friend_request(test.uid(2));
-  perform test.as_user(2); perform public.send_friend_request(test.uid(1));
+  perform test.as_api_caller(1); perform public.send_friend_request(test.uid(2));
+  perform test.as_api_caller(2); perform public.send_friend_request(test.uid(1));
 
   -- ---- recommending ----------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   rid := public.recommend_wine(test.uid(2), v, '  Try it with lamb  ');
   perform test.rec('a friend gets a recommendation', rid is not null);
   perform test.rec('...with what the wine is, copied', test.count_of(format(
@@ -34,29 +35,29 @@ begin
   perform test.rec('not written directly', test.denied(format(
     'insert into public.wine_recommendations (sender, recipient, producer, wine, wine_type) values (%L, %L, ''X'', ''Y'', ''red'')', test.uid(1), test.uid(2))));
 
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('the friend sees it, with who sent it', test.count_of(
     'select 1 from public.my_recommendations() where wine = ''Shared Wine'' and sender = ''aaaaaaaa-0000-0000-0000-000000000001''') = 1);
   perform test.rec('...and marks it seen and saved', test.affected(format(
     'update public.wine_recommendations set seen_at = now(), saved_at = now() where id = %L', rid)) = 1);
   perform test.rec('...but cannot change what it says', test.denied(format(
     'update public.wine_recommendations set note = ''changed'' where id = %L', rid)));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('the sender cannot mark it', test.affected(format(
     'update public.wine_recommendations set seen_at = null where id = %L', rid)) = 0);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('a third person sees nothing', test.count_of('select 1 from public.wine_recommendations') = 0
     and test.count_of('select 1 from public.my_recommendations()') = 0);
   perform test.rec('...and deletes nothing', test.affected('delete from public.wine_recommendations') = 0);
 
   -- no longer friends: it no longer shows
-  perform test.as_user(1); perform public.remove_friend(test.uid(2));
-  perform test.as_user(2);
+  perform test.as_api_caller(1); perform public.remove_friend(test.uid(2));
+  perform test.as_api_caller(2);
   perform test.rec('after unfriending it is gone from the list', test.count_of('select 1 from public.my_recommendations()') = 0);
   perform test.rec('...and the recipient can delete it', test.affected('delete from public.wine_recommendations') = 1);
 
   -- ---- PIN ----------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a person cannot read PINs', test.denied('select 1 from public.account_pins'));
   perform test.rec('...nor write one', test.denied(format(
     'insert into public.account_pins (user_id, pin_hash) values (%L, ''scrypt$xxxxxxxxxxxxxxxxxxxxxxxx'')', test.uid(1))));

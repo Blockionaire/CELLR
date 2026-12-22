@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { apiClient, arrive, sql } from "./helpers";
 import { choosePhotos, openBulk, wineLabel, workspaceRow, type PhotoSize } from "./scan-helpers";
+import { photoSize } from "./photo-size";
 
 /**
  * What the Scanner 2.0 hardening specs share (scanner2-placement, -recovery, -quantities, -profiles, -photos,
@@ -60,19 +61,8 @@ export const LABELS: Record<WineKey, (over?: Record<string, unknown>) => Record<
       }),
   };
 
-/**
- * Each photo has a size nobody else uses: that is how the fake model knows which answer to give, and it remembers
- * every call for as long as the local stack lives. The sizes here are far from those of e2e/scanner2.spec.ts.
- */
-let counter = 0;
-export const uniqueSize = (): PhotoSize => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 1009 + worker * 53 + counter * 3 + Math.floor(Math.random() * 409),
-    height: 1151 + counter * 7 + worker * 19 + Math.floor(Math.random() * 97),
-  };
-};
+/** A photo size no other test has: the stack hands them out, a block of its own for these specs (photo-size.ts). */
+export const uniqueSize = () => photoSize("kit");
 
 export type ApiRequest = Parameters<typeof apiClient>[0];
 export type Call = Awaited<ReturnType<typeof apiClient>>["call"];

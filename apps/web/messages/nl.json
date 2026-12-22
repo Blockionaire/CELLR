@@ -734,30 +734,30 @@
       "quickLabel": "Antwoord"
     },
     "stock": {
-      "have": "{wine}: {bottles, plural, one {# fles} other {# flessen}} in je kelder, {reserved} gereserveerd, {free} vrij om te openen.",
-      "sizes": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl, waarvan {standardFree} vrij om te openen.",
+      "have": "{wine}: {bottles, plural, one {# fles} other {# flessen}} in je kelder, {reserved, number} gereserveerd, {free, number} vrij om te openen.",
+      "sizes": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl, waarvan {standardFree, number} vrij om te openen.",
       "size": {
         "magnum": "{count, plural, one {# magnum} other {# magnums}} (150 cl)",
         "half": "{count, plural, one {# halve fles} other {# halve flessen}} (37,5 cl)",
-        "standard": "{count} × 75 cl",
-        "other": "{count} × {cl} cl"
+        "standard": "{count, number} × 75 cl",
+        "other": "{count, number} × {cl, number} cl"
       },
       "need": "Voor {guests, plural, one {# persoon} other {# personen}} {gathering}: {bottles, plural, one {# fles} other {# flessen}} van 75 cl ({assumption}).",
       "assumption": {
-        "rule": "uitgaande van ongeveer {glasses, number} glazen per persoon, {perBottle} glazen per fles van 75 cl",
-        "stated": "{glasses, plural, one {# glas} other {# glazen}} per persoon, zoals je zei, {perBottle} glazen per fles van 75 cl"
+        "rule": "uitgaande van ongeveer {glasses, number} glazen per persoon, {perBottle, number} glazen per fles van 75 cl",
+        "stated": "{glasses, plural, one {# glas} other {# glazen}} per persoon, zoals je zei, {perBottle, number} glazen per fles van 75 cl"
       },
-      "short": "{short, plural, one {# fles} other {# flessen}} te weinig: {free} vrij om te openen tegenover {needed} nodig.",
-      "possiblyShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig: {free} tot {most} vrij om te openen tegenover {needed} nodig.",
-      "exact": "Precies genoeg: {free} vrij om te openen, {needed} nodig.",
-      "more": "Ruim genoeg: {free} vrij om te openen, {needed} nodig ({spare} over).",
+      "short": "{short, plural, one {# fles} other {# flessen}} te weinig: {free, number} vrij om te openen tegenover {needed, number} nodig.",
+      "possiblyShort": "Mogelijk {short, plural, one {# fles} other {# flessen}} te weinig: {free, number} tot {most, number} vrij om te openen tegenover {needed, number} nodig.",
+      "exact": "Precies genoeg: {free, number} vrij om te openen, {needed, number} nodig.",
+      "more": "Ruim genoeg: {free, number} vrij om te openen, {needed, number} nodig ({spare, number} over).",
       "which": "{count, plural, =0 {Welke wijn bedoel je? Noem hem, dan tel ik de flessen.} other {Welke wijn bedoel je: {names}? Of noem een andere.}}",
       "or": " of ",
       "outOfRange": "Ik reken voor 1 tot 500 personen; {people} valt daarbuiten, dus ik geef geen aantal nodig.",
       "missing": "Die wijn ligt niet in je kelder. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
       "notOfKind": "{names} is niet dat soort wijn. Welke wijn bedoel je? Noem hem, dan tel ik de flessen.",
       "orWholeCellar": "Bedoel je {names}, of je hele kelder?",
-      "sizesUnknown": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved} gereserveerd (formaat onbekend): vrij {least} tot {most} flessen van 75 cl; ik reken voorzichtig met {least}.",
+      "sizesUnknown": "Formaten: {sizes}; omgerekend {standard, plural, one {# fles} other {# flessen}} van 75 cl. {reserved, number} gereserveerd (formaat onbekend): vrij {least, number} tot {most, number} flessen van 75 cl; ik reken voorzichtig met {least, number}.",
       "reservedSizes": " Gereserveerd: {sizes}.",
       "closeShort": "Zet er eventueel een vergelijkbare wijn bij."
     },
@@ -1072,7 +1072,9 @@
       "placementClosed": "Flessen verplaatsen staat hier nog niet aan.",
       "sameCompartment": "Twee flessen in één vak kunnen niet van plaats wisselen: een vak heeft geen volgorde.",
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
-      "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra."
+      "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
+      "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
+      "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
     },
     "limit": {
       "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",

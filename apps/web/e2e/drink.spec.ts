@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { aiWindow, apiClient, arrive, audit } from "./helpers";
+import { aiWindow, apiClient, arrive, audit, choose } from "./helpers";
 
 const shot = (name: string) => `test-results/shots/${name}.png`;
 const project = () => test.info().project.name;
@@ -123,28 +123,30 @@ test.describe("when to drink it", () => {
     await page.goto("/cellar");
     const titles = () => page.locator("article h3").allTextContents();
 
+    // Each choice is pressed once the one before it shows (helpers.ts `choose`): a press made while the list is
+    // still being redrawn for the previous one is dropped, and "Show 1 wine" would then still be the old count.
     await page.getByRole("button", { name: /^Filter/ }).click();
     const sheet = page.getByRole("dialog", { name: "Filter and sort" });
-    await sheet.getByRole("button", { name: "Ready now" }).click();
+    await choose(sheet.getByRole("button", { name: "Ready now" }));
     await sheet.getByRole("button", { name: /^Show 1 wine/ }).click();
     await expect.poll(titles).toEqual(["Prime Claret"]);
 
     const again = page.getByRole("dialog", { name: "Filter and sort" });
     await page.getByRole("button", { name: /^Filter/ }).click();
-    await again.getByRole("button", { name: "Ready now" }).click(); // off
-    await again.getByRole("button", { name: "Drink soon" }).click();
+    await choose(again.getByRole("button", { name: "Ready now" }), false);
+    await choose(again.getByRole("button", { name: "Drink soon" }));
     await again.getByRole("button", { name: /^Show 1 wine/ }).click();
     await expect.poll(titles).toEqual(["Old Claret"]);
 
     await page.getByRole("button", { name: /^Filter/ }).click();
-    await again.getByRole("button", { name: "Drink soon" }).click(); // off
-    await again.getByRole("button", { name: "Still waiting" }).click();
+    await choose(again.getByRole("button", { name: "Drink soon" }), false);
+    await choose(again.getByRole("button", { name: "Still waiting" }));
     await again.getByRole("button", { name: /^Show 1 wine/ }).click();
     await expect.poll(titles).toEqual(["Young Claret"]);
 
     await page.getByRole("button", { name: /^Filter/ }).click();
-    await again.getByRole("button", { name: "Still waiting" }).click(); // off
-    await again.getByRole("button", { name: "Drink first" }).click();
+    await choose(again.getByRole("button", { name: "Still waiting" }), false);
+    await choose(again.getByRole("button", { name: "Drink first" }));
     await again.getByRole("button", { name: /^Show 5 wines/ }).click();
     // Past its best first, then in its window, then not yet, and the wines nothing can be said about last.
     await expect

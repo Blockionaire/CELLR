@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- Wine Intelligence WI-07: hostile input against the search function a signed-in person can call directly
 -- (public.catalog_search is granted to `authenticated`, so the app's own validation cannot be relied on here).
 -- Whatever is sent: no error that leaks, a bounded answer, never another household's wine, never a wildcard that
@@ -24,8 +25,8 @@ declare h1 uuid; h2 uuid; cp uuid; pp uuid; i int; hostile text[]; q text; n int
         run_a uuid;
 begin
   perform test.mk_users(2);
-  perform test.as_user(1); h1 := public.create_household('Rood team 1');
-  perform test.as_user(2); h2 := public.create_household('Rood team 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Rood team 1');
+  perform test.as_api_caller(2); h2 := public.create_household('Rood team 2');
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Domaine Aanval', 'FR', 'canonical', 'verified')
     returning id into cp;
@@ -33,7 +34,7 @@ begin
     insert into public.wines (producer_id, name, wine_type, country_code, status, origin)
       values (cp, 'Cuvée Aanval ' || i, 'red', 'FR', 'canonical', 'verified');
   end loop;
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Geheim Huis Twee', 'FR', 'provisional', h2, 'user_entered') returning id into pp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -51,7 +52,7 @@ begin
     $b$[{"external_id":"X1","producer":"Domaine Aanval","name":"Cuvée Aanval Extern"}]$b$, true);
   perform public.catalog_import_run_finish(run_a, false, '{}');
 
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   hostile := array[
     '%', '%%%', '_', '__', '% %', '\', '\\', '\%', '''', '"', ';', '--',
     ''' or 1=1 --', '''; drop table public.wines; --', 'aanval'' union select null,null --',
@@ -87,14 +88,14 @@ begin
     test.wi7_count(h2, 'prive aanval') = 0 and test.wi7_count(h2, 'aanval') = 0);
   perform test.rec('redteam: nor with a made-up or null household id',
     test.wi7_count(gen_random_uuid(), 'aanval') = 0 and test.wi7_count(null, 'aanval') = 0);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('redteam: its own household does find it', test.wi7_names(h2, 'prive aanval') like '%Geheim Huis Twee|Privé Aanval|household%');
   perform test.as_anon();
   perform test.rec('redteam: anonymous callers cannot search at all',
     test.denied(format('select * from public.catalog_search(%L, %L)', h1, 'aanval')));
 
   -- a source that is not cleared: its record is in the table, and never in a person's answer
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('redteam: a record of an uncleared source is never returned to people',
     test.wi7_names(h1, 'cuvee aanval extern') not like '%provider%'
     and test.wi7_names(h1, 'aanval') not like '%Extern%');

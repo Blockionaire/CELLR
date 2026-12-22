@@ -5,6 +5,41 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 
 > ## Current state (2026-11-18): all 46 migrations applied and recorded (0001–0046)
 >
+> **Update 2026-12-21, evening:** §2c is done. #265 (SEC-3) was merged and deployed with no runtime errors; then 0079
+> was applied, staging first. Production and staging hold **0001–0063, 0065 and 0070–0079**. Each dry run listed
+> exactly 0079; after the push `migration list` shows it on both sides, the types generated from staging match
+> `database.types.ts` and on production differ only by the accepted overload, and on both targets `authenticated` can
+> no longer delete wine profiles, write their AI columns or insert valuations, while the service role can. A new
+> migration's version must be later than `20261229000079`.
+>
+> **Update 2026-12-21, later:** §2b is done. PR (b) (#258) was merged after 0077 was on production, and both
+> deployments were ready with no runtime errors; then step 4 applied 0078, staging first. Production and staging hold
+> **0001–0063, 0065 and 0070–0078**. Each dry run listed exactly 0078; after the push `migration list` shows it on
+> both sides, the types generated from staging match `database.types.ts`, and on production they differ only by the
+> accepted overload. On both targets the closed functions no longer execute for `authenticated`, and on staging a
+> search through `catalog_search_as_user` still answers. The sign-in checks of step 3 were not run by hand. A new
+> migration's version must be later than `20261228000078`; 0064 (#198) and 0066–0069 must be renumbered above it.
+>
+> **Update 2026-12-21:** step 2 of §2b is done. Production and staging hold **0001–0063, 0065 and 0070–0077**,
+> staging first. Each dry run listed exactly 0076 and 0077; after the push `migration list` shows both on both sides,
+> the types generated from staging match `database.types.ts` of the merge of PR (a), and on production they differ
+> only by the accepted overload `admin_wine_visuals(text, text, int)`. The seven `*_as_user` functions execute for
+> the service role only on both targets. `compare.sh` was not run (no local Postgres on the release machine). Next:
+> step 3 (merge PR (b)), then step 4 (0078).
+>
+> **Update 2026-12-19, evening:** the direct-client release of §2a is done. Production and staging hold **0001–0063,
+> 0065 and 0070–0075**, staging first each time. Before step 4 the read-only pre-check returned no rows on either
+> target; each dry run listed exactly the expected files. After: `migration list` shows every version on both sides,
+> and the types generated from each hosted database match `database.types.ts`, except on production the accepted
+> leftover overload `admin_wine_visuals(text, text, int)` of `production-accepted.txt`. `compare.sh` was not run (no
+> local Postgres on the release machine). A new migration's version must be later than `20261225000075`; SEC-2
+> (§2b) takes 0076–0078.
+>
+> **Update 2026-12-19:** production and staging still hold **0001–0063** (checked read-only with `migration list`).
+> 0064–0069 are applied nowhere hosted. The direct-client release of §2a puts 0065 and 0070–0075 next. 0064 (#198)
+> and 0066–0069 must take versions above `20261225000075` before they can ship: `db push` refuses a version older
+> than the newest applied one, and `--include-all` is forbidden.
+>
 > **Update 2026-12-04:** production **and staging** hold **0001–0063**: 0062 (community hardening) and 0063 (scan record
 > text) applied by §2 on 2026-12-04, staging first, after the owner checked a recent production backup. Dry run: exactly
 > those two. `compare.sh`: production `RESULT: equivalent` (with `production-accepted.txt`); staging 591 object groups
@@ -45,21 +80,30 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 >
 > **Still open after 0046** (none of it blocks the database; each item is a separate decision):
 >
-> | Item                                   | State on 2026-11-18                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-> | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-> | Storage files backup                   | **Not done yet.** The first production Storage backup is planned for **Saturday 21 November 2026**, by [`BACKUP-RECOVERY.md`](BACKUP-RECOVERY.md) §9. Until then the photos are covered by nothing: database backups hold their rows, not the files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-> | 3D depth placement                     | **Off:** `private.cellar_settings.depth_placement = false` (0043's default). Switching it on takes a new migration, the gated index drop below, and the screens for it, each by owner decision (`smart-cellar-3d/SPRINT-1B-REPORT.md` §9 item 7)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-> | Old unique index on bottles            | **Kept:** `public.bottles_slot_unique` still exists, next to 0043's `bottles_slot_index_unique`. Dropping it is `supabase/gated-migrations/smart_cellar_drop_legacy_slot_index.sql`: only with the owner's separate, explicit approval, as its own PR (the README there). Never by hand                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-> | Feature switches                       | **The migrations switched nothing on.** Wine Intelligence stays behind `CELLR_FEATURES`; Smart Cellar API writes stay closed on Production by code (`CELLR_SMART_CELLAR`, `lib/smart-cellar-gate.ts`); no external source is shown (`search_scope` off, 0 providers). What 0037–0042 and 0046 make live without a switch: below                                                                                                                                                                                                                                                                                                                                                                                                      |
-> | Production smoke test                  | **To be confirmed by the owner:** the smoke tests of both runbooks (`RELEASE_RUNBOOK_0042.md` V5, `sommelier-v1/RELEASE.md` step 7). Read-only, one kept Sommelier conversation with a rating exists since 20:18 UTC; that shows the path works, it is not the smoke test                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-> | Migration 0047 (system health)         | **Applied** (in production's history; `migration list` of 2026-12-04 shows it on both sides). Two `private` tables, eight service-role functions and the pg_cron job `health-samples-purge`; live health is an overlay (CLAUDE.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-> | Migration 0060 (scan sessions)         | **Applied 2026-12-03 by §2** ([`sprints/scanner-2/CLOSURE.md`](sprints/scanner-2/CLOSURE.md)). Bulk Scan sessions and plans, once-only adds; inert for batches without the app's switches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-> | Migration 0061 (bottle photo roles)    | **Applied 2026-12-03 by §2**, after 0060 ([`sprints/scanner-2/CLOSURE.md`](sprints/scanner-2/CLOSURE.md)). A role and a content hash per bottle photo, withdrawal of a contribution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-> | Migration 0062 (community hardening)   | **Applied 2026-12-04 by §2** (staging, then production; see the update above). Additive: one text rule against links and addresses (`private.review_text_has_link`, service role only, and a table check), a minimum account age of 24 hours for publishing and reporting, a daily publish cap, and the moderation queue rewritten on top of 0053's (to roll the queue back, use 0053's definition, not 0052's). **The community stays closed** until C7 (`sprints/ratings/ACTIVATION.md`). See [`sprints/ratings/DESIGN.md`](sprints/ratings/DESIGN.md) §3                                                                                                                                                                          |
-> | Migration 0063 (scan record text)      | **Applied 2026-12-04 by §2**, after 0062. Additive: `find_records_by_label_text` (signed-in household members only, anon refused; records of sources shown to people only), a nullable `bottle_images.text_record_id`, a `record_hit` value and more counts in `admin_recognition_paths` (service role only). **Inert without `scan_record_text`**, which stays off until C5b. See [`sprints/ratings/C5-OWNER-CHECKLIST.md`](sprints/ratings/C5-OWNER-CHECKLIST.md)                                                                                                                                                                                                                                                                  |
-> | End-to-end failures                    | Tracked separately, not caused by these releases: issue #78 (OCR vintage, `sprint-s.spec.ts:104`), issue #79 (`storage-showcase` timeout, storage-gallery flake), issue #77 (shard 8 capacity), issue #76 (simultaneous duplicate question ids)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-> | Migration 0064 (rate limit visibility) | **Not applied yet: needs the owner's approval, then §2.** Order agreed by the owner on 2026-12-13: **0064 before 0065–0068 on every database** (staging first, production after a separate approval); once 0065 is recorded, `db push` would refuse 0064 without `--include-all`, which is never used. No row changes: `rate_limit_retry_after` (signed-in person, own events only), `admin_rate_limit_usage` (service role only, counts without user ids) and an index on `private.rate_events (at)`. Optional for the app: without it a refusal says "within the hour" and the admin overview shows limits without their use. See [`sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`](sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md) §13 |
-> | Migration 0065 (layout CAS)            | **Not applied to production.** `20261215000065_smart_cellar_layout_cas.sql` (Smart Cellar 3D sprint 8, PR awaiting approval): additive, one new function `public.save_storage_layout_v2` (a layout save that compares the draft's revision under the place's row lock) and one trigger that keeps `cellar_locations.updated_at` strictly increasing. Nothing is dropped or replaced; 0045's `save_storage_layout` is unchanged. Until it is applied the app saves layouts exactly as before (its own revision check, then 0045). Apply only by §2; app and migration may go in either order ([`SPRINT-8-LAYOUT-CAS-REPORT.md`](sprints/smart-cellar-3d/SPRINT-8-LAYOUT-CAS-REPORT.md) §5)                                            |
+> | Item                                       | State on 2026-11-18                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+> | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+> | Storage files backup                       | **Not done yet.** The first production Storage backup is planned for **Saturday 21 November 2026**, by [`BACKUP-RECOVERY.md`](BACKUP-RECOVERY.md) §9. Until then the photos are covered by nothing: database backups hold their rows, not the files                                                                                                                                                                                                                                                                                                                                                                                           |
+> | 3D depth placement                         | **Off:** `private.cellar_settings.depth_placement = false` (0043's default). Switching it on takes a new migration, the gated index drop below, and the screens for it, each by owner decision (`smart-cellar-3d/SPRINT-1B-REPORT.md` §9 item 7)                                                                                                                                                                                                                                                                                                                                                                                              |
+> | Old unique index on bottles                | **Kept:** `public.bottles_slot_unique` still exists, next to 0043's `bottles_slot_index_unique`. Dropping it is `supabase/gated-migrations/smart_cellar_drop_legacy_slot_index.sql`: only with the owner's separate, explicit approval, as its own PR (the README there). Never by hand                                                                                                                                                                                                                                                                                                                                                       |
+> | Feature switches                           | **The migrations switched nothing on.** Wine Intelligence stays behind `CELLR_FEATURES`; Smart Cellar API writes stay closed on Production by code (`CELLR_SMART_CELLAR`, `lib/smart-cellar-gate.ts`); no external source is shown (`search_scope` off, 0 providers). What 0037–0042 and 0046 make live without a switch: below                                                                                                                                                                                                                                                                                                               |
+> | Production smoke test                      | **To be confirmed by the owner:** the smoke tests of both runbooks (`RELEASE_RUNBOOK_0042.md` V5, `sommelier-v1/RELEASE.md` step 7). Read-only, one kept Sommelier conversation with a rating exists since 20:18 UTC; that shows the path works, it is not the smoke test                                                                                                                                                                                                                                                                                                                                                                     |
+> | Migration 0047 (system health)             | **Applied** (in production's history; `migration list` of 2026-12-04 shows it on both sides). Two `private` tables, eight service-role functions and the pg_cron job `health-samples-purge`; live health is an overlay (CLAUDE.md)                                                                                                                                                                                                                                                                                                                                                                                                            |
+> | Migration 0060 (scan sessions)             | **Applied 2026-12-03 by §2** ([`sprints/scanner-2/CLOSURE.md`](sprints/scanner-2/CLOSURE.md)). Bulk Scan sessions and plans, once-only adds; inert for batches without the app's switches                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+> | Migration 0061 (bottle photo roles)        | **Applied 2026-12-03 by §2**, after 0060 ([`sprints/scanner-2/CLOSURE.md`](sprints/scanner-2/CLOSURE.md)). A role and a content hash per bottle photo, withdrawal of a contribution                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+> | Migration 0062 (community hardening)       | **Applied 2026-12-04 by §2** (staging, then production; see the update above). Additive: one text rule against links and addresses (`private.review_text_has_link`, service role only, and a table check), a minimum account age of 24 hours for publishing and reporting, a daily publish cap, and the moderation queue rewritten on top of 0053's (to roll the queue back, use 0053's definition, not 0052's). **The community stays closed** until C7 (`sprints/ratings/ACTIVATION.md`). See [`sprints/ratings/DESIGN.md`](sprints/ratings/DESIGN.md) §3                                                                                   |
+> | Migration 0063 (scan record text)          | **Applied 2026-12-04 by §2**, after 0062. Additive: `find_records_by_label_text` (signed-in household members only, anon refused; records of sources shown to people only), a nullable `bottle_images.text_record_id`, a `record_hit` value and more counts in `admin_recognition_paths` (service role only). **Inert without `scan_record_text`**, which stays off until C5b. See [`sprints/ratings/C5-OWNER-CHECKLIST.md`](sprints/ratings/C5-OWNER-CHECKLIST.md)                                                                                                                                                                           |
+> | End-to-end failures                        | Tracked separately, not caused by these releases: issue #78 (OCR vintage, `sprint-s.spec.ts:104`), issue #79 (`storage-showcase` timeout, storage-gallery flake), issue #77 (shard 8 capacity), issue #76 (simultaneous duplicate question ids)                                                                                                                                                                                                                                                                                                                                                                                               |
+> | Migration 0065 (layout CAS)                | **Applied 2026-12-19 by step 2 of §2a** (staging, then production). `20261215000065_smart_cellar_layout_cas.sql`, on `main` (#130). Ships with 0070 in step 2 of §2a. Additive: one new function `public.save_storage_layout_v2` (a layout save that compares the draft's revision under the place's row lock) and two triggers that keep a place's revision moving. Nothing is dropped or replaced; 0045's `save_storage_layout` is unchanged. Until it is applied the app saves layouts exactly as before (its own revision check, then 0045) ([`SPRINT-8-LAYOUT-CAS-REPORT.md`](sprints/smart-cellar-3d/SPRINT-8-LAYOUT-CAS-REPORT.md) §5) |
+> | Migration 0070 (direct-client expand)      | **Applied 2026-12-19 by step 2 of §2a** (staging, then production). PR (a) of §2a, applied in step 2 together with 0065, before #250 is merged. Additive: the fixed app budgets and `consume_app_rate_limit` (service role), the push provider check and `push_subscriptions.active`, and the service role's execute on the layout and swap functions. The app live before the release keeps working unchanged                                                                                                                                                                                                                                |
+> | Migration 0071 (close budgets, uploads)    | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250), after #250 is deployed. Drops the client-callable `consume_rate_limit`, removes counters of retired app buckets, and drops the members' insert and update policies on processed photos and avatars (read and delete stay)                                                                                                                                                                                                                                                                                                                           |
+> | Migration 0072 (close push registrations)  | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250). Only the server registers devices; supported providers only; at most ten active devices per account. Existing registrations are kept: unsupported or surplus ones are marked inactive, never deleted                                                                                                                                                                                                                                                                                                                                                |
+> | Migration 0073 (close Smart Cellar writes) | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250). Template, capacity, semantics, appearance, slot index and zone writes and the layout and swap functions become server-only; a templated place cannot be resized from a session                                                                                                                                                                                                                                                                                                                                                                      |
+> | Migration 0074 (household catalogue links) | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250). Scans existing references, repairs only through a verified catalogue link and the vintage of the same year, then installs the household-scope triggers. Anything else stops it with a `0074:` message and changes nothing; no row is deleted. Run the read-only pre-check of §2a first                                                                                                                                                                                                                                                              |
+> | Migration 0075 (drop catalogue repair)     | **Applied 2026-12-19 by step 4 of §2a** (staging, then production). Step 4 of §2a (#250), last. Drops the one-off repair function of 0074                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+> | Migration 0076 (RLS in-place fixes)        | **Applied 2026-12-21 by step 2 of §2b** (staging, then production). Works with the app that is live: scan outcomes and edited or deleted tastings need a current membership, raw source snapshots are no longer readable (credits come from `wine_origin_notices`), a provenance names only a verified link, recommendations end with the friendship, a friend request spends its budget first, `merge_wines` no longer tells an unknown wine from an unseen one, and a drink reminder is marked known only for a wine in the person's cellars                                                                                                |
+> | Migration 0077 (server calls, expand)      | **Applied 2026-12-21 by step 2 of §2b** (staging, then production), with 0076. Additive: service-role calls that act as the verified person (`*_as_user`) for the seven functions 0078 takes away from sessions, and `my_profile()`                                                                                                                                                                                                                                                                                                                                                                                                           |
+> | Migration 0078 (server calls, close)       | **Applied 2026-12-21 by step 4 of §2b** (staging, then production), after the app of PR (b) was live. Takes from sessions the eight functions, the event and feedback inserts, the scan and cache measurements and the hidden profile columns; an unknown friend request is an answer that spends the budget                                                                                                                                                                                                                                                                                                                                  |
+> | Migration 0079 (SEC-3 review fixes)        | **Applied 2026-12-21 by step 2 of §2c** (staging, then production), after #265 was live. Others' friend codes are no longer returned; wine profiles and valuations are written by the server only, and members no longer delete profiles; a drink reminder is marked known only for a wine still in a cellar                                                                                                                                                                                                                                                                                                                                  |
 >
 > Live without any switch since the releases:
 >
@@ -146,6 +190,270 @@ while its database step is missing.
 
 Never use `db push --include-all` (it would run migrations older than the newest recorded one) or `migration repair`
 outside §4 and §5.
+
+## 2a. Release 0070–0075 (direct-client hardening): expand, deploy, close
+
+Two pull requests and four steps, **never one `db push` for all of it**. PR (a), "SEC (a): expand", holds only
+`20261220000070_direct_client_expand.sql` with its test and generated types, and no app code. PR #250 holds the
+new app and the closing migrations 0071–0075. 0070 adds what the new app needs and breaks nothing for the app
+that is live. 0071–0075 close the old client paths, which the live app still uses until the new one is deployed.
+0065 (layout compare-and-swap, already on `main`) ships with 0070. Every step needs the owner's go, given for that
+step; staging goes first, then production.
+
+**Before you start.**
+
+- PR (a) and #250 are approved. #250 is merged only in step 3.
+- A recent production backup is checked (`BACKUP-RECOVERY.md`).
+- `SUPABASE_SERVICE_ROLE_KEY` is set on every deployment of the app. The app of #250 requires it.
+- On each target, `pnpm exec supabase migration list --linked` shows `20261213000063` as the last version applied
+  remotely, or `20261215000065` if 0065 was applied already. **Anything else: stop**, and compare with §5 before
+  doing anything.
+- Run the read-only pre-check for 0074 on each target (SQL Editor or `psql`, a `SELECT` only). It returns the ids
+  of the rows that 0074 would have to repair, and nothing else: no names, notes or other content.
+
+```sql
+select 'wines' as in_table, w.id as row_id, w.producer_id as refers_to
+  from public.wines w join public.producers p on p.id = w.producer_id
+ where p.owner_household_id is not null and p.owner_household_id is distinct from w.owner_household_id
+union all
+select 'wishlist_items', i.id, i.wine_id
+  from public.wishlist_items i join public.wines w on w.id = i.wine_id
+ where w.owner_household_id <> i.household_id
+union all
+select 'bottles', i.id, i.vintage_id
+  from public.bottles i join public.wine_vintages v on v.id = i.vintage_id join public.wines w on w.id = v.wine_id
+ where w.owner_household_id <> i.household_id
+union all
+select 'tastings', i.id, i.vintage_id
+  from public.tastings i join public.wine_vintages v on v.id = i.vintage_id join public.wines w on w.id = v.wine_id
+ where w.owner_household_id <> i.household_id
+union all
+select 'vintage_insights', i.id, i.vintage_id
+  from public.vintage_insights i join public.wine_vintages v on v.id = i.vintage_id join public.wines w on w.id = v.wine_id
+ where w.owner_household_id <> i.household_id
+union all
+select 'vintage_valuations', i.id, i.vintage_id
+  from public.vintage_valuations i join public.wine_vintages v on v.id = i.vintage_id join public.wines w on w.id = v.wine_id
+ where w.owner_household_id <> i.household_id
+order by 1, 2;
+```
+
+No rows: 0074 has nothing to repair. Otherwise 0074 repairs a row only through a verified catalogue link and the
+vintage of the same year, and stops on anything else. Steps 1–3 can go ahead either way. Settle such rows with the
+owner, by their ids, before step 4. Keep the ids with the owner, not in the repository.
+
+**Step 1. Merge PR (a).** Only 0070, its test and the generated types enter `main`. The app does not change. From
+then on the migration-integrity check on `main` freezes the file.
+
+**Step 2. Apply 0065 and 0070, staging first, then production.** From a fresh checkout of `main` at the merge of
+PR (a), with no other migration merged after it:
+
+```bash
+git clone <repository> cellr-release && cd cellr-release   # or: git switch main && git pull --ff-only
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0063 (or 0065), as above
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0065 (unless applied) and 0070
+pnpm exec supabase db push --linked --skip-vault
+```
+
+Then `migration list` shows every version on both sides, and `compare.sh` (§2) reports `equivalent`. Use
+`staging-accepted.txt` for staging and `production-accepted.txt` for production. The live app is unaffected:
+
+- 0065 is additive (one function and two triggers). The live app already calls `save_storage_layout_v2` and falls
+  back to 0045's save while it is missing.
+- 0070 only adds functions, a column with a default, and grants to the service role.
+
+The staging rehearsal, plainly:
+
+- Until preview isolation (#214) is merged and the owner has done its Vercel steps, no deployment of the new app
+  runs against staging.
+- Until then the rehearsal on staging is the database part only: this step and step 4 on staging, each followed by
+  `migration list`, `compare.sh` and the pre-check.
+- The SQL suites (`scripts/db-test.sh`) and `scripts/real-stack-smoke.mjs` are not run against a hosted project. The
+  smoke reads its URL and keys from a local `supabase status`, and the suites create and roll back test users on a
+  seeded local stack. Both ran in CI on these exact trees: the database jobs of PR (a) and of #250.
+- Once #214 and its Vercel steps are done, the new app on staging is #250's preview deployment. Check it between
+  step 2 and step 3 on staging, with the same checks as step 3.
+
+**Step 3. Merge #250 (merge gate).** Merge #250 only when `migration list --linked` **on production** shows 0070
+on both sides. Never merge it before that. If GitHub has not already retargeted #250 to `main` after step 1, do it
+first. Vercel then deploys the new app. Check on production that:
+
+- a scan or upload spends a budget (no server error);
+- notifications can be switched on;
+- a profile photo can be changed;
+- where Smart Cellar is open, a layout save works.
+
+Until step 4 the old client paths stay open; nothing else changes. If the new app has to be rolled back in this
+window, Vercel's _Instant Rollback_ is safe: 0070 is additive.
+
+**Step 4. Apply 0071–0075, staging first, then production.** From a fresh checkout of `main` at the merge of #250:
+
+```bash
+pnpm install
+pnpm exec supabase migration list --linked                  # 0065 and 0070 on both sides, nothing remote after 0070
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0071, 0072, 0073, 0074 and 0075
+pnpm exec supabase db push --linked --skip-vault
+```
+
+Run the pre-check again first, and stop if it returns rows the owner has not settled. After the push, check
+`migration list` (every version on both sides), `compare.sh` (`equivalent`) and `pnpm db:types:check`. From here
+on the app from before this release no longer works against the database: its budget function is gone, and its
+direct uploads, registrations and gated cellar writes are refused. Do not roll the app back past this release; fix
+forward.
+
+**If a step aborts.** `db push` applies the files in order, each with its history row in one transaction, and
+stops at the first that fails. That file is rolled back and nothing after it runs. Rerun the step once the cause is
+fixed; the dry run then lists exactly what is left.
+
+- **Step 2 stops:** 0065 and 0070 are additive. If 0065 went in and 0070 did not, the live app uses 0065 as it
+  would anyway. Fix the cause and rerun step 2. Do not merge #250 until 0070 is applied on production.
+- **Step 4 stops:** the app deployed in step 3 needs only 0065 and 0070, so it keeps working after any abort,
+  Smart Cellar writes included (the service role has execute on the layout and swap functions since 0070).
+  - **0074 stops with `0074: … need owner review` or `0074: catalogue repair would combine records`:** nothing in
+    0074 was applied and no row changed. 0071–0073 stay applied and 0075 has not run. Settle the reported rows with
+    the owner (the pre-check lists their ids), then rerun step 4: the dry run lists 0074 and 0075.
+  - **0074 stops with `canceling statement due to lock timeout`:** it waits at most 5 seconds for its table locks.
+    Nothing changed; rerun step 4 at a quieter moment.
+  - **0071–0073 stop:** they contain no data repair. Read the error, fix the cause, rerun step 4.
+
+**Other pending migrations.** Production and staging hold 0001–0063. 0064 (#198) and 0066–0069 are applied
+nowhere hosted. Once 0070 is applied, `db push` refuses any local version older than the newest remote one (only
+`--include-all` would run it, and that is forbidden), so each of them must take a version above
+`20261225000075` before it can ship.
+
+## 2b. Release 0076–0078 (SEC-2, the rest of the direct-client hardening): expand, deploy, close
+
+The same pattern as §2a: two pull requests and four steps, **never one `db push` for all of it**, each step with the
+owner's go for that step, staging first, then production.
+
+- **PR (a), "SEC-2 (a)":** `20261226000076_rls_in_place_fixes.sql` and `20261227000077_server_calls_expand.sql`,
+  their tests and the generated types. No app code.
+- **PR (b), "SEC-2 (b)":** the app that calls the server-only paths, and `20261228000078_server_calls_close.sql`.
+
+What each step changes for the app that is live at that moment:
+
+- **0076** changes rules the live app already keeps. It edits tastings and marks reminders only in the person's own
+  households, lists recommendations through `my_recommendations` (friends only), reads source credits through
+  `wine_origin_notices`, and does not call `catalog_record_provenance`. `merge_wines` and
+  `send_friend_request` give the same answers, except that an unseen wine is now "not found" like an unknown one.
+- **0077** only adds functions.
+- **0078** takes from signed-in sessions what only the app of PR (b) no longer uses:
+  - `catalog_search`, `catalog_vintage`, `catalog_record_confirmation`, `merge_wines`, `send_friend_request`,
+    `submit_bottle_photo(s)` and `withdraw_bottle_photos` become server-only (their `*_as_user` calls);
+  - analytics events and beta feedback are inserted by the server only;
+  - the scan measurements on `bottle_images` and the shared-profile cache columns on `vintage_insights` are written
+    by the server only;
+  - a household sees of its members only name, picture, handle, language and active household; a person's own
+    friend code and choices come from `my_profile()`.
+- **Operator tools.** PR (b) also moves the people's search in `scripts/catalog-tools` (perf and ladder
+  `--path public`, acceptance, the pilot, rehearsal and staging checks) to `catalog_search_as_user` as the service
+  role. From the merge of PR (b) these need 0077 on their target; until 0078 is applied there, the old tools also work.
+
+**Before you start.** PR (a) and PR (b) are approved; a recent production backup is checked
+(`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261225000075` as
+the last version applied remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Merge PR (a).** Only 0076, 0077, their tests and the generated types enter `main`.
+
+**Step 2. Apply 0076 and 0077, staging first, then production.** From a fresh checkout of `main` at the merge of
+PR (a), with no other migration merged after it:
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0075
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0076 and 0077
+pnpm exec supabase db push --linked --skip-vault
+```
+
+Then `migration list` shows every version on both sides and `compare.sh` (§2) reports `equivalent`, with
+`staging-accepted.txt` for staging and `production-accepted.txt` for production.
+
+**Step 3. Merge PR (b) (merge gate)** only when `migration list --linked` **on production** shows 0077 on both sides.
+Vercel then deploys the new app. Check on production that a catalogue search answers, a bottle of a catalogue wine
+can be added, a friend request can be sent, the friends page shows the friend code, feedback can be sent, and (where
+the bottle library is open) a bottle photo can be sent and withdrawn. Until step 4 the old paths stay open; Vercel's
+_Instant Rollback_ is safe in this window, because 0076 and 0077 work with the old app too.
+
+**Step 4. Apply 0078, staging first, then production.** From a fresh checkout of `main` at the merge of PR (b):
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # 0076 and 0077 on both sides, nothing remote after 0077
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0078
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list`, `compare.sh` and `pnpm db:types:check`. From here on the app from before
+PR (b) no longer works against the database: its search, adds of catalogue wines, merges, friend requests, photo
+contributions, feedback, analytics and own-profile reads are refused. Do not roll the app back past PR (b); fix
+forward.
+
+**If a step aborts.** `db push` applies each file with its history row in one transaction and stops at the first
+that fails; nothing after it runs. 0076–0078 contain no data repair: read the error, fix the cause, rerun the step
+(the dry run lists exactly what is left). If 0076 went in and 0077 did not, the live app is unaffected; do not merge
+PR (b) until 0077 is applied on production.
+
+**Other pending migrations.** Once 0076 is applied, `db push` refuses any local version older than the newest
+remote one, so 0064 (#198) and 0066–0069 must then take versions above the newest SEC-2 migration applied.
+
+## 2c. Release 0079 (SEC-3, the review of SEC-2): deploy, then close
+
+One pull request, "SEC-3", and two steps, each with the owner's go for that step, staging first, then production. It
+has the shape of §2b's PR (b) with step 4, and no expand step: the app of the pull request needs nothing new from the
+database. It works against 0001–0078 as they are, and `20261229000079_sec3_review_fixes.sql` only takes away from
+signed-in sessions what that app no longer uses. So the app goes first and the migration after it, the reverse of the
+usual order in §2.
+
+What 0079 changes:
+
+- **Friend codes.** `find_person`, `my_friends` and `my_recommendations` no longer return another person's
+  friend code (`find_person` still returns the code it was found by, which the caller typed). One's own code comes
+  from `my_profile()` (0077). The app of SEC-3 already passes on no one else's code, whatever the database returns.
+- **Wine profiles and valuations** are written by the server only: sessions lose insert and update of `output`,
+  `model` and `generated_at` on `vintage_insights`, delete on `vintage_insights` (the app never deletes a profile;
+  `merge_wines` still moves one), and every insert on `vintage_valuations`. A member keeps
+  reading both and setting the household's own value (`my_value_cents`). The app of SEC-3 writes them with the
+  service role, for the person, in a household they are a member of.
+- **Drink reminders** can be marked known only for a vintage the person's households still hold a bottle of in a
+  cellar (`status = 'in_cellar'`); 0076 also counted bottles that were opened, given away or removed.
+- It waits at most 5 seconds for a table lock (`set local lock_timeout`).
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20261228000078` as the last version applied
+remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Merge the pull request.** Vercel then deploys the new app; 0079 is on `main` and applied nowhere. Check on
+production that the friends page shows friends and requests with their names and your own friend code, a search by
+account name and by friend code finds the person, a wine profile is shown or written (where profiles are on) and a
+value is looked up (where value history is on). Until step 2 nothing is closed: Vercel's _Instant Rollback_ is safe in
+this window.
+
+**Step 2. Apply 0079, staging first, then production.** From a fresh checkout of `main` at the merge, with no other
+migration merged after it:
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0078
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0079
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check` (0079 changes no signature, so the types do not change). From here on the app from before
+SEC-3 no longer works against the database: its wine profiles and valuations are refused, and its friends screens need
+a friend code for every person. Do not roll the app back past SEC-3; fix forward.
+
+**If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0079 is applied.
+It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
+quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0079 again).
+
+**Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
+`20261229000079`.
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

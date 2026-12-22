@@ -1,6 +1,6 @@
 import "server-only";
 import type { CatalogSearchRow } from "@cellr/domain";
-import type { Db } from "@/server/db/clients";
+import type { ServerCalls } from "@/server/privileged/server-calls";
 import { mapDbError } from "@/server/db/errors";
 
 export interface CatalogSearchArgs {
@@ -14,16 +14,20 @@ export interface CatalogSearchArgs {
 
 export interface CatalogSearchRepository {
   /**
-   * Ranked rows from `public.catalog_search` (as the person, under RLS), or null before that migration runs. `signal`
-   * stops waiting for the answer (the statement itself is finished by the database).
+   * Ranked rows from `public.catalog_search`, run by the server as the person (their membership check applies), or
+   * null before that migration runs. `signal` stops waiting for the answer (the statement itself is finished by the
+   * database).
    */
   search(args: CatalogSearchArgs, signal?: AbortSignal): Promise<CatalogSearchRow[] | null>;
 }
 
-export function createCatalogSearchRepository(db: Db): CatalogSearchRepository {
+/** Only the server searches (0078): the API spends the person's search budget before every call. */
+export function createCatalogSearchRepository(
+  calls: Pick<ServerCalls, "catalogSearch">,
+): CatalogSearchRepository {
   return {
     async search({ householdId, query, type, country, region, limit }, signal) {
-      const call = db.rpc("catalog_search", {
+      const call = calls.catalogSearch({
         p_household_id: householdId,
         p_query: query,
         p_type: type as string,
@@ -32,7 +36,7 @@ export function createCatalogSearchRepository(db: Db): CatalogSearchRepository {
         p_limit: limit,
       });
       const { data, error } = await (signal ? call.abortSignal(signal) : call);
-      // Before 20261114000037 the function does not exist.
+      // Before 20261227000077 the function does not exist.
       if (error && (error.code === "PGRST202" || error.code === "42883")) return null;
       if (error) throw mapDbError(error);
       return (data ?? []) as CatalogSearchRow[];

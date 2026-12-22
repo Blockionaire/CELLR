@@ -10,6 +10,7 @@ import {
   STACK,
   wineBody,
 } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 type Request = Parameters<typeof api>[0];
 
@@ -31,20 +32,6 @@ const label = (over: Record<string, unknown> = {}) => ({
   confidence: { producer: "high", wine_name: "high", vintage: "high" },
   ...over,
 });
-
-/**
- * Every test gets a photo size nobody else uses, because that is how the fake model knows which answer to
- * give (tests run side by side). Sizes stay below what the browser would shrink.
- */
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 420 + worker * 37 + counter * 3 + (Date.now() % 97),
-    height: 560 + counter * 5 + worker * 11,
-  };
-};
 
 async function program(
   size: { width: number; height: number },
@@ -115,7 +102,7 @@ test.describe("reading a label", () => {
     ).body;
     await call("post", "/wines", wineBody, 201); // another wine, not this one
 
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label({ producer: "CHATEAU MARGAUX" }) });
     const photo = await makeJpeg(page, { ...size, exif: true, words: "Margaux" });
     const response = await scan(request, token, photo, { blurColor: "#7d2234" });
@@ -184,7 +171,7 @@ test.describe("reading a label", () => {
         201,
       );
     }
-    const a = uniqueSize();
+    const a = await uniqueSize();
     await program(a, {
       content: label({ wine_name: null, appellation: null, region: null, wine_type: null }),
     });
@@ -195,7 +182,7 @@ test.describe("reading a label", () => {
       "Pavillon Rouge",
     ]);
 
-    const b = uniqueSize();
+    const b = await uniqueSize();
     await program(b, {
       content: label({
         producer: "Bodegas Muga",
@@ -216,7 +203,7 @@ test.describe("reading a label", () => {
   test("what cannot be true is dropped before it reaches anyone", async ({ page, request }) => {
     const { email } = await arrive(page, "scanguard");
     const { token } = await apiClient(request, email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, {
       content: label({
         vintage: 2087,
@@ -245,7 +232,7 @@ test.describe("reading a label", () => {
   test("a picture that is not a label is kept and said so", async ({ page, request }) => {
     const { email } = await arrive(page, "scannot");
     const { token } = await apiClient(request, email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, {
       content: label({ is_wine_label: false, producer: null, wine_name: null }),
     });
@@ -275,7 +262,7 @@ test.describe("reading a label", () => {
       ["wrong shape", { content: { producer: 7 } }, "invalid_output", 2],
     ];
     for (const [name, plan, status, asks] of cases) {
-      const size = uniqueSize();
+      const size = await uniqueSize();
       await program(size, plan);
       const response = await scan(request, token, await makeJpeg(page, size));
       expect(response.status(), name).toBe(200);
@@ -300,7 +287,7 @@ test.describe("reading a label", () => {
   }) => {
     const { email, householdId } = await arrive(page, "scanrepair");
     const { token } = await apiClient(request, email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, {
       sequence: [
         "Sure! Here is the label:",
@@ -331,7 +318,7 @@ test.describe("reading a label", () => {
       "insert into private.rate_events (user_id, bucket) select $1, 'app:scans' from generate_series(1, 200)",
       [user!.id],
     );
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label() });
     const body = (await (
       await scan(request, token, await makeJpeg(page, size))
@@ -362,7 +349,7 @@ test.describe("reading a label", () => {
     const otherPage = await context.newPage();
     const other = await arrive(otherPage, "scanoth");
     const otherToken = await sessionToken(other.email);
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label() });
     const body = (await (
       await scan(request, otherToken, await makeJpeg(otherPage, size))
@@ -386,7 +373,7 @@ test.describe("reading a label", () => {
         201,
       )
     ).body;
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(size, { content: label() });
     const photo = await makeJpeg(page, { ...size, words: "Margaux" });
     const read = async (as = token) => (await (await scan(request, as, photo)).json()) as ScanBody;

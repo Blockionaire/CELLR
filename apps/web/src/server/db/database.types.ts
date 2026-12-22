@@ -2247,6 +2247,7 @@ export type Database = {
       };
       push_subscriptions: {
         Row: {
+          active: boolean;
           auth: string;
           created_at: string;
           endpoint: string;
@@ -2256,6 +2257,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          active?: boolean;
           auth: string;
           created_at?: string;
           endpoint: string;
@@ -2264,6 +2266,7 @@ export type Database = {
           user_id?: string;
         };
         Update: {
+          active?: boolean;
           auth?: string;
           created_at?: string;
           endpoint?: string;
@@ -3669,6 +3672,10 @@ export type Database = {
         Args: { p_image_id?: string; p_wine_id: string; p_year: number };
         Returns: string;
       };
+      catalog_record_confirmation_as_user: {
+        Args: { p_actor: string; p_image_id?: string; p_wine_id: string; p_year: number };
+        Returns: string;
+      };
       catalog_record_page: { Args: { p_record_id: string }; Returns: Json };
       catalog_record_provenance: {
         Args: { p_household_id: string; p_record: string };
@@ -3682,6 +3689,41 @@ export type Database = {
       };
       catalog_search: {
         Args: {
+          p_country?: string;
+          p_household_id: string;
+          p_limit?: number;
+          p_query: string;
+          p_region?: string;
+          p_type?: string;
+        };
+        Returns: {
+          attribution: string;
+          bottles: number;
+          country_code: string;
+          license: string;
+          license_url: string;
+          match: string;
+          matched_alias: string;
+          modified: boolean;
+          name: string;
+          producer: string;
+          provider_id: string;
+          provider_name: string;
+          provider_scope: string;
+          record_id: string;
+          region: string;
+          result_kind: string;
+          score: number;
+          source: string;
+          verified: boolean;
+          vintages: number[];
+          wine_id: string;
+          wine_type: string;
+        }[];
+      };
+      catalog_search_as_user: {
+        Args: {
+          p_actor: string;
           p_country?: string;
           p_household_id: string;
           p_limit?: number;
@@ -3750,6 +3792,10 @@ export type Database = {
       };
       catalog_target_identity: { Args: Record<PropertyKey, never>; Returns: Json };
       catalog_vintage: { Args: { p_wine_id: string; p_year: number }; Returns: string };
+      catalog_vintage_as_user: {
+        Args: { p_actor: string; p_wine_id: string; p_year: number };
+        Returns: string;
+      };
       catalog_wine_ratings: { Args: { p_household_id: string; p_wine_id: string }; Returns: Json };
       check_signup_allowed: { Args: { p_email: string }; Returns: boolean };
       claim_shared_profile_research: {
@@ -3765,8 +3811,8 @@ export type Database = {
         Args: { p_household_id: string; p_limit?: number; p_wine_id: string };
         Returns: Json;
       };
-      consume_rate_limit: {
-        Args: { p_bucket: string; p_limit: number; p_window_seconds: number };
+      consume_app_rate_limit: {
+        Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
         Returns: boolean;
       };
       create_household: { Args: { p_currency?: string; p_name: string }; Returns: string };
@@ -3873,6 +3919,10 @@ export type Database = {
       };
       join_household: { Args: { p_code: string }; Returns: string };
       merge_wines: { Args: { p_source: string; p_target: string }; Returns: number };
+      merge_wines_as_user: {
+        Args: { p_actor: string; p_source: string; p_target: string };
+        Returns: number;
+      };
       my_community_review: { Args: { p_tasting_id: string }; Returns: Json };
       my_friends: {
         Args: Record<PropertyKey, never>;
@@ -3885,6 +3935,19 @@ export type Database = {
           since: string;
           status: string;
           user_id: string;
+        }[];
+      };
+      my_profile: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          active_household_id: string;
+          avatar_path: string;
+          catalog_contribute: boolean;
+          display_name: string;
+          friend_code: string;
+          handle: string;
+          id: string;
+          locale: string;
         }[];
       };
       my_recommendations: {
@@ -4024,6 +4087,7 @@ export type Database = {
       };
       scan_sessions_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       send_friend_request: { Args: { p_user: string }; Returns: string };
+      send_friend_request_as_user: { Args: { p_actor: string; p_user: string }; Returns: string };
       shared_wine_profile: {
         Args: { p_language: string; p_vintage_id: string };
         Returns: {
@@ -4062,6 +4126,10 @@ export type Database = {
       };
       submit_bottle_photos: {
         Args: { p_consent: boolean; p_photos: Json; p_vintage_id: string };
+        Returns: Json;
+      };
+      submit_bottle_photos_as_user: {
+        Args: { p_actor: string; p_consent: boolean; p_photos: Json; p_vintage_id: string };
         Returns: Json;
       };
       swap_bottles: {
@@ -4111,6 +4179,10 @@ export type Database = {
       wine_origin_notices: { Args: { p_household_id: string; p_wine_id: string }; Returns: Json };
       wine_source_notices: { Args: { p_household_id: string; p_wine_id: string }; Returns: Json };
       withdraw_bottle_photos: { Args: { p_submission_id: string }; Returns: Json };
+      withdraw_bottle_photos_as_user: {
+        Args: { p_actor: string; p_submission_id: string };
+        Returns: Json;
+      };
     };
     Enums: {
       bottle_status: "in_cellar" | "opened" | "gifted" | "removed";

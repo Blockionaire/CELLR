@@ -89,6 +89,8 @@ import { createScanSessionRepository } from "@/server/scan-sessions/repository";
 import { createScanSessionService } from "@/server/scan-sessions/service";
 import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
+import { verifiedCellarWrites } from "@/server/privileged/cellar-writes";
+import { profileWrites, serverCalls } from "@/server/privileged/server-calls";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
 import { createTasteRepository } from "@/server/taste/repository";
@@ -98,17 +100,20 @@ import { createWishlistService } from "@/server/wishlist/service";
 
 /**
  * Composition root. Routes and Server Components get services from here, never repositories.
- * Everything built from a RequestContext runs AS that user, so row-level security applies.
+ * Reads use the session. Named server writes take their identity from this verified context.
  */
 export function servicesFor(ctx: RequestContext) {
-  const limiter = createRateLimiter(createRateLimitRepository(ctx.db));
-  const cellars = createCellarRepository(ctx.db);
+  const limiter = createRateLimiter(createRateLimitRepository(ctx.userId));
+  const writer = verifiedCellarWrites(ctx);
+  // the database functions only the server calls, always as this request's verified person (0078)
+  const calls = serverCalls(ctx.userId);
+  const cellars = { ...createCellarRepository(ctx.db, calls), updateStorage: writer.updateStorage };
   const household = async () => {
     const found = await cellars.getActiveHousehold(ctx.userId);
     if (!found) throw new DomainError("NOT_FOUND", "Create or join a household first.");
     return found;
   };
-  const images = createImageService(createImageRepository(ctx.db), household);
+  const images = createImageService(createImageRepository(ctx), household);
   // The signed-in person's own taste, in the active household: their answers and their own tastings only.
   const tasteRepo = createTasteRepository(ctx.db);
   const taste = createTasteService({
@@ -117,7 +122,7 @@ export function servicesFor(ctx: RequestContext) {
     household,
   });
   const library = createBottleLibraryService({
-    repo: createBottleLibraryRepository(ctx.db),
+    repo: createBottleLibraryRepository(ctx.db, calls),
     // always under this request's verified user, never a client-supplied id
     store: (bytes) => storeBottlePhoto(ctx.userId, bytes),
     remove: (paths) => removeBottlePhotos(ctx.userId, paths),
@@ -132,7 +137,7 @@ export function servicesFor(ctx: RequestContext) {
     drinkWindows: () => insights.windows(),
   });
   const smartCellarAccess = getSmartCellarAccess();
-  const smartCellarRepo = createSmartCellarRepository(ctx.db);
+  const smartCellarRepo = { ...createSmartCellarRepository(ctx.db), ...writer.smart };
   const smartCellar = createSmartCellarService({
     repo: smartCellarRepo,
     household,
@@ -145,7 +150,8 @@ export function servicesFor(ctx: RequestContext) {
     email: ctx.email,
     afterDelete: purgeBottleArtFiles,
   });
-  const insightsRepo = createInsightsRepository(ctx.db);
+  // profiles and valuations are written by the server for this person (0079); the rest is read as them
+  const insightsRepo = createInsightsRepository(ctx.db, profileWrites(ctx.userId));
   const insights = createInsightsService({
     repo: insightsRepo,
     household,
@@ -195,13 +201,14 @@ export function servicesFor(ctx: RequestContext) {
   // The scanner's two switches for this person: the deployment's, plus the scanner beta's when they are on its list
   // (C5-OWNER-CHECKLIST.md §7). Everyone else keeps exactly CELLR_FEATURES'.
   const scan = scanSwitchesFor(features, ctx.userId, getScanBeta());
-  // Everything it reads, it reads as the signed-in person (row-level security and the search's own membership check).
+  // Everything it reads, it reads as the signed-in person: under row-level security, or (the catalogue search) by the
+  // server as them, with the search's own membership check.
   const wineResolver = createWineResolver({
     ownWines: (householdId) => cellars.listOwnWines(householdId),
     findByText: scanRepo.findByText,
-    search: createCatalogSearchRepository(ctx.db).search,
+    search: createCatalogSearchRepository(calls).search,
   });
-  const avatars = createAvatarService(createAvatarRepository(ctx.db), ctx.userId);
+  const avatars = createAvatarService(createAvatarRepository(ctx), ctx.userId);
   // Sommelier 3.0's engines: only where the deployment names the switch (never under `all`). They read the same
   // household-scoped inventory, the household's own wine profiles and the person's own taste; no retailer source
   // is connected, so buying advice is a style.
@@ -284,7 +291,7 @@ export function servicesFor(ctx: RequestContext) {
       weights: getRatingWeights(),
     }),
     catalogSearch: createCatalogSearchService({
-      repo: createCatalogSearchRepository(ctx.db),
+      repo: createCatalogSearchRepository(calls),
       householdId: async () => (await household()).id,
       spend: () => limiter.enforce(LIMITS.catalogSearch),
     }),
@@ -350,7 +357,7 @@ export function servicesFor(ctx: RequestContext) {
     wishlist,
     taste,
     feedback: createFeedbackService({
-      repo: createFeedbackRepository(ctx.db),
+      repo: createFeedbackRepository(ctx.userId),
       spend: () => limiter.enforce(LIMITS.feedback),
     }),
     // The Smart Cellar API (sprint 1C): closed unless CELLR_SMART_CELLAR opens it, and never writing on production.
@@ -391,7 +398,7 @@ export function servicesFor(ctx: RequestContext) {
     }),
     insights,
     friends: createFriendsService({
-      repo: createFriendsRepository(ctx.db),
+      repo: createFriendsRepository(ctx.db, calls),
       userId: ctx.userId,
       notify: sendFriendNotice,
       saveToWishlist: async ({ recommendedBy, note, year, ...wine }) => {
@@ -407,15 +414,15 @@ export function servicesFor(ctx: RequestContext) {
           wineId: created.id,
           year,
           note: (note
-            ? t("wishNoteWith", { name: recommendedBy, note })
-            : t("wishNote", { name: recommendedBy })
+            ? t("wishNoteWith", { name: recommendedBy ?? t("someone"), note })
+            : t("wishNote", { name: recommendedBy ?? t("someone") })
           ).slice(0, 500),
           maxPriceCents: null,
         });
       },
     }),
     push: createPushService({
-      repo: createPushRepository(ctx.db),
+      repo: createPushRepository(ctx.db, ctx.userId),
       env: getPushEnv(),
       wines: () => cellar.noticeWines(),
     }),
@@ -469,7 +476,7 @@ export function servicesFor(ctx: RequestContext) {
         return { ready: true, enabled: false };
       },
     },
-    analytics: createAnalyticsService(createAnalyticsRepository(ctx.db), limiter),
+    analytics: createAnalyticsService(createAnalyticsRepository(ctx), limiter),
     limiter,
   };
 }

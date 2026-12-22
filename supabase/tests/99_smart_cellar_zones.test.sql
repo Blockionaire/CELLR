@@ -1,5 +1,7 @@
 -- Smart Cellar 3D, sprint 1B (0044): temperature zones. A split of a place's shelves, a household's own, a setting.
 begin;
+\ir _cellar_writer.sql
+\ir _api_caller.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; c1 uuid; c2 uuid; cooler uuid; rack uuid; theirs uuid;
         z1 uuid; req uuid; j jsonb; t text; n bigint;
@@ -16,7 +18,7 @@ begin
   insert into public.wine_vintages (wine_id, year) values (cw, 2019) returning id into v;
   perform test.su();
 
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   insert into public.cellars (household_id, name) values (h1, 'Cellar') returning id into c1;
   insert into public.cellar_locations (cellar_id, household_id, label, kind, template, slot_semantics, grid_rows, grid_cols)
     values (c1, h1, 'Cooler', 'fridge', 'cooler_dual', 'depth', 8, 5) returning id into cooler;
@@ -84,7 +86,7 @@ begin
   perform test.rec('no column of it is named after a measurement', not exists (
     select 1 from information_schema.columns where table_schema = 'public' and table_name = 'cellar_location_zones'
        and column_name ~* '(measur|sensor|reading|current|actual|humid)'));
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
 
   -- ---- shelves and zones change together or not at all ------------------------------------------------------------
   perform test.rec('fewer shelves under zones that would no longer fit: refused at commit (also for an old app)',
@@ -99,7 +101,7 @@ begin
     test.commit_error_of(format('update public.cellar_locations set grid_rows = 6 where id = %L', rack)) = '');
 
   -- ---- a household's own ------------------------------------------------------------------------------------------
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   perform test.rec('a member of the household reads and changes the zones',
     test.count_of(format('select 1 from public.cellar_location_zones where location_id = %L', cooler)) = 3
     and test.affected(format('update public.cellar_location_zones set target_temp_c = 9 where location_id = %L and zone_index = 2', cooler)) = 1);
@@ -111,7 +113,7 @@ begin
     and test.denied(format('update public.cellar_location_zones set household_id = %L where location_id = %L', h2, cooler))
     and test.denied(format('update public.cellar_location_zones set id = gen_random_uuid() where location_id = %L', cooler)));
 
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   insert into public.cellars (household_id, name) values (h2, 'Theirs') returning id into c2;
   insert into public.cellar_locations (cellar_id, household_id, label, grid_rows) values (c2, h2, 'R', 4) returning id into theirs;
   perform test.rec('another household sees no zones of ours', test.count_of('select 1 from public.cellar_location_zones') = 0);
@@ -125,13 +127,13 @@ begin
     test.commit_error_of(format(ins || '(%L, %L, 1, 1, 4, %L, null)', theirs, h2, 'storage')) = '');
 
   -- ---- friends see the cellar they were shown, never the temperatures ---------------------------------------------
-  perform test.as_user(3); perform public.send_friend_request(test.uid(1));
-  perform test.as_user(1);
+  perform test.as_api_caller(3); perform public.send_friend_request(test.uid(1));
+  perform test.as_cellar_writer(1);
   select friendship_id into req from public.my_friends() where direction = 'incoming';
   perform public.respond_friend_request(req, true);
   insert into public.sharing_settings (cellar) values ('chosen');
   insert into public.sharing_picks (friend, item) values (test.uid(3), 'cellar');
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   select public.friend_racks(test.uid(1)) into j;
   perform test.rec('a friend who may see the cellar sees its places', jsonb_array_length(j) = 2);
   perform test.rec('...and nothing of the zones: no zone, no temperature, no purpose in what they get',
@@ -141,7 +143,7 @@ begin
   perform test.rec('...and cannot read the zones directly either', test.count_of(format('select 1 from public.cellar_location_zones where household_id = %L', h1)) = 0);
 
   -- ---- gone with the place -----------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   update public.bottles set status = 'removed' where location_id = cooler;
   perform test.rec('deleting a place removes its zones',
     test.commit_error_of(format('delete from public.cellar_locations where id = %L', cooler)) = ''
@@ -158,6 +160,6 @@ begin
     and not has_column_privilege('authenticated', 'public.cellar_location_zones', 'created_at', 'insert')
     and not has_column_privilege('authenticated', 'public.cellar_location_zones', 'location_id', 'update')
     and not has_column_privilege('authenticated', 'public.cellar_location_zones', 'household_id', 'update')
-    and has_column_privilege('authenticated', 'public.cellar_location_zones', 'target_temp_c', 'update'));
+    and not has_column_privilege('authenticated', 'public.cellar_location_zones', 'target_temp_c', 'update'));
 end $$;
 rollback;

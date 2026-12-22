@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- what the server does before recording a photo or a label: the file lands in its private bucket
 create function test.r_put(bucket text, path text) returns text language sql security definer as $$
   insert into storage.objects (bucket_id, name) values (bucket, path) returning name
@@ -71,8 +72,8 @@ declare h1 uuid; h2 uuid; cp uuid; cp2 uuid; cw uuid; cw2 uuid; cv uuid; pp uuid
         n bigint; ok boolean; path text; path2 text; arr text[]; op uuid; w public.wines;
 begin
   perform test.mk_users(4);
-  perform test.as_user(1); h1 := public.create_household('Master 1');
-  perform test.as_user(2); h2 := public.create_household('Master 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Master 1');
+  perform test.as_api_caller(2); h2 := public.create_household('Master 2');
 
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Château Maître', 'FR', 'canonical', 'verified')
@@ -85,7 +86,7 @@ begin
     values (cp, 'Second Vin', 'red', 'FR', 'canonical', 'verified') returning id into cw2;
   insert into public.wine_vintages (wine_id, year) values (cw, 2016) returning id into cv;
 
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, owner_household_id) values ('Château Maître', 'FR', h1) returning id into pp;
   insert into public.producers (name, country_code, owner_household_id) values ('Château Maitre Bis', 'FR', h1) returning id into pp2;
   insert into public.wines (producer_id, name, wine_type, country_code, owner_household_id)
@@ -97,7 +98,7 @@ begin
   insert into public.wine_vintages (wine_id, year) values (pw, 2018) returning id into pv;
   insert into public.bottles (household_id, vintage_id) values (h1, pv);
   insert into public.bottles (household_id, vintage_id) values (h1, cv);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   insert into public.producers (name, country_code, owner_household_id) values ('Ferme', 'FR', h2) returning id into op;
   insert into public.wines (producer_id, name, wine_type, owner_household_id) values (op, 'Blanc', 'white', h2)
     returning id into ow;
@@ -105,7 +106,7 @@ begin
   insert into public.bottles (household_id, vintage_id) values (h2, ov);
 
   -- ---- only the server (service role) reaches master data -------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a signed-in person cannot edit master data',
     test.denied(format('select public.admin_wine_update(%L, now(), %L, null, null)', cw, '{"name":"X","type":"red"}'))
     and test.denied(format('select public.admin_wine_link(%L, %L, %L, null)', pw, cw, 'same'))
@@ -121,7 +122,7 @@ begin
     and test.cannot_read('select * from public.catalog_labels'));
 
   -- ---- identity guard ------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform set_config('cellr.reassign_wine', pw::text, true);
   perform test.rec('a signed-in person cannot move a wine to another producer, even naming the admin flag',
     test.denied(format('update public.wines set producer_id = %L where id = %L', pp2, pw)));
@@ -264,7 +265,7 @@ begin
   perform test.rec('...every link and unlink is audited', n = 4);
 
   -- ---- 1 to 3 photos per contribution --------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.r_put('bottle-submissions', test.uid(1) || '/1.jpg');
   perform test.rec('a contribution of no photos, or of four, is refused',
     test.error_of(format('select public.submit_bottle_photos(%L, ''[]'', true)', pv)) like '22023:bad_photos%'
@@ -315,12 +316,12 @@ begin
     and public.admin_add_catalog_label(cw, pv, 'front', cw || '/y.png', 'image/png', 600, 900, 'admin upload', test.uid(4)) is null);
   lid := public.admin_add_catalog_label(cw, null, 'front', path, 'image/png', 600, 900, 'producer press kit', test.uid(4));
   lid2 := public.admin_add_catalog_label(cw, null, 'front', path2, 'image/png', 600, 900, 'admin photo', test.uid(4));
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('a draft label is visible to nobody', test.cannot_read(format('select 1 from public.catalog_labels where id = %L', lid))
     and not test.r_can_read_label(path));
   perform test.as_service();
   ok := public.admin_publish_catalog_label(lid, test.uid(4));
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('a published label of a catalogue wine is readable for any signed-in person',
     ok and test.count_of(format('select 1 from public.catalog_labels where id = %L', lid)) = 1 and test.r_can_read_label(path));
   perform test.rec('...but never where it came from or who added it',
@@ -332,7 +333,7 @@ begin
   perform test.rec('publishing a replacement shows one front label at a time',
     ok and n = 1 and (select published_at from public.catalog_labels where id = lid) is null);
   ok := public.admin_unpublish_catalog_label(lid2, test.uid(4));
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('an unpublished label is hidden again', ok and not test.r_can_read_label(path2));
   perform test.as_service();
   r := public.admin_remove_catalog_label(lid2, test.uid(4));
@@ -390,9 +391,9 @@ begin
   for i in 5..8 loop
     insert into auth.users (id, email) values (test.uid(i), 'user' || i || '@example.test');
   end loop;
-  perform test.as_user(5); h5 := public.create_household('Integrity 5');
-  perform test.as_user(6); h6 := public.create_household('Integrity 6');
-  perform test.as_user(7); h7 := public.create_household('Integrity 7');
+  perform test.as_api_caller(5); h5 := public.create_household('Integrity 5');
+  perform test.as_api_caller(6); h6 := public.create_household('Integrity 6');
+  perform test.as_api_caller(7); h7 := public.create_household('Integrity 7');
 
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Domaine Intègre', 'FR', 'canonical', 'verified')
@@ -475,7 +476,7 @@ begin
   insert into public.wines (producer_id, name, wine_type, status, origin) values (p, 'Delta Cat', 'red', 'canonical', 'verified')
     returning id into cb;
   insert into public.wine_vintages (wine_id, year) values (ca, 2020) returning id into cv;
-  perform test.as_user(6);
+  perform test.as_api_caller(6);
   insert into public.producers (name, owner_household_id) values ('Maison Six', h6) returning id into pp7;
   insert into public.wines (producer_id, name, wine_type, owner_household_id) values (pp7, 'Ma Cuvée', 'red', h6)
     returning id into sw;
@@ -530,7 +531,7 @@ begin
     public.admin_publish_bottle_art(art, array[s_un], test.uid(8)));
 
   -- ---- 4. a household's master-data audit goes with the household --------------------------------------------
-  perform test.as_user(7);
+  perform test.as_api_caller(7);
   insert into public.producers (name, owner_household_id) values ('Maison Sept', h7) returning id into pp7;
   insert into public.wines (producer_id, name, wine_type, owner_household_id) values (pp7, 'Secret de Famille', 'red', h7)
     returning id into w7;
@@ -561,7 +562,7 @@ begin
   perform test.as_service();
   perform test.rec('nobody but the server reads the audit',
     test.count_of('select 1 from public.master_audit') > 0);
-  perform test.as_user(5);
+  perform test.as_api_caller(5);
   perform test.rec('...a signed-in person never does', test.cannot_read('select * from public.master_audit'));
 end $$;
 rollback;

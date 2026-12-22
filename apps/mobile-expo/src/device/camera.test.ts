@@ -1,0 +1,165 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator } from "expo-image-manipulator";
+import { createPhotoFileRegistry } from "../scan/photo-files";
+import { fakeFiles } from "../test/fakes";
+import { createCamera } from "./camera";
+
+vi.mock("expo-image-picker", () => ({
+  requestCameraPermissionsAsync: vi.fn(async () => ({ granted: true })),
+  launchCameraAsync: vi.fn(),
+  launchImageLibraryAsync: vi.fn(),
+}));
+
+/** A stand-in manipulator that knows each file's size, and "writes" a scaled JPEG per save. */
+const resizes: unknown[] = [];
+const sizes = new Map<string, { width: number; height: number }>();
+vi.mock("expo-image-manipulator", () => ({
+  SaveFormat: { JPEG: "jpeg" },
+  ImageManipulator: {
+    manipulate: vi.fn((uri: string) => {
+      let { width, height } = sizes.get(uri)!;
+      const context = {
+        resize: vi.fn((s: { width?: number; height?: number }) => {
+          resizes.push(s);
+          if (s.width) [width, height] = [s.width, Math.round((height * s.width) / width)];
+          else if (s.height) [width, height] = [Math.round((width * s.height) / height), s.height];
+          return context;
+        }),
+        renderAsync: vi.fn(async () => ({
+          saveAsync: vi.fn(async (options: { format: string; compress: number }) => {
+            const out = `file:///cache/ImageManipulator/${Math.max(width, height)}-${options.format}-${options.compress}.jpg`;
+            sizes.set(out, { width, height });
+            return { uri: out, width, height };
+          }),
+        })),
+      };
+      return context;
+    }),
+  },
+}));
+
+const ASSET = { uri: "file:///cache/ImagePicker/original.heic", width: 4032, height: 3024 };
+
+beforeEach(() => {
+  resizes.length = 0;
+  sizes.clear();
+  sizes.set(ASSET.uri, { width: ASSET.width, height: ASSET.height });
+  vi.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({
+    canceled: false,
+    assets: [ASSET as ImagePicker.ImagePickerAsset],
+  });
+});
+
+describe("the camera", () => {
+  it("makes the web's two JPEGs (1600 and 480 px), registers both, and deletes the original", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const photo = await createCamera(registry).take("camera");
+
+    expect(resizes).toEqual([{ width: 1600 }, { width: 480 }]);
+    expect(photo).toEqual({
+      uri: "file:///cache/ImageManipulator/1600-jpeg-0.8.jpg",
+      width: 1600,
+      height: 1200,
+      thumbUri: "file:///cache/ImageManipulator/480-jpeg-0.7.jpg",
+    });
+    expect(registry.pending()).toEqual([photo!.uri, photo!.thumbUri]);
+    expect(disk.files.has(ASSET.uri)).toBe(false);
+    expect(ImagePicker.launchCameraAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaTypes: ["images"], exif: false, base64: false }),
+    );
+    expect(vi.mocked(ImageManipulator.manipulate)).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers null when the person cancels, or refuses the camera", async () => {
+    const registry = createPhotoFileRegistry(fakeFiles().fs);
+    vi.mocked(ImagePicker.launchCameraAsync).mockResolvedValueOnce({
+      canceled: true,
+      assets: null,
+    });
+    expect(await createCamera(registry).take("camera")).toBeNull();
+
+    vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({
+      granted: false,
+    } as ImagePicker.CameraPermissionResponse);
+    expect(await createCamera(registry).take("camera")).toBeNull();
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("picks from the library without asking for the camera", async () => {
+    const portrait = { uri: "file:///cache/ImagePicker/portrait.jpg", width: 1200, height: 1600 };
+    sizes.set(portrait.uri, portrait);
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+      canceled: false,
+      assets: [portrait as ImagePicker.ImagePickerAsset],
+    });
+    vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockClear();
+    const photo = await createCamera(createPhotoFileRegistry(fakeFiles().fs)).take("library");
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    // Already 1600 on its long side: re-encoded as JPEG, not resized; the small copy by its height.
+    expect(resizes).toEqual([{ height: 480 }]);
+    expect(photo).toMatchObject({ width: 1200, height: 1600 });
+  });
+
+  it("deletes the original also when making the copies fails", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    vi.mocked(ImageManipulator.manipulate).mockImplementationOnce(() => {
+      throw new Error("decode failed");
+    });
+    await expect(createCamera(registry).take("camera")).rejects.toThrow("decode failed");
+    expect(disk.files.has(ASSET.uri)).toBe(false);
+  });
+
+  /** The manipulator as mocked above, for the calls a test does not change. */
+  const realManipulate = () => vi.mocked(ImageManipulator.manipulate).getMockImplementation()!;
+
+  it("deletes every file made so far when the small copy fails", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const deleted: string[] = [];
+    const deleteFile = disk.fs.deleteFile;
+    disk.fs.deleteFile = (uri) => {
+      deleted.push(uri);
+      return deleteFile(uri);
+    };
+    const registry = createPhotoFileRegistry(disk.fs);
+    vi.mocked(ImageManipulator.manipulate)
+      .mockImplementationOnce(realManipulate())
+      .mockImplementationOnce(() => {
+        throw new Error("thumbnail failed");
+      });
+
+    await expect(createCamera(registry).take("camera")).rejects.toThrow("thumbnail failed");
+    expect(deleted).toEqual([ASSET.uri, "file:///cache/ImageManipulator/1600-jpeg-0.8.jpg"]);
+    expect(registry.pending()).toEqual([]);
+  });
+
+  it("a wipe while the copies are being made: they are deleted and no photo is handed over", async () => {
+    const disk = fakeFiles([ASSET.uri]);
+    const registry = createPhotoFileRegistry(disk.fs);
+    const real = realManipulate();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(ImageManipulator.manipulate)
+      .mockImplementationOnce(real)
+      .mockImplementationOnce((uri) => {
+        const context = real(uri);
+        const render = context.renderAsync.bind(context);
+        context.renderAsync = async () => {
+          await held; // the small copy is being made…
+          return render();
+        };
+        return context;
+      });
+
+    const taking = createCamera(registry).take("camera");
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    expect(registry.pending()).toContain("file:///cache/ImageManipulator/1600-jpeg-0.8.jpg");
+    await registry.wipe(); // …when the person signs out
+    release();
+
+    expect(await taking).toBeNull();
+    expect(registry.pending()).toEqual([]); // the small copy, made after the wipe, too
+  });
+});

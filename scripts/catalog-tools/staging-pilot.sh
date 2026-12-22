@@ -16,10 +16,14 @@
 #   perf16-cleanup  recovery: the synthetic source switched off and checked (also safe to run any time)
 #   perf-ladder  READ-ONLY: the X-Wines pilot search at 1, 2, 4, 8 and 16 concurrent searches (ladder.ts), for the
 #             proposed release gate (reported, not enforced); fails only when the measurement is not valid
+#   review-seed  the review cellars (review-seed.ts): the households of the review namespace are brought to exactly
+#             what review-scenarios.ts says. Also the RESET after a review. Touches nothing outside that namespace
+#   review-remove  the review cellars are deleted, and nothing else
+#   review-check  READ-ONLY: which review cellars are there, and whether each is still as it was seeded
 # Output: only result files reduced to counts (redact-results.ts) and logs of counts. No record of the dataset, no
 # connection string, no key is ever printed: tool output goes to files, the log gets summaries.
 set -euo pipefail
-MODE="${1:?check|migrate|import|scan|ratings|ratings-verify|pool-check|perf16|perf16-cleanup|perf-ladder}"
+MODE="${1:?check|migrate|import|scan|ratings|ratings-verify|pool-check|perf16|perf16-cleanup|perf-ladder|review-seed|review-remove|review-check}"
 OUT="${2:?output directory}"
 XW="${3:-}"
 RT="${4:-}"
@@ -113,8 +117,9 @@ import)
   echo "  complete (100,646, 0 invalid) and idempotent (second run: all unchanged)"
   "${T[@]}" quality.ts "${DB[@]}" --provider xwines --file "$XW" --out "$OUT" >/dev/null
   j "$OUT/quality-xwines.json" "'• quality: ' + JSON.stringify({records:r.file.records,identities:r.file.unique.identities,identical_groups:r.file.identical_identities.groups,records_in_db:r.database.records_by_status,cellr_wines_written:r.database.cellr_wines_written_by_imports})"
-  SEEN=$(psqlq -c "select set_config('request.jwt.claims', json_build_object('sub','$USER_ID','role','authenticated')::text, false); set role authenticated;
-    select count(*) filter (where source = 'provider') from public.catalog_search('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
+  # the person's search as the server runs it for them (20261228000078)
+  SEEN=$(psqlq -c "set role service_role;
+    select count(*) filter (where source = 'provider') from public.catalog_search_as_user('$USER_ID', '$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
   PILOT=$(psqlq -c "set role service_role; select count(*) filter (where source = 'provider') from public.catalog_search_pilot('$HOUSEHOLD', 'muga reserva', null, null, null, 20);" | tail -1)
   DENIED=$(psqlq -c "select set_config('request.jwt.claims', json_build_object('sub','$USER_ID','role','authenticated')::text, false); set role authenticated;
     select count(*) from public.catalog_search_pilot('$HOUSEHOLD', 'muga', null, null, null, 1);" 2>&1 | grep -c "permission denied" || true)
@@ -313,6 +318,13 @@ scan)
   psql "$STAGING_DB_URL" -X -q -v ON_ERROR_STOP=1 -v user="$USER_ID" -v household="$HOUSEHOLD" -f staging-scan-check.sql 2>&1 |
     grep -E "scan check" | sed 's/^.*NOTICE: *//' | tee "$OUT/scan-check.txt"
   grep -q "scan check: PASS" "$OUT/scan-check.txt"
+  ;;
+review-seed | review-remove | review-check)
+  # Synthetic households for looking at the app (docs/review-environment/REVIEW-DATASET.md). The reviewers come from
+  # REVIEW_MEMBER_EMAILS (an optional secret of the cellr-staging environment) or, without it, from the sign-up
+  # allow-list. The tool prints and keeps counts only: no address, no name, no id of a person.
+  guard write
+  "${T[@]}" review-seed.ts --mode "${MODE#review-}" "${DB[@]}" --out "$OUT/$MODE.json"
   ;;
 *) echo "unknown mode $MODE" >&2; exit 1 ;;
 esac

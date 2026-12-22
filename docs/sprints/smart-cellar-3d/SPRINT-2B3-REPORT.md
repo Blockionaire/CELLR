@@ -388,7 +388,7 @@ For a fridge use `cooler_single` / `cooler_dual` (a dual cooler also needs its t
 2. On Vercel, environment **Preview** only: `CELLR_SMART_CELLAR=read` and `CELLR_SMART_CELLAR_3D=1`. Redeploy the
    branch preview. Do not add either to Production (it would change nothing there, by design, but it does not
    belong there).
-3. Preview of this branch: `https://cellr-git-claude-adoring-cori-jn7num-jp-builds.vercel.app/cellar`
+3. Preview of this branch: `https://<preview deployment of this branch>/cellar`
 4. A place only has a template if someone gave it one. Until the Rack Builder exists that is done **on the
    non-production preview database** by its owner, for a test household, for example:
    `update public.cellar_locations set template = 'rack_classic', slot_semantics = 'depth' where id = '<place>';`

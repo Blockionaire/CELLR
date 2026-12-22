@@ -45,6 +45,13 @@ export function mapDbError(error: DbError): DomainError {
   // write is refused at once instead of waiting in an order that could deadlock. Trying again is the remedy.
   if (message === "zone_place_busy")
     return new DomainError("CONFLICT", undefined, { retryable: true });
+  // An account at its device allowance (0072): final, not something to try again.
+  if (message === "push_device_limit") {
+    return new DomainError(
+      "CONFLICT",
+      "Notifications are already on for ten devices. Turn them off on one of them first.",
+    );
+  }
   if (message === "zones_not_a_split") {
     return new DomainError(
       "VALIDATION",

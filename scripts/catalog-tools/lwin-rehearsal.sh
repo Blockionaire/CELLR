@@ -101,9 +101,9 @@ q "insert into public.households (id, name, created_by) values ('$HOUSEHOLD', 'R
 q "insert into public.household_members (household_id, user_id, role) values ('$HOUSEHOLD', '$USER_ID', 'owner')" >/dev/null
 SEEN=$("${PSQL[@]}" -X -At <<SQL
 begin;
-select set_config('request.jwt.claims', '{"sub":"$USER_ID","role":"authenticated"}', true);
-set local role authenticated;
-select coalesce(string_agg(distinct result_kind, ','), '-') from public.catalog_search('$HOUSEHOLD', 'cuvee fictive rouge', null, null, null, 20);
+-- a person's search, as the server runs it for them (20261228000078)
+set local role service_role;
+select coalesce(string_agg(distinct result_kind, ','), '-') from public.catalog_search_as_user('$USER_ID', '$HOUSEHOLD', 'cuvee fictive rouge', null, null, null, 20);
 rollback;
 SQL
 )

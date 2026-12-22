@@ -1,7 +1,8 @@
 # Sommelier Interactive UX 1.0 — blueprint
 
 Status: reviewed 2026-12-03 (two internal reviews; their outcome is in §9), audited against `main` at `a7baf116`.
-Nothing in this document is switched on anywhere; the sprint ships behind a new switch that is off by default.
+The sprint ships behind a new switch that is off by default. Since 2026-12-04 it is on in production; release status
+and acceptance: [RELEASE.md](RELEASE.md).
 
 ## 1. Principle
 

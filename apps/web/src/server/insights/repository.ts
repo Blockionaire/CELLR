@@ -1,15 +1,16 @@
 import "server-only";
 import {
   InsightOutputSchema,
-  type InsightOutput,
   type ValuationSource,
   type AcquiredHow,
   type BottleExtras,
   type BottleExtrasView,
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
-import { isMissingTable, mapDbError, missingColumn } from "@/server/db/errors";
+import type { Json } from "@/server/db/database.types";
+import { isMissingTable, mapDbError } from "@/server/db/errors";
 import { allRows } from "@/server/db/paging";
+import type { ProfileWrites } from "@/server/privileged/server-calls";
 import type { InsightRow, InsightsRepository } from "./types";
 
 const isEmpty = (e: BottleExtras) =>
@@ -29,22 +30,23 @@ function readSources(value: unknown): ValuationSource[] {
   });
 }
 
-export function createInsightsRepository(db: Db): InsightsRepository {
+/**
+ * Reads as the person. The household's own value is set as the person; a wine profile and a valuation are written by
+ * the server (`writes`, 0079), which only a request of a signed-in person has (a job that only reads has none).
+ */
+export function createInsightsRepository(db: Db, writes?: ProfileWrites): InsightsRepository {
+  const server = () => {
+    if (!writes) throw new Error("profile writes need a signed-in person");
+    return writes;
+  };
   /**
    * Update the row if there is one, else insert it. (A one-statement upsert would also "update" the key
    * columns, which clients are deliberately not allowed to change.)
    */
-  async function saveInsightRow(
+  async function saveMyValueRow(
     householdId: string,
     vintageId: string,
-    values: {
-      output?: InsightOutput;
-      model?: string;
-      generated_at?: string;
-      my_value_cents?: number | null;
-      cache_result?: "hit" | "miss";
-      cache_checked_at?: string;
-    },
+    values: { my_value_cents: number | null },
   ): Promise<boolean> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const updated = await db
@@ -54,13 +56,6 @@ export function createInsightsRepository(db: Db): InsightsRepository {
         .eq("vintage_id", vintageId)
         .select("id");
       if (updated.error && isMissingTable(updated.error)) return false;
-      // Before the shared-profile step (20261030000022) the cache columns do not exist: save without them.
-      if (updated.error && missingColumn(updated.error) && "cache_result" in values) {
-        values = { ...values };
-        delete values.cache_result;
-        delete values.cache_checked_at;
-        continue;
-      }
       if (updated.error) throw mapDbError(updated.error);
       if (updated.data.length > 0) return true;
       const inserted = await db
@@ -116,14 +111,13 @@ export function createInsightsRepository(db: Db): InsightsRepository {
       return { row };
     },
 
+    // checked by the service before it gets here; written by the server, with whether it came from the shared cache
     saveInsight: (householdId, vintageId, insight) =>
-      saveInsightRow(householdId, vintageId, {
-        output: insight.output,
+      server().saveProfile(householdId, vintageId, {
+        output: insight.output as Json,
         model: insight.model,
-        generated_at: insight.generatedAt,
-        ...(insight.cacheResult
-          ? { cache_result: insight.cacheResult, cache_checked_at: new Date().toISOString() }
-          : {}),
+        generatedAt: insight.generatedAt,
+        cacheResult: insight.cacheResult,
       }),
 
     async getShared(vintageId, language) {
@@ -146,7 +140,7 @@ export function createInsightsRepository(db: Db): InsightsRepository {
     },
 
     saveMyValue: (householdId, vintageId, cents) =>
-      saveInsightRow(householdId, vintageId, { my_value_cents: cents }),
+      saveMyValueRow(householdId, vintageId, { my_value_cents: cents }),
 
     async listValuations(householdId, vintageId) {
       const { data, error } = await db
@@ -168,21 +162,8 @@ export function createInsightsRepository(db: Db): InsightsRepository {
       }));
     },
 
-    async addValuation(householdId, vintageId, v, model) {
-      const { error } = await db.from("vintage_valuations").insert({
-        household_id: householdId,
-        vintage_id: vintageId,
-        low_cents: v.lowCents,
-        high_cents: v.highCents,
-        currency: v.currency,
-        basis: v.basis,
-        sources: v.sources.map((s) => ({ name: s.name, url: s.url })),
-        model,
-      });
-      if (error && isMissingTable(error)) return false;
-      if (error) throw mapDbError(error);
-      return true;
-    },
+    addValuation: (householdId, vintageId, v, model) =>
+      server().addValuation(householdId, vintageId, v, model),
 
     allValuations,
 

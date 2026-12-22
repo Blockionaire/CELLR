@@ -182,6 +182,62 @@ export async function settled(locator: Locator) {
   );
 }
 
+/**
+ * Waits until an element that `motion` brings in (`initial={{ opacity: 0, y: … }}`) has arrived: fully there and no
+ * longer moved. `settled` cannot wait for this. The library steps the move itself, frame by frame, starting with the
+ * first frame the browser draws after the element is there, so the browser knows of no animation to wait for, and on
+ * a page that is slow to draw the move starts late: the element then stands at its starting offset long after every
+ * CSS animation around it has ended. At rest the library writes `opacity: 1` and `transform: none`; until then the
+ * element is lower (or elsewhere) than where it will be, and a measurement of its place is one of a moving thing.
+ */
+export async function arrived(locator: Locator) {
+  await expect(locator).toHaveCSS("opacity", "1");
+  await expect(locator).toHaveCSS("transform", "none");
+}
+
+/**
+ * Presses a choice that shows its state (a chip: `aria-pressed`) and waits until it shows the new one.
+ *
+ * The cellar's filters and sort change inside a React transition that moves the cards with a view transition
+ * (features/cellar/cellar-screen.tsx). React takes no events between the moment it has decided what to draw and the
+ * moment the browser lets it draw (its commit switches them off, and with a view transition the browser first takes a
+ * picture of the old page). A press that falls in that gap, a frame or more on a slow machine, is dropped without a
+ * trace: the next chip is not chosen, or "Show 5 wines" does not close the sheet. Once the chip shows the choice,
+ * the page is drawn and listening again. Nobody presses two things within a frame; a test does, so it waits for
+ * what a person would see.
+ */
+export async function choose(chip: Locator, pressed = true) {
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", String(pressed));
+}
+
+/**
+ * Listens for a sheet (a native `<dialog>`, ui/sheet.tsx) closing; call it while the sheet is open, and await what
+ * it returns once the sheet has been told to close. A closed dialog is hidden at once, but tells the page so a
+ * moment later (its `close` event is queued), and a sheet opened again before that takes the late event for a new
+ * request to close and shuts again. Nobody presses that fast; a test does, so it waits for the event the page
+ * itself waits for. The listener is added after the page's own, so the page has heard it first.
+ */
+export async function heardClosing(dialog: Locator) {
+  const heard = await dialog.evaluateHandle((el) => ({
+    closed: new Promise<void>((done) => el.addEventListener("close", () => done(), { once: true })),
+  }));
+  return async () => {
+    await heard.evaluate((h) => h.closed);
+    await heard.dispose();
+  };
+}
+
+/**
+ * Waits until no message (toast) is on the screen any more. A message fades in and, a few seconds later, out
+ * (ui/toast.tsx), and while it fades its words are part of the page at a fraction of their colour: an audit that
+ * falls in that moment reports them as low-contrast, though at rest they are not. A plain message leaves by itself
+ * after 3.5 s, so this only waits (the usual five seconds at most); it presses and hides nothing.
+ */
+export async function messagesGone(page: Page) {
+  await expect(page.locator('[role="status"][popover] > *')).toHaveCount(0);
+}
+
 /** WCAG 2.1 AA violations on the current page, as readable one-liners (empty = clean). */
 export async function audit(page: Page) {
   const results = await new AxeBuilder({ page })
@@ -345,6 +401,12 @@ export const MILESTONE1_URL = "http://localhost:3103";
  * parts production runs (playwright.config.ts).
  */
 export const INTERACTIVE_URL = "http://localhost:3104";
+
+/**
+ * The same build with exactly production's feature switches, from the approved profile (playwright.config.ts,
+ * e2e/profiles/production-profile.ts). Started only when a profile is configured.
+ */
+export const PRODUCTION_PROFILE_URL = "http://localhost:3105";
 
 /**
  * A wine offered on the "choose a wine" screen. The classic list offers each wine as a button; the wine search

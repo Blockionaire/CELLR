@@ -24,6 +24,25 @@ select public.catalog_import_run_finish(:'run', false, '{}'::jsonb) is not null 
 select set_config('cellr.xw_record',
   coalesce((select id::text from public.catalog_external_records where provider_id = 'xwines' and status = 'active' limit 1), ''),
   true) is not null as picked;
+
+-- the person's searches, as the server runs them for that person (20261228000078)
+do $$
+declare
+  u uuid := current_setting('cellr.user')::uuid;
+  h uuid := current_setting('cellr.household')::uuid;
+  n int; rec uuid;
+begin
+  select count(*), max(record_id::text)::uuid into n, rec
+    from public.catalog_search_as_user(u, h, 'tinto prueba staging', null, null, null, 20)
+   where source = 'provider' and provider_id = 'staging_scan_fixture';
+  if n <> 1 then raise exception 'scan check: the fictitious public record was found % times, not once', n; end if;
+  select count(*) into n from public.catalog_search_as_user(u, h, 'muga reserva', null, null, null, 20) where source = 'provider';
+  if n <> 0 then raise exception 'scan check: a person sees % X-Wines (pilot) rows', n; end if;
+  select count(*) into n from public.catalog_search_as_user(u, h, 'chateau margaux', null, null, null, 20) where source = 'provider';
+  if n <> 0 then raise exception 'scan check: a person sees % X-Wines (pilot) rows', n; end if;
+  perform set_config('cellr.found_record', rec::text, true);
+  raise notice 'scan check: fictitious public record found once; X-Wines invisible to people';
+end $$;
 reset role;
 
 -- the person
@@ -33,16 +52,9 @@ set local role authenticated;
 do $$
 declare
   h uuid := current_setting('cellr.household')::uuid;
-  n int; rec uuid; p uuid; w uuid; r text; xw text := current_setting('cellr.xw_record');
+  n int; rec uuid := current_setting('cellr.found_record')::uuid; p uuid; w uuid; r text;
+  xw text := current_setting('cellr.xw_record');
 begin
-  select count(*), max(record_id::text)::uuid into n, rec from public.catalog_search(h, 'tinto prueba staging', null, null, null, 20)
-   where source = 'provider' and provider_id = 'staging_scan_fixture';
-  if n <> 1 then raise exception 'scan check: the fictitious public record was found % times, not once', n; end if;
-  select count(*) into n from public.catalog_search(h, 'muga reserva', null, null, null, 20) where source = 'provider';
-  if n <> 0 then raise exception 'scan check: a person sees % X-Wines (pilot) rows', n; end if;
-  select count(*) into n from public.catalog_search(h, 'chateau margaux', null, null, null, 20) where source = 'provider';
-  if n <> 0 then raise exception 'scan check: a person sees % X-Wines (pilot) rows', n; end if;
-  raise notice 'scan check: fictitious public record found once; X-Wines invisible to people';
 
   if to_regprocedure('public.record_wine_origin(uuid, uuid, uuid)') is null then
     raise notice 'scan check: R-27 not installed here (migration 0050 not applied): origin part skipped';

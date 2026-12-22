@@ -270,9 +270,19 @@ test.describe("the API (preview, real database)", () => {
       "select vintage_id from public.bottles where id = $1",
       [theirs.loose[0]!],
     );
+    // Since migration 0074 a bottle can only point at a vintage of its own household or of the shared catalogue, and
+    // nothing can change that later (wine status, owner and vintage parent are immutable). Such a bottle can only be
+    // a row from before 0074 that its repair could not reach. Make it the way that legacy row exists: a privileged
+    // insert with the household-scope trigger off for this one transaction: the statements below go as one query,
+    // which Postgres runs as one transaction, so other sessions never see the trigger off and a failure leaves
+    // nothing behind. The server must still treat the spot as taken.
+    const ids = [householdId, vintage!.vintage_id, rack];
+    expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
     await sql(
-      "insert into public.bottles (household_id, vintage_id, location_id, loc_row, loc_col) values ($1, $2, $3, 2, 1)",
-      [householdId, vintage!.vintage_id, rack],
+      `alter table public.bottles disable trigger catalog_scope;
+       insert into public.bottles (household_id, vintage_id, location_id, loc_row, loc_col)
+         values ('${ids[0]}', '${ids[1]}', '${ids[2]}', 2, 1);
+       alter table public.bottles enable trigger catalog_scope;`,
     );
     const advice = await getAdvice(request, token, loose[0]!);
     const spots = [...advice.recommendations, ...advice.alternatives].map((o) => key(o.spot));

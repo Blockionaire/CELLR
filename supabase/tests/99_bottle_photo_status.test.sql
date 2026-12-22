@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 create function test.t_put(path text) returns void language sql security definer as $$
   insert into storage.objects (bucket_id, name) values ('bottle-submissions', path)
 $$;
@@ -38,9 +39,9 @@ declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; cw2 uuid; cw3 uuid; v16 u
         pp uuid; pw uuid; pv uuid; lw uuid; lv uuid; ow uuid; r jsonb; s1 uuid; s2 uuid; ledger bigint; inv record;
 begin
   perform test.mk_users(5);  -- users 4 and 5: the reward across a verified link (last block)
-  perform test.as_user(1); h1 := public.create_household('Status 1'); code := public.create_invite(h1);
-  perform test.as_user(2); perform public.join_household(code);             -- users 1 and 2 share household 1
-  perform test.as_user(3); h2 := public.create_household('Status 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Status 1'); code := public.create_invite(h1);
+  perform test.as_api_caller(2); perform public.join_household(code);             -- users 1 and 2 share household 1
+  perform test.as_api_caller(3); h2 := public.create_household('Status 2');
 
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Domaine Statut', 'FR', 'canonical', 'verified')
@@ -73,13 +74,13 @@ begin
   insert into public.bottles (household_id, vintage_id, created_at) values (h1, pv, now() - interval '1 day');
   insert into public.wine_links (source_wine_id, canonical_wine_id, reason) values (lw, cw2, 'verified');
   -- household 2's own wine
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   insert into public.producers (name, owner_household_id) values ('Autre', h2) returning id into pp;
   insert into public.wines (producer_id, name, wine_type, owner_household_id) values (pp, 'Privé', 'red', h2)
     returning id into ow;
 
   -- ---- eligible, then submitted (any vintage), points from the ledger ---------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a wine nobody has pictured, and I have not contributed to, is eligible with no points',
     test.t_status(cw) = 'eligible' and test.t_points(cw) = 0);
   r := test.t_send(v16, 'first.jpg');
@@ -94,14 +95,14 @@ begin
   perform test.rec('other wines of the same producer stay eligible', test.t_status(cw3) = 'eligible');
 
   -- ---- per person: another member of the household is still asked (their own one-time reward) --------------------
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('another member of the household sees the wine as eligible (only my own contributions count)',
     test.t_status(cw) = 'eligible' and test.t_points(cw) = 0);
 
   -- ---- rejected: new photos are welcome, the reward is not paid twice --------------------------------------------
   perform test.as_service();
   perform public.admin_review_bottle_photo(s1, 'rejected', null, 'blurry', test.uid(3));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('after a rejection the wine says so, and keeps the points actually earned',
     test.t_status(cw) = 'rejected' and test.t_points(cw) = 10);
   r := test.t_send(v18, 'better.jpg');
@@ -112,7 +113,7 @@ begin
     test.t_review(s1) = 'rejected:blurry');
   perform test.as_service();
   perform public.admin_review_bottle_photo(s2, 'approved', null, null, test.uid(3));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('approved still counts as submitted',
     test.t_status(cw) = 'submitted'
     and test.error_of(format('select test.t_send(%L, %L)', v16, 'third.jpg')) = 'P0001:already_contributed');
@@ -134,7 +135,7 @@ begin
   -- ---- privacy -------------------------------------------------------------------------------------------------
   perform test.rec('another household''s own wine has no status for me (not even that it exists)',
     test.count_of(format('select 1 from public.bottle_photo_status(array[%L]::uuid[])', ow)) = 0);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('...nor do my household wines for them',
     test.count_of(format('select 1 from public.bottle_photo_status(array[%L, %L]::uuid[])', pw, lw)) = 0
     and test.t_status(cw) = 'eligible');
@@ -144,14 +145,14 @@ begin
     and test.denied(format('select * from public.bottle_photo_invite(%L)', h1)));
 
   -- ---- Home's invitation ------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   select * into inv from public.bottle_photo_invite(h1);
   perform test.rec('Home invites me for the most recently added eligible wine of the cellar, with its newest vintage',
     inv.wine_id = pw and inv.vintage_id = pv and inv.name = 'Cuvée Maison' and inv.year = 2021);
   perform test.t_send(pv, 'maison.jpg');
   perform test.rec('...never for a wine I contributed to, nor one with a picture: here none is left',
     test.count_of(format('select 1 from public.bottle_photo_invite(%L)', h1)) = 0);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   select * into inv from public.bottle_photo_invite(h1);
   perform test.rec('the other member is invited for their own eligible wine (no picture, not rewarded)',
     inv.wine_id = pw);
@@ -160,14 +161,15 @@ begin
   perform test.rec('only bottles still in the cellar count; the next most recent is offered',
     inv.wine_id = cw);
   perform public.dismiss_bottle_photo_invite();
-  perform test.rec('dismissed: no invitation for 30 days (on every device: it is on my profile)',
-    test.count_of(format('select 1 from public.bottle_photo_invite(%L)', h1)) = 0
-    and (select bottle_photo_invite_dismissed_at is not null from public.profiles where id = test.uid(2)));
+  perform test.rec('dismissed: no invitation for 30 days',
+    test.count_of(format('select 1 from public.bottle_photo_invite(%L)', h1)) = 0);
   perform test.su();
+  perform test.rec('...on every device: it is on my profile',
+    (select bottle_photo_invite_dismissed_at is not null from public.profiles where id = test.uid(2)));
   update public.profiles set bottle_photo_invite_dismissed_at = now() - interval '31 days' where id = test.uid(2);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('...after which one may come again', test.count_of(format('select 1 from public.bottle_photo_invite(%L)', h1)) = 1);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('a household that is not mine has no invitation for me',
     test.count_of(format('select 1 from public.bottle_photo_invite(%L)', h1)) = 0);
 end $$;
@@ -176,8 +178,8 @@ do $$
 declare h4 uuid; h5 uuid; cp uuid; cb uuid; bv uuid; cc uuid; ccv uuid; pp uuid; wa uuid; av uuid; wd uuid; dv uuid;
         r jsonb; s1 uuid;
 begin
-  perform test.as_user(4); h4 := public.create_household('Link 4');
-  perform test.as_user(5); h5 := public.create_household('Link 5');
+  perform test.as_api_caller(4); h4 := public.create_household('Link 4');
+  perform test.as_api_caller(5); h5 := public.create_household('Link 5');
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Domaine Lien', 'FR', 'canonical', 'verified')
     returning id into cp;
@@ -189,7 +191,7 @@ begin
   insert into public.wine_vintages (wine_id, year) values (cc, 2020) returning id into ccv;
 
   -- ---- A (provisional) rewarded first, then verifiably linked to B; rejected; resubmitted via B: earns 0 ---------
-  perform test.as_user(4);
+  perform test.as_api_caller(4);
   insert into public.producers (name, owner_household_id) values ('Dom. Lien', h4) returning id into pp;
   insert into public.wines (producer_id, name, wine_type, owner_household_id) values (pp, 'Ma B', 'red', h4) returning id into wa;
   insert into public.wine_vintages (wine_id, year) values (wa, 2019) returning id into av;
@@ -201,13 +203,13 @@ begin
     (r->>'points')::int = 10 and test.t_ledger(test.uid(4)) = 10);
   perform test.su();
   insert into public.wine_links (source_wine_id, canonical_wine_id, reason) values (wa, cb, 'verified');
-  perform test.as_user(4);
+  perform test.as_api_caller(4);
   perform test.rec('once linked, the catalogue wine shows those points and no contribution is asked',
     test.t_status(cb) = 'submitted' and test.t_points(cb) = 10
     and test.error_of(format('select test.t_send(%L, %L)', bv, 'b-early.jpg')) = 'P0001:already_contributed');
   perform test.as_service();
   perform public.admin_review_bottle_photo(s1, 'rejected', null, 'blurry', test.uid(3));
-  perform test.as_user(4);
+  perform test.as_api_caller(4);
   perform test.rec('after the rejection the catalogue wine asks again, promising nothing (10 already earned)',
     test.t_status(cb) = 'rejected' and test.t_points(cb) = 10);
   r := test.t_send(bv, 'b.jpg');
@@ -216,7 +218,7 @@ begin
     and test.t_review(s1) = 'rejected:blurry');
 
   -- ---- the reverse: C (catalogue) rewarded first; D (household) linked to C later; rejected; resubmitted via D ----
-  perform test.as_user(5);
+  perform test.as_api_caller(5);
   insert into public.bottles (household_id, vintage_id) values (h5, ccv);
   r := test.t_send(ccv, 'c.jpg');
   s1 := (r->>'id')::uuid;
@@ -229,7 +231,7 @@ begin
   insert into public.wine_links (source_wine_id, canonical_wine_id, reason) values (wd, cc, 'verified');
   perform test.as_service();
   perform public.admin_review_bottle_photo(s1, 'rejected', null, null, test.uid(3));
-  perform test.as_user(5);
+  perform test.as_api_caller(5);
   perform test.rec('the linked household wine shows the points earned on the catalogue wine',
     test.t_status(wd) = 'rejected' and test.t_points(wd) = 10);
   r := test.t_send(dv, 'd.jpg');

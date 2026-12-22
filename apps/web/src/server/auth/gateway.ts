@@ -1,8 +1,14 @@
 import "server-only";
 import { AuthError } from "@supabase/supabase-js";
 import { DomainError } from "@cellr/domain";
-import { createCookieClient } from "@/server/db/clients";
+import { createBearerClient, createCookieClient } from "@/server/db/clients";
 import type { AuthGateway } from "./types";
+
+/** Keep upstream text and nested causes out of the API error path. */
+function authFailure(error: AuthError, retryable: boolean): DomainError {
+  const cause = { name: "AuthError", code: error.code, status: error.status };
+  return new DomainError("INTERNAL", undefined, { cause, retryable });
+}
 
 /** Maps Supabase Auth failures to domain errors (and therefore human copy). */
 export function mapAuthError(error: AuthError, step: "send" | "verify"): DomainError {
@@ -23,30 +29,63 @@ export function mapAuthError(error: AuthError, step: "send" | "verify"): DomainE
   ) {
     return new DomainError("OTP_INVALID");
   }
-  return new DomainError("INTERNAL", undefined, { cause: error, retryable: true });
+  return authFailure(error, true);
+}
+
+/**
+ * What a failed revocation of a native session comes to. The token was verified just before (the route is `authed`),
+ * so only Auth saying that the token's session, or its user, no longer exists means there is nothing left to end:
+ * signed out. Anything else is not:
+ *  - a token Auth itself will not take (`bad_jwt`: it expired in between, or its signing key changed) is a 401, so the
+ *    client renews and retries (contract §3.4);
+ *  - a rate limit, or an auth server that did not answer, is retryable;
+ *  - any other refusal (a wrong key on our side, a request Auth calls invalid) is our error, never "signed out".
+ */
+export function mapRevokeError(error: AuthError): DomainError | null {
+  const status = error.status ?? 0;
+  const code = error.code ?? "";
+  if (code === "session_not_found" || code === "user_not_found") return null;
+  if (code === "over_request_rate_limit" || status === 429) {
+    return new DomainError("RATE_LIMITED", undefined, { retryable: true });
+  }
+  if (code === "bad_jwt") return new DomainError("UNAUTHENTICATED");
+  return authFailure(error, status < 400 || status >= 500);
 }
 
 export async function createAuthGateway(): Promise<AuthGateway> {
-  const db = await createCookieClient();
   return {
     async sendEmailOtp(email) {
+      const db = await createCookieClient();
       const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
       if (error) throw mapAuthError(error, "send");
     },
     async verifyEmailOtp(email, code) {
+      const db = await createCookieClient();
       const { data, error } = await db.auth.verifyOtp({ email, token: code, type: "email" });
       if (error) throw mapAuthError(error, "verify");
       if (!data.user) throw new DomainError("OTP_INVALID");
       return { userId: data.user.id };
     },
     async verifyTokenHash(tokenHash) {
+      const db = await createCookieClient();
       const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
       if (error) throw mapAuthError(error, "send"); // a token we just made should work: if not, it is ours
     },
     async signOut() {
+      const db = await createCookieClient();
       // Local scope: ends this device's session only.
       const { error } = await db.auth.signOut({ scope: "local" });
-      if (error) throw new DomainError("INTERNAL", undefined, { cause: error, retryable: true });
+      if (error) throw authFailure(error, true);
+    },
+    async revokeSession(accessToken) {
+      // Supabase Auth's own logout, authorised by the caller's access token alone (no service role): it ends that
+      // token's session, so its refresh token can no longer renew it. Local scope: this device only.
+      const { error } = await createBearerClient(accessToken).auth.admin.signOut(
+        accessToken,
+        "local",
+      );
+      const mapped = error ? mapRevokeError(error) : null;
+      if (mapped) throw mapped;
     },
   };
 }

@@ -1,4 +1,5 @@
 begin;
+\ir _api_caller.sql
 -- Sprint 004A: provider staging catalogue, record links and catalog_search().
 
 -- the search as a list of "producer | name | source | match | verified" lines, best first
@@ -46,8 +47,8 @@ declare h1 uuid; h2 uuid; cp uuid; cp2 uuid; cw uuid; cw2 uuid; cw3 uuid; pw uui
         batch jsonb;
 begin
   perform test.mk_users(3);
-  perform test.as_user(1); h1 := public.create_household('Search 1');
-  perform test.as_user(2); h2 := public.create_household('Search 2');
+  perform test.as_api_caller(1); h1 := public.create_household('Search 1');
+  perform test.as_api_caller(2); h2 := public.create_household('Search 2');
 
   -- the catalogue: a grand vin, its sibling reserve, a similar-named producer, and an alias
   perform test.su();
@@ -64,12 +65,12 @@ begin
   insert into public.wine_aliases (wine_id, alias) values (cw2, 'Pavillon Poyferré');
 
   -- each household's own wine with the same distinctive word
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Domaine Zéphyrine', 'FR', 'provisional', h1, 'user_entered') returning id into cp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
     values (cp, 'Cuvée Secrète', 'white', 'FR', 'provisional', h1, 'user_entered') returning id into pw;
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   insert into public.producers (name, country_code, status, owner_household_id, origin)
     values ('Domaine Zéphyrine', 'FR', 'provisional', h2, 'user_entered') returning id into cp;
   insert into public.wines (producer_id, name, wine_type, country_code, status, owner_household_id, origin)
@@ -80,19 +81,19 @@ begin
   perform test.rec('index: a household wine is indexed', test.cs_entries(pw) = 1);
 
   -- ---- household isolation -----------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.cs(h1, 'zephyrine');
   perform test.rec('isolation: a household finds its own wine', arr = array['Domaine Zéphyrine | Cuvée Secrète | household | prefix | false']);
   perform test.rec('isolation: never another household''s wine', not exists (select 1 from unnest(test.cs(h1, 'cachee')) x));
   perform test.rec('isolation: asking with another household''s id finds nothing', test.cs_count(h2, 'zephyrine') = 0);
   perform test.rec('isolation: nor the catalogue', test.cs_count(h2, 'leoville') = 0);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('isolation: a person without that household finds nothing', test.cs_count(h1, 'leoville') = 0);
   perform test.as_anon();
   perform test.rec('isolation: anonymous may not search', test.denied(format('select * from public.catalog_search(%L, %L)', h1, 'leoville')));
 
   -- ---- matching ------------------------------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('accent- and case-insensitive', test.cs_first(h1, 'CHATEAU leoville POYFERRÉ') like 'Château Léoville Poyferré | Château Léoville Poyferré | catalog | exact | true');
   perform test.rec('prefix of every word, any order', test.cs_first(h1, 'poyf leov') like 'Château Léoville Poyferré | %| prefix | true');
   perform test.rec('a two-letter start uses the producer prefix', test.cs_count(h1, 'ch') = 3);
@@ -120,14 +121,14 @@ begin
   perform test.su();
   insert into public.wine_vintages (wine_id, year) values (cw3, 2016) returning id into v;
   insert into public.bottles (household_id, vintage_id) values (h1, v);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('owned: the household''s bottles rank first among equals', test.cs_first(h1, 'leoville') like 'Château Léoville Barton | % | owned | prefix | true');
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('owned: never another household''s bottles', test.cs_first(h2, 'zephyrine') like '% | household | %'
                    and not ('owned' = any (select split_part(x, ' | ', 3) from unnest(test.cs(h2, 'leoville')) x)));
 
   -- ---- staging tables are service-role only ---------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('staging: people cannot read provider records', test.denied('select * from public.catalog_external_records'));
   perform test.rec('staging: nor providers, runs or links', test.denied('select * from public.catalog_providers')
                    and test.denied('select * from public.catalog_import_runs') and test.denied('select * from public.catalog_record_links'));
@@ -141,7 +142,7 @@ begin
     and test.denied($q$insert into private.catalog_settings (environment, set_by) values ('pilot', 'me')$q$));
   perform test.as_anon();
   perform test.rec('pilot: anonymous callers can never call the pilot search', test.denied(format('select * from public.catalog_search_pilot(%L, %L)', h1, 'leoville')));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('staging: people cannot import', test.denied($q$select public.catalog_external_import('fixture', null, '[]', false)$q$));
   perform test.rec('staging: people cannot decide links', test.denied(format($q$select public.admin_catalog_record_decide(%L, %L, 'verified', null, null)$q$, gen_random_uuid(), cw)));
 
@@ -269,13 +270,13 @@ begin
     (j->>'withdrawn')::int = 1 and (select status from public.catalog_external_records where external_id = 'F3') = 'withdrawn');
 
   -- ---- provider records in search -----------------------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('provider: hidden while the provider is not enabled for search', test.cs_count(h1, 'zuniga') = 0);
   perform test.as_service();
   perform public.admin_catalog_provider_rights('fixture', '{"search_scope":"public"}', 'show the fixture', 'test suite');
   perform test.rec('lifecycle: the runs after verification were imported under verified rights',
     test.count_of($q$select 1 from public.catalog_import_runs where provider_id = 'fixture' and not pilot and rights_status = 'verified'$q$) = 2);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.cs(h1, 'zuniga');
   perform test.rec('provider: shown once enabled, never verified', arr = array['Bodega Zúñiga Test | Reserva Especial | provider | prefix | false']);
   perform test.rec('provider: a withdrawn record is not shown', cardinality(arr) = 1);
@@ -296,7 +297,7 @@ begin
   perform test.rec('provenance: not for another household''s id', public.catalog_record_provenance(h2, rec2) is null);
   perform test.as_anon();
   perform test.rec('provenance: not for anonymous callers', test.denied(format('select public.catalog_record_provenance(%L, %L)', h1, rec2)));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   arr := test.cs(h1, 'leoville poyferre');
   perform test.rec('provider: an unverified record of a catalogue wine is shown apart, below it',
     arr[1] like '% | catalog | prefix | true' and 'Château Léoville Poyferré | Château Léoville Poyferré | provider | prefix | false' = any (arr));
@@ -316,12 +317,12 @@ begin
   perform test.rec('pilot: the people-facing search, even called by the service role, never returns them',
     cardinality(test.cs(h1, 'pilotgoed')) = 0);
   select r.record_id into rec from public.catalog_search_pilot(h1, 'pilotgoed') r limit 1;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('pilot: a signed-in person never finds pilot records, even in a pilot database', test.cs_count(h1, 'pilotgoed') = 0);
   perform test.rec('pilot: nor their provenance', rec is not null and public.catalog_record_provenance(h1, rec) is null);
   perform test.su();
   perform test.set_env('production');   -- e.g. a pilot database promoted, or a pilot row copied into production
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('pilot: a pilot provider left in a production database is still never shown', test.cs_count(h1, 'pilotgoed') = 0);
   perform test.as_service();
   perform test.rec('pilot: and the pilot search refuses there', test.denied(format('select * from public.catalog_search_pilot(%L, %L)', h1, 'pilotgoed')));
@@ -340,30 +341,30 @@ begin
   perform test.rec('decide: audited', test.count_of(format($q$select 1 from public.master_audit where entity_id = %L and action = 'external_record_verified'$q$, rec)) = 1);
   perform test.rec('decide: a link to a household wine is refused by the table too',
     test.denied(format($q$update public.catalog_record_links set wine_id = %L where record_id = %L$q$, pw, rec)));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('decide: a verified record is not shown twice',
     not ('Château Léoville Poyferré | Château Léoville Poyferré | provider | prefix | false' = any (test.cs(h1, 'leoville poyferre'))));
   perform test.as_service();
   perform public.admin_catalog_record_decide(rec2, cw3, 'rejected', 'different wine', test.uid(1));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('decide: a rejected record stays an unverified provider result', test.cs_first(h1, 'zuniga') like '% | provider | % | false');
 
   -- ---- the index follows changes -------------------------------------------------------------------------------------
   perform test.su();
   update public.wines set name = 'Cuvée Renommée' where id = pw;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('index: a renamed wine is found under its new name', test.cs_first(h1, 'renommee') like 'Domaine Zéphyrine | Cuvée Renommée | %');
   perform test.rec('index: and no longer under the old one', not exists (select 1 from unnest(test.cs(h1, 'secrete')) x));
   perform test.su();
   update public.producers set name = 'Domaine Zéphyr' where owner_household_id = h1;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('index: a renamed producer is followed', test.cs_first(h1, 'zephyr renommee') like 'Domaine Zéphyr | %');
   perform test.su();
   delete from public.wine_aliases where wine_id = cw2;
   perform test.rec('index: a removed alias is removed', test.cs_entries(cw2) = 1);
   delete from public.wines where id = pw;
   perform test.rec('index: a deleted wine is removed', test.cs_entries(pw) = 0);
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('search reads only: it is not volatile', (select provolatile from pg_proc where oid = 'public.catalog_search(uuid, text, text, text, text, int)'::regprocedure) = 's');
 end $$;
 rollback;

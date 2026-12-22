@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type BrowserContextOptions } from "@playwright/test";
 import { api, apiClient, arrive, bearer, makeJpeg, sessionToken, sql, STACK } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * The shared catalogue in a normal journey: the owner imports curated wines; households find them by scanning or
@@ -8,16 +9,6 @@ import { api, apiClient, arrive, bearer, makeJpeg, sessionToken, sql, STACK } fr
 
 const marker = () =>
   `${test.info().parallelIndex}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 430 + worker * 41 + counter * 7 + (Date.now() % 89),
-    height: 570 + counter * 9 + worker * 13,
-  };
-};
 
 async function program(plan: Record<string, unknown>) {
   const res = await fetch(`${STACK}/__test/openai`, {
@@ -164,7 +155,7 @@ test.describe("the shared catalogue", () => {
     ];
 
     // ---- household A scans the label: the catalogue wine is found, the year stays as read ----
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program({ ...size, content: label(producer.toUpperCase(), alpha, 2019) });
     const aToken = await sessionToken(a.email);
     const found = await scan(request, aToken, await makeJpeg(page, { ...size, words: "Alpha" }));
@@ -220,7 +211,7 @@ test.describe("the shared catalogue", () => {
     ).toHaveLength(0);
 
     // ---- household C: a similar name is a choice, never silently the catalogue wine ----
-    const size2 = uniqueSize();
+    const size2 = await uniqueSize();
     await program({ ...size2, content: label(producer, `Alpha Reserve ${m}`, 2018) });
     const unsure = await scan(
       request,

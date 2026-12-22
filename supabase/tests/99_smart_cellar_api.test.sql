@@ -6,6 +6,8 @@
 --   * a member of the household can save one (the API lets members edit layouts, as they edit places);
 --   * the depth switch is off, and saving more than one bottle per cell is refused whoever calls.
 begin;
+\ir _cellar_writer.sql
+\ir _api_caller.sql
 do $$
 declare h1 uuid; h2 uuid; code text; cp uuid; cw uuid; v uuid; cel uuid; cooler uuid; req uuid; j jsonb; r text;
   zones jsonb := '[{"from_row":1,"to_row":4,"purpose":"storage","target_temp_c":12},{"from_row":5,"to_row":8,"purpose":"serving","target_temp_c":7.5}]';
@@ -22,7 +24,7 @@ begin
   perform test.su();
 
   -- user 1 has a cooler, set up as one with two zones, and a bottle in it; the whole cellar is shared with friends
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   select id into cel from public.cellars where household_id = h1 limit 1;
   if cel is null then
     insert into public.cellars (household_id, name) values (h1, 'Home') returning id into cel;
@@ -35,16 +37,16 @@ begin
       '{"v":1,"material":"metal","color":"graphite","lighting":"warm","door":"glass"}', zones) = 'saved');
   perform test.affected('insert into public.sharing_settings (cellar) values (''friends'')');
 
-  perform test.as_user(3);
+  perform test.as_cellar_writer(3);
   perform test.rec('a member saves a layout of the household''s place too',
     public.save_storage_layout(h1, cooler, 'fridge', 'cooler_dual', 'depth', 8::smallint, 4::smallint, 1::smallint,
       '{"v":1,"material":"metal","color":"black","lighting":"cool","door":"glass"}', zones) = 'saved');
 
   -- friends
-  perform test.as_user(2); perform public.send_friend_request(test.uid(1));
-  perform test.as_user(1); perform public.send_friend_request(test.uid(2));  -- asking back accepts
+  perform test.as_api_caller(2); perform public.send_friend_request(test.uid(1));
+  perform test.as_api_caller(1); perform public.send_friend_request(test.uid(2));  -- asking back accepts
 
-  perform test.as_user(2);
+  perform test.as_cellar_writer(2);
   select public.friend_racks(test.uid(1)) into j;
   perform test.rec('a friend who may see the cellar sees the place, as always',
     jsonb_array_length(j) = 1 and j -> 0 ->> 'label' = 'Cooler' and (j -> 0 ->> 'rows')::int = 8);
@@ -67,7 +69,7 @@ begin
   perform test.rec('...nor write its zones directly',
     test.affected(format('update public.cellar_location_zones set target_temp_c = 20 where location_id = %L', cooler)) = 0);
 
-  perform test.as_user(1);
+  perform test.as_cellar_writer(1);
   perform test.rec('the owner''s place is as the member left it',
     (select template = 'cooler_dual' and grid_rows = 8 and appearance ->> 'color' = 'black'
        from public.cellar_locations where id = cooler)

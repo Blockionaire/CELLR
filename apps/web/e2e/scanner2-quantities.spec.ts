@@ -30,7 +30,7 @@ const MARGAUX = "Château Margaux";
 
 /** Photos 1 and 2 read as the same wine (Margaux), photo 3 as another (Leflaive): in the workspace. */
 async function threePhotos(page: Page) {
-  const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+  const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
   await programModel(sizes[0]!, { content: LABELS.margaux() });
   await programModel(sizes[1]!, { content: LABELS.margaux() });
   await programModel(sizes[2]!, { content: LABELS.leflaive() });

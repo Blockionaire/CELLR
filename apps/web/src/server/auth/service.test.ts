@@ -15,6 +15,7 @@ const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][]
     }),
     verifyTokenHash: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),
+    revokeSession: vi.fn(async () => {}),
   };
   return g;
 };
@@ -67,10 +68,17 @@ describe("auth service", () => {
     });
     expect(g.verifyTokenHash).toHaveBeenCalledTimes(1);
   });
-  it("signs out", async () => {
+  it("signs a browser out through its cookie session", async () => {
     const g = gateway();
     await createAuthService(g, deps(true)).signOut();
     expect(g.signOut).toHaveBeenCalled();
+    expect(g.revokeSession).not.toHaveBeenCalled();
+  });
+  it("signs a native client out by ending its token's session, never through cookies", async () => {
+    const g = gateway();
+    await createAuthService(g, deps(true)).signOutNative("abc.def.ghi");
+    expect(g.revokeSession).toHaveBeenCalledWith("abc.def.ghi");
+    expect(g.signOut).not.toHaveBeenCalled();
   });
 });
 

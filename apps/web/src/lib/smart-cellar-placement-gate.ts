@@ -7,8 +7,8 @@ import { smartCellarMayShowIn } from "./smart-cellar-renderer-gate";
  * Cellar 3D, sprint 4). A gate of its own, decided on the server.
  *
  * ONE SETTING, CELLR_SMART_CELLAR_PLACEMENT, read on the server only. Open only when it is exactly "1" AND the
- * deployment is one where unreleased work may be shown (`next dev`, a Vercel preview; never production, never a
- * deployment that cannot be told) AND the Smart Cellar API reads here.
+ * deployment is one where unreleased work may be shown (`next dev`, a Vercel preview, the staging deployment of
+ * lib/staging-deployment.ts; never production, never a deployment that cannot be told) AND the Smart Cellar API reads here.
  *
  * Opening it opens NO WRITES by itself. Moving a bottle through the new endpoints needs, in addition, the API's own
  * "write" level, which needs a deployment that may write and a database known not to be production
@@ -37,8 +37,16 @@ export const PLACEMENT_CLOSED: PlacementAccess = Object.freeze({
   depth: false,
 });
 
-export function placementAccessIn(env: PlacementEnv, api: SmartCellarAccess): PlacementAccess {
-  if (env.CELLR_SMART_CELLAR_PLACEMENT !== "1" || !smartCellarMayShowIn(env) || !api.reads)
+export function placementAccessIn(
+  env: PlacementEnv,
+  api: SmartCellarAccess,
+  stagingHosts: readonly string[] = [],
+): PlacementAccess {
+  if (
+    env.CELLR_SMART_CELLAR_PLACEMENT !== "1" ||
+    !smartCellarMayShowIn(env, stagingHosts) ||
+    !api.reads
+  )
     return PLACEMENT_CLOSED;
   return Object.freeze({
     open: true,

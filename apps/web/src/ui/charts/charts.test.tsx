@@ -192,6 +192,37 @@ describe("DrinkWindow", () => {
     expect(input).toContain('aria-label="Year to look at"');
     expect(input).toContain('aria-valuetext="2027: Drink now"');
   });
+
+  it("marks this year taller than the handle, so the mark shows with the handle on it", () => {
+    const html = renderToStaticMarkup(
+      <DrinkWindow
+        label="Year"
+        phases={phases}
+        now={2026}
+        nowLabel="Now"
+        year={2026}
+        onYearChange={() => {}}
+      />,
+    );
+    const marker = /<span[^>]*data-testid="drink-window-now"[^>]*>/.exec(html)![0];
+    // 36 px (h-9) against a handle of 24 px plus a 2 px ring on each side: about 4 px shows above and below.
+    expect(marker).toContain("h-9");
+    expect(html).toMatch(/size-6[^"]*ring-2/);
+  });
+
+  it("draws no mark for this year when this year lies outside the window", () => {
+    const html = renderToStaticMarkup(
+      <DrinkWindow
+        label="Year"
+        phases={phases}
+        now={2040}
+        nowLabel="Now"
+        year={2026}
+        onYearChange={() => {}}
+      />,
+    );
+    expect(html).not.toContain("drink-window-now");
+  });
 });
 
 describe("TasteRadar and Sparkline", () => {

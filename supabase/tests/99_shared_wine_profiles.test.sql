@@ -89,16 +89,27 @@ begin
                  and column_name in ('household_id', 'user_id', 'created_by')));
 
   -- ---- private profiles stay private --------------------------------------------------------------------------
+  -- The server saves the household's profile (20261229000079) and whether it came from the shared cache
+  -- (20261228000078).
+  perform test.as_service();
+  insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at, my_value_cents)
+    values (h1, v19, good, 'gpt-x', now(), 4200);
   perform test.as_user(1);
-  insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at, my_value_cents, cache_result, cache_checked_at)
-    values (h1, v19, good, 'gpt-x', now(), 4200, 'miss', now());
+  perform test.rec('a session cannot record where its profile came from',
+    test.denied(format('update public.vintage_insights set cache_result = ''hit'', cache_checked_at = now() where household_id = %L and vintage_id = %L', h1, v19))
+    and test.denied(format('insert into public.vintage_insights (household_id, vintage_id, cache_result) values (%L, %L, ''hit'')', h1, v20)));
+  perform test.as_service();
+  update public.vintage_insights set cache_result = 'miss', cache_checked_at = now() where household_id = h1 and vintage_id = v19;
   perform test.as_user(2);
   perform test.rec('another household still cannot read a private profile or its value',
     test.count_of('select 1 from public.vintage_insights') = 0);
-  insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at, cache_result, cache_checked_at)
-    values (h2, v19, good, 'gpt-x', now(), 'hit', now());
+  perform test.as_service();
+  insert into public.vintage_insights (household_id, vintage_id, output, model, generated_at)
+    values (h2, v19, good, 'gpt-x', now());
+  update public.vintage_insights set cache_result = 'hit', cache_checked_at = now() where household_id = h2 and vintage_id = v19;
   perform test.rec('the cache result is hit or miss only',
-    test.denied(format('insert into public.vintage_insights (household_id, vintage_id, cache_result) values (%L, %L, ''maybe'')', h2, v20)));
+    test.denied(format('update public.vintage_insights set cache_result = ''maybe'' where household_id = %L and vintage_id = %L', h2, v19)));
+  perform test.as_user(2);
 
   -- ---- admin counts: service role only -----------------------------------------------------------------------
   perform test.rec('people cannot read the cache counts',

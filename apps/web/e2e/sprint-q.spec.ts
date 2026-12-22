@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { arrive, makeJpeg, signIn, sql, STACK, chooseFile } from "./helpers";
+import { photoSize } from "./photo-size";
 
 /**
  * Sprint Q: a scan proposes a catalogue wine, the person corrects the vintage the scan read and saves. That is a scan
@@ -11,11 +12,8 @@ test.skip(({ isMobile }) => !isMobile, "the phone");
 const ADMIN_ID = "00000000-0000-4000-8000-00000000ad01";
 const ADMIN_EMAIL = "feedback-admin@cellr.invalid";
 
-/** Each photo has a size nobody else uses: that is how the fake model knows which answer to give. */
-const uniqueSize = () => {
-  const worker = test.info().parallelIndex;
-  return { width: 733 + worker * 41 + (Date.now() % 89), height: 911 + worker * 13 };
-};
+/** A photo size no other test has: the stack hands them out, a block of its own for this file (photo-size.ts). */
+const uniqueSize = () => photoSize("feedback");
 
 async function program(size: { width: number; height: number }, content: unknown) {
   const res = await fetch(`${STACK}/__test/openai`, {
@@ -61,7 +59,7 @@ test("a corrected vintage is a scan misread, never evidence that the catalogue w
   await sql("update public.catalog_learning set mode = 'opt_out'");
 
   const { email } = await arrive(page, "correction");
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await program(size, {
     is_wine_label: true,
     producer,

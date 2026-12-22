@@ -7,8 +7,8 @@ import { writeTargetIn } from "./smart-cellar-write-target";
  * of its own, decided on the server and handed to the page as plain data: nothing the browser holds opens it.
  *
  * ONE SETTING, CELLR_SMART_CELLAR_BUILDER, read on the server only. Open only when it is exactly "1", the deployment
- * is one where unreleased work may be shown (`next dev`, a Vercel preview: the renderer gate's rule, never
- * production, never a deployment that cannot be told), and the Smart Cellar API reads here (the builder reads
+ * is one where unreleased work may be shown (`next dev`, a Vercel preview, the staging deployment: the renderer
+ * gate's rule, never production, never a deployment that cannot be told), and the Smart Cellar API reads here (the builder reads
  * places through it). Closed, the builder's page is "not found" and no entry point to it is rendered.
  *
  * Independent of the other gates: the design gallery's (DESIGN_GALLERY), the cellar's new 3D view
@@ -40,14 +40,22 @@ export const BUILDER_CLOSED: BuilderAccess = Object.freeze({
   saveBlockedBy: null,
 });
 
-export function builderAccessIn(env: BuilderEnv, api: SmartCellarAccess): BuilderAccess {
-  if (env.CELLR_SMART_CELLAR_BUILDER !== "1" || !smartCellarMayShowIn(env) || !api.reads)
+export function builderAccessIn(
+  env: BuilderEnv,
+  api: SmartCellarAccess,
+  stagingHosts: readonly string[] = [],
+): BuilderAccess {
+  if (
+    env.CELLR_SMART_CELLAR_BUILDER !== "1" ||
+    !smartCellarMayShowIn(env, stagingHosts) ||
+    !api.reads
+  )
     return BUILDER_CLOSED;
   if (api.writes) return Object.freeze({ open: true, canSave: true, saveBlockedBy: null });
   const block: BuilderSaveBlock =
     (env.CELLR_SMART_CELLAR ?? "").trim().toLowerCase() !== "write"
       ? "setting"
-      : !writesMayOpenIn(env)
+      : !writesMayOpenIn(env, stagingHosts)
         ? "deployment"
         : !writeTargetIn(env).verified
           ? "database"

@@ -26,6 +26,8 @@ const D = "packages/domain/src/";
 const M = "supabase/migrations/";
 const ev = (path: string, contains: string): Evidence => ({ path, contains });
 const web = (path: string, contains: string) => ev(W + path, contains);
+const X = "apps/mobile-expo/";
+const expo = (path: string, contains: string) => ev(X + "src/" + path, contains);
 const SERVICES = "server/services.ts";
 
 // ---- Components ----------------------------------------------------------------------------------------------------
@@ -87,6 +89,76 @@ const components = [
     ],
   },
   {
+    id: "app-expo-proof",
+    name: "Expo proof client (iPhone)",
+    layer: "client",
+    status: "implemented",
+    summary:
+      "React Native candidate of the client comparison: sign-in, cellar, scan, one bottle saved once, placement, sign-out",
+    responsibility:
+      "The Expo (React Native) candidate of the native client comparison, a workspace package of its own that is not deployed with the web app. It proves the native auth contract and the data path and nothing more: sign-in with the e-mail code straight against Supabase Auth with the publishable key (auth/supabase-gateway.ts, the only file that talks to Supabase, and to Auth only), where exactly the answer Auth gives for an address the sign-up allow-list refuses gets the web's SIGNUP_CLOSED sentence ('not on the list yet') and no CELLR route is called for it (auth/auth-errors.ts); the session (access token, refresh token, expiry, user id and the environment they belong to) in the iOS Keychain through expo-secure-store and nowhere else (device/secure-storage.ts, auth/token-store.ts), wiped on the first launch after an install (auth/install-marker.ts); one renewal at a time, written to the Keychain before it is used (auth/session.ts; every Auth call gets a fresh supabase-js client, so supabase-js neither keeps nor renews a session here); /api/v1 with Authorization: Bearer and no cookies, renewing once and retrying once on a 401, and neither retrying nor using an answer, its body included, that arrives after the session changed hands on this device (api/client.ts, auth/session.ts: a request belongs to the generation it started in; every Keychain access of the session manager, the fresh-install wipe included, goes through one ordered queue, a write of an ended session is not made, a sign-in is cancelled by a wipe asked after it, and an item the Keychain will not delete is overwritten with a tombstone that is never loaded; when that fails too, also after a session that ended by itself, the signed-out screen says so and offers to try again, and the install marker is taken away so that the next launch deletes the item before reading anything; since 1.28.2 a launch whose fresh-install wipe failed reads nothing, reports it, and runs that wipe again before any new session is written, and concurrent retries share one run that never clears anything once a sign-in is under way); a list of the active household's cellar; since 1.28.0 (Phase 0 step 2) a scan: a label photo from iOS's own camera or one picked photo (expo-image-picker), made into the web's two JPEGs (1600 and 480 px, expo-image-manipulator; device/camera.ts, the only file that imports either) and sent as multipart to POST /api/v1/scans, the web scanner's route, which keeps the photo and answers the wine (api/scan.ts; the body built as bytes with a declared length, api/multipart.ts, because expo/fetch, the fetch Expo SDK 58 installs, refuses React Native's { uri } FormData parts); one bottle saved once: POST /api/v1/wines for a wine the household does not have yet, then POST /api/v1/bottles for one unplaced bottle with an idempotencyKey made once per add (expo-crypto) and sent unchanged with every retry, which the person starts after a failure and the client never sends by itself, and which leaving the scanner keeps while a save may have gone through, also when the scanner modal is swiped away (scan/flow.ts, leaveWhenGone, app/scan.tsx; api/bottles.ts; the server's add_bottles_once answers a repeat with the first answer, replayed); placement through the plain PATCH /api/v1/bottles/:id with the action move, to a free spot read from GET /api/v1/racks, not the Smart Cellar move route, which is switched off by default and refused in production; in development builds only, a debug switch that lets the next write reach the server and then drops its answer (api/faults.ts, protocol T6); and sign-out through the API, which on a 401 renews once and asks again, and then always wipes the Keychain item, the tokens in memory, the scan in progress with its pending add, every photo file the camera wrote, expo-image's memory and disk caches and the in-memory cache of API answers, whose keys start with the person and the household, unless that session already ended and was wiped meanwhile, when a wipe that could not reach the Keychain is tried again and reported (auth/sign-out.ts, wipe.ts, scan/photo-files.ts, device/image-cache.ts). Since 1.28.1 a build configured with production's API host or production's Supabase project host refuses to start, whatever its environment label says (config/env.ts, FORBIDDEN_HOST_SHA256: SHA-256 hashes only, no host name in the repository; the host compared lowercase and without trailing dots, a host written with one refused). It guards against a configuration mistake, not against another name for the same server. Its lint rules keep those boundaries (eslint.config.js): no AsyncStorage, no domain engines, no import from the web app, no logging, the camera modules in one file. Built with unit tests and a JavaScript bundle only: it has not run on a device or against a real Supabase Auth or a real /api/v1 (its tests use an in-memory stand-in for the routes it calls), and it has no 3D rack, no push and no PIN (docs/mobile/CLIENT-COMPARISON-PROTOCOL.md, apps/mobile-expo/README.md). Also uses @supabase/supabase-js and @tanstack/react-query, which the web app's components own here. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md.",
+    inputs: [
+      "E-mail address and code",
+      "A label photo from the camera or the photo library",
+      "JSON from /api/v1",
+      "Build-time public configuration",
+    ],
+    outputs: [
+      "Bearer API calls",
+      "Label photos (multipart) to /api/v1/scans",
+      "One bottle add per idempotency key, and its placement",
+      "Sign-in and renewal calls to Supabase Auth",
+      "A session in the Keychain",
+    ],
+    sources: [X],
+    env: [
+      "EXPO_PUBLIC_CELLR_ENV",
+      "EXPO_PUBLIC_API_BASE_URL",
+      "EXPO_PUBLIC_SUPABASE_URL",
+      "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ],
+    packages: [
+      "expo",
+      "expo-router",
+      "expo-secure-store",
+      "expo-file-system",
+      "expo-image-picker",
+      "expo-image-manipulator",
+      "expo-image",
+      "expo-crypto",
+      "expo-constants",
+      "expo-linking",
+      "expo-status-bar",
+      "react-native",
+      "react-native-gesture-handler",
+      "react-native-safe-area-context",
+      "react-native-screens",
+    ],
+    risks: [
+      {
+        id: "R-NAT-4",
+        severity: "low",
+        title: "A sign-out the server never hears of leaves the refresh token valid",
+        detail:
+          "Sign-out always wipes the device, also when the API cannot be reached, answers with an error or refuses the token twice. The device's copies are gone, but Supabase Auth still honours that refresh token until the session expires there. Nothing retries the server call later. See also R-NAT-1 for the access token.",
+      },
+      {
+        id: "R-NAT-5",
+        severity: "low",
+        title: "An add interrupted by closing the app is not resumed with its key",
+        detail:
+          "The idempotency key of a bottle add lives in memory with the scan in progress (scan/store.ts), so that a wipe removes it; it is not persisted. A save whose answer was lost and the app then closed is not retried with the same key after the restart: the cellar shows whether it went through, but a person who scans the same label again makes a new add with a new key, and so a second bottle. Keeping the key would need a queue on disk that every wipe clears.",
+      },
+      {
+        id: "R-NAT-6",
+        severity: "low",
+        title: "A scan whose answer was lost can be read and kept twice when the person confirms",
+        detail:
+          "POST /api/v1/scans without a scan session has no idempotency key: when the answer is lost (or the server errs) the photo may be kept and the reading spent already. The Expo client does not read such a photo again on a plain retry (scan/flow.ts, readUncertain) but only after a confirmation that it can count twice, and it cannot tell a request that never left from one whose answer was lost. The server already gets a lost answer back without a second reading inside a scan session (sessionItem, GET /scan-sessions/:id/items), but a session counts as a Scanner 2.0 batch; whether a single native scan should open one, or POST /scans should take a key of its own, is open.",
+      },
+    ],
+  },
+  {
     id: "service-worker",
     name: "Service worker",
     layer: "client",
@@ -132,7 +204,7 @@ const components = [
     status: "implemented",
     summary: "Route handlers: auth, origin check, validation, error mapping",
     responsibility:
-      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services.",
+      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
     inputs: ["HTTP requests with cookie or bearer token"],
     outputs: ["JSON responses", "Calls into services"],
     sources: [W + "server/http.ts", W + "app/api/v1/"],
@@ -158,7 +230,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [W + "server/context.ts", W + "server/me.ts", W + "server/db/"],
@@ -244,7 +316,7 @@ const components = [
     status: "gated",
     summary: "Templates, cells, zones; read/write per deployment",
     responsibility:
-      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. CELLR_SMART_CELLAR=off is the kill switch.",
+      "The structured storage model (templates, cell placement, temperature zones) behind its own routes. Closed unless CELLR_SMART_CELLAR opens it. Production opens only as the authorized release (lib/smart-cellar-release.ts: a Vercel production deployment declaring, exactly, the production database it connects to); an unmarked or unknown build never writes. The fixed staging deployment (lib/staging-deployment.ts, a Vercel production deployment on an approved staging project) is a preview for every Smart Cellar gate: it writes only to the staging host CELLR_SMART_CELLAR_WRITE_DATABASE names, and never gains the production release. CELLR_SMART_CELLAR=off is the kill switch. Layouts, zones, indexed moves and swaps are written with the service role after the server has checked the template and the person's membership; a member's session cannot write them directly (migration 0073).",
     inputs: ["Household scope", "Storage config"],
     outputs: [
       "Storage unit views",
@@ -339,9 +411,9 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out.",
-    inputs: ["E-mail address, code or PIN"],
-    outputs: ["Session cookies"],
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
+    inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
+    outputs: ["Session cookies", "Ended native session"],
     sources: [W + "server/auth/"],
     routes: [
       "/api/v1/auth/otp/request",
@@ -655,7 +727,7 @@ const components = [
       {
         name: "sommelier_interactive",
         kind: "feature",
-        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer whose part does not pass the schema is handed back without the part, and a part that would make the answer larger than the kept conversation accepts (migration 0046's check) is left off.",
+        note: "Sommelier Interactive UX: a chat answer with cards, and a stock answer about one wine, carries `interactive` (the app's own counted stock, drinking window, place and, with annotate, serving facts per wine shown; packages/domain sommelier-interactive.ts), and the chat draws it (features/sommelier/interactive/). Never turned on by `all`: it must be named. Needs no other switch and no CELLR_SOMMELIER part; the question put to the model, its answer and the `sommelier_answer` log line are the same with it on or off (server/sommelier/service-interactive.test.ts). Tonight never carries it. A kept answer's part is checked per wine: a wine that does not pass the schema is dropped, the rest is kept, and a part with no sound wine left (or a damaged envelope) is handed back without the part, and a part that would make the answer larger than the kept conversation accepts (migration 0046's check) is left off.",
       },
       {
         name: "CELLR_SOMMELIER",
@@ -830,13 +902,14 @@ const components = [
     status: "gated",
     summary: "Push subscriptions, drink-window notices",
     responsibility:
-      "Registers a device for Web Push and sends drink-window reminders; switched off when the VAPID keys are not configured.",
+      "Registers up to ten active devices per person and checks the Web Push provider on registration and delivery. Sends drink-window reminders, switched off when the VAPID keys are not configured.",
     inputs: ["Push subscription", "Wines with windows"],
     outputs: ["Web Push messages", "drink_notices"],
     sources: [
       W + "server/push/service.ts",
       W + "server/push/repository.ts",
       W + "server/push/send.ts",
+      W + "server/push/endpoint.ts",
       W + "server/push/types.ts",
     ],
     env: ["VAPID_PRIVATE_KEY", "VAPID_SUBJECT"],
@@ -938,22 +1011,10 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way, 200 an hour by default); the upload limit (500 an hour by default) can be set per deployment. A refusal says which limit and, through rate_limit_retry_after (migration 0064, the caller's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, chat, insights, search, feedback, export) atomically in Postgres. The database fixes bucket names, windows and default budgets. The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way).",
     inputs: ["Task and person"],
-    outputs: [
-      "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
-    ],
-    env: ["CELLR_UPLOAD_LIMIT_PER_HOUR"],
+    outputs: ["Allow or RATE_LIMITED"],
     sources: [W + "server/ratelimit/"],
-    risks: [
-      {
-        id: "R-RL-1",
-        severity: "low",
-        title: "Higher hourly limits raise the most one person can spend in an hour",
-        detail:
-          "Since the Scanner 2.0 rate limit improvement a person may make 200 label readings and 500 uploads an hour (were 40 and 60); wine profiles stay at 40. Worst case per person per hour at reference prices: about $0.11 for readings ($0.32 at the budget's hold figure) and about $1 for profiles; uploads cost storage, not model calls. The purchase check's label recognition shares the scans bucket and so rose from 40 to 200 an hour too. The daily and monthly AI budget stays the ceiling for the platform (R-AI-2 for when it is not configured). Whether the hosted deployment sets CELLR_UPLOAD_LIMIT_PER_HOUR is not visible from the repository.",
-      },
-    ],
   },
   {
     id: "privileged-ops",
@@ -962,7 +1023,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, push runs, PINs, account deletion, admin reads and decisions.",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1066,7 +1127,7 @@ const components = [
     status: "implemented",
     summary: "Server env, feature switches, structured logs",
     responsibility:
-      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Feature switches fail closed.",
+      "The one place environment variables are read (server/env.ts) and the structured log (errors, warnings, and info lines an owner watches, such as one timing line per catalogue search; ids, codes and durations only). Error details are limited to a fixed name, code and status, without upstream messages or causes. Feature switches fail closed. Preview isolation (lib/database-isolation.ts, judged in next.config.ts by phase; docs/review-environment/PREVIEW-ISOLATION.md): `next dev` never gets the production database, whatever VERCEL and VERCEL_ENV say; any other build or `next start` that is not proven a Vercel production build (markers and the deployment's own VERCEL_DEPLOYMENT_ID or VERCEL_URL) must have the local stack or an approved staging project, so production's address, an address no list approves (production under another name) and an unreadable one stop while loading next.config.ts; every judgement and the Supabase clients read one normalised address (databaseAddressIn in lib/smart-cellar-write-target.ts removes invisible characters at either end, which the environment schema would otherwise trim after the judgement), so the clients connect to exactly the address that was judged; a deployment that says it is not production refuses to serve production's or an unreadable address (lib/public-env.ts), and production is never refused while serving. The approved staging projects are read from the catalogue tools' reviewed list, scripts/catalog-tools/approved-targets.json (lib/staging-databases.ts, read by next.config.ts and server/env.ts only); only a positive match on that list is labelled Staging on every page. Since 1.29.0 the fixed staging deployment (lib/staging-deployment.ts): a Vercel production deployment (the markers of lib/smart-cellar-release.ts) whose database address is an approved staging project and not production's, judged by databaseKindIn, which recognises production first in every spelling it reads (case, trailing dots, invisible characters). It is how the second Vercel project, cellr-staging, serves staging from main for the native app; server/env.ts hands the approved hosts to every Smart Cellar gate, which then treat it as a preview. Without the hosts (the gates' default), with production's or an unapproved address, or on a preview or custom environment, it is not the staging deployment, and production's own behaviour is unchanged. The design galleries and CELLR_DEMO_ORIGINS treat it as production, on purpose.",
     inputs: ["Environment of the deployment"],
     outputs: ["Typed settings", "Log lines"],
     sources: [W + "server/env.ts", W + "server/log.ts", D + "features.ts"],
@@ -1078,7 +1139,7 @@ const components = [
         severity: "high",
         title: "Which switches are on in production is unknown here",
         detail:
-          "CELLR_FEATURES, CELLR_SMART_CELLAR and the AI settings live in the hosting configuration. Code being present does not mean the feature is active (architecture review P0). Sprint 2 reports them from the running deployment.",
+          "CELLR_FEATURES, CELLR_SMART_CELLAR and the AI settings live in the hosting configuration. Code being present does not mean the feature is active (architecture review P0). Sprint 2 reports them from the running deployment. Since 1.24.0 the code can test an approved copy of production's feature switches end to end (server 3105, PROD-EQUIVALENT-CI.md), taken from a repository secret, E2E_PRODUCTION_PROFILE. Planned, not verified: whether that secret is set, and whether it equals the approved configuration, are hosted settings this register cannot see; and even when set, it would prove how the approved copy behaves, not what production runs (it is kept in step by procedure, not read from the deployment). Open.",
       },
     ],
   },
@@ -1356,7 +1417,8 @@ const components = [
     layer: "platform",
     status: "implemented",
     summary: "E-mail OTP, JWT, user admin",
-    responsibility: "Issues and verifies sessions; deletes users on request (service role).",
+    responsibility:
+      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1, P3).",
     inputs: ["Sign-in requests"],
     outputs: ["Signed JWTs"],
     sources: ["supabase/config.toml", "supabase/templates/"],
@@ -1467,11 +1529,11 @@ const components = [
     status: "unverified",
     summary: "Next.js runtime (fra1), HTTP cron",
     responsibility:
-      "Builds and runs the app and calls the cron endpoint. Its environment variables and settings are outside the repository.",
+      "Builds and runs the app and calls the cron endpoint. Its environment variables and settings are outside the repository. apps/web/vercel.json sets the install command to the web app, its workspace dependencies and scripts/catalog-tools only (pnpm install --frozen-lockfile --filter=@cellr/web... --filter=@cellr/catalog-tools; next build type-checks e2e/review-cellars.spec.ts, which imports the review scenarios, and a build without a warm cache failed on their @cellr/domain import otherwise), so a build does not install apps/mobile-expo and its React Native tree; a vercel.json install command takes precedence over the project setting, but that a deployment ran it is unverified until a build log shows it. Since 1.29.0 a second project, cellr-staging (same repository, root apps/web, builds main only, previews off; docs/TOOLS.md), serves one fixed staging deployment the native app can call, because Vercel Authentication guards every preview URL: its Production target is configured with the staging project, and the app recognises it as the staging deployment by its markers and its database address (lib/staging-deployment.ts). The project, its settings and its variables are hosted configuration, unverified here; its URL is not recorded in the repository. It runs vercel.json's cron against staging too: without CRON_SECRET there, each daily call is answered 503 with no log line (docs/review-environment/PREVIEW-ISOLATION.md, section 9).",
     inputs: ["Git pushes", "Environment variables"],
     outputs: ["Running deployment", "Scheduled calls"],
     sources: ["apps/web/vercel.json"],
-    env: ["VERCEL", "VERCEL_ENV", "VERCEL_TARGET_ENV"],
+    env: ["VERCEL", "VERCEL_ENV", "VERCEL_TARGET_ENV", "VERCEL_URL", "VERCEL_DEPLOYMENT_ID"],
     risks: [
       {
         id: "R-HOST-1",
@@ -1481,11 +1543,26 @@ const components = [
           "Environment variables, protection, regions and the cron's real runs live in Vercel. Sprint 2 added a deployment-status check (it needs a Vercel read token) and the external heartbeat (it needs its secrets).",
       },
       {
+        id: "R-HOST-2",
+        severity: "high",
+        title: "The separation of Preview and Production rests on hosted variables",
+        detail:
+          "Production's database address, keys and model key must be defined for the Production environment only, and Preview must be given the staging project's (docs/review-environment/PREVIEW-ISOLATION.md, section 3). That is set by hand in Vercel and cannot be read from here. The code makes one mistake loud: a deployment that is not production fails to build unless its database ADDRESS is the local stack or an approved staging project (scripts/catalog-tools/approved-targets.json), and refuses to serve production's address. It cannot see which project a secret key belongs to, a branch can remove the check from its own code, and a deployment keeps the variables it was built with. Whether the variables are separated, whether Git Fork Protection is on and whether older preview deployments were removed is the owner's check (section 5 and 6).",
+      },
+      {
+        id: "R-HOST-3",
+        severity: "medium",
+        title:
+          "The staging deployment is a production deployment that only its variables make staging",
+        detail:
+          "cellr-staging's deployments carry production's markers, so the build check accepts any database there, as it does for production. The app treats one as staging only on a positive match (an approved staging project, never production's address), so only the staging classification fails closed: given production's variables it is not refused but becomes a second, publicly reachable production deployment of main, with production's gates. That second production would serve production data from a project this register cannot see; that its variables are staging's (docs/review-environment/PREVIEW-ISOLATION.md, section 9) is the owner's check. Unlike a preview, its address is not behind Vercel Authentication: anyone who has it can reach the staging app. The sign-up allow-list (migration 0007) limits only new registrations, and an empty list permits any; every existing staging account can sign in, and the Smart Cellar writes that are open there are open to them.",
+      },
+      {
         id: "R-GOV-1",
         severity: "high",
         title: "A production change can be made without a recorded human decision",
         detail:
-          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
+          "On 2026-12-04 an external AI tool with write access to the hosting account added a feature switch to production's CELLR_FEATURES and redeployed production, with no decision recorded beforehand; it was found days later and accepted afterwards (docs/sprints/sommelier-interactive-ux/RELEASE.md, Activation record). On 2026-12-13 the owner recorded that it followed the owner's explicit GO of 2026-12-04, given in an AI tool's project conversation: the change was authorised beforehand, but the authorisation was not recorded anywhere central and traceable, which is what this risk is about. Open until central governance measures are in place. Since 1.24.0 the code is ready to test an approved feature profile, held as a repository secret (E2E_PRODUCTION_PROFILE, PROD-EQUIVALENT-CI.md), and the procedure asks every activation to update it in the same change as its activation record. Planned, not verified: the secret is a hosted setting this register cannot see, and a secret keeps no readable history, so it is not an audit trail; nothing checks that production matches it. Improvement for a future infrastructure sprint, proportionate and cost-efficient (no sprint started): technically limit the write rights of external AI tools in production; require explicit human authorisation of production changes; make configuration changes and switch activations traceable; check periodically that the active production configuration matches the approved one; keep a sufficient audit trail and logging.",
       },
     ],
   },
@@ -1496,14 +1573,22 @@ const components = [
     status: "implemented",
     summary: "Checks, migrations, database, e2e, secrets, audit, backup",
     responsibility:
-      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency), e2e (main and nightly), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit and the backup round trip; by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
+      "Runs format, lint, types, unit tests, build, migration immutability, the database suites (permissions; placement and adding bottles exactly once under concurrency; the review cellars' seed, reset and removal on throwaway databases built like staging, including a row of another household that points at a review vintage, also one written while a seed runs), e2e (main and nightly; since 1.24.0 with a sixth server, 3105, for production's feature switches from the repository secret E2E_PRODUCTION_PROFILE over the local stack and the fake model, validated and checked for drift against 3103 and 3104 in a job of its own; the end-to-end result fails when the secret is missing or invalid; whether the secret is set is hosted configuration, unverified here; docs/sprints/sommelier-interactive-ux/PROD-EQUIVALENT-CI.md), the visual regression of the design system gallery and the screen prototypes (/design and /design/prototypes, both themes, phone and desktop; no database and no secrets, docs/sprints/redesign-2/VISUAL-REGRESSION.md), secret scan, dependency audit, the backup round trip and preview isolation on the real build (a build started as a preview, as a custom environment, without markers or with the markers of a file pulled from Production, and `next dev` with and without those markers, configured with the production database address; a preview with an address no list approves; a preview with credentials in the address; production's address behind invisible characters, on a preview and on `next dev`: each must stop while loading its configuration with the expected reason, and print no production host: apps/web/scripts/preview-isolation-check.mjs, started with Node itself on every platform, no secret and no network); by hand only, the staging catalogue workflow (X-Wines records and ratings, pilot; ratings-verify checks imported ratings read-only; pool-check measures the pooler's real concurrency read-only; perf16 measures concurrency inside PostgreSQL, fails closed, and switches its synthetic public source off in the run and again in an always() step; perf-ladder measures the pilot search read-only at 1, 2, 4, 8 and 16 concurrent searches and reports a proposed release gate without enforcing it) and the production catalogue workflow (records and rating aggregates; never rights, scope or feature switches; mode acceptance measures the search the app runs read-only over the provider's records while their scope is still off, before they are made public, ACTIVATION.md B6.5, with a proposed release gate reported, not enforced). Since 1.27.0 a job of its own (mobile-expo) installs only the Expo proof client and its workspace dependencies and runs its lint, types, tests and the iOS JavaScript bundle (expo export --platform ios), then scripts/check-bundle-secrets.sh over a plain (--no-bytecode) export of it, with no EAS and no Expo account; not a required check, and named here rather than drawn as an edge, like the visual regression of /design. The production environment's protection (required reviewer, branch rule) is hosted configuration, unverified here.",
     inputs: ["Pushes and pull requests"],
     outputs: ["Check results"],
     sources: [
       ".github/workflows/ci.yml",
       ".github/workflows/staging-catalog.yml",
       ".github/workflows/production-catalog.yml",
+      // the production-equivalent e2e server (3105): its profile's validator, drift check and CI step
+      "apps/web/e2e/profiles/",
+      "apps/web/scripts/e2e-profile-check.ts",
+      // CI's Playwright reporter: names every test that passed only on its retry (job summary, warning, artifact)
+      "apps/web/e2e/retry-reporter.ts",
     ],
+    // Not in `env` (that lists what the application reads): E2E_PRODUCTION_PROFILE is a repository secret, masked in
+    // logs and read in ci.yml's e2e job only, its value never in the repository; E2E_PROFILE_SOURCE=synthetic selects
+    // the committed synthetic profile on a manual run.
     risks: [
       {
         id: "R-CI-2",
@@ -1518,6 +1603,13 @@ const components = [
         title: "End-to-end tests do not run on pull requests",
         detail:
           "The browser suite runs on main, nightly and on demand; a pull request is merged on unit, build and database checks.",
+      },
+      {
+        id: "R-CI-3",
+        severity: "low",
+        title: "A green end-to-end job can still hold a retried test, and WebKit is evidence only",
+        detail:
+          "CI gives a failed browser test one more attempt, and a pass on that retry leaves the job green. Since 1.24.1 the retry reporter (apps/web/e2e/retry-reporter.ts) names each such test in the job's summary, as a warning on the run and in test-results/retry-report.json, but nothing fails on it and nothing counts it across runs: a test that needs its retry often is found only by someone reading the summaries. The Scanner 2.0 specs run in Playwright's WebKit only when a run is started by hand with the webkit_scanner input (job e2e-webkit-scanner, never on a pull request, a push or the nightly run), and the end-to-end result does not wait for that job: it is WebKit on Linux with the service worker blocked, not Safari on an iPhone.",
       },
     ],
   },
@@ -1647,6 +1739,43 @@ const components = [
     sources: [],
   },
   {
+    id: "plan-native-client",
+    name: "Native iPhone client",
+    layer: "planned",
+    status: "planned",
+    summary: "Capacitor or Expo, chosen by a device comparison",
+    responsibility:
+      "An internal iPhone build that signs in with Supabase Auth itself (e-mail code, Keychain-held tokens, its own renewal) and calls /api/v1 with Authorization: Bearer. Never wraps the live site and ships no service credential. Contract: docs/mobile/NATIVE-AUTH-CONTRACT.md; comparison: docs/mobile/CLIENT-COMPARISON-PROTOCOL.md. The Expo candidate's proof exists as app-expo-proof (sign-in to sign-out, and since 1.28.0 scan, one bottle saved once and placement); the Capacitor candidate, the device comparison and the chosen client are not built.",
+    inputs: ["Synthetic household", "Camera", "Keychain"],
+    outputs: ["Bearer API calls"],
+    sources: [],
+    risks: [
+      {
+        id: "R-NAT-1",
+        severity: "medium",
+        title:
+          "A revoked native session's access token still works until it expires, after sign-out and after account deletion",
+        detail:
+          "Sign-out (POST /api/v1/auth/sign-out) ends the session, so its refresh token stops working, but the access token already issued stays valid until its exp claim: with asymmetric signing keys getClaims verifies it locally and never sees the revocation. The same holds after DELETE /api/v1/me: deleting the user removes its sessions in Supabase Auth, yet a token issued before still verifies until exp, and the API then resolves a user id that no longer exists (what each route does with it is not reviewed here). The window is the hosted JWT lifetime (an hour by default; the hosted value is not verified here). The client deletes its tokens on sign-out and deletion; a shorter lifetime or a server-side session check is a separate decision.",
+      },
+      {
+        id: "R-NAT-2",
+        severity: "low",
+        title: "Anyone can learn whether an address is on the guest list",
+        detail:
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+      },
+      {
+        id: "R-NAT-3",
+        severity: "medium",
+        title:
+          "A second direct-client hardening pass is open before the publishable key is distributed",
+        detail:
+          "Migrations 0070-0075 move app budgets, processed uploads, device registration and gated cellar writes behind the server, and keep catalogue references inside a household. The follow-up pass (SEC-2, 0076-0078) fixes in place what the old app kept working with (scan outcomes and tastings need a current membership, raw source snapshots are no longer readable, recommendations end with the friendship, a friend request spends its budget first, merge_wines no longer tells unknown from unseen wines), adds service-role calls that act as the verified person (0077), and takes the eight server-only functions, event and feedback inserts, scan and profile-cache measurements and the private profile columns away from sessions (0078). The review of that pass (SEC-3, 0079, applied after its app) stops returning other people's friend codes, makes wine profiles and valuations server-written, and counts only bottles still in a cellar for drink reminders. Until 0079 is applied on production, the key stays server-side only.",
+      },
+    ],
+  },
+  {
     id: "plan-quality-engine",
     name: "Sommelier quality engine",
     layer: "planned",
@@ -1716,6 +1845,41 @@ const edges: SystemEdge[] = [
     "request",
     "fetch /api/v1",
     web("lib/api.ts", "fetch(`/api/v1${path}`"),
+  ),
+  edge(
+    "app-expo-proof",
+    "api-v1",
+    "request",
+    "GET /me, /cellar and /racks; POST /scans (multipart photo), /wines and /bottles (one bottle, with idempotencyKey); PATCH /bottles/:id (move); POST /auth/sign-out; each with Authorization: Bearer and no cookies",
+    expo("api/client.ts", "doFetch(`${baseUrl}/api/v1${path}`"),
+    expo("api/client.ts", "authorization: bearer(accessToken)"),
+    expo("api/scan.ts", "api.postMultipart<ScanResult>("),
+    expo("api/scan.ts", '"/scans",'),
+    expo("api/bottles.ts", 'api.post<WineSummary>("/wines", wine, options)'),
+    expo("api/bottles.ts", "idempotencyKey: bottle.idempotencyKey"),
+    expo("api/bottles.ts", 'action: "move"'),
+    expo("api/bottles.ts", 'api.get<RackView>("/racks"'),
+    expo("auth/sign-out.ts", "/api/v1/auth/sign-out"),
+  ),
+  edge(
+    "app-expo-proof",
+    "supabase-auth",
+    "external-call",
+    "e-mail code and renewal with the publishable key, from the device; which project is build-time configuration",
+    expo("auth/supabase-gateway.ts", "auth().signInWithOtp("),
+    expo("auth/supabase-gateway.ts", "auth().verifyOtp("),
+    expo("auth/supabase-gateway.ts", "auth().refreshSession("),
+  ),
+  edge(
+    "app-expo-proof",
+    "domain-rules",
+    "request",
+    "the API's response types, error sentences, input schemas and image limits",
+    expo("app/sign-in.tsx", 'import { EmailSchema, OtpCodeSchema } from "@cellr/domain"'),
+    expo("ui/copy.ts", "ERROR_MESSAGES.RATE_LIMITED"),
+    expo("ui/copy.ts", "formatVintage(saved.year)"),
+    expo("scan/flow.ts", "CreateWineSchema.safeParse("),
+    expo("device/camera.ts", 'import { IMAGE_LIMITS } from "@cellr/domain"'),
   ),
   edge(
     "app-pwa",
@@ -1867,7 +2031,7 @@ const edges: SystemEdge[] = [
     "composition-root",
     "rate-limiter",
     "one limiter per request",
-    "createRateLimiter(createRateLimitRepository(ctx.db))",
+    "createRateLimiter(createRateLimitRepository(ctx.userId))",
   ),
   wired("composition-root", "runtime-config", "feature switches", "const features = getFeatures()"),
 
@@ -1907,7 +2071,6 @@ const edges: SystemEdge[] = [
     "data-write",
     "household wines and vintages",
     web("server/cellar/repository.ts", '.from("wines")'),
-    web("server/cellar/repository.ts", '.rpc("merge_wines"'),
   ),
   edge(
     "svc-cellar",
@@ -1934,8 +2097,8 @@ const edges: SystemEdge[] = [
     "svc-cellar",
     "data-learning",
     "data-write",
-    "scan confirmation and outcome",
-    web("server/cellar/repository.ts", '.rpc("catalog_record_confirmation"'),
+    "scan outcome",
+    web("server/cellar/repository.ts", '.rpc("catalog_record_scan_outcome"'),
     ev(M + "20261108000031_label_text_recognition.sql", "catalog_scan_signals"),
   ),
   edge(
@@ -1958,6 +2121,69 @@ const edges: SystemEdge[] = [
     "drinkWindows: () => insights.windows()",
   ),
 
+  edge(
+    "privileged-ops",
+    "svc-smart-cellar",
+    "data-write",
+    "checked placement, swap and layout writes",
+    web("server/privileged/cellar-writes.ts", "createSmartCellarRepository(await forMember"),
+  ),
+  edge(
+    "svc-cellar",
+    "privileged-ops",
+    "request",
+    "catalogue vintages, scan confirmations and wine merges as the person (0078)",
+    web("server/cellar/repository.ts", "server().catalogVintage({"),
+    web("server/cellar/repository.ts", "server().recordCatalogConfirmation({"),
+    web("server/cellar/repository.ts", "server().mergeWines({"),
+  ),
+  edge(
+    "svc-insights",
+    "privileged-ops",
+    "data-write",
+    "write the household's wine profile (with whether it came from the shared cache) and valuations, for a member (0079)",
+    web(SERVICES, "createInsightsRepository(ctx.db, profileWrites(ctx.userId))"),
+    web("server/insights/repository.ts", "server().saveProfile(householdId, vintageId, {"),
+    web("server/insights/repository.ts", "server().addValuation(householdId, vintageId, v, model)"),
+  ),
+  edge(
+    "privileged-ops",
+    "data-social",
+    "data-write",
+    "friend requests as the verified person",
+    web("server/privileged/server-calls.ts", 'writer().rpc("send_friend_request_as_user"'),
+  ),
+  edge(
+    "svc-households",
+    "privileged-ops",
+    "data-write",
+    "store a processed avatar",
+    web("server/households/avatar.ts", "uploadProcessedImage(ctx,"),
+  ),
+  edge(
+    "svc-images",
+    "privileged-ops",
+    "data-write",
+    "store processed photos in a member folder, and what the server measured of a scan photo (0078)",
+    web("server/images/repository.ts", "uploadProcessedImage(ctx,"),
+    web("server/images/repository.ts", "recordImageMeasurements(ctx.userId,"),
+  ),
+  edge(
+    "svc-push",
+    "privileged-ops",
+    "data-write",
+    "register a phone for the session user",
+    web("server/push/repository.ts", "registerPhone(userId,"),
+  ),
+  edge(
+    "privileged-ops",
+    "data-identity",
+    "data-read",
+    "verify household membership before uploads, cellar writes, events, wine profiles and valuations",
+    web("server/privileged/processed-images.ts", '.from("household_members")'),
+    web("server/privileged/server-calls.ts", '.from("household_members")'),
+    web("server/privileged/cellar-writes.ts", '.from("household_members")'),
+  ),
   // Smart Cellar
   edge(
     "svc-smart-cellar",
@@ -2000,7 +2226,7 @@ const edges: SystemEdge[] = [
     "svc-households",
     "supabase-storage",
     "data-write",
-    "user-avatars",
+    "read and remove user-avatars",
     web("server/households/avatar.ts", 'AVATAR_BUCKET = "user-avatars"'),
   ),
   wired(
@@ -2015,7 +2241,7 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "supabase-auth",
     "external-call",
-    "OTP, magic link, sign-out",
+    "OTP, magic link, sign-out (cookie, or a native token's session)",
     web("server/auth/gateway.ts", "auth.signInWithOtp"),
   ),
   edge(
@@ -2038,16 +2264,14 @@ const edges: SystemEdge[] = [
     "svc-images",
     "supabase-storage",
     "data-write",
-    "bottle-images",
+    "read and remove bottle-images",
     web("server/images/repository.ts", 'BUCKET = "bottle-images"'),
   ),
   edge(
     "svc-bottle-library",
     "data-media",
     "data-write",
-    "submit photos (place and content hash per photo), withdraw a waiting contribution, read my active one",
-    web("server/bottle-library/repository.ts", '.rpc("submit_bottle_photos"'),
-    web("server/bottle-library/repository.ts", '.rpc("withdraw_bottle_photos"'),
+    "read my active contribution",
     web("server/bottle-library/repository.ts", '.rpc("bottle_photo_active"'),
     ev(
       M + "20261211000061_bottle_photo_roles.sql",
@@ -2060,7 +2284,7 @@ const edges: SystemEdge[] = [
     "data-write",
     "points for contributions, taken back when one is withdrawn",
     ev(M + "20261110000033_bottle_photo_contribution_status.sql", "account_points"),
-    web("server/bottle-library/repository.ts", '.rpc("withdraw_bottle_photos"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("withdraw_bottle_photos_as_user"'),
     ev(
       M + "20261211000061_bottle_photo_roles.sql",
       "insert into public.account_points (user_id, reason, ref_id, points, submission_id)",
@@ -2078,9 +2302,11 @@ const edges: SystemEdge[] = [
     "svc-bottle-library",
     "privileged-ops",
     "request",
-    "store photos, and remove them after a failed send or a withdrawal, as service role",
+    "store photos, and remove them after a failed send or a withdrawal, as service role; submit and withdraw contributions as the person (0078)",
     web(SERVICES, "store: (bytes) => storeBottlePhoto(ctx.userId, bytes)"),
     web(SERVICES, "remove: (paths) => removeBottlePhotos(ctx.userId, paths)"),
+    web("server/bottle-library/repository.ts", "calls.submitBottlePhotos({"),
+    web("server/bottle-library/repository.ts", "calls.withdrawBottlePhotos({"),
   ),
   // Operator tooling: the code proves what the script would call, not that it was ever run (R-ART-2).
   edge(
@@ -2204,16 +2430,16 @@ const edges: SystemEdge[] = [
     "data-catalog",
     "data-read",
     "own wines and catalogue search",
-    web(SERVICES, "search: createCatalogSearchRepository(ctx.db).search"),
+    web(SERVICES, "search: createCatalogSearchRepository(calls).search"),
     web(SERVICES, "ownWines: (householdId) => cellars.listOwnWines(householdId)"),
   ),
 
   edge(
     "svc-catalog-search",
-    "data-catalog",
-    "data-read",
-    "catalog_search",
-    web("server/catalog/search-repository.ts", '.rpc("catalog_search"'),
+    "privileged-ops",
+    "request",
+    "search as the person, after the search budget (0078)",
+    web("server/catalog/search-repository.ts", "calls.catalogSearch({"),
   ),
   wired(
     "svc-catalog-search",
@@ -2232,8 +2458,9 @@ const edges: SystemEdge[] = [
     "svc-catalog-contribution",
     "data-identity",
     "data-write",
-    "the person's choice",
+    "the person's choice (read through my_profile)",
     web("server/catalog/contribution.ts", '.from("profiles")'),
+    web("server/catalog/contribution.ts", '.rpc("my_profile")'),
   ),
   edge(
     "svc-wine-sources",
@@ -2376,7 +2603,7 @@ const edges: SystemEdge[] = [
     "svc-insights",
     "data-intelligence",
     "data-write",
-    "vintage insights and valuations; a shared profile read and kept for the household (reuse, no model)",
+    "read wine profiles and valuations, set the household's own value; a shared profile read (reuse, no model)",
     web("server/insights/repository.ts", '.from("vintage_insights")'),
     web("server/insights/repository.ts", '.from("vintage_valuations")'),
     web("server/insights/repository.ts", '.rpc("shared_wine_profile"'),
@@ -2456,9 +2683,15 @@ const edges: SystemEdge[] = [
     "svc-friends",
     "data-social",
     "data-write",
-    "requests, sharing, recommendations",
-    web("server/friends/repository.ts", '.rpc("send_friend_request"'),
+    "sharing, recommendations",
     web("server/friends/repository.ts", '.from("sharing_settings")'),
+  ),
+  edge(
+    "svc-friends",
+    "data-identity",
+    "data-read",
+    "my own account name and friend code (my_profile)",
+    web("server/friends/repository.ts", '.rpc("my_profile")'),
   ),
   edge(
     "svc-friends",
@@ -2467,7 +2700,14 @@ const edges: SystemEdge[] = [
     "a friend's shared cellar",
     web("server/friends/repository.ts", '.rpc("friend_cellar"'),
   ),
-  wired("svc-friends", "privileged-ops", "push notice to the friend", "notify: sendFriendNotice"),
+  edge(
+    "svc-friends",
+    "privileged-ops",
+    "request",
+    "push notice to the friend; send a friend request as the person (0078)",
+    web(SERVICES, "notify: sendFriendNotice"),
+    web("server/friends/repository.ts", "calls.sendFriendRequest({"),
+  ),
   wired("svc-friends", "svc-wishlist", "save a recommendation", "await wishlist.add({"),
   wired("svc-friends", "svc-cellar", "create the recommended wine", "await cellar.createWine({"),
   edge(
@@ -2481,7 +2721,7 @@ const edges: SystemEdge[] = [
     "svc-push",
     "data-ops",
     "data-write",
-    "push subscriptions, notices",
+    "unsubscribe and record notices",
     web("server/push/repository.ts", '.from("push_subscriptions")'),
   ),
   edge(
@@ -2503,10 +2743,10 @@ const edges: SystemEdge[] = [
   wired("svc-export", "svc-wishlist", "wishlist", "wishlist: () => wishlist.list()"),
   edge(
     "svc-feedback",
-    "data-ops",
+    "privileged-ops",
     "data-write",
-    "beta_feedback",
-    web("server/feedback/repository.ts", '.from("beta_feedback")'),
+    "store feedback for the person (0078)",
+    web("server/feedback/repository.ts", "addBetaFeedback(userId,"),
   ),
   wired(
     "svc-feedback",
@@ -2516,10 +2756,10 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "svc-analytics",
-    "data-ops",
+    "privileged-ops",
     "data-write",
-    "analytics_events",
-    web("server/analytics/repository.ts", '.from("analytics_events")'),
+    "store an event for the person (0078)",
+    web("server/analytics/repository.ts", "recordAnalyticsEvent(ctx,"),
   ),
   edge(
     "svc-analytics",
@@ -2561,17 +2801,10 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "rate-limiter",
-    "supabase-postgres",
+    "privileged-ops",
     "data-write",
-    "consume_rate_limit",
-    web("server/ratelimit/repository.ts", '.rpc("consume_rate_limit"'),
-  ),
-  edge(
-    "rate-limiter",
-    "supabase-postgres",
-    "data-read",
-    "rate_limit_retry_after: when a refused person can go on (own events only)",
-    web("server/ratelimit/repository.ts", 'db.rpc("rate_limit_retry_after"'),
+    "spend the signed-in person's budget",
+    web("server/ratelimit/repository.ts", "consumeAppRateLimit"),
   ),
   edge(
     "privileged-ops",
@@ -2591,7 +2824,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-storage",
     "data-write",
-    "bottle-submissions, bottle-art, catalog-labels",
+    "processed photos and avatars, bottle-submissions, bottle-art, catalog-labels",
+    web("server/privileged/processed-images.ts", "db.storage.from(bucket).upload"),
     web("server/privileged/bottle-library.ts", 'PHOTOS = "bottle-submissions"'),
     // a failed send or a withdrawal: only files in the person's own folder
     web("server/privileged/bottle-library.ts", "db.storage.from(PHOTOS).remove(own)"),
@@ -2604,7 +2838,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-postgres",
     "data-write",
-    "scan plans and batch sessions, with the answer kept per photo while a batch is open: private tables, read and written only through service-role functions",
+    "app rate limits, scan plans and batch sessions with per-photo answers while a batch is open",
+    web("server/privileged/rate-limits.ts", '.rpc("consume_app_rate_limit"'),
     web("server/privileged/scan-sessions.ts", "await db.rpc(name, args as never)"),
     web("server/privileged/scan-sessions.ts", 'call("scan_plan_of"'),
     web("server/privileged/scan-sessions.ts", 'call("scan_session_start"'),
@@ -2620,7 +2855,10 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-ops",
     "data-write",
-    "AI usage and budget holds",
+    "AI usage, budget holds, device registration, product events and beta feedback",
+    web("server/privileged/push-registration.ts", '.from("push_subscriptions")'),
+    web("server/privileged/server-calls.ts", '.from("analytics_events")'),
+    web("server/privileged/server-calls.ts", '.from("beta_feedback")'),
     web("server/privileged/ai-usage.ts", '.from("ai_usage")'),
     web("server/privileged/ai-budget.ts", '.rpc("ai_budget_hold"'),
   ),
@@ -2628,16 +2866,21 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-learning",
     "data-write",
-    "scan reads, admin catalogue review",
+    "scan reads, admin catalogue review, scan confirmations as the verified person",
     web("server/privileged/catalog-reads.ts", '.rpc("catalog_note_scan_read"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("catalog_record_confirmation_as_user"'),
     web("server/privileged/catalog-admin.ts", "admin_catalog_approve"),
   ),
   edge(
     "privileged-ops",
     "data-catalog",
     "data-write",
-    "Wine Master edits, approvals",
+    "Wine Master edits, approvals; search, catalogue vintages and wine merges as the verified person",
     web("server/privileged/wine-master.ts", "admin_wine_update"),
+    web("server/privileged/server-calls.ts", 'writer().rpc("catalog_search_as_user"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("catalog_vintage_as_user"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("merge_wines_as_user"'),
+    ev(M + "20261227000077_server_calls_expand.sql", "perform private.act_as(p_actor);"),
   ),
   edge(
     "privileged-ops",
@@ -2650,16 +2893,21 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-media",
     "data-write",
-    "photo review, bottle art",
+    "photo review, bottle art, contributions as the verified person, a scan photo's measurements",
     web("server/privileged/bottle-library.ts", '.from("bottle_art_orphans")'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("submit_bottle_photos_as_user"'),
+    web("server/privileged/server-calls.ts", 'writer().rpc("withdraw_bottle_photos_as_user"'),
+    web("server/privileged/server-calls.ts", '.from("bottle_images")'),
     web("server/privileged/bottle-library.ts", "admin_review_bottle_photo"),
   ),
   edge(
     "privileged-ops",
     "data-intelligence",
     "data-write",
-    "publish shared wine profiles",
+    "publish shared wine profiles; a household's wine profile with its shared-cache result, and its valuations (0079)",
     web("server/privileged/shared-profiles.ts", '.rpc("publish_shared_wine_profile"'),
+    web("server/privileged/server-calls.ts", '.from("vintage_insights")'),
+    web("server/privileged/server-calls.ts", '.from("vintage_valuations")'),
   ),
   edge(
     "privileged-ops",
@@ -2710,20 +2958,6 @@ const edges: SystemEdge[] = [
     "control",
     "CELLR_ADMIN_USER_IDS",
     web("server/admin/service.ts", "getAdminAllowlist"),
-  ),
-  edge(
-    "admin-service",
-    "rate-limiter",
-    "request",
-    "the per-person limits as this deployment enforces them, for the limits overview",
-    web("server/admin/service.ts", 'from "@/server/ratelimit/service"'),
-  ),
-  edge(
-    "runtime-config",
-    "rate-limiter",
-    "control",
-    "CELLR_UPLOAD_LIMIT_PER_HOUR, read into the upload limit",
-    web("server/env.ts", 'from "./ratelimit/service"'),
   ),
   edge(
     "admin-service",
@@ -2827,27 +3061,26 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "github-actions",
-    "svc-scan-sessions",
-    "verifies",
-    "a reading the hourly scan limit refused is given back, also with many at once, on a throwaway database, on every PR",
-    ev(".github/workflows/ci.yml", "bash scripts/db-scan-refusal-concurrency.sh"),
-    ev("package.json", '"db:test:refusals": "bash scripts/db-scan-refusal-concurrency.sh"'),
-    ev("scripts/db-scan-refusal-concurrency.sh", "scan_session_record"),
-  ),
-  edge(
-    "github-actions",
     "supabase-postgres",
     "verifies",
-    "migrations + permission suite on every PR",
+    "on every PR: migrations + permission suite; and the review cellars on throwaway databases built like staging (seed, reset and removal change nothing outside their namespace, row for row, and refuse while a row outside it points in by any foreign key; row-level security shows them to reviewers only)",
     ev(".github/workflows/ci.yml", "bash scripts/db-test.sh"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-review-seed.sh"),
+    ev("scripts/db-review-seed.sh", "review-seed.ts --db"),
   ),
   edge(
     "github-actions",
     "supabase-postgres",
     "ops",
-    "production catalogue by hand, approved per run: the import, and the read-only acceptance before the source is public",
+    "by hand, approved per run. Production catalogue: the import, and the read-only acceptance before the source is public. Staging only: the synthetic review cellars written, reset or removed (the staging project and its environment's approval are hosted, unverified here)",
     ev(".github/workflows/production-catalog.yml", "bash scripts/catalog-tools/production-run.sh"),
     ev("scripts/catalog-tools/production-run.sh", 'ladder.ts run "${DB[@]}"'),
+    ev(".github/workflows/staging-catalog.yml", "review-seed,"),
+    ev("scripts/catalog-tools/staging-pilot.sh", 'review-seed.ts --mode "${MODE#review-}"'),
+    ev(
+      "scripts/catalog-tools/review-seed.ts",
+      "delete from public.households where id = any($1::uuid[])",
+    ),
   ),
   edge(
     "github-actions",
@@ -2982,7 +3215,7 @@ const edges: SystemEdge[] = [
     "svc-catalog-resolver",
     "feedback",
     "a reviewed catalogue improves matches",
-    web("server/catalog/search-repository.ts", '.rpc("catalog_search"'),
+    web("server/catalog/search-repository.ts", "calls.catalogSearch({"),
   ),
   edge(
     "data-learning",
@@ -3168,7 +3401,7 @@ const edges: SystemEdge[] = [
     "control",
     "limits named per route",
     web(
-      "app/api/v1/sommelier/purchase-check/compare/route.ts",
+      "app/api/v1/sommelier/purchase-check/recognize/route.ts",
       'from "@/server/ratelimit/service"',
     ),
   ),
@@ -3225,7 +3458,8 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "svc-cellar",
     "request",
-    "wines with a drink window",
+    "validated storage edits and wines with a drink window",
+    web("server/privileged/cellar-writes.ts", "createCellarRepository(db).updateStorage"),
     web("server/privileged/drink-reminders.ts", 'from "@/server/cellar/service"'),
   ),
   edge(
@@ -3300,6 +3534,12 @@ const edges: SystemEdge[] = [
   ),
 
   // Planned
+  planned("plan-native-client", "api-v1", "Authorization: Bearer on every call"),
+  planned(
+    "plan-native-client",
+    "supabase-auth",
+    "e-mail code, renewal and sign-out with the publishable key",
+  ),
   planned("data-sommelier", "plan-quality-engine", "ratings into evaluation"),
   planned("plan-quality-engine", "svc-sommelier", "better prompts / model choice"),
   planned("svc-bottle-library", "plan-bottle-art", "approved photos"),
@@ -3396,8 +3636,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.24.0",
-  reviewedOn: "2026-12-13",
+  version: "1.31.0",
+  reviewedOn: "2026-12-21",
   repository: "Blockionaire/CELLR",
   components,
   edges,

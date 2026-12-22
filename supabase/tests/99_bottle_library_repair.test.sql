@@ -3,6 +3,7 @@
 -- BottlePhotoListSchema. This rebuilds that state (the old definitions as production has them), shows the failure,
 -- runs the repair migration itself, checks the result, and runs it again (it must be idempotent).
 begin;
+\ir _api_caller.sql
 
 -- ---- the state production is in (definitions read from it, read-only) ------------------------------------------
 create or replace function private.bottle_photo_json(s public.bottle_photo_submissions) returns jsonb
@@ -95,14 +96,14 @@ do $$
 declare h uuid; cp uuid; cw uuid; cv uuid; pp uuid; pw uuid; arr jsonb := '[]'; sid uuid; j jsonb; err text;
 begin
   perform test.mk_users(2);
-  perform test.as_user(1); h := public.create_household('Repair');
+  perform test.as_api_caller(1); h := public.create_household('Repair');
   perform test.su();
   insert into public.producers (name, country_code, status, origin) values ('Château Réparé', 'FR', 'canonical', 'verified')
     returning id into cp;
   insert into public.wines (producer_id, name, wine_type, status, origin) values (cp, 'Grand Vin', 'red', 'canonical', 'verified')
     returning id into cw;
   insert into public.wine_vintages (wine_id, year) values (cw, 2018) returning id into cv;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   insert into public.producers (name, owner_household_id) values ('Maison', h) returning id into pp;
   insert into public.wines (producer_id, name, wine_type, owner_household_id) values (pp, 'Cuvée', 'white', h) returning id into pw;
   insert into public.bottles (household_id, vintage_id) values (h, cv);
@@ -161,7 +162,7 @@ begin
   perform test.rec('...and published', public.admin_publish_bottle_art(art, array[r.sid], null));
 
   -- who may see what
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('the published picture is readable by a signed-in person, with its "shared" flag',
     test.rp_can_read(r.cw || '/a.png')
     and (select shared from public.wine_bottle_art_for(array[r.cw]) where wine_id = r.cw));

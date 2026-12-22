@@ -28,7 +28,11 @@ export interface PersonCard {
   userId: string;
   handle: string | null;
   displayName: string | null;
-  friendCode: string;
+  /**
+   * Someone else's friend code is theirs alone: only the code this person was just found BY (the searcher typed it),
+   * otherwise null. One's own code is `FriendsView.me`.
+   */
+  friendCode: string | null;
 }
 
 export interface FoundPerson extends PersonCard {

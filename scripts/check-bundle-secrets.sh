@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Fails if anything that looks like a server secret made it into what ships to the browser.
 # Run after `next build`. Scans the client bundle (.next/static) and everything in public/.
+# With arguments it scans those directories instead: the Expo client's plain (--no-bytecode) export in CI
+# (docs/mobile/NATIVE-AUTH-CONTRACT.md §4, protocol B3).
 # The Supabase publishable key and project URL are PUBLIC by design and are not flagged.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TARGETS=("$ROOT/apps/web/.next/static" "$ROOT/apps/web/public")
+if [ "$#" -gt 0 ]; then TARGETS=("$@"); else TARGETS=("$ROOT/apps/web/.next/static" "$ROOT/apps/web/public"); fi
 [ -d "${TARGETS[0]}" ] || { echo "No build found at ${TARGETS[0]} — run the build first." >&2; exit 2; }
 
 # name → regex. Keep these specific: a noisy scanner gets ignored.

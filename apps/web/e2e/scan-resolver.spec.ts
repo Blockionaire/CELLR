@@ -17,6 +17,7 @@ import {
   STACK,
   chooseFile,
 } from "./helpers";
+import { uniqueSize } from "./photo-size";
 
 /**
  * Wine Intelligence WI-03: a label reading is matched through the wine resolver (the `scan_resolver` feature, on the
@@ -46,16 +47,7 @@ const label = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let counter = 0;
-const uniqueSize = () => {
-  counter += 1;
-  const worker = test.info().parallelIndex;
-  return {
-    width: 440 + worker * 43 + counter * 3 + (Date.now() % 83),
-    height: 580 + counter * 7 + worker * 17,
-  };
-};
-type Size = ReturnType<typeof uniqueSize>;
+type Size = Awaited<ReturnType<typeof uniqueSize>>;
 async function program(size: Size, content: unknown) {
   const res = await fetch(`${STACK}/__test/openai`, {
     method: "POST",
@@ -152,7 +144,7 @@ test.describe("the wine resolver behind a scan", () => {
     const a = await arrive(page, "res-a");
     const { token, call } = await apiClient(request, a.email);
     const read = async (over: Record<string, unknown>, extra: Record<string, string> = {}) => {
-      const size = uniqueSize();
+      const size = await uniqueSize();
       await program(size, label({ producer: cat.producer, ...over }));
       const body = await scan(request, token, await makeJpeg(page, size), extra);
       return { body, size };
@@ -213,7 +205,7 @@ test.describe("the wine resolver behind a scan", () => {
     });
 
     // ---- printed text that names the wine exactly still needs no model at all ----
-    const size = uniqueSize();
+    const size = await uniqueSize();
     const fromText = await scan(request, token, await makeJpeg(page, size), {
       labelText: `${cat.producer}\nCuvée Alpha Réserve ${m}\n2020`,
       labelTextMs: "640",
@@ -223,7 +215,7 @@ test.describe("the wine resolver behind a scan", () => {
     expect(await modelCalls(size)).toBe(0);
 
     // ---- the same photo again, once confirmed, is remembered: no model, and its one wine looked up by id ----
-    const confirmed = uniqueSize();
+    const confirmed = await uniqueSize();
     await program(
       confirmed,
       label({ producer: cat.producer, wine_name: `Cuvée Alpha Réserve ${m}`, vintage: 2017 }),
@@ -368,7 +360,7 @@ test.describe("the wine resolver behind a scan", () => {
       });
 
     // the colour was not read: red and white of the same name are offered apart, each with its colour and why
-    const size = uniqueSize();
+    const size = await uniqueSize();
     await program(
       size,
       label({ producer: cat.producer, wine_name: `Cuvée Beta ${m}`, wine_type: null }),
@@ -398,7 +390,7 @@ test.describe("the wine resolver behind a scan", () => {
     await expect(page.getByLabel("Wine name")).toHaveValue(`Cuvée Beta ${m}`);
 
     // an exact reading: one wine, said to be exactly that name, still for the person to confirm or refuse
-    const sure = uniqueSize();
+    const sure = await uniqueSize();
     await program(
       sure,
       label({ producer: cat.producer, wine_name: `Cuvée Alpha ${m}`, vintage: 2020 }),

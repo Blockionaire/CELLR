@@ -92,19 +92,15 @@ describe("the transaction-pooler route", () => {
       /Supabase pooler URL/,
     );
   });
-  it("sets the role per transaction only; a person's claims only for a real uuid", () => {
+  it("sets the role per transaction only, never a person's claims; the people's path only for a real uuid", () => {
     const pilot = transactionPreamble("pilot", "ignored");
     expect(pilot).toMatch(/^begin; set local role service_role; /);
     expect(pilot).toContain("set_config('request.jwt.claims', '', true)");
     expect(pilot).toContain("set_config('request.jwt.claim.sub', '', true)");
     expect(pilot).not.toContain("ignored");
     const p = transactionPreamble("public", "bbbbbbbb-0000-0000-0000-000000000001");
-    expect(p).toMatch(
-      /^begin; set local role authenticated; select set_config\('request\.jwt\.claims'/,
-    );
-    expect(p).toMatch(
-      /, true\), set_config\('request\.jwt\.claim\.sub', 'bbbbbbbb-0000-0000-0000-000000000001', true\)$/,
-    );
+    // the person is named in the search call (catalog_search_as_user), as the server does (20261228000078)
+    expect(p).toBe(pilot);
     expect(() => transactionPreamble("public", "x'; drop table wines; --")).toThrow(/uuid/);
   });
 });

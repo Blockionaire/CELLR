@@ -1,0 +1,41 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { createQueryCacheCleaner } from "./api/query-cache";
+import type { Cleaner } from "./auth/session";
+import type { PhotoFileRegistry } from "./scan/photo-files";
+import type { ScanStore } from "./scan/store";
+
+/**
+ * WHAT A WIPE CLEARS, besides the session itself: the session manager runs these on sign-out and whenever a session
+ * ends by itself. A new cache that can hold anything of a person or a household (images, a queued upload, a file)
+ * must be given a cleaner here in the same change (contract §3.5, protocol T10). runtime.ts wires exactly this list,
+ * and the sign-out and residue tests use it too, so they cannot drift apart.
+ *
+ * In this order, and each one runs even when an earlier one failed (session.ts):
+ * 1. the scan in progress: the pending add with its idempotency key, what the label said, the saved bottle;
+ * 2. the photo files on disk;
+ * 3. the image view's memory and disk caches;
+ * 4. the cache of API answers.
+ *
+ * The Auth gateway is not on it: it holds nothing between calls (supabase-gateway.ts).
+ */
+
+/** The image view's caches (device/image-cache.ts). */
+export interface ImageCache {
+  clear(): Promise<void>;
+}
+
+export interface WipeParts {
+  queryClient: QueryClient;
+  scans: ScanStore;
+  photoFiles: Pick<PhotoFileRegistry, "wipe">;
+  imageCache: ImageCache;
+}
+
+export function wipeCleaners(parts: WipeParts): Cleaner[] {
+  return [
+    () => parts.scans.clear(),
+    () => parts.photoFiles.wipe(),
+    () => parts.imageCache.clear(),
+    createQueryCacheCleaner(parts.queryClient),
+  ];
+}

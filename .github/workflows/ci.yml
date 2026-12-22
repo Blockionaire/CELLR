@@ -13,6 +13,15 @@ on:
         type: choice
         options: ["off", "on"]
         default: "off"
+      profile:
+        description: "Production-equivalent server (3105): the approved profile (secret), or the committed SYNTHETIC one"
+        type: choice
+        options: ["approved", "synthetic"]
+        default: "approved"
+      webkit_scanner:
+        description: "Also run the Scanner 2.0 specs in WebKit, as a job of its own (evidence, not part of the end-to-end result)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -45,6 +54,14 @@ jobs:
       # the whole suite, so no test is left out or run twice when a spec is added or renamed. Lists only; runs nothing.
       - name: End-to-end suites together are the whole suite
         run: node apps/web/scripts/e2e-suites-check.mjs
+      # Preview isolation (docs/review-environment/PREVIEW-ISOLATION.md): the real build, started as a preview, as a
+      # custom environment, without markers and with the markers of a file pulled from Production, and `next dev` with
+      # and without those markers, each configured with the production database's address; that address behind
+      # invisible characters; a preview with an address no list approves; a preview with credentials in the address:
+      # each must stop while loading its configuration. No
+      # secret, no network: the address is the public one listed in code, the other one is reserved and never resolves.
+      - name: Only a production build may have the production database
+        run: node apps/web/scripts/preview-isolation-check.mjs
       # Next also type-checks the e2e files; this is what the e2e job used to catch on every pull request.
       - run: pnpm build
       - name: No server secrets in the browser bundle
@@ -54,6 +71,34 @@ jobs:
           pnpm db:types:check
           pnpm offline-page
           git diff --exit-code -- apps/web/public/offline.html
+
+  # The Expo proof client (apps/mobile-expo). Its lint, types and tests also run in `checks` (pnpm -r); this job adds
+  # the iOS JavaScript bundle, so a change that breaks Metro shows up on the pull request, and scans it for secrets.
+  # Local only: no EAS, no Expo account, no EXPO_PUBLIC_* values (the app builds without them and says which are
+  # missing). Not a required check.
+  mobile-expo:
+    name: Expo proof client · types · tests · iOS bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter=@cellr/mobile-expo...
+      - run: pnpm --filter @cellr/mobile-expo lint
+      - run: pnpm --filter @cellr/mobile-expo typecheck
+      - run: pnpm --filter @cellr/mobile-expo test
+      - name: iOS bundle · expo export --platform ios
+        run: pnpm --filter @cellr/mobile-expo bundle:ios
+      # Hermes bytecode is binary and packs its strings end to end, so the patterns run over a plain export instead
+      # (contract §4, protocol B3).
+      - name: No server secrets in the iOS bundle
+        run: |
+          pnpm --filter @cellr/mobile-expo bundle:ios:plain
+          bash scripts/check-bundle-secrets.sh apps/mobile-expo/dist-plain
 
   design-visual:
     # Redesign 2.0: the design system gallery (/design) is photographed section by section, in both themes, on a
@@ -164,6 +209,15 @@ jobs:
         run: bash scripts/db-layout-cas-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
+      # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against
+      # throwaway databases built like staging, on the full schema and on the schema before migration 0065. Seeding,
+      # the reset, row-level security, refusals; the rest of the database is compared row by row after every step.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Review cellars · seed, reset and remove touch nothing else
+        run: bash scripts/db-review-seed.sh
 
   e2e:
     name: End to end · shard ${{ matrix.shard }} of ${{ strategy.job-total }}
@@ -204,14 +258,44 @@ jobs:
           # By hand only (Actions → CI → Run workflow → "features: on"): the same suite against the server that has
           # every Wine Intelligence feature switched on. The check to run before a feature is switched on for people.
           E2E_BASE_URL: ${{ inputs.features == 'on' && 'http://localhost:3101' || '' }}
+          # The production-equivalent profile for server 3105 (docs/sprints/sommelier-interactive-ux/
+          # PROD-EQUIVALENT-CI.md): production's feature switches, which this public repository must not show. Given
+          # to this step and to the e2e-profile job only (not to install, build or the bundle check). A SECRET, not a
+          # configuration variable: GitHub masks a secret in every log, while a variable is printed in plain text in
+          # each step's environment (moving to a variable: `vars.` for `secrets.`, here and in e2e-profile).
+          E2E_PRODUCTION_PROFILE: ${{ secrets.E2E_PRODUCTION_PROFILE }}
+          # `synthetic` only on a run started by hand that asks for it; push and nightly always use the approved one
+          E2E_PROFILE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'synthetic' && 'synthetic' || 'approved' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: playwright-results-${{ matrix.shard }}
+          # Never the production-equivalent spec's results: whatever Playwright writes for it could describe 3105.
           path: |
             apps/web/test-results
             apps/web/playwright-report
+            !apps/web/test-results/production-profile-*/**
           retention-days: 7
+
+  e2e-profile:
+    name: End to end · production-equivalent profile
+    # The approved profile (PROD-EQUIVALENT-CI.md) checked on its own, beside the shards: a missing or invalid one is
+    # named here (the key or rule, never a value) and turns the end-to-end result red, while the shards still run and
+    # report everything else (their production-profile spec fails on its own without a valid profile).
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Production-equivalent profile · valid, and no drift between the test servers
+        run: pnpm --filter @cellr/web exec tsx scripts/e2e-profile-check.ts
+        env:
+          E2E_PRODUCTION_PROFILE: ${{ secrets.E2E_PRODUCTION_PROFILE }}
+          E2E_PROFILE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile == 'synthetic' && 'synthetic' || 'approved' }}
 
   e2e-3d:
     name: End to end · 3D · shard ${{ matrix.shard }} of ${{ strategy.job-total }}
@@ -248,15 +332,50 @@ jobs:
             apps/web/playwright-report
           retention-days: 7
 
+  e2e-webkit-scanner:
+    name: End to end · scanner · WebKit
+    # By hand only (Actions → CI → Run workflow → "webkit_scanner"): never on a pull request, a push or the nightly run.
+    # The Scanner 2.0 specs at the iPhone's size in Playwright's WebKit (playwright.webkit-scanner.config.ts), with the
+    # e2e job's set-up: the same build, local stack and test servers; only the browser that is installed differs.
+    # Evidence, not a gate: e2e-result below does not wait for it, so the end-to-end result means what it meant. This
+    # is WebKit on Linux, not Safari on an iPhone: no camera, no permission prompts, and the service worker is blocked.
+    # No secret is given to this job: without a profile the sixth server (3105) is not started, and no scanner spec
+    # asks for it.
+    if: github.event_name == 'workflow_dispatch' && inputs.webkit_scanner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cellr/web exec playwright install --with-deps webkit
+      - run: pnpm build
+      - name: No server secrets in the browser bundle
+        run: bash scripts/check-bundle-secrets.sh
+      - run: pnpm --filter @cellr/web exec playwright test -c playwright.webkit-scanner.config.ts
+        env:
+          CI: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-results-webkit-scanner
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          retention-days: 7
+
   e2e-result:
     name: End to end · whole app against the local stack
     # One name to look at (and to require): green only when every shard of both suites was.
     if: always() && github.event_name != 'pull_request'
-    needs: [e2e, e2e-3d]
+    needs: [e2e, e2e-3d, e2e-profile]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - run: |
+          [ "${{ needs.e2e-profile.result }}" = "success" ] || { echo "the production-equivalent profile is missing or invalid (see that job)"; exit 1; }
           [ "${{ needs.e2e.result }}" = "success" ] || { echo "at least one shard failed or was cancelled"; exit 1; }
           [ "${{ needs.e2e-3d.result }}" = "success" ] || { echo "at least one 3D shard failed or was cancelled"; exit 1; }
 

@@ -129,6 +129,7 @@ const walkCode = (rel: string): string[] =>
   });
 const APP_FILES = walkCode("apps/web/src/");
 const DOMAIN_FILES = walkCode("packages/domain/src/");
+const MOBILE_FILES = walkCode("apps/mobile-expo/src/");
 
 /** The component a file belongs to: the most specific source that covers it. */
 const ownerOf = (file: string): string | null => {
@@ -150,8 +151,23 @@ const confirmed = (from: string, to: string, kinds?: readonly string[]) =>
 const FOUNDATION = new Set(REG.components.filter((c) => c.foundation).map((c) => c.id));
 
 describe("the code's links are in the register", () => {
-  it("every source file of the app and the domain package belongs to a component", () => {
-    expect([...APP_FILES, ...DOMAIN_FILES].filter((f) => ownerOf(f) === null)).toEqual([]);
+  it("every source file of the app, the domain package and the native proof client belongs to a component", () => {
+    expect(MOBILE_FILES.length).toBeGreaterThan(0);
+    expect(
+      [...APP_FILES, ...DOMAIN_FILES, ...MOBILE_FILES].filter((f) => ownerOf(f) === null),
+    ).toEqual([]);
+  });
+
+  it("the native proof client reaches CELLR over HTTP only: no import from the web app, no table access", () => {
+    const reached = MOBILE_FILES.flatMap((f) => [
+      ...runtimeImports(text(f))
+        .filter((spec) => /apps\/web|@cellr\/web|^@\/|server-only/.test(spec))
+        .map((spec) => `${f} imports ${spec}`),
+      ...[...text(f).matchAll(/\.from\(\s*["']([a-z_0-9]+)["']\s*\)/g)].map(
+        (m) => `${f} uses table ${m[1]}`,
+      ),
+    ]);
+    expect(reached).toEqual([]);
   });
 
   it("every GitHub Actions workflow belongs to a component", () => {
