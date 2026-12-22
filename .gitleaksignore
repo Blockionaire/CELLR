@@ -10,3 +10,7 @@ a97c689a80f87a32bcf75349e09d8791e33b286d:apps/web/src/server/health/health.test.
 # 7f54610d on app/expo-proof-client, PR #251); replaced by a low-entropy dummy in a later commit. History is not
 # rewritten, so the fingerprint stays.
 7f54610d99c3a33562b02e84fa05e9a8deea15df:apps/mobile-expo/src/config/env.test.ts:generic-api-key:93
+# False positive: the SHA-256 of production's API host name (public by design, already on main in FORBIDDEN_HOST_SHA256), written as
+# `api: "<hash>"` in commit 2ef457ff on feat/mobile-shell (PR #279); written as a list entry again in a later commit.
+# History is not rewritten, so the fingerprint stays.
+2ef457ff1a1333932b89407e4d443394bbc93995:apps/mobile-expo/src/config/env.ts:generic-api-key:40

@@ -1,7 +1,7 @@
 /**
- * The server and the shared checks speak English. The sentences a person can run into are listed here once, so the
- * screen can show them in the person's language (`errors.known.*`). A sentence that is not listed is still shown as
- * the server wrote it; `known-messages.test.ts` keeps this list in step with the code.
+ * The server and the shared checks speak English. The sentences a person can run into are listed here once, so a
+ * screen (web or app) can show them in the person's language (`errors.known.*`). A sentence that is not listed is still
+ * shown as the server wrote it; `apps/web/src/lib/known-messages.test.ts` keeps this list in step with the code.
  */
 export const KNOWN_MESSAGES = {
   // Checks shared with the server (packages/domain).

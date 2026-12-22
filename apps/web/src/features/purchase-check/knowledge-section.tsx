@@ -1,8 +1,13 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { formatVintage, safeHttpUrl, type AddedFact, type PurchaseKnowledge } from "@cellr/domain";
-import { countryName } from "@/features/cellar/wine-visuals";
+import {
+  countryName,
+  formatVintage,
+  safeHttpUrl,
+  type AddedFact,
+  type PurchaseKnowledge,
+} from "@cellr/domain";
 import { SourceIdentity, useWineSources } from "@/features/sources/sources-section";
 
 /**

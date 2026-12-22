@@ -5,9 +5,11 @@ import type { TokenStore } from "./token-store";
  * is the first launch after an install, and every Keychain item the app owns is deleted BEFORE any is read
  * (contract §3.2, protocol T12). The marker holds nothing: its existence is the fact.
  *
- * The session manager also takes it away when a wipe could not remove the session from the Keychain: the next launch
- * then deletes before it reads, and an ended session is not signed in again (auth/session.ts). When that launch's
+ * The session manager also takes it away at the start of every wipe, and writes it back once the Keychain holds
+ * nothing old: a launch that comes before the wipe's delete has run (the app was killed, or the delete failed) then
+ * deletes before it reads, and an ended session is not signed in again (auth/session.ts, rule 3). When that launch's
  * delete fails as well, the session manager remembers it, and runs this wipe again before it writes a new session.
+ * `write` must fail when the marker is not there afterwards (device/install-marker-file.ts).
  */
 export interface InstallMarker {
   exists(): Promise<boolean>;
