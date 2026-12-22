@@ -23,6 +23,7 @@ Current decisions take precedence over older intake proposals. Record private ev
 | OD-017 | Supabase publishable key in the native client                                           | APP / SEC  | Approved; distribution gated on direct-client hardening      |
 | OD-018 | Native sign-up message for addresses not on the allow-list                              | APP        | Approved 2026-12-19                                          |
 | OD-019 | Cost control for every tool and account                                                 | All        | Standing rule from 2026-12-19                                |
+| OD-020 | PostHog EU Cloud for product analytics ([proposal](POSTHOG-PROPOSAL.md))                | CST / APP  | Pending; planning only                                       |
 
 For each resolution record date, scope, permitted actions, conditions, reference, evidence location (safe/abstract), and what is explicitly NOT authorised. No approval transfers from one PR or environment to another automatically.
 
