@@ -767,7 +767,7 @@ const components = [
     status: "implemented",
     summary: "Kept conversation, ratings of answers; a history behind a switch",
     responsibility:
-      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0081): a question lands in the conversation it names (checked before the sommelier is asked), and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
+      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0081): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; deletes name the household the screen showed and the server refuses a stale one; and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
     inputs: ["Question", "Rating"],
     outputs: ["Messages and feedback rows"],
     sources: [
@@ -780,6 +780,7 @@ const components = [
       "/api/v1/sommelier/conversation",
       "/api/v1/sommelier/conversations",
       "/api/v1/sommelier/conversations/[id]",
+      "/api/v1/sommelier/conversations/search",
       "/api/v1/sommelier/feedback",
     ],
     gates: [
@@ -1031,7 +1032,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0081 repeats them and adds the sommelier history's two, searching it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0081 repeats them and adds the sommelier history's four: reading it, searching it, keeping a question in it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -1402,7 +1403,7 @@ const components = [
     status: "implemented",
     summary: "Conversations, messages, ratings (purged hourly)",
     responsibility:
-      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0081 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention.",
+      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0081 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it).",
     inputs: [],
     outputs: [],
     sources: [
@@ -2959,9 +2960,11 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-sommelier",
     "data-write",
-    "record the exchange; the history, as the person (*_as_user, migration 0081)",
+    "record the exchange; the history, as the person (*_as_user, migration 0081): reserve a question's key, keep its answer with the token, read, change and delete",
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange"'),
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange_v2"'),
+    web("server/privileged/sommelier-history.ts", 'rpc("sommelier_begin_exchange_as_user"'),
+    web("server/privileged/sommelier-history.ts", 'rpc("sommelier_release_exchange_as_user"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_list_conversations_as_user"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_get_conversation_as_user"'),
     web(
@@ -3705,7 +3708,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.33.0",
+  version: "1.35.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,

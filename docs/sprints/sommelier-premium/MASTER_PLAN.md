@@ -63,17 +63,17 @@ The service role alone writes messages, as today.
 
 ### 4.2 Functions (migration 0081)
 
-| Function                                                              | Caller       | What                                                                                                                                                                                                   |
-| --------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sommelier_record_exchange_v2`                                        | service role | Stores a question and its answer in the chosen conversation, or starts one (title from the question). Idempotent by question id; one writer per person (advisory lock); the conversation row is locked |
-| `sommelier_list_conversations`                                        | the server   | A page of their conversations in one household: pinned first, then by last activity (keyset cursor). Adopts a live `single` conversation into the history on the way                                   |
-| `sommelier_get_conversation`                                          | the server   | One conversation and a page of its exchanges (newest page first, backwards by `seq`) with their ratings                                                                                                |
-| `sommelier_search_conversations`                                      | the server   | Their own titles, questions and answer texts, with a short snippet                                                                                                                                     |
-| `sommelier_find_exchange`                                             | the server   | A question already answered and kept: asked before the model is, so a retry is never answered or paid for twice                                                                                        |
-| `sommelier_rename_conversation`, `sommelier_pin_conversation`         | the server   | Idempotent; a manual title is never overwritten                                                                                                                                                        |
-| `sommelier_delete_conversation`, `sommelier_delete_all_conversations` | the server   | Idempotent; the same answer whether or not the id existed                                                                                                                                              |
-| `sommelier_set_feedback` (replaced, same signature)                   | the person   | Unchanged for `single`; also rates an answer in a live `multi` conversation                                                                                                                            |
-| `sommelier_purge_expired` (replaced, same signature)                  | pg_cron      | Unchanged for `single`; deletes `multi` conversations past their retention or whose person left                                                                                                        |
+| Function                                                              | Caller       | What                                                                                                                                                                                              |
+| --------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sommelier_record_exchange_v2`                                        | service role | Stores a question and its answer in the chosen conversation, or starts one (title from the question), only with the reservation's token. One writer per person (advisory lock); the row is locked |
+| `sommelier_list_conversations`                                        | the server   | A page of their conversations in one household: pinned first, then by last activity (keyset cursor). Adopts a live `single` conversation into the history on the way                              |
+| `sommelier_get_conversation`                                          | the server   | One conversation and a page of its exchanges (newest page first, backwards by `seq`) with their ratings                                                                                           |
+| `sommelier_search_conversations`                                      | the server   | Their own titles, questions and answer texts, with a short snippet                                                                                                                                |
+| `sommelier_begin_exchange`, `sommelier_release_exchange`              | the server   | Before the model: the kept answer of a retry, or a reservation of the question's key (busy, or a conflict for another conversation), so a question is never answered or paid for twice            |
+| `sommelier_rename_conversation`, `sommelier_pin_conversation`         | the server   | Idempotent; a manual title is never overwritten                                                                                                                                                   |
+| `sommelier_delete_conversation`, `sommelier_delete_all_conversations` | the server   | Idempotent, in the household named; the same answer whether or not the id existed; reservations there go with them                                                                                |
+| `sommelier_set_feedback` (replaced, same signature)                   | the person   | Unchanged for `single`; also rates an answer in a live `multi` conversation                                                                                                                       |
+| `sommelier_purge_expired` (replaced, same signature)                  | pg_cron      | Unchanged for `single`; deletes `multi` conversations past their retention or whose person left                                                                                                   |
 
 An id that is not the caller's own live conversation in that household is always `not_found`: the same answer for
 a missing id, someone else's id, another household's id and an expired one.
@@ -91,9 +91,9 @@ everyone, and a later migration can map a plan to a tier without touching any ca
 - **Switch** `sommelier_conversations` in `CELLR_FEATURES`, named-only (never part of `all`), off by default. Off:
   the service, the routes and the screen behave as today (the new routes answer 404). On: the chat service uses the
   v2 functions.
-- **API** (`/api/v1/sommelier/…`): `GET conversations` (list, `?q=` search), `DELETE conversations` (all, with
-  an explicit confirmation field), `GET | PATCH | DELETE conversations/[id]`; `POST /sommelier` takes an optional
-  `conversationId`. `conversation` (singular) and `feedback` stay.
+- **API** (`/api/v1/sommelier/…`, `API.md`): `GET conversations` (list), `POST conversations/search`,
+  `DELETE conversations` (all, with an explicit confirmation field and the household), `GET | PATCH | DELETE
+conversations/[id]` (delete with the household); `POST /sommelier` takes an optional `conversationId`. `conversation` (singular) and `feedback` stay.
 - **AI context** is what it is today: the last 10 spoken turns the screen sends, from the open conversation only.
   The screen holds each conversation under its own cache key, an answer is written to the conversation its
   question was asked in (by id, never "the open one"), and the server's own look-back (`shown`) reads the
