@@ -1,11 +1,14 @@
-import type {
-  AddBottlesResult,
-  CellarView,
-  Me,
-  RackUnit,
-  RackView,
-  ScanResult,
-  WineSummary,
+import {
+  slotsFor,
+  type AddBottlesResult,
+  type CatalogSearchHit,
+  type CatalogSearchResponse,
+  type CellarView,
+  type Me,
+  type RackUnit,
+  type RackView,
+  type ScanResult,
+  type WineSummary,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
 import { jsonResponse } from "./fakes";
@@ -21,6 +24,10 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `POST /wines` answers the existing wine when the household already has it;
  * - `PATCH /bottles/:id { action: "move" }` answers a bottle already on that spot as it is, and 409 for a spot
  *   another bottle holds; `to` with no place takes it off its spot;
+ * - `POST /bottles` with a place: the first bottle on the spot asked for and the others on the next free ones
+ *   (`slotsFor`, the server's own rule), 409 when that spot is taken, never another spot instead;
+ * - `GET /catalog/search`: the household's wines and its `catalog` records whose producer and name hold the query,
+ *   or what `search` answers (a 429, `available: false`);
  * - the places (`/storage`): a name is unique in a household (409); only an empty place is deleted (409), and only by
  *   the household's owner (403); a place that is not there is 404.
  *
@@ -37,6 +44,8 @@ export interface FakeBottle {
   locationId: string | null;
   row: number | null;
   col: number | null;
+  priceCents?: number | null;
+  purchasedAt?: string | null;
 }
 
 export interface FakeHousehold {
@@ -49,6 +58,10 @@ export interface FakeHousehold {
   adds: Map<string, { request: string; answer: AddBottlesResult }>;
   /** What the next photo is read as. */
   scan: (imageId: string) => Omit<ScanResult, "image">;
+  /** Records of external sources the search finds besides the household's wines. */
+  catalog: CatalogSearchHit[];
+  /** Answers a search instead of the default (a refusal, `available: false`); undefined: the default. */
+  search?: (query: string) => Response | CatalogSearchResponse | undefined;
 }
 
 export interface SentRequest {
@@ -114,6 +127,7 @@ export function fakeCellr() {
         reason: "ai-off",
         labelCorners: null,
       }),
+      catalog: [],
     };
     households.set(h.id, h);
     return h;
@@ -182,10 +196,42 @@ export function fakeCellr() {
     unplaced: [],
   });
 
-  const error = (status: number, code: string, message = "") =>
-    jsonResponse(status, { error: { code, message, retryable: status >= 500 } });
+  const error = (status: number, code: string, message = "", extra: Record<string, unknown> = {}) =>
+    jsonResponse(status, { error: { code, message, retryable: status >= 500, ...extra } });
 
-  function route(h: FakeHousehold, userId: string, method: string, path: string, body: unknown) {
+  const searchOf = (h: FakeHousehold, q: string): CatalogSearchResponse => {
+    const query = q.trim().toLowerCase();
+    const holds = (x: { producer: string; name: string }) =>
+      `${x.producer} ${x.name}`.toLowerCase().includes(query);
+    const wines = h.wines.filter(holds).map(
+      (w) =>
+        ({
+          kind: "wine",
+          wineId: w.id,
+          recordId: null,
+          producer: w.producer,
+          name: w.name,
+          matchedAlias: null,
+          type: w.type,
+          countryCode: w.countryCode,
+          region: w.region,
+          source: "household",
+          verified: false,
+          match: "prefix",
+          bottles: h.bottles.filter((b) => b.wineId === w.id).length,
+        }) as unknown as CatalogSearchHit,
+    );
+    return { query, results: [...wines, ...h.catalog.filter(holds)], available: true };
+  };
+
+  function route(
+    h: FakeHousehold,
+    userId: string,
+    method: string,
+    path: string,
+    body: unknown,
+    query: URLSearchParams = new URLSearchParams(),
+  ) {
     if (method === "GET" && path === "/me") {
       const me: Me = {
         userId,
@@ -206,6 +252,11 @@ export function fakeCellr() {
     }
     if (method === "GET" && path === "/cellar") return jsonResponse(200, cellar(h));
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
+    if (method === "GET" && path === "/wines") return jsonResponse(200, h.wines);
+    if (method === "GET" && path === "/catalog/search") {
+      const answer = h.search?.(query.get("q") ?? "") ?? searchOf(h, query.get("q") ?? "");
+      return answer instanceof Response ? answer : jsonResponse(200, answer);
+    }
 
     const placeView = (u: FakeHousehold["units"][number]) => {
       const used = h.bottles.filter((b) => b.locationId === u.id).length;
@@ -280,6 +331,10 @@ export function fakeCellr() {
         year: number | null;
         quantity: number;
         imageId?: string;
+        locationId?: string | null;
+        slot?: { row: number; col: number } | null;
+        priceCents?: number | null;
+        purchasedAt?: string | null;
         idempotencyKey?: string;
       };
       const { idempotencyKey, ...request } = input;
@@ -292,16 +347,28 @@ export function fakeCellr() {
           ...(prior.request !== asked ? { replayedDifferent: true } : {}),
         });
       if (!h.wines.some((w) => w.id === input.wineId)) return error(404, "NOT_FOUND");
+      const unit = input.locationId ? h.units.find((u) => u.id === input.locationId) : null;
+      if (input.locationId && !unit) return error(404, "NOT_FOUND", "We couldn't find that place.");
+      const occupied = unit
+        ? h.bottles
+            .filter((b) => b.locationId === unit.id)
+            .map((b) => ({ row: b.row!, col: b.col! }))
+        : [];
+      const slots = unit ? slotsFor(unit, occupied, input.quantity, input.slot ?? null) : [];
+      if (slots === null) return error(409, "CONFLICT", "That spot was just taken. Pick another.");
       const ids: string[] = [];
       for (let i = 0; i < input.quantity; i += 1) {
+        const slot = slots[i];
         const bottle: FakeBottle = {
           id: id("bottle"),
           wineId: input.wineId,
           year: input.year,
           imageId: input.imageId ?? null,
-          locationId: null,
-          row: null,
-          col: null,
+          locationId: unit && slot ? unit.id : null,
+          row: slot?.row ?? null,
+          col: slot?.col ?? null,
+          priceCents: input.priceCents ?? null,
+          purchasedAt: input.purchasedAt ?? null,
         };
         h.bottles.push(bottle);
         ids.push(bottle.id);
@@ -311,9 +378,10 @@ export function fakeCellr() {
         vintageId: `vintage-${input.wineId}:${input.year}`,
         year: input.year,
         bottleIds: ids,
-        placed: 0,
-        unplaced: ids.length,
-        placeLabel: null,
+        placed: slots.length,
+        unplaced: ids.length - slots.length,
+        placeLabel: unit?.label ?? null,
+        ...(unit && input.slot ? { firstSlot: slots[0] ?? null } : {}),
       };
       if (idempotencyKey) h.adds.set(idempotencyKey, { request: asked, answer });
       return jsonResponse(201, answer);
@@ -365,7 +433,7 @@ export function fakeCellr() {
     const userId = token ? tokens.get(token) : undefined;
     if (!userId) return error(401, "UNAUTHENTICATED");
     const h = households.get(members.get(userId)!)!;
-    return route(h, userId, method, path, body);
+    return route(h, userId, method, path, body, url.searchParams);
   };
 
   return {
