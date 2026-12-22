@@ -20,7 +20,9 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   `replayedDifferent` when the repeat asked for something else (server/cellar/service.ts, `add_bottles_once`);
  * - `POST /wines` answers the existing wine when the household already has it;
  * - `PATCH /bottles/:id { action: "move" }` answers a bottle already on that spot as it is, and 409 for a spot
- *   another bottle holds.
+ *   another bottle holds; `to` with no place takes it off its spot;
+ * - the places (`/storage`): a name is unique in a household (409); only an empty place is deleted (409), and only by
+ *   the household's owner (403); a place that is not there is 404.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
  * the real server keeps these rules is proven by its own tests (server/cellar/service.test.ts,
@@ -92,6 +94,7 @@ export function fakeCellr() {
   /** access token → user id */
   const tokens = new Map<string, string>();
   const members = new Map<string, string>(); // user id → household id
+  const roles = new Map<string, "owner" | "member">(); // user id → role in that household (owner unless set)
   const requests: SentRequest[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
@@ -191,12 +194,55 @@ export function fakeCellr() {
         avatarUrl: null,
         locale: "en",
         activeHouseholdId: h.id,
-        households: [{ id: h.id, name: h.name } as Me["households"][number]],
+        households: [
+          {
+            id: h.id,
+            name: h.name,
+            role: roles.get(userId) ?? "owner",
+          } as Me["households"][number],
+        ],
       };
       return jsonResponse(200, me);
     }
     if (method === "GET" && path === "/cellar") return jsonResponse(200, cellar(h));
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
+
+    const placeView = (u: FakeHousehold["units"][number]) => {
+      const used = h.bottles.filter((b) => b.locationId === u.id).length;
+      const capacity = u.rows * u.cols;
+      return { ...u, capacity, used, free: capacity - used };
+    };
+    const nameTaken = (label: string, except?: string) =>
+      h.units.some((u) => u.label === label && u.id !== except);
+    if (method === "POST" && path === "/storage") {
+      const input = body as { label: string; kind: RackUnit["kind"]; rows: number; cols: number };
+      const label = input.label.trim();
+      if (nameTaken(label))
+        return error(409, "CONFLICT", "You already have a place with that name.");
+      const unit = { id: id("place"), label, kind: input.kind, rows: input.rows, cols: input.cols };
+      h.units.push(unit);
+      return jsonResponse(201, placeView(unit));
+    }
+    const place = /^\/storage\/([^/]+)$/.exec(path);
+    if (place) {
+      const unit = h.units.find((u) => u.id === decodeURIComponent(place[1]!));
+      if (!unit) return error(404, "NOT_FOUND", "We couldn't find that place.");
+      if (method === "PATCH") {
+        const label = (body as { label: string }).label.trim();
+        if (nameTaken(label, unit.id))
+          return error(409, "CONFLICT", "You already have a place with that name.");
+        unit.label = label;
+        return jsonResponse(200, placeView(unit));
+      }
+      if (method === "DELETE") {
+        if (placeView(unit).used > 0)
+          return error(409, "CONFLICT", "There are still bottles in it. Move them out first.");
+        if ((roles.get(userId) ?? "owner") !== "owner")
+          return error(403, "FORBIDDEN", "Only the household's owner can delete a place.");
+        h.units.splice(h.units.indexOf(unit), 1);
+        return new Response(null, { status: 204 });
+      }
+    }
 
     if (method === "POST" && path === "/scans") {
       // readForm: the size must be declared, and be the body's; then a photo must be there.
@@ -277,11 +323,17 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { to } = body as { to: { locationId: string; row: number; col: number } };
+      const { to } = body as {
+        to: { locationId: string | null; row: number | null; col: number | null };
+      };
       const previous = { locationId: bottle.locationId, row: bottle.row, col: bottle.col };
       const view = () => ({ bottle: { ...bottle, status: "in_cellar" }, previous });
       if (bottle.locationId === to.locationId && bottle.row === to.row && bottle.col === to.col)
         return jsonResponse(200, view());
+      if (to.locationId === null) {
+        Object.assign(bottle, { locationId: null, row: null, col: null });
+        return jsonResponse(200, view());
+      }
       if (!h.units.some((u) => u.id === to.locationId)) return error(404, "NOT_FOUND");
       const taken = h.bottles.some(
         (b) => b.locationId === to.locationId && b.row === to.row && b.col === to.col,
@@ -324,6 +376,10 @@ export function fakeCellr() {
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
       members.set(userId, h.id);
       for (const t of accessTokens) tokens.set(t, userId);
+    },
+    /** The person's role in their household: an owner unless set otherwise. */
+    role(userId: string, role: "owner" | "member") {
+      roles.set(userId, role);
     },
     /** The access token is no longer accepted (expired, or its session ended). */
     revoke(accessToken: string) {
