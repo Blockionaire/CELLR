@@ -1,7 +1,23 @@
 {
   "title": "Inloggen en beveiliging",
-  "comingSoon": {
-    "title": "Inloggen met een pincode",
-    "body": "Inloggen met een pincode in plaats van een code per e-mail, en die instellen of verwijderen, komt naar de app."
+  "config": {
+    "title": "Instellingen nodig",
+    "body": "Deze build kan {app} niet bereiken. Stel de variabelen hieronder in (zie de README van de app) en start opnieuw."
+  },
+  "signIn": {
+    "or": "of",
+    "pinIntro": "Eerder ingelogd met een code en een pincode ingesteld? Vul je e-mailadres in en daarna je pincode."
+  },
+  "wipe": {
+    "problem": "De vorige sessie kon niet helemaal van dit toestel worden verwijderd. Probeer het opnieuw voordat iemand anders deze telefoon gebruikt.",
+    "problemAgain": "De vorige sessie kon nog steeds niet van dit toestel worden verwijderd. Probeer het opnieuw voordat iemand anders deze telefoon gebruikt.",
+    "stillRunning": "De vorige afmelding is dit toestel nog aan het opruimen. Probeer het zo opnieuw, of start de app opnieuw.",
+    "incomplete": "De vorige sessie is nog niet helemaal van deze iPhone verwijderd, dus niemand kan nu inloggen. Probeer het zo opnieuw; lukt het steeds niet, start de app opnieuw.",
+    "lastAccountMayRemain": "Het vorige account staat mogelijk nog op deze iPhone: het kon niet worden verwijderd. Blijf het proberen tot het lukt, en geef de telefoon tot die tijd aan niemand anders. De app opnieuw starten verwijdert het niet."
+  },
+  "pinScreen": {
+    "notReady": "Inloggen met een pincode kan hier nog niet.",
+    "loadFailed": "We konden niet laden of je een pincode hebt.",
+    "notStored": "Je pincode wordt nooit op deze iPhone bewaard. {app} controleert hem, en na vijf foute pogingen op rij gaat hij uit."
   }
 }

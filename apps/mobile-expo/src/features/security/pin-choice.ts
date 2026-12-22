@@ -1,0 +1,31 @@
+import { ERROR_CODES, isGuessablePin, PinSchema } from "@cellr/domain";
+import { ApiError } from "../../api/client";
+
+/** A PIN is six digits; anything typed is cut to that. */
+export const PIN_LENGTH = 6;
+export const pinDigits = (text: string): string => text.replace(/\D/g, "").slice(0, PIN_LENGTH);
+
+/**
+ * Why a new PIN cannot be used, as a key of the catalogue, or null when it can. The same rule as the server's
+ * (`PinSchema` in @cellr/domain), checked first so that a guessable PIN is never sent.
+ */
+export type PinProblem = "errors.known.sixDigits" | "pin.tooEasy" | "pin.noMatch";
+
+export function chosenPinProblem(pin: string): PinProblem | null {
+  if (!/^\d{6}$/.test(pin)) return "errors.known.sixDigits";
+  if (isGuessablePin(pin) || !PinSchema.safeParse(pin).success) return "pin.tooEasy";
+  return null;
+}
+
+export function confirmedPinProblem(first: string, second: string): PinProblem | null {
+  return first === second ? null : "pin.noMatch";
+}
+
+/** An API failure on this screen, as a key of the catalogue: the web's own sentence for its code. */
+export type ApiErrorKey = `errors.${(typeof ERROR_CODES)[number] | "network"}`;
+
+export function apiErrorKey(error: unknown): ApiErrorKey {
+  if (!(error instanceof ApiError)) return "errors.INTERNAL";
+  if (error.code === "NETWORK") return "errors.network";
+  return `errors.${error.code}`;
+}
