@@ -89,13 +89,22 @@ begin
 
   -- ---- 6. someone else's question id: never their answer --------------------------------------------------------
   c := (r ->> 'conversationId')::uuid;
-  perform test.rec('another person sending my question id gets nothing of mine (refused as a duplicate id)',
-    test.error_of(format('select public.sommelier_record_exchange(%L, %L, %L, ''Mine?'', %L::jsonb, null, null)',
-      test.uid(3), h3, q, later)) like '23505:%');
+  -- Since 0084 a question's key belongs to its person (unique per person, not across people): the same key from
+  -- someone else is their own new question, under an id of its own, never a replay of mine and never refused.
+  r := public.sommelier_record_exchange(test.uid(3), h3, q, 'Mine?', first, null, 'general');
+  perform test.rec('another person sending my question id gets nothing of mine (a new question of their own)',
+    not (r ->> 'replayed')::boolean and r -> 'answer' is null and (r ->> 'conversationId')::uuid <> c
+    and (select q3.id <> q and q3.client_key = q from public.sommelier_messages q3
+          where q3.user_id = test.uid(3) and q3.role = 'user') is true
+    and (select a3.answer from public.sommelier_messages a3
+          where a3.user_id = test.uid(3) and a3.role = 'assistant') = first);
   perform test.rec('and my conversation is untouched', (select answer from public.sommelier_messages where reply_to = q) = later
     and (select count(*) from public.sommelier_messages where conversation_id = c) = 2);
-  perform test.rec('and they keep nothing half-done',
-    not exists (select 1 from public.sommelier_conversations where user_id = test.uid(3)));
+  perform test.rec('and theirs is their own: one conversation, in their household, holding only their question',
+    (select count(*) from public.sommelier_conversations where user_id = test.uid(3) and household_id = h3) = 1
+    and (select count(*) from public.sommelier_messages where user_id = test.uid(3)) = 2
+    and not exists (select 1 from public.sommelier_messages m3 join public.sommelier_conversations c3 on c3.id = m3.conversation_id
+                     where m3.user_id = test.uid(3) and c3.user_id <> test.uid(3)));
 
   -- ---- 7. rating follows the same rule: only answers in a live conversation ----------------------------------
   a := (select id from public.sommelier_messages where reply_to = q);
