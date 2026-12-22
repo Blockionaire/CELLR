@@ -1,7 +1,8 @@
 import type { HouseholdSummary, Me } from "@cellr/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Switch, View } from "react-native";
+import type { WriteFaults } from "../../api/faults";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchMe } from "../../api/cellar";
 import { meKey } from "../../api/keys";
@@ -432,7 +433,36 @@ function HouseholdStep({
           />
         </View>
       </Card>
+      {runtime.faults ? <DebugSwitch faults={runtime.faults} /> : null}
     </>
+  );
+}
+
+// The scanner's debug switch (app/scan.tsx), here too: a person without a household cannot open the scanner, and a
+// sign-out would use it up. Development builds only (runtime.ts), so English only, as the scanner's.
+const DEBUG_TITLE = "Drop the next write's answer";
+const DEBUG_NOTE =
+  'Debug (development builds only): the server does the next write, the phone hears "offline".';
+
+function DebugSwitch({ faults }: { faults: WriteFaults }) {
+  const styles = useStyles();
+  const armed = useSyncExternalStore(faults.subscribe, faults.isArmed);
+  return (
+    <View style={styles.debug}>
+      <View style={styles.debugText}>
+        <Text>{DEBUG_TITLE}</Text>
+        <Text tone="ink2" variant="small">
+          {DEBUG_NOTE}
+        </Text>
+      </View>
+      <Switch
+        accessibilityLabel={DEBUG_TITLE}
+        onValueChange={(on) => {
+          if (on) faults.dropNextWriteResponse();
+        }}
+        value={armed}
+      />
+    </View>
   );
 }
 
@@ -440,4 +470,6 @@ const useStyles = makeStyles(() => ({
   head: { gap: space.xs },
   footer: { gap: space.xs, alignItems: "center" },
   submit: { marginTop: space.xs },
+  debug: { flexDirection: "row", alignItems: "center", gap: space.md },
+  debugText: { flex: 1, gap: space.xxs },
 }));

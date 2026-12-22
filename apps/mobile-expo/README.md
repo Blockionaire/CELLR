@@ -20,7 +20,7 @@ session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.
 | Guard                                   | Shows                                                                                          |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Signed out                              | `sign-in`                                                                                      |
-| Signed in, no household yet             | `onboarding` (WP7 builds it out; for now "check again" and sign out)                           |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)  |
 | Signed in, with a household             | The tabs, and above them `scan` and `consent` (modal), `add`, `wine/[vintageId]` and `history` |
 | Session being restored, `me` being read | A cover, so no guarded screen flashes                                                          |
 
@@ -66,9 +66,9 @@ The interfaces a package plugs into:
   `useDurations()` (`src/ui/motion.ts`) give no animation when the phone asks for reduced motion.
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 
-The proof's scanner (`scan.tsx`, until WP5) is still English only. The cellar, a wine's page and History (WP4) and
-Places (WP6) are built, both described below, in English and Dutch. The other areas show what is coming, in English
-and Dutch.
+The proof's scanner (`scan.tsx`, until WP5) is still English only. The cellar, a wine's page and History (WP4),
+Places (WP6) and Home and onboarding (WP7) are built, each described below, in English and Dutch. The other areas
+show what is coming, in English and Dutch.
 
 ## What it does
 
@@ -219,6 +219,71 @@ messages); what only the app says is in `mobile/places.*.json`.
   purchase and the vintage (the web's edit sheet does both; here only the wine's own fields), and editing a wine from
   the shared catalogue, which the API refuses (403): the page says so instead of offering it. The favourite is on the
   wine's page; the list only marks it.
+
+### Home and onboarding (WP7)
+
+Home is the first tab (`src/app/(tabs)/index.tsx`), onboarding the screen the root layout's guard shows to someone
+signed in whose `GET /me` names no active household (`src/app/onboarding/`). Both are thin route files; the screens
+and their logic are in `src/features/home/` and `src/features/onboarding/`. The behaviour and the words are the
+web's (`apps/web/src/features/home/home-screen.tsx`, `features/account/onboarding-flow.tsx`; the `home`,
+`onboarding`, `drink`, `errors` and `offline` messages); what only the app says is in `mobile/home.*.json` and
+`mobile/onboarding.*.json`.
+
+**Home** reads `GET /api/v1/home` and `GET /api/v1/reminders` (`api/home.ts`, keys `homeKey` and `remindersKey`;
+both are refreshed after a bottle changes). What it shows, by the web's own rules (`features/home/model.ts`):
+
+| Part                 | What, and where it leads                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The day and greeting | "Tuesday 22 December", "Good evening, Sam": by the phone's clock, read again every minute. The active household's name under it.                                                |
+| Figures              | "12 bottles · 5 wines · €340 paid": leads to **Cellar**. Not shown for an empty cellar.                                                                                         |
+| Tonight              | One bottle from the server's suggestions (never one past its window) with why: its phase, its window, how many are left. **View bottle** opens it; **Something else** walks on. |
+| Needs your attention | A bottle opened in the last three days nobody has rated ("How was the …?"), the reminders ("In 3 days"), and "3 bottles without a place", which leads to **Places**.            |
+| Time to open         | The pressing bottles first, then those at their best, up to eight; a word for one past its window. Each opens its wine.                                                         |
+| Recently added       | The five newest; **See all** leads to **Cellar**. For an empty cellar instead: "Your cellar starts here.", **Scan your first bottle** and **Add a bottle**.                     |
+| Opened lately        | The last three, with when ("yesterday") and the stars given, or "Rate it". Each opens its wine.                                                                                 |
+| Space                | "28 of 40 spots taken", when the household has places: leads to **Places**.                                                                                                     |
+
+Loading, "You're offline" (nothing reached the server and the phone has no connection) or what went wrong, each
+with **Try again**; a failed refresh keeps what is shown, with a line that it may be out of date; pull to refresh.
+Reminders that cannot be read are left out quietly, as on the web. Left out on purpose: the Sommelier's "Help me
+choose" (v1.1), the ways into Insights (analytics) and Ratings, friend requests and the bottle-photo invitation.
+Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app's own.
+
+**Onboarding** (`features/onboarding/steps.ts`) asks, in this order:
+
+1. **18 or older.** A tick box, required to go on. Nothing records the answer: the server has nowhere to keep it
+   (`profiles` has no column for it, and `PATCH /me` takes only a name and a language), so the app keeps nothing of
+   it either, and the screen says it may be asked again. Recording it would take a migration (for example
+   `profiles.adult_confirmed_at timestamptz`), `adultConfirmed: true` in `UpdateProfileSchema` with the service
+   setting the timestamp, the field in `Me`, the same step on the web's onboarding, and the owner's approval for the
+   migration on staging and production. Not done here.
+2. **A name** (`PATCH /me { displayName, locale }`, as the web sends it), skipped when the person has one.
+3. **A household**: start one (`POST /households`), join one with an invite code (`POST /households/join`), or open
+   one they already belong to (`PUT /households/active`, through `ApiClient.put`). It comes last
+   because the guard moves the person on to Home as soon as `GET /me` names a household: the screen puts that answer
+   in the query cache and never navigates (the web asks for the household first).
+
+- **A lost answer makes no second household** (`features/onboarding/household.ts`). `POST /households` has no key. After
+  an attempt that may have gone through (no answer, a server error), the next tap first reads `GET /me`: a household
+  that was not there when the step opened is that attempt's, and it is opened instead of sending again. Only when
+  `GET /me` shows none is the write sent again, by the person's tap. The same for joining, where a repeat could
+  otherwise be refused because the first attempt used the code's last use. In development builds the household step has the
+  scanner's **Drop the next write's answer** switch too, to try it on the phone. What is not covered: a request the
+  server is still working on when that `GET /me` answers (after the client's 20-second deadline), which would make a
+  second household; the server has no idempotency key for `create_household` to close it.
+- **Joining**: a wrong, an expired and a used-up code get one answer from the server (on purpose), so the sentence
+  names all three ("It may be mistyped, it may have expired, or it may have been used as often as allowed."). Someone
+  who already belongs to the code's household is told so ("You already belong to …, so the code wasn't used."), with
+  **Open …**. Too many tries get the web's rate-limit sentence.
+- **Writes** go one at a time, are never resent by the app, and are dropped when their answer comes after a sign-out,
+  a session that ended or the screen going away. A household made or joined that could not be opened yet is kept,
+  and the next tap opens it rather than making another.
+- **Nothing of the person before**: the onboarding screen is keyed by the person and Home by person and household, so
+  nothing typed, chosen or shown stays for the next. The answers are the query cache's, which the wipe and
+  `dropOtherHouseholds` already clear.
+- **Accessibility**: 44-point targets, Dynamic Type everywhere (the text fields included), the tick box and the
+  create-or-join choice are one VoiceOver element each with their state, errors are read out when they appear;
+  nothing animates.
 
 ### Against the contract as written
 
@@ -454,6 +519,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile. The cellar is told about a save and a placement, also a slow placement that lands after Done, and not after the session changed hands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Places                   | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or rename. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused.                                                                                                             |
+| Home and onboarding      | `features/home/model.test.ts`: what Home shows by the web's rules (the bottles to open, tonight's bottle not listed twice, the bottle to rate, attention, an empty cellar) and its words in English and Dutch from the real catalogue. `features/onboarding/household.test.ts`: a household made once after a lost answer, a retry that never reached the server sent once, nothing sent when the check fails, a double tap, a wrong, expired or used-up code, someone who already belongs (the code not spent), a lost join that used the last use, a household made but not opened yet. `steps.test.ts`: the order of the steps and the checks before sending. `residue.test.ts`: nothing of A's Home or reminders after a sign-out or a household switch; a household made by N whose answer comes after N signed out and B signed in stores nothing.                               |
 | Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Cellar writes            | `features/cellar/actions.test.ts`, over the real session, API client and query cache: after opening a bottle the list, the wine and History show it with no manual refresh; a tasting appears and goes; Undo puts it back in its spot; a favourite and an edit; a lost open answer, tried again, opens one bottle and says it went through; a late answer after a sign-out refreshes nothing. `write.test.ts`: one request at a time, no retry by itself, uncertain stays uncertain.                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -599,6 +665,37 @@ with at least three wines, one with two bottles in a place, and one wine from th
     B belongs to two households, switch: the other household's wines disappear before the new ones show.
 
 Write down per step: worked or not, and anything unexpected, as for Phase 0.
+
+### Device test: Home and onboarding (WP7)
+
+Not run yet. The same set-up (Expo Go, a non-production environment). You need: account A with a household that has
+bottles, a place and at least one bottle without a place; account B in another household; and a new address N on
+the environment's sign-up list that has never signed in. On the web, as A (the household's owner), make an invite
+code under Profile. Do it once in English and once in Dutch, once in light and once in dark mode.
+
+1. **Home.** Sign in as A. Home shows the day, "Good …, A", the household's name and "x bottles · y wines". Tap the
+   figures: **Cellar**. Back on Home, "… bottles without a place" leads to **Places**; a wine under "Time to open",
+   "Recently added" or "Opened lately" opens that wine. Pull down: it refreshes.
+2. **Offline.** With airplane mode on, pull down: Home stays, with a line that it may be out of date. Close the app
+   from the app switcher, open it again still offline: "You're offline" and **Try again**.
+3. **Onboarding.** Sign out, sign in as N. "Welcome to …", step 1 of 3: **Continue** without the tick says to confirm;
+   tick "I am 18 or older", **Continue**. Give a name, **Continue**. Step 3: **Start one**, a name, **Create
+   household**: Home opens, empty ("Your cellar starts here.", **Scan your first bottle**, **Add a bottle**).
+4. **A lost answer** (development build). Sign in as a second new address N2 and go to step 3. Switch on **Drop
+   the next write's answer** at the bottom of the screen (development builds only), then tap **Create household**:
+   it says the household may have been made, and that trying again can't make a second one. Tap it again: Home
+   opens. On the web, N2 has **one** household.
+5. **Join.** Sign in as a third new address N3. At step 3, **Join with a code**: type a wrong code ("abcd-ef01-2345"):
+   the sentence names mistyped, expired or used. Type A's code: Home opens with A's household and its cellar.
+6. **Already in it** (optional; `household.test.ts` covers it). On the web, make an invite code for B's household
+   too, and have N3 join it there as well, so N3 is in A's and B's. On the web, make A's household N3's active one,
+   then leave it (Profile). In the app, sign in as N3: onboarding shows "Your households" with B's and **Open …**.
+   At step 3, join with B's code: "You already belong to …, so the code wasn't used." Tap **Open …**: Home, B's.
+7. **VoiceOver and text size.** With VoiceOver on, the tick box reads its state, the choice reads "Start one,
+   selected"; at the largest text size nothing is cut off and every button can be hit.
+8. **Nothing left behind.** Sign out, sign in as B: Home shows only B's household; nothing of A's or N's.
+
+Write down per step: worked or not, and anything unexpected.
 
 ### Troubleshooting
 
