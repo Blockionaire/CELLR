@@ -7,6 +7,7 @@ import { startTransition, useEffect, useMemo, useState, ViewTransition } from "r
 import {
   activeFilterCount,
   applyFilters,
+  countryName,
   facetsOf,
   formatVintage,
   matchesSearch,
@@ -33,7 +34,6 @@ import { Skeleton } from "@/ui/skeleton";
 import { Cellar3DView } from "./cellar-3d-view";
 import { RacksView } from "./racks-view";
 import { WineCard, WineRow } from "./wine-card";
-import { countryName } from "./wine-visuals";
 
 /**
  * What the person last searched, filtered and sorted by, which view they were in and how far they had scrolled,

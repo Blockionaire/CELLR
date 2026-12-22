@@ -1,0 +1,151 @@
+/**
+ * CELLR's design tokens for the app: the web's two skins, Maison (light) and Noir (dark), as plain values.
+ *
+ * The source of truth is the web's stylesheet (apps/web/src/app/globals.css and design-system-2.css). Every value
+ * below that has a CSS counterpart is compared with it by tokens.test.ts, which fails on the first one that drifts.
+ * Colour names are the CSS names in camelCase (`ink2` is `--ink-2`, `youngBg` is `--young-bg`). Translucent colours
+ * are written as `rgba(r, g, b, a)`, the form React Native reads everywhere.
+ *
+ * Plain TypeScript, no React Native import, so the test runs under Node. Screens read these through ui/theme.ts.
+ */
+
+export const maison = {
+  canvas: "#f6f1e9",
+  surface: "#ffffff",
+  raised: "#eee5d8",
+  hairline: "rgba(60, 36, 20, 0.11)",
+  ink: "#1f1417",
+  ink2: "#5e4f52",
+  ink3: "#6f6064",
+  accent: "#6e1f32",
+  accentInk: "#fbf4ea",
+  accentFg: "#6e1f32",
+  logo: "#6a071c",
+  bronze: "#7f6024",
+  danger: "#a8362b",
+  ok: "#2f6b3c",
+  young: "#3d7a8a",
+  youngBg: "#dcebef",
+  youngInk: "#1f5565",
+  ready: "#4a7a4f",
+  readyBg: "#ddeedc",
+  readyInk: "#2f5f37",
+  peak: "#b5832b",
+  peakBg: "#f6e8c8",
+  peakInk: "#7a5416",
+  fading: "#b4552f",
+  fadingBg: "#f5ddd2",
+  fadingInk: "#8a3a1b",
+  stageRed: "#f1dcdd",
+  stageWhite: "#f4edcb",
+  stageRose: "#f7dad6",
+  stageSparkling: "#f3e6c3",
+  stageOrange: "#f3ddc3",
+  stageDessert: "#f2e2b5",
+  stageFortified: "#e7d3c3",
+  scrim: "rgba(31, 20, 23, 0.45)",
+} as const;
+
+export type Palette = { readonly [K in keyof typeof maison]: string };
+
+export const noir: Palette = {
+  canvas: "#0e090b",
+  surface: "#1a1315",
+  raised: "#261d20",
+  hairline: "rgba(255, 255, 255, 0.09)",
+  ink: "#f4ece6",
+  ink2: "#b5a8a3",
+  ink3: "#9c908c",
+  accent: "#d9b873",
+  accentInk: "#1a1012",
+  accentFg: "#e6c98e",
+  logo: "#f3eee6",
+  bronze: "#d9b873",
+  danger: "#f08c7e",
+  ok: "#8fd19a",
+  young: "#6aa9bd",
+  youngBg: "rgba(106, 169, 189, 0.16)",
+  youngInk: "#8ec4d4",
+  ready: "#7cc08a",
+  readyBg: "rgba(124, 192, 138, 0.16)",
+  readyInk: "#9ad1a3",
+  peak: "#d9b873",
+  peakBg: "rgba(217, 184, 115, 0.16)",
+  peakInk: "#e6c98e",
+  fading: "#d9805a",
+  fadingBg: "rgba(217, 128, 90, 0.16)",
+  fadingInk: "#eba88b",
+  stageRed: "rgba(160, 50, 75, 0.42)",
+  stageWhite: "rgba(217, 196, 110, 0.34)",
+  stageRose: "rgba(232, 161, 158, 0.34)",
+  stageSparkling: "rgba(201, 162, 91, 0.36)",
+  stageOrange: "rgba(200, 134, 74, 0.34)",
+  stageDessert: "rgba(199, 154, 62, 0.34)",
+  stageFortified: "rgba(150, 90, 50, 0.36)",
+  scrim: "rgba(0, 0, 0, 0.6)",
+};
+
+/** The wine-type tints: decoration beside a word, never the only carrier of meaning. The same in both skins. */
+export const wineTints = {
+  wineRed: "#7d2234",
+  wineWhite: "#c9b87a",
+  wineRose: "#d98a9b",
+  wineSparkling: "#cdbb85",
+  wineOrange: "#c8864a",
+  wineDessert: "#c79a3e",
+  wineFortified: "#7a4a2a",
+} as const;
+
+/** Corner radii in points: `--radius-*` (chips, inputs, tiles inside a card, cards, sheets), and pills. */
+export const radii = {
+  chip: 8,
+  control: 12,
+  tile: 16,
+  card: 22,
+  sheet: 28,
+  pill: 999,
+} as const;
+
+/**
+ * Space with a meaning, from the web's phone layout (`--gutter`, `--section-gap`, `--spacing-card*`), and the plain
+ * steps between them (Tailwind's 4-point scale, which the web uses for everything else).
+ */
+export const spacing = {
+  gutter: 20,
+  section: 40,
+  cardSm: 16,
+  card: 20,
+  cardLg: 24,
+} as const;
+export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
+
+/** The type scale (`--text-*`): size and line height in points. Both grow with Dynamic Type. */
+export const typeScale = {
+  micro: { fontSize: 11, lineHeight: 14 },
+  caption: { fontSize: 12, lineHeight: 16 },
+  small: { fontSize: 14, lineHeight: 20 },
+  body: { fontSize: 16, lineHeight: 24 },
+  title: { fontSize: 20, lineHeight: 28 },
+  headline: { fontSize: 28, lineHeight: 34 },
+  display: { fontSize: 40, lineHeight: 44 },
+  hero: { fontSize: 52, lineHeight: 52 },
+} as const;
+export type TypeVariant = keyof typeof typeScale;
+
+/** Motion: the web's three durations (`--dur-*`), in milliseconds. Reduced motion takes them to zero (ui/motion.ts). */
+export const durations = { quick: 150, base: 220, slow: 420 } as const;
+
+/**
+ * The web's two families (`--font-sans`, `--font-display`), as the names expo-font registers them under
+ * (ui/fonts.ts). Static weights: iOS picks a weight by family name, not by `fontWeight`, for a loaded font.
+ */
+export const fonts = {
+  sans: "Geist_400Regular",
+  sansMedium: "Geist_500Medium",
+  sansSemiBold: "Geist_600SemiBold",
+  display: "InstrumentSerif_400Regular",
+  displayItalic: "InstrumentSerif_400Regular_Italic",
+} as const;
+
+/** Apple's minimum touch target (Human Interface Guidelines): 44 × 44 points. */
+export const MIN_TOUCH = 44;

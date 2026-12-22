@@ -1,0 +1,29 @@
+/**
+ * Money and calendar days as a person reads them, the same on every client. The web wraps these in `useMoney` and
+ * `useDay` (apps/web/src/features/cellar/bottle-bits.tsx), which only add the viewer's locale.
+ */
+
+/** Money in the household's currency, in the viewer's number format ("€ 24,50"). EUR when the currency is unknown. */
+export function formatMoney(cents: number, currency: string | null, locale: string): string {
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: currency ?? "EUR",
+    }).format(cents / 100);
+  } catch {
+    return (cents / 100).toFixed(2);
+  }
+}
+
+/**
+ * "12 Oct 2026" from a calendar day ("2026-10-12") or a timestamp, without shifting across time zones: the day is
+ * read in UTC. Throws a RangeError for a string that is not a date, as `Intl.DateTimeFormat` does.
+ */
+export function formatDay(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso));
+}

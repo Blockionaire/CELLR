@@ -33,6 +33,12 @@ Use the [70 work packages](WORK-PACKAGES.md) for scheduling and the [integration
 | TST-002 | Activation checklists CI profile                 | P2                | #221, #223                                        | Profile merged; documentation follow-up open.                             |
 | APP-001 | Public launch gap assessment                     | P1                | #184, #185, #161, #183                            | No integrated App Store readiness verification in this inventory.         |
 
+## Added after intake
+
+| Source record      | Work item                                                                              | Priority                                    | Package                         | Status                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `H15/PRD-NLPG-024` | [PostHog EU Cloud: product analytics, privacy and rollout design](POSTHOG-PROPOSAL.md) | P1 proposal, before the wider external beta | CST-002 / ops, with APP and INF | Planning only, confirmed by the owner 2026-12-22. iPhone not before version 1.1. Building it needs a separate decision (OD-020). |
+
 ## Source of truth and reconciliation
 
 GitHub code/PR evidence is authoritative for repository state, not hosted deployment, database, flags, device acceptance or local-only work. Read actual branch files when a PR title is stale. Use owner-held evidence for hosted checks; never commit production observations. See [handovers](handovers/), [dependency map](DEPENDENCY-MAP.md) and [owner decisions](OWNER-DECISIONS.md).

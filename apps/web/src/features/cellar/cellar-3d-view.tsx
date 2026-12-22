@@ -12,7 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { formatVintage, type PlacedBottle } from "@cellr/domain";
+import { formatVintage, placeLine, type PlacedBottle } from "@cellr/domain";
 import { track } from "@/lib/analytics";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -28,7 +28,7 @@ import { SIDE_BY_SIDE_MIN_WIDTH, type ShowcaseLayout } from "./three/layout";
 import type { Backdrop } from "./three/scene";
 import type { SceneSpot, ShownBottle } from "./three/types";
 import { useBottleActions } from "./use-bottle-actions";
-import { placeLine, shapeFor } from "./wine-visuals";
+import { shapeFor } from "./wine-visuals";
 
 /** three.js is large: it is only downloaded when someone actually opens the 3D view. */
 const Scene = dynamic(() => import("./three/scene"), {

@@ -10,6 +10,7 @@ import {
   formatVintage,
   historyEvents,
   groupBottlesByPlace,
+  placeLine,
   summarizePlaces,
   whereSummary,
   wineSourcesView,
@@ -49,7 +50,7 @@ import { TastingItem } from "./tasting-bits";
 import { BottlePhotoContribution } from "./bottle-photo";
 import { Facts, Section } from "./vintage-bits";
 import { AboutSection, PairsSection, TasteSection, WorthSection } from "./wine-insight";
-import { placeLine, shapeFor } from "./wine-visuals";
+import { shapeFor } from "./wine-visuals";
 import { pictureTransition } from "./wine-picture";
 
 type SheetName = "open" | "move" | "edit" | "place" | "merge" | null;

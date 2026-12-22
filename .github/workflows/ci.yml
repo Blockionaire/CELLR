@@ -72,10 +72,12 @@ jobs:
           pnpm offline-page
           git diff --exit-code -- apps/web/public/offline.html
 
-  # The Expo proof client (apps/mobile-expo). Its lint, types and tests also run in `checks` (pnpm -r); this job adds
-  # the iOS JavaScript bundle, so a change that breaks Metro shows up on the pull request, and scans it for secrets.
-  # Local only: no EAS, no Expo account, no EXPO_PUBLIC_* values (the app builds without them and says which are
-  # missing). Not a required check.
+  # The iPhone app (apps/mobile-expo). Its lint, types and tests also run in `checks` (pnpm -r); this job adds the
+  # iOS JavaScript bundle, so a change that breaks Metro shows up on the pull request, scans it for secrets, and checks
+  # that the app's copy of the web's messages is current (a web message changed in a namespace the app uses fails
+  # here until `pnpm mobile:messages` is run and committed). Local only: no EAS, no Expo account, no EXPO_PUBLIC_*
+  # values (the app builds without them and says which are missing). Not a required check; the unit tests in
+  # `checks` compare the copy too (src/i18n/catalog.test.ts).
   mobile-expo:
     name: Expo proof client · types · tests · iOS bundle
     runs-on: ubuntu-24.04
@@ -88,6 +90,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter=@cellr/mobile-expo...
+      - name: The app's copy of the web's messages is up to date
+        run: pnpm mobile:messages --check
       - run: pnpm --filter @cellr/mobile-expo lint
       - run: pnpm --filter @cellr/mobile-expo typecheck
       - run: pnpm --filter @cellr/mobile-expo test

@@ -20,6 +20,7 @@ import {
 import {
   ERROR_MESSAGES,
   formatVintage,
+  placeLine,
   zoneOfRow,
   type SmartPlacementView,
   type SmartStorageUnitView,
@@ -59,7 +60,6 @@ import { LayoutMap } from "./storage3d/layout-map";
 import { buildModel, placeBottles, type PlacedBottle } from "./storage3d/model";
 import { labelSpecOf, selectedIn, whereOf } from "./storage3d/product-details";
 import type { ShowcaseState } from "./storage3d/showcase-machine";
-import { placeLine } from "./wine-visuals";
 import { QuickAddSheet, QuickPlacingBar, QuickSpotList } from "./quick-add/quick-add-ui";
 import { addHref } from "./add-spot";
 import {

@@ -1,0 +1,95 @@
+/**
+ * EVERY QUERY KEY OF THE APP, in one place (docs/mobile/NATIVE-APP-PLAN.md §2, "Data layer").
+ *
+ * A key starts with its kind and the person it was fetched for: `[kind, userId, …]`. A kind that belongs to a
+ * household carries the household next: `[kind, userId, householdId, …]`. So an answer fetched for one account or
+ * household can never be shown for another, even if a wipe were missed, and the cache helpers can act on a whole
+ * kind at once (api/query-cache.ts):
+ * - `dropOtherHouseholds` drops every HOUSEHOLD kind of the other households when the active one changes;
+ * - `refreshAfterChange` fetches the AFTER_BOTTLE_CHANGE kinds again after a bottle was saved, placed, moved or
+ *   opened;
+ * - the wipe forgets everything, whatever its kind.
+ *
+ * A work package that needs a new kind adds it here, to exactly one of the two lists (keys.test.ts checks), and to
+ * residue.test.ts (B sees nothing of A).
+ */
+
+/** Kinds that belong to the person, whatever household is active. */
+export const USER_KINDS = ["me", "households", "pin"] as const;
+
+/** Kinds that belong to one household. */
+export const HOUSEHOLD_KINDS = [
+  "home",
+  "reminders",
+  "cellar",
+  "wine",
+  "history",
+  "catalog",
+  "racks",
+  "storage",
+  "members",
+  "invites",
+] as const;
+
+export type UserKind = (typeof USER_KINDS)[number];
+export type HouseholdKind = (typeof HOUSEHOLD_KINDS)[number];
+export type Kind = UserKind | HouseholdKind;
+
+/** What a bottle changing (saved, placed, moved, opened, tasted) makes out of date. */
+export const AFTER_BOTTLE_CHANGE: readonly HouseholdKind[] = [
+  "home",
+  "reminders",
+  "cellar",
+  "wine",
+  "history",
+  "racks",
+  "storage",
+];
+
+// ---- the person ----
+
+/** `GET /me`: who am I, my households and which one is active. */
+export const meKey = (userId: string) => ["me", userId] as const;
+/** `GET /households`: the households the person belongs to. */
+export const householdsKey = (userId: string) => ["households", userId] as const;
+/** `GET /me/pin`: whether a PIN is set (WP1). */
+export const pinKey = (userId: string) => ["pin", userId] as const;
+
+// ---- the active household ----
+
+/** `GET /home` (WP7). */
+export const homeKey = (userId: string, householdId: string) =>
+  ["home", userId, householdId] as const;
+/** `GET /reminders` (WP7). */
+export const remindersKey = (userId: string, householdId: string) =>
+  ["reminders", userId, householdId] as const;
+/** `GET /cellar`: the list, optionally for a search or filter (WP4). */
+export const cellarKey = (userId: string, householdId: string, filter?: string) =>
+  filter === undefined
+    ? (["cellar", userId, householdId] as const)
+    : (["cellar", userId, householdId, filter] as const);
+/** `GET /cellar/:vintageId`: one wine and its bottles (WP4). */
+export const wineKey = (userId: string, householdId: string, vintageId: string) =>
+  ["wine", userId, householdId, vintageId] as const;
+/** `GET /cellar/history` (WP4). */
+export const historyKey = (userId: string, householdId: string) =>
+  ["history", userId, householdId] as const;
+/** `GET /catalog/search?q=` (WP5). */
+export const catalogKey = (userId: string, householdId: string, query: string) =>
+  ["catalog", userId, householdId, query] as const;
+/** `GET /racks`: the places and what sits in each spot (api/bottles.ts, fetchRacks). */
+export const racksKey = (userId: string, householdId: string) =>
+  ["racks", userId, householdId] as const;
+/** `GET /storage`: the places as places (WP6). */
+export const storageKey = (userId: string, householdId: string) =>
+  ["storage", userId, householdId] as const;
+/** `GET /households/:id/members` (WP8). */
+export const membersKey = (userId: string, householdId: string) =>
+  ["members", userId, householdId] as const;
+/** `GET /households/:id/invites` (WP8). */
+export const invitesKey = (userId: string, householdId: string) =>
+  ["invites", userId, householdId] as const;
+
+export function isHouseholdKind(kind: unknown): kind is HouseholdKind {
+  return typeof kind === "string" && (HOUSEHOLD_KINDS as readonly string[]).includes(kind);
+}

@@ -2,27 +2,29 @@
 
 Current decisions take precedence over older intake proposals. Record private evidence outside this public repository.
 
-| ID     | Decision / approval                                                                     | Workstream | State                                                        |
-| ------ | --------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------ |
-| OD-001 | Approve preparation scaffold and handover integration                                   | All        | Approved for #243 only                                       |
-| OD-002 | Approve reconciled Ultra Sprint scope, priorities, cost ceiling and agent plan          | All        | Phase 0 only                                                 |
-| OD-003 | Confirm preview isolation and staging review/seed procedure; authorise individual steps | INF        | Verify existing authorisation                                |
-| OD-004 | Recovery evidence and real-AWS ledger validation; any temporary project cost            | BAK        | Verify existing authorisation                                |
-| OD-005 | Approve exact migration/release sequence and each operation                             | All        | Pending reconciliation                                       |
-| OD-006 | Shared Racks pilot scope, privacy acceptance and depth activation (separate gates)      | SC3        | Verify existing decisions                                    |
-| OD-007 | Scanner physical acceptance, beta exposure and scan limits/allowances                   | SCN / RAT  | Verify existing decisions                                    |
-| OD-008 | Community reviews rollout, moderation and rights gates                                  | RAT        | Verify existing decisions                                    |
-| OD-009 | Sommelier quality/human review and any paid evaluation budget                           | SOI        | Verify existing decisions                                    |
-| OD-010 | Sommelier history retention and Premium activation                                      | SOP        | Verify existing decisions; #229 references seven-day default |
-| OD-011 | Redesign phase approvals and remaining design scope                                     | RED        | Verify existing decisions                                    |
-| OD-012 | Free/Premium limits, AI generation, pricing and subscription policy                     | CST / APP  | Direction agreed, limits pending                             |
-| OD-013 | Public launch scope, device acceptance and explicit release GO                          | APP        | Pending reconciliation                                       |
-| OD-014 | Private read access to hosted settings (INF-003)                                        | INF / APP  | Read-only approved 2026-12-19                                |
-| OD-015 | Native client technology                                                                | APP        | Expo, approved 2026-12-19                                    |
-| OD-016 | Merges of #247, #245, #246, #214 and #215                                               | All        | Approved with conditions 2026-12-19                          |
-| OD-017 | Supabase publishable key in the native client                                           | APP / SEC  | Approved; distribution gated on direct-client hardening      |
-| OD-018 | Native sign-up message for addresses not on the allow-list                              | APP        | Approved 2026-12-19                                          |
-| OD-019 | Cost control for every tool and account                                                 | All        | Standing rule from 2026-12-19                                |
+| ID     | Decision / approval                                                                     | Workstream | State                                                          |
+| ------ | --------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------- |
+| OD-001 | Approve preparation scaffold and handover integration                                   | All        | Approved for #243 only                                         |
+| OD-002 | Approve reconciled Ultra Sprint scope, priorities, cost ceiling and agent plan          | All        | Phase 0 only                                                   |
+| OD-003 | Confirm preview isolation and staging review/seed procedure; authorise individual steps | INF        | Verify existing authorisation                                  |
+| OD-004 | Recovery evidence and real-AWS ledger validation; any temporary project cost            | BAK        | Verify existing authorisation                                  |
+| OD-005 | Approve exact migration/release sequence and each operation                             | All        | Pending reconciliation                                         |
+| OD-006 | Shared Racks pilot scope, privacy acceptance and depth activation (separate gates)      | SC3        | Verify existing decisions                                      |
+| OD-007 | Scanner physical acceptance, beta exposure and scan limits/allowances                   | SCN / RAT  | Verify existing decisions                                      |
+| OD-008 | Community reviews rollout, moderation and rights gates                                  | RAT        | Verify existing decisions                                      |
+| OD-009 | Sommelier quality/human review and any paid evaluation budget                           | SOI        | Verify existing decisions                                      |
+| OD-010 | Sommelier history retention and Premium activation                                      | SOP        | Verify existing decisions; #229 references seven-day default   |
+| OD-011 | Redesign phase approvals and remaining design scope                                     | RED        | Verify existing decisions                                      |
+| OD-012 | Free/Premium limits, AI generation, pricing and subscription policy                     | CST / APP  | Direction agreed, limits pending                               |
+| OD-013 | Public launch scope, device acceptance and explicit release GO                          | APP        | Pending reconciliation                                         |
+| OD-014 | Private read access to hosted settings (INF-003)                                        | INF / APP  | Read-only approved 2026-12-19                                  |
+| OD-015 | Native client technology                                                                | APP        | Expo, approved 2026-12-19                                      |
+| OD-016 | Merges of #247, #245, #246, #214 and #215                                               | All        | Approved with conditions 2026-12-19                            |
+| OD-017 | Supabase publishable key in the native client                                           | APP / SEC  | Approved; distribution gated on direct-client hardening        |
+| OD-018 | Native sign-up message for addresses not on the allow-list                              | APP        | Approved 2026-12-19                                            |
+| OD-019 | Cost control for every tool and account                                                 | All        | Standing rule from 2026-12-19                                  |
+| OD-020 | PostHog EU Cloud for product analytics ([proposal](POSTHOG-PROPOSAL.md))                | CST / APP  | In the planning; build decision pending, iPhone not before 1.1 |
+| OD-021 | App name, store countries and bundle identifier                                         | APP        | Approved 2026-12-22                                            |
 
 For each resolution record date, scope, permitted actions, conditions, reference, evidence location (safe/abstract), and what is explicitly NOT authorised. No approval transfers from one PR or environment to another automatically.
 
@@ -47,3 +49,7 @@ Evidence for the above is the owner-held planning conversation. Existing authori
 - **OD-019.** No cost, new subscription or free-tier overrun without the owner's prior approval, for every tool and account. Expected costs are raised early, before they arise.
 
 Evidence for the above is the owner-held planning conversation. These approvals do not extend to other PRs, environments or operations.
+
+## Decisions recorded 2026-12-22
+
+- **OD-021.** The app keeps the name CELLR and is offered in the App Store of EU countries only. Any other country is a separate owner decision. The bundle identifier is neutral: it does not contain the app's name, so the name can change without a new app. Working value: `com.blockionaire.winecellar`; it becomes permanent when the app record is created in App Store Connect, and the owner confirms it once more before that. Not authorised: creating the app record, a build, a domain purchase or a trademark filing.
