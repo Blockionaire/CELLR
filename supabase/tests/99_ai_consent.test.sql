@@ -9,14 +9,16 @@ declare a boolean; r bigint;
 begin
   select s.applied, s.revision into a, r from public.set_ai_consent(test.uid(n), purpose, version, expected) s;
   return a::text || ':' || r::text;
-end $$;
+end $;
+grant execute on function test.consent(int, text, text, bigint) to public;
 
 -- "version|given?|withdrawn?|revision" of a person's record for a purpose, read as the owner of the tables.
 create function test.consent_row(n int, p text) returns text language sql security definer as $$
   select coalesce(c.text_version, '-') || '|' || (c.given_at is not null)::text || '|'
          || (c.withdrawn_at is not null)::text || '|' || c.revision::text
     from public.ai_consents c where c.user_id = test.uid(n) and c.purpose = p
-$$;
+$;
+grant execute on function test.consent_row(int, text) to public;
 
 do $$
 declare h1 uuid; code text; first_withdrawal timestamptz;

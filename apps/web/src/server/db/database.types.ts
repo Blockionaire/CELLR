@@ -4113,7 +4113,10 @@ export type Database = {
           p_user_id: string;
           p_version: string;
         };
-        Returns: { applied: boolean; revision: number }[];
+        Returns: {
+          applied: boolean;
+          revision: number;
+        }[];
       };
       shared_wine_profile: {
         Args: { p_language: string; p_vintage_id: string };
