@@ -117,6 +117,13 @@ begin
     and test.denied(format('select public.sommelier_delete_all_conversations_as_user(%L, %L)', test.uid(1), h1)));
 
   -- ---- the history's budgets: the database knows them (the server spends one before each search or change) --------
+  perform test.su();
+  perform test.rec('after every migration the budgets are 0080''s (uploads 500, scans 200) and the history''s two',
+    (select array_agg(format('%s:%s:%s', bucket, budget, window_seconds) order by bucket collate "C") from private.app_rate_limits())
+    = array['catalog_search:600:3600', 'chat:60:3600', 'events:120:60', 'export:10:3600', 'feedback:10:3600',
+            'import:6:3600', 'insights:40:3600', 'purchase_check:120:3600', 'scans:200:3600',
+            'sommelier_engine:300:3600', 'sommelier_history:300:3600', 'sommelier_search:600:3600',
+            'uploads:500:3600', 'valuations:30:3600']);
   perform test.as_service();
   perform test.rec('the server can spend the budgets of searching and of changing the history',
     public.consume_app_rate_limit(test.uid(4), 'sommelier_search')

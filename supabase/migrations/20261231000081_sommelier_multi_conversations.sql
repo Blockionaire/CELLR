@@ -2,8 +2,10 @@
 -- 0081 The sommelier keeps several conversations: a history, with titles, pins and search
 -- =====================================================================
 -- ADDITIVE AND BACKWARDS COMPATIBLE. docs/sprints/sommelier-premium/MASTER_PLAN.md §4. Release order:
--- docs/MIGRATIONS.md §2d. Either order is safe: the app live before it keeps working unchanged, and the new app
--- calls nothing of it while the switch `sommelier_conversations` is off.
+-- docs/MIGRATIONS.md §2e. REQUIRES 20261230000080 FIRST: section 10 repeats 0080's budgets, so apply 0081 on a
+-- target only after 0080 is applied there. Between the app and this migration either order is safe: the app live
+-- before it keeps working unchanged, and the new app calls nothing of it while the switch
+-- `sommelier_conversations` is off.
 -- Written as 0069 (#225) and renumbered to 0081 before it was applied anywhere hosted.
 --
 -- 0. WHAT STAYS. Migration 0046's conversation is untouched in meaning: one per person, alive 7 days after its last
@@ -39,7 +41,8 @@
 --    the history, and it does so only with the switch on.
 -- 6. Waiting for a table lock is bounded: a busy table aborts the migration cleanly, to be retried. Nothing here
 --    repairs or rewrites data (kind gets its default without a table rewrite).
--- 7. Two app budgets join the database's list (10): the server spends them before it searches or changes a history.
+-- 7. Two app budgets join the database's list as 0080 leaves it (10): the server spends them before it searches or
+--    changes a history.
 set local lock_timeout = '5s';
 
 -- ---- 1. The table: kinds, titles, pins ----------------------------------------------------------------------------
@@ -788,14 +791,15 @@ begin
 end $$;
 
 -- ---- 10. App budgets: the history's two -------------------------------------------------------------------------
--- 20261220000070's budgets, unchanged, and two for the history: searching it, and renaming, pinning and deleting in
--- it. Keep in sync with LIMITS in apps/web/src/server/ratelimit/service.ts (a unit test compares the two). The app
--- live before this migration never names the new buckets; create or replace keeps the function's privileges.
+-- The budgets exactly as 20261230000080 leaves them (uploads 500, scans 200 an hour; the rest as 20261220000070), and
+-- two for the history: searching it, and renaming, pinning and deleting in it. Keep in sync with LIMITS in
+-- apps/web/src/server/ratelimit/service.ts (a unit test compares LIMITS with the last migration that defines this
+-- function). The app live before this migration never names the new buckets.
 create or replace function private.app_rate_limits()
   returns table (bucket text, budget integer, window_seconds integer)
   language sql immutable set search_path = '' as $$
-  values ('events', 120, 60), ('uploads', 60, 3600), ('chat', 60, 3600),
-         ('sommelier_engine', 300, 3600), ('export', 10, 3600), ('scans', 40, 3600),
+  values ('events', 120, 60), ('uploads', 500, 3600), ('chat', 60, 3600),
+         ('sommelier_engine', 300, 3600), ('export', 10, 3600), ('scans', 200, 3600),
          ('insights', 40, 3600), ('valuations', 30, 3600), ('import', 6, 3600),
          ('purchase_check', 120, 3600), ('feedback', 10, 3600), ('catalog_search', 600, 3600),
          ('sommelier_search', 600, 3600), ('sommelier_history', 300, 3600)
