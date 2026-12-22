@@ -62,8 +62,13 @@ export interface ApiClient {
   /** A JSON body. */
   post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
   patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
-  /** No body: `DELETE /storage/:id` (api/places.ts). */
-  delete<T>(path: string, options?: RequestOptions): Promise<T>;
+  /** A JSON body: `PUT /households/active` (api/households.ts). */
+  put<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
+  /**
+   * No body (`DELETE /storage/:id`, api/places.ts), or a JSON one for a route that reads it: `DELETE /me { email }`
+   * (api/me.ts).
+   */
+  delete<T>(path: string, options?: RequestOptions, body?: unknown): Promise<T>;
   /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
   postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
 }
@@ -259,7 +264,9 @@ export function createApiClient(options: {
     get: (path, options) => request("GET", path, { kind: "none" }, options),
     post: (path, body, options) => request("POST", path, asJson(body), options),
     patch: (path, body, options) => request("PATCH", path, asJson(body), options),
-    delete: (path, options) => request("DELETE", path, { kind: "none" }, options),
+    put: (path, body, options) => request("PUT", path, asJson(body), options),
+    delete: (path, options, body) =>
+      request("DELETE", path, body === undefined ? { kind: "none" } : asJson(body), options),
     postMultipart: (path, body, options) => {
       if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
         return Promise.reject(

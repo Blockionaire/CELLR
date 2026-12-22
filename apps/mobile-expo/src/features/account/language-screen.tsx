@@ -1,0 +1,80 @@
+import { AccessibilityInfo, View } from "react-native";
+import { meKey } from "../../api/keys";
+import { updateProfile } from "../../api/me";
+import { LOCALES, type Locale } from "../../i18n/locale";
+import { useLocaleChoice } from "../../i18n/provider";
+import { Button } from "../../ui/button";
+import { Screen } from "../../ui/screen";
+import { Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
+import { space } from "../../ui/tokens";
+import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
+import { Choice, WriteFailed } from "./parts";
+
+/**
+ * THE LANGUAGE: English or Dutch, as on the web. The app switches at once (`useLocaleChoice`, i18n/provider.tsx)
+ * and the profile keeps the choice (`PATCH /me { locale }`), so the web follows. When saving fails the app still
+ * speaks the chosen language, and the screen says the profile did not get it and offers to save it again (the same
+ * request; saving twice is harmless). The choice on this iPhone ends when the person signs out.
+ */
+export function LanguageScreen() {
+  const scope = useAccountScope();
+  if (!scope) return null;
+  return <Language key={scope.key} scope={scope} />;
+}
+
+function Language({ scope }: { scope: AccountScope }) {
+  const t = useText();
+  const styles = useStyles();
+  const { locale, setLocale } = useLocaleChoice();
+  const write = useAccountWrite(scope);
+
+  async function save(next: Locale) {
+    const result = await write.run(async () => {
+      const me = await updateProfile(scope.api, { locale: next });
+      write.client.setQueryData(meKey(scope.userId), me);
+      return me;
+    });
+    if (result.status === "done") AccessibilityInfo.announceForAccessibility(t("common.saved"));
+  }
+
+  function choose(next: Locale) {
+    if (write.busy) return;
+    setLocale(next);
+    void save(next);
+  }
+
+  return (
+    <Screen edges={[]}>
+      <View accessibilityLabel={t("profile.languageLabel")} accessibilityRole="radiogroup" style={styles.group}>
+        {LOCALES.map((l) => (
+          <Choice
+            disabled={write.busy}
+            key={l}
+            label={l === "nl" ? t("profile.languageDutch") : t("profile.languageEnglish")}
+            onPress={() => choose(l)}
+            selected={locale === l}
+          />
+        ))}
+      </View>
+      <Text tone="ink2" variant="small">
+        {t("mobile.profile.language.note")}
+      </Text>
+      {write.error ? (
+        <>
+          <WriteFailed error={write.error} note={t("mobile.profile.language.notSaved")} t={t} />
+          <Button
+            busy={write.busy}
+            kind="secondary"
+            label={t("mobile.profile.tryAgain")}
+            onPress={() => void save(locale)}
+          />
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  group: { gap: space.sm },
+}));
