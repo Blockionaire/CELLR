@@ -4,6 +4,7 @@ import { cellarKey, meKey } from "../api/keys";
 import { ENVIRONMENTS } from "../config/env";
 import { deferred, fakeStorage, fakeWipeParts, jsonResponse, settle, tokens } from "../test/fakes";
 import { createSessionManager } from "./session";
+import { wipeKeychainOnFreshInstall } from "./install-marker";
 import { createServerSignOut, signOut, type EndServerSession } from "./sign-out";
 import { createTokenStore } from "./token-store";
 import { RenewalError, SignedOutError, type TokenSet } from "./tokens";
@@ -460,4 +461,52 @@ describe("the server sign-out call", () => {
       await expect(call(status)).rejects.toThrow(`sign-out answered ${status}`);
     },
   );
+});
+
+describe("a sign-out interrupted while it waits for the server (re-review of #267)", () => {
+  it("is not undone by a restart: the marker goes before the server is asked, the token stays for the server", async () => {
+    const storage = fakeStorage();
+    const marker = {
+      present: true,
+      async exists() {
+        return marker.present;
+      },
+      async write() {
+        marker.present = true;
+      },
+      async remove() {
+        marker.present = false;
+      },
+    };
+    const launch = () => {
+      const store = createTokenStore({
+        storage,
+        environment: "local",
+        environments: ENVIRONMENTS,
+        binding: "local|a|b",
+      });
+      return createSessionManager({
+        store,
+        refresh: vi.fn(async () => tokens(2)),
+        now: () => NOW,
+        installMarker: marker,
+        beforeFirstRead: () => wipeKeychainOnFreshInstall(marker, store),
+      });
+    };
+    const session = launch();
+    await session.restore();
+    await session.adopt(tokens(1));
+    const answer = deferred<"ended">();
+    const endServerSession = vi.fn<EndServerSession>(() => answer.promise); // the server is slow
+    const signingOut = signOut({ session, endServerSession });
+    await settle();
+    expect(endServerSession).toHaveBeenCalledWith("access-1", expect.anything()); // still sent to the server
+    expect(marker.present).toBe(false); // ...and the intention is already on disk
+    // The app is killed here. The next launch deletes the session before reading it.
+    const relaunch = launch();
+    await relaunch.restore();
+    expect(relaunch.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+    answer.resolve("ended");
+    await signingOut;
+  });
 });
