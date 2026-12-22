@@ -66,7 +66,15 @@ const components = [
       W + "lib/analytics.ts",
       W + "ui/providers.tsx",
     ],
-    env: ["DESIGN_GALLERY"],
+    // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while one of the
+    // first three is missing those pages say they are a draft and are not indexed
+    env: [
+      "DESIGN_GALLERY",
+      "CELLR_LEGAL_NAME",
+      "CELLR_LEGAL_ADDRESS",
+      "CELLR_CONTACT_EMAIL",
+      "CELLR_LEGAL_REGISTRATION",
+    ],
     // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
     hosts: ["doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
@@ -3636,8 +3644,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.31.0",
-  reviewedOn: "2026-12-21",
+  version: "1.32.0",
+  reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,
   edges,
