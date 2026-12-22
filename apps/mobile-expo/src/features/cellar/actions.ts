@@ -70,3 +70,15 @@ export function createCellarWrites(deps: {
 /** After an uncertain open: "That bottle has already been opened." means the first try went through. */
 export const settledOpen = (error: unknown): true | undefined =>
   knownOf(error) === "alreadyOpened" ? true : undefined;
+
+/**
+ * Which bottle "Open it" is for: the one an uncertain attempt was made for (`held`), whatever the list says now;
+ * else the chosen one; else the first, the easiest to reach.
+ */
+export function bottleToOpen<T extends { id: string }>(
+  bottles: readonly T[],
+  chosen: string | null,
+  held: T | null,
+): T | null {
+  return held ?? bottles.find((b) => b.id === chosen) ?? bottles[0] ?? null;
+}

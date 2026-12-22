@@ -10,7 +10,7 @@ import { createTokenStore } from "../../auth/token-store";
 import { ENVIRONMENTS } from "../../config/env";
 import { fakeCellr } from "../../test/fake-cellr";
 import { deferred, fakeStorage, settle, tokens } from "../../test/fakes";
-import { createCellarWrites, settledOpen } from "./actions";
+import { bottleToOpen, createCellarWrites, settledOpen } from "./actions";
 import { createWriteRunner } from "./write";
 
 /**
@@ -190,5 +190,20 @@ describe("the cellar's writes", () => {
     expect(await opening).toMatchObject({ name: "SignedOutError" });
     await settle();
     expect(s.server.requests.slice(before)).toEqual([]);
+  });
+});
+
+describe("which bottle is opened", () => {
+  const [first, second] = [{ id: "first" }, { id: "second" }];
+
+  it("is the chosen one, else the first", () => {
+    expect(bottleToOpen([first, second], "second", null)).toBe(second);
+    expect(bottleToOpen([first, second], null, null)).toBe(first);
+    expect(bottleToOpen([], null, null)).toBeNull();
+  });
+
+  it("stays the bottle of an uncertain attempt when the list no longer has it", () => {
+    expect(bottleToOpen([second], null, first)).toBe(first);
+    expect(bottleToOpen([second], "first", first)).toBe(first);
   });
 });
