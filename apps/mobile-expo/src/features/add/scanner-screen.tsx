@@ -262,6 +262,8 @@ function Draft(props: {
         <Card>
           <Text>{t("mobile.add.consent.needed")}</Text>
           <Button label={t("mobile.add.consent.open")} onPress={() => router.push("/consent")} />
+          {/* Back from the consent screen: the kept photo is read, after the gate is asked again. */}
+          <Button kind="secondary" label={t("scan.tryAgain")} onPress={() => void flow.read()} />
         </Card>
       ) : null}
 
