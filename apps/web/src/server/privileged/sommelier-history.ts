@@ -10,9 +10,21 @@ import {
   type SommelierRating,
   type SommelierSearchResult,
 } from "@cellr/domain";
-import type { Db } from "@/server/db/clients";
+import type { Database } from "@/server/db/database.types";
 import { mapDbError } from "@/server/db/errors";
-import type { HistoryCursor, SommelierHistoryRepository } from "./types";
+import type { HistoryCursor, SommelierHistoryRepository } from "@/server/sommelier/types";
+import { createServiceClient } from "./client";
+
+type Fns = Database["public"]["Functions"];
+type HistoryFn =
+  | "sommelier_list_conversations_as_user"
+  | "sommelier_get_conversation_as_user"
+  | "sommelier_search_conversations_as_user"
+  | "sommelier_find_exchange_as_user"
+  | "sommelier_rename_conversation_as_user"
+  | "sommelier_pin_conversation_as_user"
+  | "sommelier_delete_conversation_as_user"
+  | "sommelier_delete_all_conversations_as_user";
 
 type Row = Record<string, unknown>;
 const isRow = (value: unknown): value is Row =>
@@ -45,11 +57,22 @@ function cursor(value: unknown): HistoryCursor | null {
     : null;
 }
 
-/** The history (migration 0081), as the signed-in person: every call is one of the database's own functions. */
-export function createSommelierHistoryRepository(db: Db): SommelierHistoryRepository {
+/**
+ * The history (migration 0081) of the person `userId` names: every call is one of the database's own functions,
+ * run by the service role AS that person (their `*_as_user` call). No signed-in session can call any of them
+ * (the server spends the budgets and checks the switch first); the database applies the person's own checks.
+ * `userId` is this request's verified session subject, never a value from the client, and it goes last, so no
+ * argument can ever name someone else.
+ */
+export function createSommelierHistoryRepository(userId: string): SommelierHistoryRepository {
+  const rpc = <F extends HistoryFn>(fn: F, args: Omit<Fns[F]["Args"], "p_actor">) => {
+    const db = createServiceClient();
+    if (!db) throw new DomainError("INTERNAL");
+    return db.rpc(fn, { ...args, p_actor: userId } as Fns[F]["Args"]);
+  };
   return {
     async list(householdId, { limit, after }) {
-      const { data, error } = await db.rpc("sommelier_list_conversations", {
+      const { data, error } = await rpc("sommelier_list_conversations_as_user", {
         p_household_id: householdId,
         ...(limit ? { p_limit: limit } : {}),
         ...(after
@@ -67,7 +90,7 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
     },
 
     async page(householdId, conversationId, { before, limit }) {
-      const { data, error } = await db.rpc("sommelier_get_conversation", {
+      const { data, error } = await rpc("sommelier_get_conversation_as_user", {
         p_household_id: householdId,
         p_conversation_id: conversationId,
         ...(before ? { p_skip: before } : {}),
@@ -107,7 +130,7 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
     },
 
     async search(householdId, query, limit) {
-      const { data, error } = await db.rpc("sommelier_search_conversations", {
+      const { data, error } = await rpc("sommelier_search_conversations_as_user", {
         p_household_id: householdId,
         p_query: query,
         ...(limit ? { p_limit: limit } : {}),
@@ -130,7 +153,7 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
     },
 
     async findExchange(householdId, questionId) {
-      const { data, error } = await db.rpc("sommelier_find_exchange", {
+      const { data, error } = await rpc("sommelier_find_exchange_as_user", {
         p_household_id: householdId,
         p_question_id: questionId,
       });
@@ -150,7 +173,7 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
     },
 
     async rename(householdId, conversationId, title) {
-      const { data, error } = await db.rpc("sommelier_rename_conversation", {
+      const { data, error } = await rpc("sommelier_rename_conversation_as_user", {
         p_household_id: householdId,
         p_conversation_id: conversationId,
         p_title: title,
@@ -160,7 +183,7 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
     },
 
     async pin(householdId, conversationId, pinned) {
-      const { data, error } = await db.rpc("sommelier_pin_conversation", {
+      const { data, error } = await rpc("sommelier_pin_conversation_as_user", {
         p_household_id: householdId,
         p_conversation_id: conversationId,
         p_pinned: pinned,
@@ -170,14 +193,14 @@ export function createSommelierHistoryRepository(db: Db): SommelierHistoryReposi
     },
 
     async remove(conversationId) {
-      const { error } = await db.rpc("sommelier_delete_conversation", {
+      const { error } = await rpc("sommelier_delete_conversation_as_user", {
         p_conversation_id: conversationId,
       });
       if (error) throw mapError(error);
     },
 
     async removeAll(householdId) {
-      const { data, error } = await db.rpc("sommelier_delete_all_conversations", {
+      const { data, error } = await rpc("sommelier_delete_all_conversations_as_user", {
         p_household_id: householdId,
       });
       if (error) throw mapError(error);

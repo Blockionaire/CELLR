@@ -1,20 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Db } from "@/server/db/clients";
-import { createSommelierHistoryRepository } from "./history-repository";
 
 /**
- * THE HISTORY'S REPOSITORY (migration 0081). Every read and change is one of the database's own functions, called as
- * the signed-in person; the repository adds nothing to who may see what. What these tests hold: the right function
- * with the right arguments, nothing else (no table is read directly, no second call), and that what comes back is
- * checked before it is shown.
+ * THE HISTORY'S REPOSITORY (migration 0081). Every read and change is one of the database's own functions, run by the
+ * service role as the person of this request (its `*_as_user` call: no session may call the history itself); the
+ * repository adds nothing to who may see what. What these tests hold: the right function with the right arguments
+ * and this request's person as `p_actor`, nothing else (no table is read directly, no second call), and that what
+ * comes back is checked before it is shown.
  */
 
-const service = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock("@/server/privileged/client", () => ({ createServiceClient: () => service }));
+const service = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
+const keyed = vi.hoisted(() => ({ on: true }));
+vi.mock("@/server/privileged/client", () => ({
+  createServiceClient: () => (keyed.on ? service : null),
+}));
 const logError = vi.hoisted(() => vi.fn());
 vi.mock("@/server/log", () => ({ logError, logInfo: vi.fn(), logWarn: vi.fn() }));
 const { recordSommelierHistoryExchange } =
   await import("@/server/privileged/sommelier-conversations");
+const { createSommelierHistoryRepository } = await import("./sommelier-history");
+
+/** This request's verified person. */
+const U = "66666666-6666-4666-8666-666666666666";
 
 const H = "11111111-1111-4111-8111-111111111111";
 const C = "22222222-2222-4222-8222-222222222222";
@@ -30,16 +36,20 @@ const conversation = {
 };
 const answer = { source: "ai", text: "Open the Barolo.", basic: null, bottles: [], reason: null };
 
+/** The service role's next answer. `db` is the person the repository is made for. */
 function dbWith(result: { data?: unknown; error?: { code?: string; message?: string } | null }) {
-  const rpc = vi.fn().mockResolvedValue({ data: result.data ?? null, error: result.error ?? null });
-  const from = vi.fn(() => {
-    throw new Error("the history never reads a table directly");
-  });
-  return { db: { rpc, from } as unknown as Db, rpc, from };
+  service.rpc.mockReset();
+  service.rpc.mockResolvedValue({ data: result.data ?? null, error: result.error ?? null });
+  return { db: U, rpc: service.rpc };
 }
 
 beforeEach(() => {
   service.rpc.mockReset();
+  service.from.mockReset();
+  service.from.mockImplementation(() => {
+    throw new Error("the history never reads a table directly");
+  });
+  keyed.on = true;
   logError.mockReset();
 });
 
@@ -50,20 +60,22 @@ describe("the history's repository", () => {
       data: { conversations: [conversation], next, total: 41, retentionDays: 7 },
     });
     const page = await createSommelierHistoryRepository(first.db).list(H, { limit: 30 });
-    expect(first.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_list_conversations", {
+    expect(first.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_list_conversations_as_user", {
       p_household_id: H,
       p_limit: 30,
+      p_actor: U,
     });
     expect(page).toEqual({ conversations: [conversation], next, total: 41, retentionDays: 7 });
 
     const second = dbWith({ data: { conversations: [], next: null, total: null } });
     const last = await createSommelierHistoryRepository(second.db).list(H, { after: next });
     // The moment keeps its microseconds: parsed to a Date and back, a row with the same millisecond could be skipped.
-    expect(second.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_list_conversations", {
+    expect(second.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_list_conversations_as_user", {
       p_household_id: H,
       p_after_pinned: false,
       p_after_activity: "2026-12-14T10:05:00.654321+00:00",
       p_after_id: C,
+      p_actor: U,
     });
     expect(last).toEqual({ conversations: [], next: null, total: null, retentionDays: null });
   });
@@ -109,11 +121,12 @@ describe("the history's repository", () => {
       },
     });
     const page = await createSommelierHistoryRepository(db).page(H, C, { before: 20, limit: 20 });
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("sommelier_get_conversation", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("sommelier_get_conversation_as_user", {
       p_household_id: H,
       p_conversation_id: C,
       p_skip: 20,
       p_limit: 20,
+      p_actor: U,
     });
     expect(page.nextBefore).toBe(12);
     expect(page.messages).toEqual([
@@ -143,16 +156,14 @@ describe("the history's repository", () => {
 
   it("a conversation that is not the person's own is NOT_FOUND, whatever the database's reason", async () => {
     for (const message of ["not_found", "conversation_not_found"]) {
-      const repo = createSommelierHistoryRepository(
-        dbWith({ error: { code: "P0002", message } }).db,
-      );
+      dbWith({ error: { code: "P0002", message } });
+      const repo = createSommelierHistoryRepository(U);
       await expect(repo.page(H, C, {})).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(repo.rename(H, C, "x")).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(repo.pin(H, C, true)).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
-    const outsider = createSommelierHistoryRepository(
-      dbWith({ error: { code: "42501", message: "not_a_member" } }).db,
-    );
+    dbWith({ error: { code: "42501", message: "not_a_member" } });
+    const outsider = createSommelierHistoryRepository(U);
     await expect(outsider.list(H, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(outsider.search(H, "lamb")).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
@@ -173,10 +184,11 @@ describe("the history's repository", () => {
       },
     });
     const results = await createSommelierHistoryRepository(db).search(H, "100% _barolo_", 20);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("sommelier_search_conversations", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("sommelier_search_conversations_as_user", {
       p_household_id: H,
       p_query: "100% _barolo_",
       p_limit: 20,
+      p_actor: U,
     });
     expect(results).toEqual([
       { conversation, matchedIn: "answer", snippet: "Open the Barolo." },
@@ -194,13 +206,31 @@ describe("the history's repository", () => {
       answer,
       conversation,
     });
-    expect(found.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_find_exchange", {
+    expect(found.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_find_exchange_as_user", {
       p_household_id: H,
       p_question_id: Q,
+      p_actor: U,
     });
     expect(await createSommelierHistoryRepository(dbWith({}).db).findExchange(H, Q)).toBeNull();
     const broken = dbWith({ data: { conversationId: C, messageId: A, answer: {} } });
     expect(await createSommelierHistoryRepository(broken.db).findExchange(H, Q)).toBeNull();
+  });
+
+  it("the person is always this request's: an argument can never name someone else", async () => {
+    const { rpc } = dbWith({ data: { conversations: [], next: null, total: 0 } });
+    const repo = createSommelierHistoryRepository(U);
+    // (a cast stands for a caller that tries anyway)
+    await repo.list(H, { p_actor: "someone-else" } as never);
+    expect(rpc.mock.calls[0]![1]).toMatchObject({ p_actor: U });
+    expect(Object.keys(rpc.mock.calls[0]![1] as object).at(-1)).toBe("p_actor");
+  });
+
+  it("without the service key nothing is read, and the request fails (never a session's call instead)", async () => {
+    keyed.on = false;
+    const repo = createSommelierHistoryRepository(U);
+    await expect(repo.list(H, {})).rejects.toMatchObject({ code: "INTERNAL" });
+    await expect(repo.removeAll(H)).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(service.rpc).not.toHaveBeenCalled();
   });
 
   it("renames, pins and deletes through the functions; a delete never says whether there was anything", async () => {
@@ -209,27 +239,31 @@ describe("the history's repository", () => {
       title: "Lamb",
       titleSource: "manual",
     });
-    expect(renamed.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_rename_conversation", {
+    expect(renamed.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_rename_conversation_as_user", {
       p_household_id: H,
       p_conversation_id: C,
       p_title: "Lamb",
+      p_actor: U,
     });
     const pinned = dbWith({ data: { ...conversation, pinned: true } });
     expect((await createSommelierHistoryRepository(pinned.db).pin(H, C, true)).pinned).toBe(true);
-    expect(pinned.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_pin_conversation", {
+    expect(pinned.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_pin_conversation_as_user", {
       p_household_id: H,
       p_conversation_id: C,
       p_pinned: true,
+      p_actor: U,
     });
     const removed = dbWith({});
     await expect(createSommelierHistoryRepository(removed.db).remove(C)).resolves.toBeUndefined();
-    expect(removed.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_delete_conversation", {
+    expect(removed.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_delete_conversation_as_user", {
       p_conversation_id: C,
+      p_actor: U,
     });
     const all = dbWith({ data: 12 });
     expect(await createSommelierHistoryRepository(all.db).removeAll(H)).toBe(12);
-    expect(all.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_delete_all_conversations", {
+    expect(all.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_delete_all_conversations_as_user", {
       p_household_id: H,
+      p_actor: U,
     });
   });
 });

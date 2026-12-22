@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The sommelier's history, migration 0081, under real concurrency: separate database sessions at the same moment,
-# committing for real. The app's server stores (service role); the person renames and deletes (role `authenticated`).
+# committing for real. The app's server stores (service role), and renames and deletes as the person (their
+# `*_as_user` calls, service role): no session may call the history itself.
 #
 #   1. The same question sent 8 times at once, with no conversation named: ONE conversation, one question, one
 #      answer; the other seven are answered from what was kept (replay). 40 rounds.
@@ -28,9 +29,8 @@ fail() { echo "✗ $1"; exit 1; }
 su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
 ANSWER='{"source":"ai","text":"Open the Barolo.","bottles":[]}'
 # One request, waiting first at the barrier (the gate, held by its own session until every request is waiting).
-# server: the app's server (service role). person N: a signed-in member, like one PostgREST call.
+# server: the app's server (service role), like one PostgREST call: it stores, and acts as the person.
 server() { psql "$PGURL" -X -qtA -c "begin; select pg_advisory_xact_lock_shared($SESSION_GATE_KEY); select test.as_service(); $1; commit;" 2>&1 | grep -v '^$' || true; }
-person() { psql "$PGURL" -X -qtA -c "begin; select pg_advisory_xact_lock_shared($SESSION_GATE_KEY); select test.as_user($1); $2; commit;" 2>&1 | grep -v '^$' || true; }
 release() {
   local i
   for i in $(seq 1 600); do
@@ -87,7 +87,7 @@ for round in $(seq 1 60); do
   C=$(su "select ($(v2 null "$(uuid)" 'Start')) ->> 'conversationId'" | tail -1)
   gate_close
   server "$(v2 "'$C'" "$(uuid)" 'Follow-up')" >"$CLUSTER/out" 2>&1 & a=$!
-  person 1 "select public.sommelier_delete_conversation('$C')" >/dev/null & b=$!
+  server "select public.sommelier_delete_conversation_as_user('$U', '$C')" >/dev/null & b=$!
   release 2; wait $a $b
   if grep -q conversation_not_found "$CLUSTER/out"; then refused=$((refused + 1)); else stored=$((stored + 1)); fi
   [ "$(su "select count(*) from public.sommelier_conversations")" = 0 ] || fail "round $round: the deleted conversation is there"
@@ -118,7 +118,7 @@ for round in $(seq 1 60); do
   su "$(v2 null "$(uuid)" 'Older')" >/dev/null
   gate_close
   server "$(v2 null "$(uuid)" 'Racing')" >/dev/null & a=$!
-  person 1 "select public.sommelier_delete_all_conversations('$H')" >/dev/null & b=$!
+  server "select public.sommelier_delete_all_conversations_as_user('$U', '$H')" >/dev/null & b=$!
   release 2; wait $a $b
   n=$(su "select count(*) from public.sommelier_conversations")
   case "$n" in
@@ -135,8 +135,8 @@ for round in $(seq 1 40); do
   reset
   C=$(su "select ($(v2 null "$(uuid)" 'Start')) ->> 'conversationId'" | tail -1)
   gate_close
-  person 1 "select public.sommelier_rename_conversation('$H', '$C', 'Title A')" >/dev/null & a=$!
-  person 1 "select public.sommelier_rename_conversation('$H', '$C', 'Title B')" >/dev/null & b=$!
+  server "select public.sommelier_rename_conversation_as_user('$U', '$H', '$C', 'Title A')" >/dev/null & a=$!
+  server "select public.sommelier_rename_conversation_as_user('$U', '$H', '$C', 'Title B')" >/dev/null & b=$!
   release 2; wait $a $b
   [ "$(su "select count(*) from public.sommelier_conversations where id = '$C' and title in ('Title A', 'Title B') and title_source = 'manual'")" = 1 ] || fail "round $round: neither title stands"
 done

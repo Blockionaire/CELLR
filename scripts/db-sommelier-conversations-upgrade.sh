@@ -5,6 +5,7 @@
 #   * today's application (its direct statements and its writer) works on them exactly as before;
 #   * the 7 days still hold for them, and an expired conversation was not brought back;
 #   * the shipped retention of the history is 7 days;
+#   * no signed-in session can call the history's functions: only the app's server, as the person;
 #   * a live conversation joins the history only once the history is read, an expired one never.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-sommelier-conversations-upgrade.sh
@@ -16,6 +17,8 @@ trap stop_temp_cluster EXIT
 fail() { echo "✗ $1"; exit 1; }
 su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
 as() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user($1); $2; commit;" | grep -v '^$' | tail -1; }
+# The app's server (service role): the history is read only like this, as the person (their *_as_user calls).
+srv() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); $1; commit;" | grep -v '^$' | tail -1; }
 MIGRATION="$ROOT/supabase/migrations/20261231000081_sommelier_multi_conversations.sql"
 ANSWER='{"source":"ai","text":"Open the Barolo.","bottles":[],"interactive":{"v":1}}'
 
@@ -67,12 +70,18 @@ echo "✓ today's application: reads, rates and continues its one conversation; 
 [ "$(su "begin; select test.as_service(); select public.sommelier_purge_expired(); commit;" | tail -1)" = 2 ] || fail "the clean-up did not delete exactly the expired and the left conversation"
 echo "✓ the hourly clean-up deletes the two dead conversations, as before"
 
+if psql "$PGURL" -X -qtA -c "begin; select test.as_user(1); select public.sommelier_list_conversations('$H'); commit;" >/dev/null 2>&1; then
+  fail "a signed-in session could read the history (it would adopt today's conversation while the switch is off)"
+fi
+[ "$(su "select count(*) from public.sommelier_conversations where kind = 'multi'")" = 0 ] || fail "a session's call changed a conversation"
+echo "✓ a signed-in session cannot call the history: nothing is adopted while the switch is off"
+
 rec 2 'Alive again, the old way'
 su "update public.sommelier_conversations set last_activity_at = now() - interval '8 days' where user_id = test.uid(2)" >/dev/null
-[ "$(as 2 "select public.sommelier_list_conversations('$H') ->> 'total'")" = 0 ] || fail "an expired conversation was adopted into the history"
+[ "$(srv "select public.sommelier_list_conversations_as_user(test.uid(2), '$H') ->> 'total'")" = 0 ] || fail "an expired conversation was adopted into the history"
 [ "$(su "select count(*) from public.sommelier_conversations where user_id = test.uid(2)")" = 0 ] || fail "an expired conversation was kept"
-[ "$(as 1 "select public.sommelier_list_conversations('$H') -> 'conversations' -> 0 ->> 'title'")" = "What goes with lamb?" ] || fail "the live conversation did not join the history under its first question"
-[ "$(as 1 "select jsonb_array_length(public.sommelier_get_conversation('$H', (select (public.sommelier_list_conversations('$H') -> 'conversations' -> 0 ->> 'id')::uuid)) -> 'messages')")" = 3 ] || fail "the adopted conversation lost an exchange"
+[ "$(srv "select public.sommelier_list_conversations_as_user(test.uid(1), '$H') -> 'conversations' -> 0 ->> 'title'")" = "What goes with lamb?" ] || fail "the live conversation did not join the history under its first question"
+[ "$(srv "select jsonb_array_length(public.sommelier_get_conversation_as_user(test.uid(1), '$H', (select (public.sommelier_list_conversations_as_user(test.uid(1), '$H') -> 'conversations' -> 0 ->> 'id')::uuid)) -> 'messages')")" = 3 ] || fail "the adopted conversation lost an exchange"
 [ "$(su "select count(*) from public.sommelier_feedback where message_id = '$A' and rating = 'negative'")" = 1 ] || fail "the rating did not come along"
 echo "✓ read through the history: the live conversation joins it with its 3 exchanges and its rating; the expired one is deleted"
 echo "✓ upgrade rehearsal passed"

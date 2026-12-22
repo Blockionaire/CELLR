@@ -1,7 +1,9 @@
 # Migration 0081 · the sommelier's history
 
-`supabase/migrations/20261231000081_sommelier_multi_conversations.sql`. Written and tested locally only. **Not
-applied to staging or production**; that needs the owner's separate go and follows `docs/MIGRATIONS.md` §2.
+`supabase/migrations/20261231000081_sommelier_multi_conversations.sql`. Written as 0069 (#225) and renumbered to 0081
+when the stack was brought up to date with `main` (applied migrations there end at 0079). Tested locally and in CI
+only. **Not applied to staging or production**; that needs the owner's separate go and follows `docs/MIGRATIONS.md`
+§2d.
 
 ## 1. What it does
 
@@ -13,7 +15,8 @@ applied to staging or production**; that needs the owner's separate go and follo
 | `public.sommelier_record_exchange` (0046)            | Replaced, same signature: only ever finds and replaces `single` rows                                                                                                                        |
 | `public.sommelier_set_feedback` (0046)               | Replaced, same signature: `single` as before, and answers in a live `multi` conversation                                                                                                    |
 | `public.sommelier_purge_expired` (0046)              | Replaced, same signature: `single` as before, `multi` by its retention. The pg_cron job is not touched                                                                                      |
-| Nine new public functions, eight private ones        | The history: `MASTER_PLAN.md` §4.2                                                                                                                                                          |
+| Nine new public functions, eight private ones        | The history: `MASTER_PLAN.md` §4.2. None of the person's eight is granted to a client role                                                                                                  |
+| Eight `*_as_user` calls                              | The server's way to the person's eight, as the verified person (`private.act_as`, 0077). Service role only                                                                                  |
 
 No row is changed by the migration. The existing rows get `kind = 'single'` through the column's default, which
 Postgres stores without rewriting the table.
@@ -40,10 +43,11 @@ not written in advance.
 
 ## 4. Order for production (for the owner's go, not done)
 
-1. Decide D1 and D2 (`RETENTION-AND-PRIVACY.md`), and update the privacy statement if D1 is not 7 days.
-2. Staging: apply by §2; run the database suite against the real stack (CI does); check
+1. Release the migration by `docs/MIGRATIONS.md` §2d (merge with the switch off, then apply, staging first). Nothing
+   visible changes; the database suite runs against the real stack in CI; check
    `select jobname, active from cron.job where jobname = 'sommelier-conversations-purge'` still shows the job.
-3. Production: apply by §2. Nothing visible changes.
+2. Decide D1 and D2 (`RETENTION-AND-PRIVACY.md`), and update the privacy statement if D1 is not 7 days.
+3. Merge the screens (C, D, E) with the switch still off.
 4. If D1 is not 7 days: first `select public.sommelier_purge_expired();` (so nothing that is already past 7 days
    becomes alive again under the longer retention), then one statement by the owner,
    `update private.sommelier_retention set inactive_days = <days or null>, changed_at = now(), changed_by = '<who>' where tier = 'default';`
@@ -63,6 +67,8 @@ select tier, inactive_days from private.sommelier_retention;                    
 select polname, pg_get_expr(polqual, polrelid) from pg_policy
  where polrelid = 'public.sommelier_conversations'::regclass;                         -- both name kind = 'single'
 select has_function_privilege('authenticated', 'public.sommelier_record_exchange_v2(uuid,uuid,uuid,uuid,text,jsonb,text,text)', 'execute'); -- false
+select has_function_privilege('authenticated', 'public.sommelier_list_conversations(uuid,integer,boolean,timestamptz,uuid)', 'execute'); -- false
+select has_function_privilege('authenticated', 'public.sommelier_list_conversations_as_user(uuid,uuid,integer,boolean,timestamptz,uuid)', 'execute'); -- false
 ```
 
 ## 6. After the independent reviews (2026-12-14)
@@ -77,10 +83,12 @@ Changed in this migration before anything applied it:
 
 Known and accepted, for the owner's attention (none changes what another person can reach):
 
-- The history's read functions are granted to `authenticated`, as the 0046 rating function is: a signed-in person
-  can call them through the Data API without the application, for their own data only. The application's switch
-  and its rate limits are the application's. Calling the list function that way adopts the caller's own live
-  conversation into the history while the switch is off.
+- Settled when the stack was brought up to date with `main` (2026-12-22): the history's functions were granted to
+  `authenticated`, so a signed-in person could call them through the Data API without the application, past its
+  switch and rate limits (and adopt their live conversation into a history while the switch was off). Since the
+  direct-client hardening (0070–0079) such functions are the server's: none of the person's eight is granted to a
+  client role, and the server runs them as the person through their `*_as_user` calls (service role only).
+  `sommelier_set_feedback` (0046) stays callable by sessions, as on `main`.
 - Pinned conversations do not count towards the 1,000 per person and household.
 - Search reads the person's own messages without an index. At 7 days that is a few rows; before retention is
   raised it needs a stored text column or a time limit on the function (`PERFORMANCE-AND-COST.md`).

@@ -104,6 +104,7 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Migration 0077 (server calls, expand)      | **Applied 2026-12-21 by step 2 of §2b** (staging, then production), with 0076. Additive: service-role calls that act as the verified person (`*_as_user`) for the seven functions 0078 takes away from sessions, and `my_profile()`                                                                                                                                                                                                                                                                                                                                                                                                           |
 > | Migration 0078 (server calls, close)       | **Applied 2026-12-21 by step 4 of §2b** (staging, then production), after the app of PR (b) was live. Takes from sessions the eight functions, the event and feedback inserts, the scan and cache measurements and the hidden profile columns; an unknown friend request is an answer that spends the budget                                                                                                                                                                                                                                                                                                                                  |
 > | Migration 0079 (SEC-3 review fixes)        | **Applied 2026-12-21 by step 2 of §2c** (staging, then production), after #265 was live. Others' friend codes are no longer returned; wine profiles and valuations are written by the server only, and members no longer delete profiles; a drink reminder is marked known only for a wine still in a cellar                                                                                                                                                                                                                                                                                                                                  |
+> | Migration 0081 (sommelier history)         | **Not applied to staging or production.** `20261231000081_sommelier_multi_conversations.sql` (Sommelier Premium, written as 0069 in #225; release §2d). Additive: conversations get a kind (`single`, every existing row, or `multi`, the history), a title and a pin; the two policies are narrowed to `single`; the history is read and changed only by the server, as the person (`*_as_user`, service role). Inert until the switch `sommelier_conversations` is on                                                                                                                                                                       |
 >
 > Live without any switch since the releases:
 >
@@ -454,6 +455,60 @@ quieter moment. Otherwise read the error, fix the cause, rerun (the dry run list
 
 **Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
 `20261229000079`.
+
+## 2d. Release 0081 (the sommelier's history): deploy, apply, then switch on separately
+
+One pull request (Sommelier Premium, foundation) and two steps, each with the owner's go for that step, staging first,
+then production. A third step, switching the history on, is not part of the release
+(`sprints/sommelier-premium/MIGRATION-0081.md` §4 and `ACCEPTANCE.md`). `20261231000081_sommelier_multi_conversations.sql`
+is additive and works in both directions:
+
+- **Applied, with the app of before (or the new app with the switch off):** exactly today's behaviour. The app's
+  direct reads see the one `single` conversation, its writer and its "new conversation" touch `single` rows only,
+  and rating works as before. Every existing row becomes `single` through the column's default, without a rewrite.
+- **The new app, not applied yet:** with the switch off it calls nothing new. With the switch on the history would
+  fail and answers would not be kept, so the switch goes on only after this release.
+- **Clients:** no signed-in session can call any history function. The server calls them as the person, with the
+  service role (their `*_as_user` calls, the pattern of 0077). So applying it opens nothing to the Data API, and
+  nothing is adopted into a history while the switch is off.
+- It waits at most 5 seconds for a table lock (`set local lock_timeout`).
+
+**Order with other migrations.** 0080 is reserved by another open pull request. `db push` refuses a version older
+than the newest applied one, so if 0081 is applied first, 0080 can no longer ship under its number. Apply 0080 first,
+or renumber it above 0081 before 0081 is applied anywhere hosted.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20261229000079` (or 0080, see above) as the last
+version applied remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Merge the pull request.** Vercel then deploys the new app with the switch off; 0081 is on `main` and
+applied nowhere. Check on production that a question to the sommelier is answered and kept (reload: it is still
+there), a rating can be given, and "new conversation" starts over. Vercel's _Instant Rollback_ is safe in this window
+and after step 2.
+
+**Step 2. Apply 0081, staging first, then production.** From a fresh checkout of `main` at the merge, with no other
+migration merged after it:
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0079 (or 0080)
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0081
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`),
+`pnpm db:types:check`, the read-only checks of `sprints/sommelier-premium/MIGRATION-0081.md` §5, and that the
+clean-up job `sommelier-conversations-purge` still exists and is active. Repeat step 1's checks. The app of before
+keeps working against 0081, so a rollback of the app stays safe.
+
+**If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0081 is applied.
+It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
+quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0081 again).
+
+**Not in this release.** Switching `sommelier_conversations` on (owner decisions D1 to D5 first, then staging, then
+production, each with its own go), and any change of the retention (`private.sommelier_retention`, 7 days as
+shipped).
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

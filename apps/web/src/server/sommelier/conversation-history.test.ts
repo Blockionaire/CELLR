@@ -432,7 +432,7 @@ describe("the history itself never asks the sommelier", () => {
   it("the history's code cannot reach a model: it imports neither the sommelier nor the AI gateway", () => {
     const root = path.resolve(import.meta.dirname, "../..");
     for (const file of [
-      "server/sommelier/history-repository.ts",
+      "server/privileged/sommelier-history.ts",
       "app/api/v1/sommelier/conversations/route.ts",
       "app/api/v1/sommelier/conversations/[id]/route.ts",
     ]) {

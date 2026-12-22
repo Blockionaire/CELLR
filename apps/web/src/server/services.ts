@@ -60,7 +60,7 @@ import { createSommelierIntelligence } from "@/server/sommelier/intelligence";
 import { createSommelierFallback } from "@/server/sommelier/parts/fallback";
 import { createSommelierChatService } from "@/server/sommelier/conversation";
 import { createSommelierConversationRepository } from "@/server/sommelier/repository";
-import { createSommelierHistoryRepository } from "@/server/sommelier/history-repository";
+import { createSommelierHistoryRepository } from "@/server/privileged/sommelier-history";
 import {
   recordSommelierExchange,
   recordSommelierHistoryExchange,
@@ -442,7 +442,7 @@ export function servicesFor(ctx: RequestContext) {
       // Sommelier Premium (migration 0081): a history of conversations, only where the deployment names the switch.
       history: features.sommelier_conversations
         ? {
-            repo: createSommelierHistoryRepository(ctx.db),
+            repo: createSommelierHistoryRepository(ctx.userId),
             record: (entry) => recordSommelierHistoryExchange({ ...entry, userId: ctx.userId }),
             spendSearch: () => limiter.enforce(LIMITS.sommelierSearch),
             spendChange: () => limiter.enforce(LIMITS.sommelierHistory),

@@ -1,7 +1,10 @@
 -- =====================================================================
 -- 0081 The sommelier keeps several conversations: a history, with titles, pins and search
 -- =====================================================================
--- ADDITIVE AND BACKWARDS COMPATIBLE. docs/sprints/sommelier-premium/MASTER_PLAN.md §4.
+-- ADDITIVE AND BACKWARDS COMPATIBLE. docs/sprints/sommelier-premium/MASTER_PLAN.md §4. Release order:
+-- docs/MIGRATIONS.md §2d. Either order is safe: the app live before it keeps working unchanged, and the new app
+-- calls nothing of it while the switch `sommelier_conversations` is off.
+-- Written as 0069 (#225) and renumbered to 0081 before it was applied anywhere hosted.
 --
 -- 0. WHAT STAYS. Migration 0046's conversation is untouched in meaning: one per person, alive 7 days after its last
 --    question, replaced by "new conversation". Every row that exists today is such a conversation (kind 'single', the
@@ -10,9 +13,11 @@
 --    kind.
 -- 1. WHAT IS NEW. A conversation of kind 'multi': any number per person per household, each with a title, optionally
 --    pinned. Written only by the app's server (public.sommelier_record_exchange_v2, service role). Read, renamed,
---    pinned and deleted by the person themselves, through functions that take the person from auth.uid(): nobody
---    else reaches it, not the other members of the household, not by a guessed id, not through search, a title, a
---    count or a snippet.
+--    pinned and deleted only for the person themselves: by the app's server, as the verified person (the
+--    *_as_user calls of 7, service role only, the pattern of 20261227000077), through functions that take the
+--    person from auth.uid(). No signed-in session can call any of them (20261228000078's rule: the server spends
+--    the budgets and checks the switch before it calls). Nobody else reaches a conversation: not the other members
+--    of the household, not by a guessed id, not through search, a title, a count or a snippet.
 -- 2. WHY FUNCTIONS, NOT ROW-LEVEL SECURITY, FOR 'multi' ROWS. Today's application reads sommelier_conversations
 --    directly and expects at most one row, and its "new conversation" deletes every row the person may delete. Were
 --    'multi' rows visible to those statements, putting the old application back would break the chat and could delete
@@ -30,7 +35,11 @@
 --      'multi' rows as well.
 -- 5. NOTHING IS CONVERTED BY THIS MIGRATION. A person's live 'single' conversation becomes the first conversation of
 --    their history the first time the application reads or writes the history for them (private.sommelier_adopt_single);
---    an expired one is never brought back. Until the switch goes on, that never happens.
+--    an expired one is never brought back. Until the switch goes on, that never happens: only the server can call
+--    the history, and it does so only with the switch on.
+-- 6. Waiting for a table lock is bounded: a busy table aborts the migration cleanly, to be retried. Nothing here
+--    repairs or rewrites data (kind gets its default without a table rewrite).
+set local lock_timeout = '5s';
 
 -- ---- 1. The table: kinds, titles, pins ----------------------------------------------------------------------------
 alter table public.sommelier_conversations
@@ -329,7 +338,9 @@ grant execute on function public.sommelier_record_exchange_v2(uuid, uuid, uuid, 
 
 -- ---- 7. The person and their history ----------------------------------------------------------------------------
 -- Every function below: the person is auth.uid() (never an argument), they must belong to p_household_id, and a
--- conversation is theirs, in that household, of kind 'multi' and alive, or it is 'not_found'.
+-- conversation is theirs, in that household, of kind 'multi' and alive, or it is 'not_found'. None of them is
+-- granted to a client role: the app's server calls each through its *_as_user call at the end of this section, as
+-- the person its session names.
 
 -- Who is asking, checked: signed in and a member of the household.
 create function private.sommelier_member(p_household uuid) returns uuid
@@ -602,24 +613,103 @@ begin
   return v_count;
 end $$;
 
-revoke all on function public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid)
+-- The person's own functions: no client role may run them (the server reaches them only through the calls below).
+revoke all on function
+  public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid),
+  public.sommelier_get_conversation(uuid, uuid, integer, integer),
+  public.sommelier_search_conversations(uuid, text, integer),
+  public.sommelier_find_exchange(uuid, uuid),
+  public.sommelier_rename_conversation(uuid, uuid, text),
+  public.sommelier_pin_conversation(uuid, uuid, boolean),
+  public.sommelier_delete_conversation(uuid),
+  public.sommelier_delete_all_conversations(uuid)
+  from public, anon, authenticated, service_role;
+
+-- The server's calls, as the person (service role only). p_actor is the server's verified session subject, never a
+-- client value; private.act_as (20261227000077) makes auth.uid() name them for the rest of this transaction, and
+-- each runs the function above unchanged: the same checks and the same answers.
+create function public.sommelier_list_conversations_as_user(
+  p_actor uuid, p_household_id uuid, p_limit integer default 30,
+  p_after_pinned boolean default null, p_after_activity timestamptz default null, p_after_id uuid default null
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_list_conversations(p_household_id, p_limit, p_after_pinned, p_after_activity, p_after_id);
+end $$;
+
+create function public.sommelier_get_conversation_as_user(
+  p_actor uuid, p_household_id uuid, p_conversation_id uuid, p_skip integer default null, p_limit integer default 20
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_get_conversation(p_household_id, p_conversation_id, p_skip, p_limit);
+end $$;
+
+create function public.sommelier_search_conversations_as_user(
+  p_actor uuid, p_household_id uuid, p_query text, p_limit integer default 20
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_search_conversations(p_household_id, p_query, p_limit);
+end $$;
+
+create function public.sommelier_find_exchange_as_user(p_actor uuid, p_household_id uuid, p_question_id uuid)
+  returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_find_exchange(p_household_id, p_question_id);
+end $$;
+
+create function public.sommelier_rename_conversation_as_user(
+  p_actor uuid, p_household_id uuid, p_conversation_id uuid, p_title text
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_rename_conversation(p_household_id, p_conversation_id, p_title);
+end $$;
+
+create function public.sommelier_pin_conversation_as_user(
+  p_actor uuid, p_household_id uuid, p_conversation_id uuid, p_pinned boolean
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_pin_conversation(p_household_id, p_conversation_id, p_pinned);
+end $$;
+
+create function public.sommelier_delete_conversation_as_user(p_actor uuid, p_conversation_id uuid)
+  returns void language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  perform public.sommelier_delete_conversation(p_conversation_id);
+end $$;
+
+create function public.sommelier_delete_all_conversations_as_user(p_actor uuid, p_household_id uuid)
+  returns integer language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_delete_all_conversations(p_household_id);
+end $$;
+
+revoke all on function
+  public.sommelier_list_conversations_as_user(uuid, uuid, integer, boolean, timestamptz, uuid),
+  public.sommelier_get_conversation_as_user(uuid, uuid, uuid, integer, integer),
+  public.sommelier_search_conversations_as_user(uuid, uuid, text, integer),
+  public.sommelier_find_exchange_as_user(uuid, uuid, uuid),
+  public.sommelier_rename_conversation_as_user(uuid, uuid, uuid, text),
+  public.sommelier_pin_conversation_as_user(uuid, uuid, uuid, boolean),
+  public.sommelier_delete_conversation_as_user(uuid, uuid),
+  public.sommelier_delete_all_conversations_as_user(uuid, uuid)
   from public, anon, authenticated;
-revoke all on function public.sommelier_get_conversation(uuid, uuid, integer, integer) from public, anon, authenticated;
-revoke all on function public.sommelier_search_conversations(uuid, text, integer) from public, anon, authenticated;
-revoke all on function public.sommelier_find_exchange(uuid, uuid) from public, anon, authenticated;
-revoke all on function public.sommelier_rename_conversation(uuid, uuid, text) from public, anon, authenticated;
-revoke all on function public.sommelier_pin_conversation(uuid, uuid, boolean) from public, anon, authenticated;
-revoke all on function public.sommelier_delete_conversation(uuid) from public, anon, authenticated;
-revoke all on function public.sommelier_delete_all_conversations(uuid) from public, anon, authenticated;
-grant execute on function public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid)
-  to authenticated, service_role;
-grant execute on function public.sommelier_get_conversation(uuid, uuid, integer, integer) to authenticated, service_role;
-grant execute on function public.sommelier_search_conversations(uuid, text, integer) to authenticated, service_role;
-grant execute on function public.sommelier_find_exchange(uuid, uuid) to authenticated, service_role;
-grant execute on function public.sommelier_rename_conversation(uuid, uuid, text) to authenticated, service_role;
-grant execute on function public.sommelier_pin_conversation(uuid, uuid, boolean) to authenticated, service_role;
-grant execute on function public.sommelier_delete_conversation(uuid) to authenticated, service_role;
-grant execute on function public.sommelier_delete_all_conversations(uuid) to authenticated, service_role;
+grant execute on function
+  public.sommelier_list_conversations_as_user(uuid, uuid, integer, boolean, timestamptz, uuid),
+  public.sommelier_get_conversation_as_user(uuid, uuid, uuid, integer, integer),
+  public.sommelier_search_conversations_as_user(uuid, uuid, text, integer),
+  public.sommelier_find_exchange_as_user(uuid, uuid, uuid),
+  public.sommelier_rename_conversation_as_user(uuid, uuid, uuid, text),
+  public.sommelier_pin_conversation_as_user(uuid, uuid, uuid, boolean),
+  public.sommelier_delete_conversation_as_user(uuid, uuid),
+  public.sommelier_delete_all_conversations_as_user(uuid, uuid)
+  to service_role;
 
 -- ---- 8. Rating an answer: as before, and in the history ------------------------------------------------------------
 -- Identical to 0046 but for which conversations are alive: a 'single' one by 0046's rule, a 'multi' one by its own.

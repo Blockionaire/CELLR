@@ -1,6 +1,20 @@
 -- 0081: the sommelier's history. Several conversations per person per household, read only through functions that take
 -- the person from auth.uid(); today's single conversation (0046) keeps working next to it; retention is configuration.
+-- No session may call the history's functions: the server runs them as the person (their *_as_user calls, service
+-- role only). Their logic is tested as a person meets it, through the test-only role of _api_caller.sql (granted the
+-- person's functions below, never the *_as_user calls); what a session itself may run is tested without it.
 begin;
+\ir _api_caller.sql
+grant execute on function
+  public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid),
+  public.sommelier_get_conversation(uuid, uuid, integer, integer),
+  public.sommelier_search_conversations(uuid, text, integer),
+  public.sommelier_find_exchange(uuid, uuid),
+  public.sommelier_rename_conversation(uuid, uuid, text),
+  public.sommelier_pin_conversation(uuid, uuid, boolean),
+  public.sommelier_delete_conversation(uuid),
+  public.sommelier_delete_all_conversations(uuid)
+  to test_api_caller;
 -- Counts as the database owner, whoever the test is signed in as (row-level security hides 'multi' rows from people).
 create function test.raw(q text) returns bigint language plpgsql security definer as $f$
 declare n bigint;
@@ -17,10 +31,10 @@ declare
   answer jsonb := '{"source":"ai","text":"Open the Barolo with the lamb.","bottles":[]}';
   i int; pages int := 0; n int; page jsonb; nxt jsonb; seen uuid[] := '{}';
 begin
-  perform test.mk_users(3);
-  -- Users 1 and 2 share a household; 3 has their own.
-  perform test.as_user(1); h1 := public.create_household('Shared');
-  perform test.as_user(3); h3 := public.create_household('Elsewhere');
+  perform test.mk_users(4);
+  -- Users 1 and 2 share a household; 3 has their own. 4 joins the first one near the end, to delete their account.
+  perform test.as_api_caller(1); h1 := public.create_household('Shared');
+  perform test.as_api_caller(3); h3 := public.create_household('Elsewhere');
   perform test.su();
   insert into public.household_members (household_id, user_id, role) values (h1, test.uid(2), 'member');
 
@@ -37,6 +51,57 @@ begin
     and test.denied(format('select private.sommelier_retention_days(%L)', test.uid(1)))
     and test.denied(format('select private.sommelier_adopt_single(%L)', test.uid(1)))
     and test.denied(format('select private.sommelier_multi_alive(%L, %L, now())', h1, test.uid(1))));
+  perform test.rec('a signed-in session can call none of the history''s functions (the server calls them)',
+    test.denied(format('select public.sommelier_list_conversations(%L)', h1))
+    and test.denied(format('select public.sommelier_get_conversation(%L, %L)', h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_search_conversations(%L, ''lamb'')', h1))
+    and test.denied(format('select public.sommelier_rename_conversation(%L, %L, ''x'')', h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_pin_conversation(%L, %L, true)', h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_delete_conversation(%L)', gen_random_uuid()))
+    and test.denied(format('select public.sommelier_delete_all_conversations(%L)', h1))
+    and test.denied(format('select public.sommelier_find_exchange(%L, %L)', h1, gen_random_uuid())));
+  perform test.rec('nor the server''s calls of them, not even naming themselves',
+    test.denied(format('select public.sommelier_list_conversations_as_user(%L, %L)', test.uid(1), h1))
+    and test.denied(format('select public.sommelier_get_conversation_as_user(%L, %L, %L)', test.uid(1), h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_search_conversations_as_user(%L, %L, ''lamb'')', test.uid(1), h1))
+    and test.denied(format('select public.sommelier_find_exchange_as_user(%L, %L, %L)', test.uid(1), h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_rename_conversation_as_user(%L, %L, %L, ''x'')', test.uid(1), h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_pin_conversation_as_user(%L, %L, %L, true)', test.uid(1), h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_delete_conversation_as_user(%L, %L)', test.uid(1), gen_random_uuid()))
+    and test.denied(format('select public.sommelier_delete_all_conversations_as_user(%L, %L)', test.uid(1), h1)));
+  perform test.su();
+  perform test.rec('grants: the person''s functions to no client role and not to the service role; the server''s calls to the service role only', (
+    select bool_and(not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute')
+                    and not has_function_privilege('service_role', f, 'execute'))
+      from unnest(array[
+        'public.sommelier_list_conversations(uuid, integer, boolean, timestamptz, uuid)',
+        'public.sommelier_get_conversation(uuid, uuid, integer, integer)',
+        'public.sommelier_search_conversations(uuid, text, integer)',
+        'public.sommelier_find_exchange(uuid, uuid)',
+        'public.sommelier_rename_conversation(uuid, uuid, text)',
+        'public.sommelier_pin_conversation(uuid, uuid, boolean)',
+        'public.sommelier_delete_conversation(uuid)',
+        'public.sommelier_delete_all_conversations(uuid)']::regprocedure[]) f)
+    and (select bool_and(has_function_privilege('service_role', f, 'execute')
+                         and not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute')
+                         and not has_function_privilege('test_api_caller', f, 'execute'))
+      from unnest(array[
+        'public.sommelier_list_conversations_as_user(uuid, uuid, integer, boolean, timestamptz, uuid)',
+        'public.sommelier_get_conversation_as_user(uuid, uuid, uuid, integer, integer)',
+        'public.sommelier_search_conversations_as_user(uuid, uuid, text, integer)',
+        'public.sommelier_find_exchange_as_user(uuid, uuid, uuid)',
+        'public.sommelier_rename_conversation_as_user(uuid, uuid, uuid, text)',
+        'public.sommelier_pin_conversation_as_user(uuid, uuid, uuid, boolean)',
+        'public.sommelier_delete_conversation_as_user(uuid, uuid)',
+        'public.sommelier_delete_all_conversations_as_user(uuid, uuid)',
+        'public.sommelier_record_exchange_v2(uuid, uuid, uuid, uuid, text, jsonb, text, text)']::regprocedure[]) f));
+  perform test.as_service();
+  perform test.rec('the service role cannot call the person''s functions directly (no person to act for)',
+    test.denied(format('select public.sommelier_list_conversations(%L)', h1))
+    and test.denied(format('select public.sommelier_delete_all_conversations(%L)', h1)));
+  perform test.rec('and its calls refuse an actor that is no account, or none',
+    test.denied(format('select public.sommelier_list_conversations_as_user(%L, %L)', gen_random_uuid(), h1))
+    and test.denied(format('select public.sommelier_list_conversations_as_user(null, %L)', h1)));
   perform test.as_anon();
   perform test.rec('visitors can call none of it',
     test.denied(format('select public.sommelier_list_conversations(%L)', h1))
@@ -47,7 +112,9 @@ begin
     and test.denied(format('select public.sommelier_delete_conversation(%L)', gen_random_uuid()))
     and test.denied(format('select public.sommelier_delete_all_conversations(%L)', h1))
     and test.denied(format('select public.sommelier_find_exchange(%L, %L)', h1, gen_random_uuid()))
-    and test.denied(format('select public.sommelier_record_exchange_v2(%L, %L, null, %L, ''Hi'', ''{}''::jsonb, null, null)', test.uid(1), h1, gen_random_uuid())));
+    and test.denied(format('select public.sommelier_record_exchange_v2(%L, %L, null, %L, ''Hi'', ''{}''::jsonb, null, null)', test.uid(1), h1, gen_random_uuid()))
+    and test.denied(format('select public.sommelier_list_conversations_as_user(%L, %L)', test.uid(1), h1))
+    and test.denied(format('select public.sommelier_delete_all_conversations_as_user(%L, %L)', test.uid(1), h1)));
 
   -- ---- writing: a new conversation per call without an id, a follow-up with one -----------------------------------
   perform test.as_service();
@@ -107,6 +174,16 @@ begin
   perform test.rec('and a direct delete (today''s "new conversation") cannot touch the history',
     test.affected('delete from public.sommelier_conversations where true') = 0
     and test.raw(format('select 1 from public.sommelier_conversations where user_id = %L', test.uid(1))) = 2);
+  perform test.as_user(2);
+  perform test.rec('another member of the household sees none of my rows in the tables, of either kind, nor my ratings',
+    test.count_of(format('select 1 from public.sommelier_conversations where user_id = %L', test.uid(1))) = 0
+    and test.count_of(format('select 1 from public.sommelier_messages where user_id = %L', test.uid(1))) = 0
+    and test.count_of(format('select 1 from public.sommelier_feedback where user_id = %L', test.uid(1))) = 0);
+  perform test.rec('nor can they change or delete them directly (no update at all; delete only their own one of before)',
+    test.denied(format('update public.sommelier_conversations set title = ''Mine now'' where id = %L', c1))
+    and test.affected(format('delete from public.sommelier_conversations where id = %L', c1)) = 0
+    and test.raw(format('select 1 from public.sommelier_conversations where id = %L', c1)) = 1);
+  perform test.as_api_caller(1);
   l := public.sommelier_list_conversations(h1);
   perform test.rec('my history: my two conversations, the one asked in last first, with their count and retention',
     jsonb_array_length(l -> 'conversations') = 2 and (l ->> 'total')::int = 2 and l -> 'next' = 'null'::jsonb
@@ -129,8 +206,36 @@ begin
     and public.sommelier_find_exchange(h1, q2) -> 'answer' = answer
     and public.sommelier_find_exchange(h1, gen_random_uuid()) is null);
 
+  -- ---- the server's calls: as the person they name, and only as them -----------------------------------------------
+  perform test.as_service();
+  l := public.sommelier_list_conversations_as_user(test.uid(1), h1);
+  perform test.rec('the server lists my history for me through its call',
+    (l ->> 'total')::int = 2 and (l -> 'conversations' -> 0 ->> 'id')::uuid = c1
+    and (public.sommelier_get_conversation_as_user(test.uid(1), h1, c1) -> 'conversation' ->> 'id')::uuid = c1
+    and (public.sommelier_find_exchange_as_user(test.uid(1), h1, q2) ->> 'messageId')::uuid = a2
+    and jsonb_array_length(public.sommelier_search_conversations_as_user(test.uid(1), h1, 'cheese') -> 'results') = 1);
+  l := public.sommelier_list_conversations_as_user(test.uid(2), h1);
+  perform test.rec('for another member of the household it lists only theirs',
+    (l ->> 'total')::int = 1 and (l -> 'conversations' -> 0 ->> 'id')::uuid = cb);
+  perform test.rec('acting for them, my conversation cannot be opened, found, renamed or pinned',
+    test.error_of(format('select public.sommelier_get_conversation_as_user(%L, %L, %L)', test.uid(2), h1, c1)) like 'P0002:%'
+    and public.sommelier_find_exchange_as_user(test.uid(2), h1, q2) is null
+    and jsonb_array_length(public.sommelier_search_conversations_as_user(test.uid(2), h1, 'cheese') -> 'results') = 0
+    and test.error_of(format('select public.sommelier_rename_conversation_as_user(%L, %L, %L, ''Mine now'')', test.uid(2), h1, c1)) like 'P0002:%'
+    and test.error_of(format('select public.sommelier_pin_conversation_as_user(%L, %L, %L, true)', test.uid(2), h1, c1)) like 'P0002:%');
+  perform public.sommelier_delete_conversation_as_user(test.uid(2), c1);
+  perform test.rec('nor deleted: a delete acted for them leaves mine, and says nothing',
+    test.raw(format('select 1 from public.sommelier_conversations where id = %L', c1)) = 1
+    and test.raw(format('select 1 from public.sommelier_messages where conversation_id = %L', c1)) = 4);
+  perform test.rec('acting for someone outside the household, its history is closed',
+    test.denied(format('select public.sommelier_list_conversations_as_user(%L, %L)', test.uid(3), h1))
+    and test.denied(format('select public.sommelier_delete_all_conversations_as_user(%L, %L)', test.uid(3), h1)));
+  perform test.rec('and nothing of mine was changed by any of it',
+    (public.sommelier_get_conversation_as_user(test.uid(1), h1, c1) -> 'conversation' ->> 'title') = 'What goes with lamb?'
+    and (public.sommelier_get_conversation_as_user(test.uid(1), h1, c1) -> 'conversation' ->> 'pinned')::boolean = false);
+
   -- ---- isolation: another member of the same household, another household, a guessed id ----------------------------
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   l := public.sommelier_list_conversations(h1);
   perform test.rec('another member of the same household lists only their own',
     jsonb_array_length(l -> 'conversations') = 1 and (l -> 'conversations' -> 0 ->> 'id')::uuid = cb and (l ->> 'total')::int = 1);
@@ -148,7 +253,7 @@ begin
   perform test.rec('they cannot rate my answers', test.error_of(format('select public.sommelier_set_feedback(%L, ''positive'')', a1)) like 'P0002:%');
   s := public.sommelier_search_conversations(h1, 'lamb');
   perform test.rec('their search finds nothing of mine (their own was just deleted)', jsonb_array_length(s -> 'results') = 0);
-  perform test.as_user(3);
+  perform test.as_api_caller(3);
   perform test.rec('someone outside the household cannot ask for its history at all',
     test.denied(format('select public.sommelier_list_conversations(%L)', h1))
     and test.denied(format('select public.sommelier_get_conversation(%L, %L)', h1, c1))
@@ -163,7 +268,7 @@ begin
     and s -> 'results' -> 0 -> 'conversation' ->> 'title' = 'Lamb elsewhere');
 
   -- ---- search: my titles, questions and answers; literal text -----------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   s := public.sommelier_search_conversations(h1, 'GOES WITH');
   perform test.rec('search finds a title, whatever the case', jsonb_array_length(s -> 'results') = 1
     and (s -> 'results' -> 0 -> 'conversation' ->> 'id')::uuid = c1 and s -> 'results' -> 0 ->> 'matchedIn' = 'title'
@@ -187,7 +292,7 @@ begin
   perform test.rec('a long body gives a short snippet around the words',
     char_length(private.sommelier_snippet(repeat('wine ', 60) || 'needle' || repeat(' wine', 60), 'needle')) <= 142
     and private.sommelier_snippet(repeat('wine ', 60) || 'needle' || repeat(' wine', 60), 'NEEDLE') like '…%needle%…');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
 
   -- ---- rename and pin -----------------------------------------------------------------------------------------
   r := public.sommelier_rename_conversation(h1, c2, '  Winter   plan ');
@@ -203,7 +308,7 @@ begin
   perform test.rec('a later question never overwrites a title, manual or not',
     r -> 'conversation' ->> 'title' = 'Winter plan' and r -> 'conversation' ->> 'titleSource' = 'manual');
   perform test.rec('asking moved its last use to now', (select last_activity_at = now() from public.sommelier_conversations where id = c2));
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   l := public.sommelier_list_conversations(h1);
   perform test.rec('so it is first again', (l -> 'conversations' -> 0 ->> 'id')::uuid = c2);
   r := public.sommelier_pin_conversation(h1, c1, true);
@@ -213,7 +318,7 @@ begin
     and (l -> 'conversations' -> 0 ->> 'pinned')::boolean);
   perform test.su();
   update public.sommelier_conversations set pinned_at = now() - interval '3 days' where id = c1;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.sommelier_pin_conversation(h1, c1, true);
   perform test.rec('pinning it again keeps the moment it was pinned',
     test.raw(format('select 1 from public.sommelier_conversations where id = %L and pinned_at = now() - interval ''3 days''', c1)) = 1);
@@ -245,7 +350,7 @@ begin
     (public.sommelier_record_exchange_v2(test.uid(1), h1, null, q1, 'What goes with lamb?', answer, null, 'pairing') ->> 'replayed')::boolean = false);
 
   -- ---- paging: the list and a long conversation ------------------------------------------------------------------
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.sommelier_delete_all_conversations(h1);
   perform test.as_service();
   for i in 1..65 loop
@@ -256,7 +361,7 @@ begin
   -- two with the very same moment: the id decides, so no row is skipped or shown twice
   update public.sommelier_conversations set last_activity_at = now() - interval '1 day'
    where user_id = test.uid(1) and title in ('Topic 30', 'Topic 31');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.sommelier_pin_conversation(h1, c3, true);
   nxt := null;
   for i in 1..4 loop
@@ -286,7 +391,7 @@ begin
   for i in 1..45 loop
     perform public.sommelier_record_exchange_v2(test.uid(1), h1, c3, gen_random_uuid(), 'Follow-up ' || i, answer, null, 'general');
   end loop;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   g := public.sommelier_get_conversation(h1, c3);
   perform test.rec('a long conversation opens on its newest 20 exchanges, oldest of them first',
     jsonb_array_length(g -> 'messages') = 20 and g -> 'messages' -> 19 -> 'question' ->> 'text' = 'Follow-up 45'
@@ -315,7 +420,7 @@ begin
     (select inactive_days from private.sommelier_retention where tier = 'default') = 7
     and private.sommelier_retention_days(test.uid(1)) = 7);
   update public.sommelier_conversations set last_activity_at = now() - interval '7 days 1 minute' where id = c3;
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('a history conversation unused for 7 days is gone from the list, the count, search and by id',
     (public.sommelier_list_conversations(h1) ->> 'total')::int = 64
     and jsonb_array_length(public.sommelier_search_conversations(h1, 'Follow-up') -> 'results') = 0
@@ -326,7 +431,7 @@ begin
     'select public.sommelier_record_exchange_v2(%L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(1), h1, c3, gen_random_uuid(), answer)) like 'P0002:%');
   perform test.su();
   update private.sommelier_retention set inactive_days = null where tier = 'default';
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('retention set to "until deleted": it is there again, because it was never cleaned up',
     (public.sommelier_list_conversations(h1) ->> 'total')::int = 65
     and public.sommelier_list_conversations(h1) -> 'retentionDays' = 'null'::jsonb);
@@ -384,7 +489,7 @@ begin
   -- ---- the conversation of before joins the history, once, when alive --------------------------------------------
   r := public.sommelier_record_exchange(test.uid(2), h1, q1, 'What do I open tonight?', answer, 'gpt-6-luna-2026-09-22', 'cellar_selection');
   cs := (r ->> 'conversationId')::uuid; a1 := (r ->> 'messageId')::uuid;
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform public.sommelier_set_feedback(a1, 'negative');
   l := public.sommelier_list_conversations(h1);
   perform test.rec('listing the history takes today''s live conversation into it: same id, titled from its first question',
@@ -404,7 +509,7 @@ begin
   -- an expired one is never brought back
   r := public.sommelier_record_exchange(test.uid(2), h1, gen_random_uuid(), 'Too old', answer, null, 'general');
   update public.sommelier_conversations set last_activity_at = now() - interval '7 days 1 minute' where id = (r ->> 'conversationId')::uuid;
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   l := public.sommelier_list_conversations(h1);
   perform test.rec('an expired conversation of before is deleted, not adopted',
     (l ->> 'total')::int = 1
@@ -422,7 +527,7 @@ begin
   insert into public.household_members (household_id, user_id, role) values (h3, test.uid(2), 'member');
   perform test.as_service();
   r := public.sommelier_record_exchange_v2(test.uid(2), h3, null, gen_random_uuid(), 'In the other cellar', answer, null, 'general');
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('each household has its own history: asking in another one replaces nothing',
     (public.sommelier_list_conversations(h3) ->> 'total')::int = 1 and (public.sommelier_list_conversations(h1) ->> 'total')::int = 3);
   perform test.rec('a conversation is not found under the other household''s name',
@@ -432,7 +537,7 @@ begin
     'select public.sommelier_record_exchange_v2(%L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(2), h3, cs, gen_random_uuid(), answer)) like 'P0002:%');
   perform test.su();
   delete from public.household_members where household_id = h1 and user_id = test.uid(2);
-  perform test.as_user(2);
+  perform test.as_api_caller(2);
   perform test.rec('after leaving a household its history is closed to me at once',
     test.denied(format('select public.sommelier_list_conversations(%L)', h1))
     and test.error_of(format('select public.sommelier_get_conversation(%L, %L)', h3, cs)) like 'P0002:%'
@@ -445,7 +550,7 @@ begin
 
   -- ---- delete all -------------------------------------------------------------------------------------------------
   r := public.sommelier_record_exchange(test.uid(1), h1, gen_random_uuid(), 'One more the old way', answer, null, 'general');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform test.rec('"delete all" takes my whole history in this household, and the conversation of before it',
     public.sommelier_delete_all_conversations(h1) = 65
     and test.raw(format('select 1 from public.sommelier_conversations where user_id = %L', test.uid(1))) = 0
@@ -456,7 +561,29 @@ begin
     and public.sommelier_list_conversations(h1) -> 'conversations' = '[]'::jsonb);
 
   -- ---- the account goes, the household goes: everything with it -------------------------------------------------
+  -- A member deletes their account while the household stays: their history, its messages and their ratings go with
+  -- it, and nobody else's.
   perform test.su();
+  insert into public.household_members (household_id, user_id, role) values (h1, test.uid(4), 'member');
+  perform test.as_service();
+  r := public.sommelier_record_exchange_v2(test.uid(4), h1, null, gen_random_uuid(), 'Before I leave CELLR', answer, null, 'general');
+  r2 := public.sommelier_record_exchange(test.uid(4), h1, gen_random_uuid(), 'The old way, too', answer, null, 'general');
+  perform test.as_api_caller(4);
+  perform public.sommelier_set_feedback((r ->> 'messageId')::uuid, 'positive');
+  perform test.su();
+  perform test.rec('before: the member has a history conversation, one of before, their messages and a rating',
+    (select count(*) from public.sommelier_conversations where user_id = test.uid(4)) = 2
+    and (select count(*) from public.sommelier_messages where user_id = test.uid(4)) = 4
+    and (select count(*) from public.sommelier_feedback where user_id = test.uid(4)) = 1);
+  n := (select count(*) from public.sommelier_conversations where user_id <> test.uid(4));
+  delete from auth.users where id = test.uid(4);
+  perform test.rec('deleting the account deletes all of it, and leaves everyone else''s',
+    not exists (select 1 from public.sommelier_conversations where user_id = test.uid(4))
+    and not exists (select 1 from public.sommelier_messages where user_id = test.uid(4))
+    and not exists (select 1 from public.sommelier_feedback where user_id = test.uid(4))
+    and (select count(*) from public.sommelier_conversations) = n
+    and exists (select 1 from public.households where id = h1));
+
   perform test.rec('before: three conversations are held in the other household',
     (select count(*) from public.sommelier_conversations where household_id = h3) = 3);
   delete from public.households where id = h3;
@@ -465,7 +592,7 @@ begin
     and not exists (select 1 from public.sommelier_messages where user_id in (test.uid(2), test.uid(3))));
   perform test.as_service();
   r := public.sommelier_record_exchange_v2(test.uid(1), h1, null, gen_random_uuid(), 'Before I go', answer, null, 'general');
-  perform test.as_user(1);
+  perform test.as_api_caller(1);
   perform public.sommelier_set_feedback((r ->> 'messageId')::uuid, 'positive');
   perform test.su();
   delete from public.households where id = h1;
