@@ -1,0 +1,12 @@
+{
+  "comingSoon": "Coming soon",
+  "places": "Places",
+  "opening": "Opening your cellar",
+  "testEnvironment": "Test environment",
+  "signOut": "Sign out",
+  "signingOut": "Signing out…",
+  "signOutIncomplete": {
+    "title": "Sign-out is not complete",
+    "body": "CELLR could not remove the session from this iPhone. Delete the app to be sure it is gone."
+  }
+}

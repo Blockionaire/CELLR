@@ -11,26 +11,35 @@
 import { sha256Hex } from "./sha256";
 
 /**
- * The environments a proof build may talk to. Production is deliberately not one of them, but a label is only a
- * label: FORBIDDEN_HOST_SHA256 below refuses production's hosts whatever the build calls itself.
+ * The environments a build may talk to. Each one is held to its own hosts: a production build must name
+ * production's hosts and nothing else, and every other build must name none of them (PRODUCTION_HOST_SHA256 below),
+ * whatever the build calls itself.
  */
-export const ENVIRONMENTS = ["local", "staging"] as const;
+export const ENVIRONMENTS = ["local", "staging", "production"] as const;
 
 /**
- * SHA-256 (lowercase hex) of host names this client must never talk to, whatever EXPO_PUBLIC_CELLR_ENV says:
- * production's API host and its Supabase project host. Only hashes, so no production host appears in this public
- * repository. A hash keeps the name out of sight; it does not make it secret from someone who guesses it.
- * Exact host names, lowercased, without scheme, port or trailing dot (a URL's host is compared the same way, its
- * trailing dots dropped, and a host written with one is refused anyway). To add one:
+ * SHA-256 (lowercase hex) of production's two host names: its API host and its Supabase project host. Only hashes,
+ * so no production host appears in this public repository. A hash keeps the name out of sight; it does not make it
+ * secret from someone who guesses it. Exact host names, lowercased, without scheme, port or trailing dot (a URL's
+ * host is compared the same way, its trailing dots dropped, and a host written with one is refused anyway). To make
+ * one:
  *   node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" <host>
  *
- * The gate for builds against a hosted environment (protocol E2; README, "Which environment"): production's API host
- * and production's Supabase project host. A build whose API or Supabase URL names either is refused at start.
+ * The guard works in both directions (README, "Environments"):
+ * - a build that is not `production` refuses both hosts, for either URL;
+ * - a `production` build accepts exactly these: production's API host for the API and production's Supabase project
+ *   host for Supabase. Every other host is refused, and so is a development bundle (it carries the debug switch).
+ * It is a guard against a mistake in a build's variables, not against someone who wants to get round it: another
+ * name for the same server (a CNAME, an IP address) is not recognised.
  */
-export const FORBIDDEN_HOST_SHA256: readonly string[] = [
-  "42c2ce15b74f80d74f464d6e81717459b31357ad544491a6b0479175a293c385", // production API host
-  "0b3a7e92d8c69f50c067ee3e94df970477a34cb9eab67160b15c9c324723ea95", // production Supabase project host
-];
+export interface ProductionHosts {
+  api: string;
+  supabase: string;
+}
+export const PRODUCTION_HOST_SHA256: ProductionHosts = {
+  api: "42c2ce15b74f80d74f464d6e81717459b31357ad544491a6b0479175a293c385",
+  supabase: "0b3a7e92d8c69f50c067ee3e94df970477a34cb9eab67160b15c9c324723ea95",
+};
 export type Environment = (typeof ENVIRONMENTS)[number];
 
 export interface AppConfig {
@@ -82,7 +91,7 @@ function keyProblem(key: string): string | null {
 }
 
 /**
- * The host as DNS sees it, for the forbidden-host check: lowercase, without the trailing dot(s) of a fully qualified
+ * The host as DNS sees it, for the production-host check: lowercase, without the trailing dot(s) of a fully qualified
  * name ("host." is the same host as "host"). A URL parser may hand such a dot over as ".", as "%2e", or as a Unicode
  * full stop it did not map (U+3002, U+FF0E, U+FF61): each of them counts as a dot.
  */
@@ -94,11 +103,13 @@ function dnsName(hostname: string): string {
     .replace(/\.+$/, "");
 }
 
+type OriginName = "EXPO_PUBLIC_API_BASE_URL" | "EXPO_PUBLIC_SUPABASE_URL";
+
 function parseOrigin(
-  name: string,
+  name: OriginName,
   value: string,
   environment: Environment | null,
-  forbiddenHosts: readonly string[],
+  production: ProductionHosts,
 ): string | string[] {
   let url: URL;
   try {
@@ -118,16 +129,26 @@ function parseOrigin(
   const host = dnsName(url.hostname);
   if (host !== url.hostname.toLowerCase())
     problems.push(`${name} must name its host without a trailing dot.`);
-  if (forbiddenHosts.includes(sha256Hex(host)))
+  const hash = sha256Hex(host);
+  if (environment === "production") {
+    const own = name === "EXPO_PUBLIC_API_BASE_URL" ? production.api : production.supabase;
+    if (hash !== own)
+      problems.push(`${name} must name production's own host in a production build.`);
+  } else if (hash === production.api || hash === production.supabase)
     problems.push(`${name} points at a host this client must never use (production).`);
   return problems.length > 0 ? problems : `${url.protocol}//${url.host}`;
 }
 
-/** Validates the raw values. Problems name variables, never values. `forbiddenHosts` is for tests. */
-export function parseConfig(
-  raw: RawEnv,
-  forbiddenHosts: readonly string[] = FORBIDDEN_HOST_SHA256,
-): ConfigResult {
+export interface ParseOptions {
+  /** Production's host hashes. Tests pass made-up ones. */
+  production?: ProductionHosts;
+  /** A development bundle (`__DEV__`): it can never be a production build. */
+  development?: boolean;
+}
+
+/** Validates the raw values. Problems name variables, never values. */
+export function parseConfig(raw: RawEnv, options: ParseOptions = {}): ConfigResult {
+  const production = options.production ?? PRODUCTION_HOST_SHA256;
   const problems: string[] = [];
   const need = (name: keyof RawEnv): string | null => {
     const value = raw[name]?.trim();
@@ -139,11 +160,15 @@ export function parseConfig(
   const environment = ENVIRONMENTS.find((e) => e === envName) ?? null;
   if (envName && !environment)
     problems.push(`EXPO_PUBLIC_CELLR_ENV must be one of: ${ENVIRONMENTS.join(", ")}.`);
+  if (environment === "production" && options.development)
+    problems.push(
+      "EXPO_PUBLIC_CELLR_ENV is production, but this is a development bundle. Production is for release builds only.",
+    );
 
-  const origin = (name: "EXPO_PUBLIC_API_BASE_URL" | "EXPO_PUBLIC_SUPABASE_URL"): string | null => {
+  const origin = (name: OriginName): string | null => {
     const value = need(name);
     if (!value) return null;
-    const parsed = parseOrigin(name, value, environment, forbiddenHosts);
+    const parsed = parseOrigin(name, value, environment, production);
     if (typeof parsed === "string") return parsed;
     problems.push(...parsed);
     return null;
@@ -174,10 +199,13 @@ export function parseConfig(
 
 /** The configuration this bundle was built with. */
 export function readConfig(): ConfigResult {
-  return parseConfig({
-    EXPO_PUBLIC_CELLR_ENV: process.env.EXPO_PUBLIC_CELLR_ENV,
-    EXPO_PUBLIC_API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL,
-    EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
-    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-  });
+  return parseConfig(
+    {
+      EXPO_PUBLIC_CELLR_ENV: process.env.EXPO_PUBLIC_CELLR_ENV,
+      EXPO_PUBLIC_API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL,
+      EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    },
+    { development: __DEV__ },
+  );
 }

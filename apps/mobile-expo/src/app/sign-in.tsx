@@ -11,9 +11,10 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useTranslations } from "use-intl";
 import { getRuntime, type Runtime } from "../runtime";
 import { signInMessage } from "../ui/copy";
-import { colors, shared } from "../ui/theme";
+import { useTheme } from "../ui/theme";
 import { useSession, useWipeIncomplete } from "../ui/use-session";
 
 /**
@@ -29,6 +30,7 @@ export default function SignInScreen() {
 
 /** A build without (valid) configuration says which variables are wrong, by name, and does nothing else. */
 function ConfigProblem({ problems }: { problems: readonly string[] }) {
+  const { shared } = useTheme();
   return (
     <SafeAreaView style={shared.screen}>
       <ScrollView contentContainerStyle={styles.form}>
@@ -48,6 +50,8 @@ function ConfigProblem({ problems }: { problems: readonly string[] }) {
 }
 
 function SignIn({ runtime }: { runtime: Runtime }) {
+  const { colors, shared } = useTheme();
+  const t = useTranslations("mobile.shell");
   const { status } = useSession(runtime.session);
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
@@ -58,7 +62,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   if (status === "restoring")
     return (
       <View style={[shared.screen, shared.centered]}>
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={colors.accentFg} />
       </View>
     );
 
@@ -99,7 +103,11 @@ function SignIn({ runtime }: { runtime: Runtime }) {
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
           <Text style={shared.title}>CELLR</Text>
-          <Text style={shared.muted}>Proof client · {runtime.config.environment} environment</Text>
+          {runtime.config.environment === "production" ? null : (
+            <Text style={shared.muted}>
+              {t("testEnvironment")} · {runtime.config.environment}
+            </Text>
+          )}
           <WipeProblem runtime={runtime} />
 
           {step === "email" ? (
@@ -115,7 +123,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 onChangeText={setEmail}
                 onSubmitEditing={sendCode}
                 placeholder="you@example.com"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.ink3}
                 returnKeyType="send"
                 style={shared.input}
                 textContentType="emailAddress"
@@ -136,7 +144,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 onChangeText={setCode}
                 onSubmitEditing={verify}
                 placeholder="123456"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.ink3}
                 returnKeyType="done"
                 style={shared.input}
                 textContentType="oneTimeCode"
@@ -173,6 +181,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
  * before reading anything, unless the install marker could not be taken away either: auth/session.ts).
  */
 function WipeProblem({ runtime }: { runtime: Runtime }) {
+  const { shared } = useTheme();
   const incomplete = useWipeIncomplete(runtime.session);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -201,6 +210,7 @@ function WipeProblem({ runtime }: { runtime: Runtime }) {
 }
 
 function Button({ busy, label, onPress }: { busy: boolean; label: string; onPress: () => void }) {
+  const { colors, shared } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -210,7 +220,7 @@ function Button({ busy, label, onPress }: { busy: boolean; label: string; onPres
       style={[shared.button, busy && shared.buttonDisabled]}
     >
       {busy ? (
-        <ActivityIndicator color={colors.background} />
+        <ActivityIndicator color={colors.accentInk} />
       ) : (
         <Text style={shared.buttonText}>{label}</Text>
       )}

@@ -1,0 +1,51 @@
+import type { ReactNode } from "react";
+import { ScrollView, View, type RefreshControlProps, type StyleProp, type ViewStyle } from "react-native";
+import { SafeAreaView, type Edge } from "react-native-safe-area-context";
+import { makeStyles } from "./theme";
+import { space, spacing } from "./tokens";
+
+export interface ScreenProps {
+  children: ReactNode;
+  /** Scrolls, and lets a native large title collapse over it. On by default. */
+  scroll?: boolean;
+  /**
+   * The safe-area edges this screen keeps clear itself. A tab screen keeps the top (the tab bar handles the
+   * bottom); a screen under a navigation header keeps none.
+   */
+  edges?: readonly Edge[];
+  refreshControl?: React.ReactElement<RefreshControlProps>;
+  contentStyle?: StyleProp<ViewStyle>;
+}
+
+/** A screen on the canvas, clear of the notch, the Dynamic Island and the home indicator. */
+export function Screen({
+  children,
+  scroll = true,
+  edges = ["top"],
+  refreshControl,
+  contentStyle,
+}: ScreenProps) {
+  const styles = useStyles();
+  return (
+    <SafeAreaView edges={edges} style={styles.screen}>
+      {scroll ? (
+        <ScrollView
+          contentContainerStyle={[styles.content, contentStyle]}
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          refreshControl={refreshControl}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[styles.content, styles.fill, contentStyle]}>{children}</View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  screen: { flex: 1, backgroundColor: colors.canvas },
+  content: { flexGrow: 1, padding: spacing.gutter, gap: space.lg },
+  fill: { flex: 1 },
+}));

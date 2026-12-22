@@ -1,44 +1,136 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import "../i18n/intl-polyfills";
+import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Stack, ThemeProvider } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
-import { queryClient } from "../api/query-cache";
-import { getRuntime } from "../runtime";
-import { colors } from "../ui/theme";
+import { useEffect, type ReactNode } from "react";
+import { View } from "react-native";
+import { useTranslations } from "use-intl";
+import { fetchMe } from "../api/cellar";
+import { meKey } from "../api/keys";
+import { dropOtherHouseholds, queryClient } from "../api/query-cache";
+import { I18nProvider } from "../i18n/provider";
+import { getRuntime, type Runtime } from "../runtime";
+import { AppErrorBoundary } from "../ui/error-boundary";
+import { useAppFonts } from "../ui/fonts";
+import { useStackHeader } from "../ui/header";
+import { Loading } from "../ui/loading";
+import { navigationTheme, useTheme } from "../ui/theme";
 import { useSession } from "../ui/use-session";
 
+/** A screen that crashed shows the web's "something went wrong" with a way to try again (ui/error-boundary.tsx). */
+export const ErrorBoundary = AppErrorBoundary;
+
+// The splash screen stays until the fonts are in, so the first screen is drawn in CELLR's type.
+void SplashScreen.preventAutoHideAsync();
+
 /**
- * The root: one stack with guarded screens (Expo Router's protected routes). Signed in, only the cellar and the
- * scanner exist; otherwise only the sign-in screen does, which also shows the restoring state and a configuration
- * problem. Signing out takes the scanner away with everything on it.
+ * THE ROOT: one stack whose screens are guarded by who is signed in (Expo Router's protected routes,
+ * https://docs.expo.dev/router/advanced/protected/):
+ * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem;
+ * - signed in without a household yet: only onboarding;
+ * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
+ *   adding by hand, a wine, history and the label-reading consent.
+ * Signing out takes every signed-in screen away with what is on it.
+ *
+ * Only WP0 and WP-SDK edit this file (docs/mobile/NATIVE-APP-PLAN.md §3). A package that needs a new stack screen
+ * over the tabs asks for it here; screens inside a tab are the tab folder's own.
  */
 export default function RootLayout() {
+  const fontsReady = useAppFonts();
+  useEffect(() => {
+    if (fontsReady) void SplashScreen.hideAsync();
+  }, [fontsReady]);
+  if (!fontsReady) return null;
+
   const result = getRuntime();
-  const session = result.ok ? result.runtime.session : null;
-  const { status } = useSession(session);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <Signed runtime={result.ok ? result.runtime : null}>
+        {(guards) => <Navigation {...guards} />}
+      </Signed>
+    </QueryClientProvider>
+  );
+}
+
+interface Guards {
+  signedIn: boolean;
+  /** Signed in and `GET /me` says there is no active household. */
+  needsHousehold: boolean;
+  /** Signed in and the first `GET /me` has not answered yet. */
+  opening: boolean;
+}
+
+/** Who is signed in, and whether they have a household: the guards. Also the language provider, per person. */
+function Signed({
+  runtime,
+  children,
+}: {
+  runtime: Runtime | null;
+  children: (guards: Guards) => ReactNode;
+}) {
+  const session = runtime?.session ?? null;
+  const { status, userId } = useSession(session);
 
   useEffect(() => {
     void session?.restore();
   }, [session]);
 
-  const signedIn = status === "signedIn";
+  const api = runtime?.api ?? null;
+  const signedIn = status === "signedIn" && userId !== null && api !== null;
+  const me = useQuery({
+    queryKey: meKey(userId ?? ""),
+    queryFn: ({ signal }) => (api ? fetchMe(api, signal) : Promise.reject(new Error("no runtime"))),
+    enabled: signedIn,
+  });
+  const householdId = signedIn ? (me.data?.activeHouseholdId ?? null) : null;
+
+  // The active household can change (here or on the web). What was cached for the previous one goes before the new
+  // one is shown (contract §3.7), for every kind of answer (api/keys.ts).
+  const client = useQueryClient();
+  useEffect(() => {
+    if (userId && householdId) dropOtherHouseholds(client, userId, householdId);
+  }, [client, userId, householdId]);
+
+  const guards: Guards = {
+    signedIn,
+    // Only a definite answer leads to onboarding: when `GET /me` failed (offline), the tabs show the error instead.
+    needsHousehold: signedIn && me.data !== undefined && me.data.activeHouseholdId === null,
+    opening: signedIn && me.isPending,
+  };
+  return <I18nProvider userId={signedIn ? userId : null}>{children(guards)}</I18nProvider>;
+}
+
+function Navigation({ signedIn, needsHousehold, opening }: Guards) {
+  const theme = useTheme();
+  const { colors } = theme;
+  const t = useTranslations("mobile");
+  const overTabs = useStackHeader();
   return (
-    <QueryClientProvider client={queryClient}>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.background },
-        }}
-      >
-        <Stack.Protected guard={signedIn}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="scan" options={{ presentation: "modal" }} />
-        </Stack.Protected>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" />
-        </Stack.Protected>
-      </Stack>
-    </QueryClientProvider>
+    <ThemeProvider value={navigationTheme(theme)}>
+      <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
+      <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+          <Stack.Protected guard={signedIn && !needsHousehold}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="scan" options={{ presentation: "modal" }} />
+            <Stack.Screen name="add" options={{ ...overTabs, title: t("add.title") }} />
+            <Stack.Screen name="wine/[vintageId]" options={{ ...overTabs, title: "" }} />
+            <Stack.Screen name="history" options={{ ...overTabs, title: t("cellar.history") }} />
+            <Stack.Screen
+              name="consent"
+              options={{ ...overTabs, presentation: "modal", title: t("consent.title") }}
+            />
+          </Stack.Protected>
+          <Stack.Protected guard={signedIn && needsHousehold}>
+            <Stack.Screen name="onboarding" />
+          </Stack.Protected>
+          <Stack.Protected guard={!signedIn}>
+            <Stack.Screen name="sign-in" />
+          </Stack.Protected>
+        </Stack>
+        {opening ? <Loading cover label={t("shell.opening")} /> : null}
+      </View>
+    </ThemeProvider>
   );
 }
