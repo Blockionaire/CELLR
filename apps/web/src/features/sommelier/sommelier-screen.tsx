@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { ThumbsDown, ThumbsUp, type LucideIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   useEffect,
   useLayoutEffect,
@@ -24,10 +24,12 @@ import {
   type PairingVerdict,
   type SommelierAnswer,
   type SommelierBottle,
+  type SommelierConversationList,
+  type SommelierConversationPage,
   type SommelierConversationView,
   type SommelierRating,
 } from "@cellr/domain";
-import { errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
 import { Button, buttonStyles } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { EmptyState } from "@/ui/empty-state";
@@ -48,9 +50,28 @@ import { QuantityView } from "./quantity-view";
 import { MenuView } from "./menu-view";
 import { cn } from "@/ui/cn";
 import { ChevronRightIcon, ScanIcon } from "@/ui/icons";
+import { Logo } from "@/ui/logo";
 import { PageHeader } from "@/ui/page-header";
 import { Sheet } from "@/ui/sheet";
+import { ChatSkeleton } from "@/ui/skeletons";
 import { useToast } from "@/ui/toast";
+import { useOlderMessages, useThread } from "./history/hooks";
+import { SommelierHistory, type ChatThread } from "./history/history-shell";
+import {
+  keptIn,
+  LIST_KEY,
+  newDraft,
+  opened,
+  readActive,
+  setActive,
+  slotOf,
+  threadKey,
+  withoutSummary,
+  type Active,
+  type ListData,
+  type ThreadState,
+} from "./history/store";
+import { StartScreen, type StartSuggestion } from "./premium/start-screen";
 import {
   CHAT_KEY,
   updateChat,
@@ -86,16 +107,33 @@ export function SommelierScreen({
   hasBottles,
   conversation,
   interactive = false,
+  history,
 }: {
   hasBottles: boolean;
   /** The kept conversation, read with the page; left out when it could not be, and the screen reads it itself. */
   conversation?: SommelierConversationView | undefined;
   /** The switch `sommelier_interactive`: answers that carry the app's counted facts are drawn with them. */
   interactive?: boolean | undefined;
+  /**
+   * The switch `sommelier_conversations`: the chat keeps a history of conversations. What the page could read of
+   * it comes along; left out (the switch off), the screen is the one of before, with its one kept conversation.
+   */
+  history?:
+    | {
+        list: SommelierConversationList | undefined;
+        conversation: SommelierConversationPage | undefined;
+        requested: string | undefined;
+        /** For the start screen: the person's name and a wine at the end of its window, as Home knows them. */
+        name: string | null;
+        suggestion: StartSuggestion | null;
+      }
+    | undefined;
 }) {
   const t = useTranslations("sommelier");
-  return (
+  const chat = (thread?: ChatThread) => (
     <SommelierChat
+      // A conversation of the history is its own chat: opening another starts with an empty question box.
+      key={thread?.active.key}
       mode="chat"
       title={t("title")}
       subtitle={t("subtitle")}
@@ -103,9 +141,24 @@ export function SommelierScreen({
       hasBottles={hasBottles}
       conversation={conversation}
       interactive={interactive}
+      thread={thread}
+      start={history ? { name: history.name, suggestion: history.suggestion } : undefined}
     />
   );
+  if (!history) return chat();
+  return (
+    <SommelierHistory
+      list={history.list}
+      conversation={history.conversation}
+      requested={history.requested}
+    >
+      {chat}
+    </SommelierHistory>
+  );
 }
+
+/** No conversation of the history: what the history's hooks are given when the chat is not part of one. */
+const NO_THREAD: Active = { key: "none", id: null };
 
 const BUDGET_KEY = "cellr.budget";
 
@@ -160,6 +213,8 @@ export function SommelierChat({
   initialQuestion,
   conversation,
   interactive = false,
+  thread,
+  start,
 }: {
   mode: "chat" | "tonight";
   title: string;
@@ -176,27 +231,51 @@ export function SommelierChat({
    * sound `interactive` part is drawn with the interactive components, every other answer exactly as before.
    */
   interactive?: boolean | undefined;
+  /**
+   * The general chat as one conversation of the history (switch `sommelier_conversations`): its turns are held
+   * under that conversation, a question names it, and an answer goes to the conversation of its question whatever
+   * is open by then. Left out: the one kept conversation of before, unchanged.
+   */
+  thread?: ChatThread | undefined;
+  /** What the start screen of a conversation of the history greets and suggests with. */
+  start?: { name: string | null; suggestion: StartSuggestion | null } | undefined;
 }) {
   const t = useTranslations("sommelier");
   const te = useTranslations();
+  // Sommelier Premium (the same switch as the history): the redrawn screen. Without it, everything as before.
+  const premium = thread !== undefined;
   const toast = useToast();
   const client = useQueryClient();
   const ask = useAskSommelier(mode);
   const [budget, setBudget] = useBudget();
   const kept = mode === "chat";
-  const chat = useChat(kept, conversation);
+  const single = useChat(kept && !thread, conversation);
+  const threaded = useThread(
+    thread?.active ?? NO_THREAD,
+    thread?.initial,
+    thread?.knownActivity,
+    thread !== undefined,
+  );
+  const chat = thread ? threaded : single;
+  /** Where this chat's turns are held: its conversation of the history, or the one kept conversation. */
+  const chatKey: QueryKey = thread ? threadKey(slotOf(thread.active)) : CHAT_KEY;
+  const older = useOlderMessages(thread?.active ?? NO_THREAD);
   const [localTurns, setLocalTurns] = useState<Turn[]>(() =>
     initialQuestion ? [{ role: "user", text: initialQuestion }] : [],
   );
   const turns = kept ? (chat.data?.turns ?? []) : localTurns;
-  /** Always from the latest turns: an answer that arrives after the screen was left still lands in the kept chat. */
-  const setTurns = (update: (current: Turn[]) => Turn[]) =>
+  /**
+   * Always from the latest turns: an answer that arrives after the screen was left still lands in the kept chat.
+   * `at`: where the turns are held, as it was when the question was sent (another conversation may be open now).
+   */
+  const setTurns = (update: (current: Turn[]) => Turn[], at: QueryKey = chatKey) =>
     kept
-      ? updateChat(client, (state) => ({ ...state, turns: update(state.turns) }))
+      ? updateChat(client, (state) => ({ ...state, turns: update(state.turns) }), at)
       : setLocalTurns(update);
   /** The kept chat as it stands now; a copy older than its 7 days is let go first (an app left open that long). */
   const liveTurns = () => {
-    if (!kept) return turns;
+    // The history's conversations are not let go here: the server decides how long each one lives.
+    if (!kept || thread) return turns;
     if (!chatExpired(client.getQueryData<ChatState>(CHAT_KEY), Date.now())) return turns;
     updateChat(client, () => EMPTY_CHAT);
     return [];
@@ -207,6 +286,15 @@ export function SommelierChat({
   const pending = kept ? askingKept : ask.isPending;
   // Only when the page could not bring the conversation along: it is being read, and nothing is asked meanwhile.
   const restoring = kept && chat.isPending;
+  // A conversation of the history that could not be read (gone, or no connection): nothing is asked in it.
+  const unreadable = thread !== undefined && chat.isError && chat.data === undefined;
+  // A conversation of the history that is being read again (another device asked in it): a question sent now
+  // would be overwritten by that reading, so it waits the moment it takes.
+  const rereading = thread !== undefined && chat.isFetching && !chat.isPending;
+  // In the history, the wait is shown in the conversation that asked; in another one the question box says why
+  // it waits.
+  const waitingHere = thread ? pending && turns.at(-1)?.role === "user" : pending;
+  const busyElsewhere = pending && !waitingHere;
   const reset = useNewConversation();
   // Set at once (the pending state shows a render later): a double tap cannot send the same question twice.
   const sending = useRef(false);
@@ -217,6 +305,20 @@ export function SommelierChat({
   const end = useRef<HTMLDivElement>(null);
   const newest = useRef<HTMLLIElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Older messages were put in front: the reader stays where they were, not at the end.
+  const prepended = useRef(false);
+  // Premium: the end of the conversation is out of view (the reader scrolled up): a way back to it is offered.
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = end.current;
+    if (!premium || !el || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver(([entry]) => setAway(!entry!.isIntersecting), {
+      // Well out of view, not just under the question box.
+      rootMargin: "0px 0px 240px 0px",
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [premium]);
 
   // Opened again after the kept conversation's 7 days (the app stayed open): its old copy goes, unseen and unsent.
   useEffect(() => {
@@ -231,10 +333,16 @@ export function SommelierChat({
   // The one answer that offers "Waarom deze wijn?" (turns.ts): it survives an error, a stock answer and a reload.
   const askable = askableAnswer(turns);
   useEffect(() => {
+    if (prepended.current) {
+      prepended.current = false;
+      return;
+    }
+    // The start screen is read from its greeting down: there is no newest word to bring into view yet.
+    if (premium && turns.length === 0) return;
     end.current?.scrollIntoView({ block: "end" });
     const answer = waiting ? null : newest.current;
     if (answer && answer.getBoundingClientRect().top < 0) answer.scrollIntoView({ block: "start" });
-  }, [turns.length, waiting]);
+  }, [turns.length, waiting, premium]);
 
   // The question box grows with its question, up to its maximum height (about four lines); beyond that it scrolls.
   useLayoutEffect(() => {
@@ -250,7 +358,8 @@ export function SommelierChat({
 
   async function send(text: string) {
     const question = text.trim();
-    if (question === "" || pending || restoring || sending.current) return;
+    if (question === "" || pending || restoring || unreadable || rereading || sending.current)
+      return;
     // In the kept chat the question gets its id here, so sending it again can never keep it twice.
     const asked = { role: "user", text: question, id: kept ? newQuestionId() : undefined } as const;
     const history: Turn[] = [...liveTurns().filter((x) => x.role !== "error"), asked];
@@ -266,6 +375,10 @@ export function SommelierChat({
       .filter((m): m is NonNullable<typeof m> => m !== null)
       .slice(-10);
     sending.current = true;
+    // The conversation of this question, as it is now: the answer goes there, whatever is open when it arrives.
+    const askedAt = chatKey;
+    const askedIn = thread ? slotOf(thread.active) : null;
+    const conversationId = thread?.active.id ?? null;
     try {
       // What the conversation has established so far, as the last answer's plan returned it (Sommelier 3.0).
       // Only when the sommelier's latest answer was a plan: a state from before an ordinary answer or an error
@@ -283,27 +396,89 @@ export function SommelierChat({
         budget: mode === "tonight" ? budget : null,
         personal,
         ...(asked.id ? { questionId: asked.id } : {}),
+        ...(conversationId ? { conversationId } : {}),
       });
-      setTurns((current) => [
-        ...current,
-        {
-          role: "sommelier",
-          answer: reply,
-          ...(saved ? { id: saved.messageId, rating: null } : {}),
-        },
-      ]);
-      // Kept: its 7 days start again from this question.
-      if (kept && saved) updateChat(client, (state) => ({ ...state, lastAskedAt: Date.now() }));
+      // The history: a first answer gives the conversation its id; its turns move there, and so does this answer.
+      // A reading of the list that is still on its way does not know this answer: it is not waited for.
+      if (askedIn !== null && saved) await client.cancelQueries({ queryKey: LIST_KEY });
+      const at = askedIn !== null && saved ? threadKey(keptIn(client, askedIn, saved)) : askedAt;
+      setTurns(
+        (current) => [
+          ...current,
+          {
+            role: "sommelier",
+            answer: reply,
+            ...(saved ? { id: saved.messageId, rating: null } : {}),
+          },
+        ],
+        at,
+      );
+      // Kept: its 7 days start again from this question. (The history: by the server's clock, which is what the
+      // list compares with to see a question asked elsewhere.)
+      if (kept && saved)
+        updateChat(
+          client,
+          (state) => ({
+            ...state,
+            lastAskedAt: saved.conversation
+              ? Date.parse(saved.conversation.lastActivityAt)
+              : Date.now(),
+          }),
+          at,
+        );
     } catch (e) {
-      setTurns((current) => [
-        ...current,
-        {
-          role: "error",
-          message: errorMessage(e, (k) => te(k), ERROR_MESSAGES),
-          retry: asked.text,
-          questionId: asked.id,
-        },
-      ]);
+      const stillOpen = () => {
+        const now = readActive(client);
+        return now !== undefined && slotOf(now) === askedIn;
+      };
+      // The history: the conversation is no longer there (its time ran out, or it was deleted on another device).
+      // Nothing more can be asked in it: it leaves the list, and the question is offered again in a new one.
+      if (askedIn !== null && conversationId && e instanceof ApiError && e.code === "NOT_FOUND") {
+        await client.cancelQueries({ queryKey: LIST_KEY });
+        client.setQueryData<ListData>(LIST_KEY, (data) => withoutSummary(data, conversationId));
+        const wasOpen = stillOpen();
+        client.removeQueries({ queryKey: threadKey(conversationId), exact: true });
+        const fresh = newDraft();
+        client.setQueryData<ThreadState>(threadKey(fresh.key), {
+          ...EMPTY_CHAT,
+          turns: [
+            { role: "error", message: t("history.gone"), retry: asked.text, questionId: undefined },
+          ],
+        });
+        if (wasOpen) setActive(client, fresh);
+        else
+          toast.show(t("history.goneElsewhere"), {
+            tone: "error",
+            action: { label: t("history.showQuestion"), onClick: () => setActive(client, fresh) },
+          });
+        return;
+      }
+      // The history: the person has gone to another conversation meanwhile. The failure is in the one that asked;
+      // it is said here too, with the way back to it (a conversation without an answer is not in the list).
+      if (askedIn !== null && !stillOpen())
+        toast.show(t("history.failedElsewhere"), {
+          tone: "error",
+          action: {
+            label: t("history.showQuestion"),
+            onClick: () =>
+              setActive(
+                client,
+                conversationId ? opened(conversationId) : { key: askedIn, id: null },
+              ),
+          },
+        });
+      setTurns(
+        (current) => [
+          ...current,
+          {
+            role: "error",
+            message: errorMessage(e, (k) => te(k), ERROR_MESSAGES),
+            retry: asked.text,
+            questionId: asked.id,
+          },
+        ],
+        askedAt,
+      );
     } finally {
       sending.current = false;
     }
@@ -316,7 +491,7 @@ export function SommelierChat({
   function retry(failed: Extract<Turn, { role: "error" }>) {
     const id = failed.questionId;
     if (!kept || !id) return void send(failed.retry);
-    if (pending || restoring || sending.current) return;
+    if (pending || restoring || unreadable || rereading || sending.current) return;
     const asked = { role: "user", text: failed.retry, id } as const;
     const others = (list: Turn[]) =>
       list.filter((x) => x !== failed && !(x.role === "user" && x.id === id));
@@ -328,6 +503,8 @@ export function SommelierChat({
   /** A new conversation: in the kept chat the old one is deleted first, so it is never sent to the model again. */
   function startOver() {
     if (!kept) return setLocalTurns([]);
+    // The history: the old conversation stays; a new one opens beside it.
+    if (thread) return thread.onNew();
     reset.mutate(undefined, {
       onError: () => toast.show(t("newChatFailed"), { tone: "error" }),
     });
@@ -372,11 +549,68 @@ export function SommelierChat({
   const compact = mode === "chat" && examples.length > SHOWN_ON_PHONE;
 
   return (
-    <div className="mx-auto w-full max-w-2xl pb-24 lg:pb-0">
-      <PageHeader title={title} subtitle={subtitle} />
+    <div
+      className={cn(
+        "mx-auto w-full max-w-2xl pb-24 lg:pb-0",
+        // Premium, desktop: the pane is as tall as the window, so the question box rests at its foot from the
+        // first answer on and never moves when a card opens (handover item 4).
+        premium && "lg:flex lg:min-h-dvh lg:flex-col",
+      )}
+    >
+      {premium ? (
+        <header className="flex items-center justify-between gap-3 pb-4 pt-5 lg:pt-8">
+          <div className="flex min-w-0 items-center gap-3">
+            {/* The mark only decorates: the name beside it is the heading. */}
+            <span aria-hidden="true" className="flex shrink-0">
+              <Logo variant="mark" className="h-9" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="font-display text-headline leading-tight tracking-[-0.01em] text-ink">
+                {t("premium.brand")}
+              </h1>
+              {/* Nothing is claimed about a conversation that is still being read or could not be. */}
+              {!restoring && !unreadable && (
+                <p
+                  className="truncate text-small text-ink-2"
+                  data-testid={thread?.title && turns.length > 0 ? "conversation-title" : undefined}
+                >
+                  {thread?.title && turns.length > 0 ? thread.title : t("premium.newHere")}
+                </p>
+              )}
+            </div>
+          </div>
+          {thread?.actions}
+        </header>
+      ) : (
+        <PageHeader title={title} subtitle={subtitle} />
+      )}
 
-      <div className="flex flex-col gap-6">
-        {turns.length > 0 && (
+      <div className={cn("flex flex-col gap-6", premium && "lg:flex-1")}>
+        {restoring && thread && <ChatSkeleton label={t("history.opening")} />}
+        {unreadable && (
+          <div
+            role="alert"
+            data-testid="conversation-unreadable"
+            className="rounded-card bg-raised p-5"
+          >
+            <p className="text-body text-ink">
+              {chat.error instanceof ApiError && chat.error.code === "NOT_FOUND"
+                ? t("history.gone")
+                : t("history.openFailed")}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {!(chat.error instanceof ApiError && chat.error.code === "NOT_FOUND") && (
+                <Button size="sm" onClick={() => void chat.refetch()} loading={chat.isFetching}>
+                  {t("retry")}
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={thread?.onNew}>
+                {t("newChat")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {turns.length > 0 && !thread && (
           <Button
             variant="ghost"
             size="sm"
@@ -388,8 +622,27 @@ export function SommelierChat({
             {t("newChat")}
           </Button>
         )}
-        {mode === "chat" && turns.length === 0 && !restoring && <PurchaseCheckEntry />}
-        {empty && turns.length === 0 && !restoring && (
+        {premium && turns.length === 0 && !restoring && !unreadable && (
+          <StartScreen
+            name={start?.name ?? null}
+            hasBottles={hasBottles}
+            personal={personal}
+            suggestion={start?.suggestion ?? null}
+            recent={thread?.recent ?? []}
+            busy={pending || rereading}
+            onAsk={(text) => void send(text)}
+            onDraft={(text) => {
+              setDraft(text);
+              box.current?.focus();
+            }}
+            onOpen={(id) => thread?.onOpen(id)}
+            purchaseCheck={<PurchaseCheckEntry />}
+          />
+        )}
+        {!premium && mode === "chat" && turns.length === 0 && !restoring && !unreadable && (
+          <PurchaseCheckEntry />
+        )}
+        {!premium && empty && turns.length === 0 && !restoring && !unreadable && (
           <EmptyState
             title={t("emptyTitle")}
             body={t("emptyBody")}
@@ -400,7 +653,7 @@ export function SommelierChat({
             }
           />
         )}
-        {turns.length === 0 && !restoring && (
+        {!premium && turns.length === 0 && !restoring && !unreadable && (
           <section aria-labelledby="chips-title" data-testid="example-questions">
             <h2
               id="chips-title"
@@ -455,7 +708,7 @@ export function SommelierChat({
           </section>
         )}
 
-        {!empty && (
+        {!empty && !(premium && (restoring || unreadable)) && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <Chip
               selected={personal}
@@ -509,10 +762,46 @@ export function SommelierChat({
         )}
 
         {/* The log is the wrapper: a list that is itself a log would lose its list items. */}
-        <div role="log" aria-label={t("conversation")} aria-live="polite">
-          <ol className="flex flex-col gap-5">
+        {thread && (chat.data as ThreadState | undefined)?.nextBefore != null && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-center"
+            data-testid="older-messages"
+            loading={older.isPending}
+            onClick={() => {
+              prepended.current = true;
+              const had = turns.length;
+              older.mutate(undefined, {
+                // Nothing came in front after all: the next answer scrolls into view as ever.
+                onSuccess: () => {
+                  if ((client.getQueryData<ThreadState>(chatKey)?.turns.length ?? had) === had)
+                    prepended.current = false;
+                },
+                onError: () => {
+                  prepended.current = false;
+                  toast.show(t("history.olderFailed"), { tone: "error" });
+                },
+              });
+            }}
+          >
+            {t("history.older")}
+          </Button>
+        )}
+        <div
+          role="log"
+          aria-label={premium ? t("premium.conversation") : t("conversation")}
+          aria-live="polite"
+        >
+          <ol className={cn("flex flex-col", premium ? "gap-6" : "gap-5")}>
             {turns.map((turn, i) => (
-              <li key={i} ref={i === turns.length - 1 ? newest : undefined} className="scroll-mt-4">
+              <li
+                // The history: by the turn's own id, so messages put in front do not redraw the ones on screen
+                // (an open card stays open). A failure has no id and keeps its place.
+                key={thread && turn.role !== "error" && turn.id ? turn.id : i}
+                ref={i === turns.length - 1 ? newest : undefined}
+                className="scroll-mt-4"
+              >
                 {turn.role === "user" && <UserBubble text={turn.text} />}
                 {turn.role === "sommelier" && (
                   <Answer
@@ -520,6 +809,7 @@ export function SommelierChat({
                     // What the question before it asked about the wines (how to serve, how long to keep): the
                     // cards show that first.
                     emphasis={emphasisOf(turns[i - 1])}
+                    premium={premium ? { at: turn.restored ? (turn.at ?? null) : null } : null}
                     // A quick answer belongs to the last question asked back, not to an older one.
                     onReply={turn === turns.at(-1) ? (text) => void send(text) : undefined}
                     // Interactive UX: only in the general chat, and only where the switch is on.
@@ -539,7 +829,11 @@ export function SommelierChat({
                     }
                     feedback={
                       kept && turn.id ? (
-                        <AnswerFeedback messageId={turn.id} rating={turn.rating ?? null} />
+                        <AnswerFeedback
+                          messageId={turn.id}
+                          rating={turn.rating ?? null}
+                          chatKey={chatKey}
+                        />
                       ) : null
                     }
                   />
@@ -559,7 +853,7 @@ export function SommelierChat({
                 )}
               </li>
             ))}
-            {pending && <Waiting />}
+            {waitingHere && <Waiting premium={premium} />}
           </ol>
         </div>
         <div ref={end} className="scroll-mb-44" />
@@ -567,11 +861,69 @@ export function SommelierChat({
         {/* A pill that floats above the bottom bar; on wide screens it simply follows the conversation. */}
         <form
           onSubmit={submit}
-          className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom))] z-20 bg-linear-to-t from-canvas via-canvas/90 to-transparent px-5 pb-3 pt-8 lg:sticky lg:bottom-4 lg:bg-none lg:p-0"
+          className={cn(
+            "pointer-events-none fixed inset-x-0 bottom-[calc(var(--nav-height)+env(safe-area-inset-bottom))] z-20 bg-linear-to-t from-canvas via-canvas/90 to-transparent px-5 pb-3 pt-8",
+            premium
+              ? // Docked at the foot of the pane: where it rests and where it sticks are the same place, so nothing
+                // that opens above it can move it.
+                "lg:sticky lg:bottom-0 lg:mt-auto lg:px-0 lg:pb-4 lg:pt-8"
+              : "lg:sticky lg:bottom-4 lg:bg-none lg:p-0",
+          )}
         >
-          <div className="pointer-events-auto mx-auto flex max-w-2xl items-end gap-2 rounded-[28px] bg-surface p-1.5 pl-5 shadow-raised ring-1 ring-hairline focus-within:ring-accent-fg">
+          {premium && away && turns.length > 0 && (
+            <div className="pointer-events-none mx-auto mb-2 flex max-w-2xl justify-center">
+              <button
+                type="button"
+                aria-label={t("premium.latest")}
+                title={t("premium.latest")}
+                data-testid="jump-latest"
+                onClick={() =>
+                  end.current?.scrollIntoView({
+                    block: "end",
+                    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                      ? "auto"
+                      : "smooth",
+                  })
+                }
+                className="reveal pointer-events-auto grid size-11 place-items-center lg:size-10 rounded-full bg-surface text-ink-2 shadow-raised ring-1 ring-hairline transition-colors duration-quick hover:text-ink"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" />
+                </svg>
+              </button>
+            </div>
+          )}
+          {busyElsewhere && (
+            <p
+              role="status"
+              data-testid="busy-elsewhere"
+              className="pointer-events-auto mx-auto mb-2 max-w-2xl px-5 text-caption text-ink-2"
+            >
+              {t("history.busyElsewhere")}
+            </p>
+          )}
+          <div
+            className={cn(
+              "pointer-events-auto mx-auto flex max-w-2xl items-end gap-2 rounded-[28px] bg-surface p-1.5 pl-5 shadow-raised ring-1 ring-hairline focus-within:ring-accent-fg",
+              premium &&
+                "transition-shadow duration-quick ease-cellr focus-within:ring-2 focus-within:ring-accent-fg/60",
+            )}
+          >
             <textarea
               ref={box}
+              // The history's "new conversation" puts the cursor here.
+              id={thread ? "sommelier-question" : undefined}
               aria-label={t("question")}
               placeholder={mode === "tonight" ? t("placeholderTonight") : t("placeholder")}
               rows={1}
@@ -585,12 +937,19 @@ export function SommelierChat({
               type="submit"
               aria-label={t("send")}
               className="size-11 shrink-0 px-0"
-              loading={pending}
-              disabled={draft.trim() === "" || restoring}
+              loading={waitingHere}
+              disabled={
+                draft.trim() === "" || restoring || unreadable || rereading || busyElsewhere
+              }
             >
               <SendIcon />
             </Button>
           </div>
+          {premium && (
+            <p className="pointer-events-none mx-auto mt-2 hidden max-w-2xl px-5 text-caption text-ink-3 lg:block">
+              {t("premium.hint")}
+            </p>
+          )}
         </form>
       </div>
     </div>
@@ -642,7 +1001,7 @@ function PurchaseCheckEntry() {
  * The sommelier at work. A long wait gets a second, calmer line, said once (the status is a polite live region); it
  * goes with the answer or the error, when this goes.
  */
-function Waiting() {
+function Waiting({ premium = false }: { premium?: boolean }) {
   const t = useTranslations("sommelier");
   const [long, setLong] = useState(false);
   useEffect(() => {
@@ -657,7 +1016,9 @@ function Waiting() {
           <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:200ms]" />
           <span className="size-1.5 rounded-full bg-accent-fg motion-safe:animate-pulse [animation-delay:400ms]" />
         </span>
-        <span className="motion-safe:animate-pulse">{t("thinking")}</span>
+        <span className="motion-safe:animate-pulse">
+          {premium ? t("premium.thinking") : t("thinking")}
+        </span>
       </span>
       {long && (
         <p data-testid="still-working" className="mt-2 pl-4 text-small text-ink-3">
@@ -699,6 +1060,47 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
+const noChange = () => () => {};
+
+/**
+ * Whose answer this is (Sommelier Premium): the mark and the name, and for an answer read from the history when it
+ * was given. The moment is written by the reader's own clock, so it is added once the page is alive in the browser
+ * (the server's clock and language of dates are not theirs).
+ */
+function Byline({ at, className }: { at: string | null; className?: string }) {
+  const t = useTranslations("sommelier");
+  const format = useFormatter();
+  const alive = useSyncExternalStore(
+    noChange,
+    () => true,
+    () => false,
+  );
+  return (
+    <p className={cn("flex min-w-0 items-center gap-2 px-0", className)}>
+      {/* The name is said with the answer's own words (below); the moment of an earlier answer is said here. */}
+      <span aria-hidden="true" className="flex shrink-0 items-center gap-2">
+        <Logo variant="mark" className="h-4 shrink-0" />
+        <span className="text-caption font-medium uppercase tracking-[0.14em] text-bronze">
+          {t("premium.brand")}
+        </span>
+      </span>
+      {at && alive && (
+        <span className="truncate text-caption text-ink-3" data-testid="answered-at">
+          {t("premium.answeredAt", {
+            when: format.dateTime(new Date(at), {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            }),
+          })}
+        </span>
+      )}
+    </p>
+  );
+}
+
 /**
  * An answer arrives in its parts, one after the other: the sommelier's words, then the bottles it points at,
  * then what to buy. Each part is shown as soon as it is there (nothing is held back to look like typing).
@@ -709,6 +1111,7 @@ export function Answer({
   feedback,
   onReply,
   interactive = null,
+  premium = null,
 }: {
   answer: SommelierAnswer;
   emphasis?: "serving" | "keeping" | null;
@@ -716,6 +1119,11 @@ export function Answer({
   onReply?: ((text: string) => void) | undefined;
   /** Where this answer stands in an interactive chat; null: the switch is off (or this is Tonight). */
   interactive?: InteractiveTurn | null;
+  /**
+   * Sommelier Premium: the answer is drawn as editorial type under the sommelier's name, not as a bubble. `at`: when
+   * it was given, for an answer read from the history (its cards are a picture of that moment). Null: as before.
+   */
+  premium?: { at: string | null } | null;
 }) {
   const t = useTranslations("sommelier");
   let i = 0;
@@ -768,6 +1176,7 @@ export function Answer({
   if (answer.plan)
     return (
       <div className="flex flex-col gap-3">
+        {premium && <Byline at={premium.at} />}
         {answer.personal && (
           <p className="px-1 text-caption font-medium text-accent-fg" data-testid="personal">
             {t("taste.used")}
@@ -801,16 +1210,22 @@ export function Answer({
       <div
         className={cn(
           reveal,
-          "max-w-[92%] rounded-[22px] rounded-bl-[8px] bg-surface px-5 py-4 shadow-raised ring-1 ring-hairline",
+          premium
+            ? "px-1"
+            : "max-w-[92%] rounded-[22px] rounded-bl-[8px] bg-surface px-5 py-4 shadow-raised ring-1 ring-hairline",
         )}
         style={{ "--i": i++ } as React.CSSProperties}
       >
-        <p
-          aria-hidden="true"
-          className="mb-1.5 text-caption font-medium uppercase tracking-[0.14em] text-bronze"
-        >
-          {t("sommelier")}
-        </p>
+        {premium ? (
+          <Byline at={premium.at} className="mb-2" />
+        ) : (
+          <p
+            aria-hidden="true"
+            className="mb-1.5 text-caption font-medium uppercase tracking-[0.14em] text-bronze"
+          >
+            {t("sommelier")}
+          </p>
+        )}
         {answer.personal && (
           <p className="mb-1.5 text-caption font-medium text-accent-fg" data-testid="personal">
             {t("taste.used")}
@@ -821,11 +1236,14 @@ export function Answer({
           className={cn(
             "whitespace-pre-wrap",
             // A stock answer drawn with its planner: compact facts (StockWords). Any other answer as before.
-            !(part && answer.stock) && "font-display text-title",
+            !(part && answer.stock) &&
+              (premium
+                ? "font-display text-[1.375rem] leading-[1.875rem] tracking-[-0.005em] text-pretty"
+                : "font-display text-title"),
             "text-ink",
           )}
         >
-          <span className="sr-only">{t("sommelier")}: </span>
+          <span className="sr-only">{premium ? t("premium.brand") : t("sommelier")}: </span>
           {answer.check?.text === "replaced" || answer.text === null ? (
             // Drawn with the planner beside it: one wording for one verdict (what is sent on as the chat so far
             // stays the plain sentence, `basicSentence`).
@@ -905,13 +1323,20 @@ export function Answer({
 function AnswerFeedback({
   messageId,
   rating,
+  chatKey,
 }: {
   messageId: string;
   rating: SommelierRating | null;
+  /** Where the answer is held (a conversation of the history, or the one kept conversation). */
+  chatKey: QueryKey;
 }) {
   const t = useTranslations("sommelier");
   const toast = useToast();
-  const rate = useRateAnswer(messageId, () => toast.show(t("feedback.failed"), { tone: "error" }));
+  const rate = useRateAnswer(
+    messageId,
+    () => toast.show(t("feedback.failed"), { tone: "error" }),
+    chatKey,
+  );
   const choose = (value: SommelierRating) =>
     rate.mutate({ messageId, rating: rating === value ? null : value });
   return (

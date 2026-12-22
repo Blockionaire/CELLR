@@ -423,6 +423,110 @@
     "sommelier": "Sommelier",
     "newChat": "Nieuw gesprek",
     "newChatFailed": "Een nieuw gesprek starten lukte niet. Probeer het opnieuw.",
+    "history": {
+      "title": "Gesprekken",
+      "open": "Gesprekken openen",
+      "show": "Gesprekken tonen",
+      "hide": "Gesprekken verbergen",
+      "new": "Nieuw gesprek",
+      "search": "Zoek in je gesprekken",
+      "clearSearch": "Zoekopdracht wissen",
+      "results": "Zoekresultaten",
+      "searchHint": "Typ minstens twee tekens.",
+      "searchFailed": "Zoeken lukte niet.",
+      "noResults": "Niets gevonden voor “{query}”.",
+      "resultCount": "{count, plural, one {# gesprek gevonden} other {# gesprekken gevonden}}",
+      "matched": {
+        "title": "In de titel",
+        "question": "In je vraag",
+        "answer": "In het antwoord"
+      },
+      "loadFailed": "Je gesprekken laden lukte niet.",
+      "emptyTitle": "Nog geen gesprekken",
+      "emptyBody": "Stel je eerste vraag. Elk gesprek staat daarna hier.",
+      "group": {
+        "pinned": "Vastgezet",
+        "today": "Vandaag",
+        "yesterday": "Gisteren",
+        "week": "Afgelopen 7 dagen",
+        "month": "Afgelopen 30 dagen",
+        "older": "Ouder"
+      },
+      "more": "Toon meer",
+      "offline": "Je bent offline. Je ziet wat al geladen was.",
+      "private": "Alleen jij ziet deze gesprekken.",
+      "keptUntilDeleted": "Ze blijven bewaard tot je ze verwijdert.",
+      "keptDays": "{days, plural, one {Een gesprek verdwijnt # dag na je laatste vraag erin.} other {Een gesprek verdwijnt # dagen na je laatste vraag erin.}}",
+      "actions": "Acties voor “{title}”",
+      "rename": "Naam wijzigen",
+      "renameLabel": "Naam van het gesprek",
+      "pin": "Vastzetten",
+      "unpin": "Niet meer vastzetten",
+      "pinned": "vastgezet",
+      "delete": "Verwijderen",
+      "changeFailed": "Wijzigen lukte niet. Probeer het opnieuw.",
+      "deleteTitle": "Dit gesprek verwijderen?",
+      "deleteBody": "“{title}” en alle berichten erin worden definitief verwijderd. Je duimpjes blijven bewaard als beoordeling, zonder de tekst.",
+      "deleteConfirm": "Verwijder gesprek",
+      "deleted": "Gesprek verwijderd",
+      "deleteFailed": "Verwijderen lukte niet. Probeer het opnieuw.",
+      "deleteAll": "Alle gesprekken verwijderen",
+      "deleteAllTitle": "Alle gesprekken verwijderen?",
+      "deleteAllBody": "{count, plural, one {Je ene gesprek wordt} other {Al je # gesprekken worden}} definitief verwijderd, met alle berichten erin. Je duimpjes blijven bewaard als beoordeling, zonder de tekst. Dit kan niet ongedaan worden gemaakt.",
+      "deleteAllConfirm": "Verwijder alles",
+      "deletedAll": "Alle gesprekken verwijderd",
+      "opening": "Gesprek wordt geopend",
+      "gone": "Dit gesprek bestaat niet meer.",
+      "openFailed": "Dit gesprek openen lukte niet.",
+      "older": "Toon eerdere berichten",
+      "olderFailed": "Eerdere berichten laden lukte niet.",
+      "busyElsewhere": "CELLR Sommelier beantwoordt nog je vraag in een ander gesprek.",
+      "searchOffline": "Zoeken kan weer zodra je verbinding hebt.",
+      "failedElsewhere": "Je vraag in het andere gesprek is niet beantwoord.",
+      "goneElsewhere": "Het gesprek van je vraag bestaat niet meer.",
+      "showQuestion": "Toon vraag"
+    },
+    "premium": {
+      "brand": "CELLR Sommelier",
+      "conversation": "Gesprek met CELLR Sommelier",
+      "thinking": "CELLR Sommelier denkt na…",
+      "newHere": "Nieuw gesprek",
+      "lead": "Vraag wat je opent en waarom. Ik ken je kelder.",
+      "leadEmpty": "Voeg je eerste fles toe en ik help je kiezen wat je opent.",
+      "start": {
+        "ideas": "Begin hier",
+        "tonight": {
+          "title": "Vanavond openen",
+          "body": "Eén fles uit je kelder, met de reden erbij."
+        },
+        "pairing": {
+          "title": "Wijn bij het eten",
+          "body": "Vertel wat er op tafel komt, ik kies erbij.",
+          "draft": "Welke wijn past bij "
+        },
+        "ready": {
+          "title": "Nu op dronk",
+          "body": "Wat is vandaag op zijn best?"
+        },
+        "guests": {
+          "title": "Wijn voor gasten",
+          "body": "Een keuze voor een avond met meer mensen."
+        },
+        "taste": {
+          "title": "Advies op jouw smaak",
+          "body": "Op basis van wat je eerder hoog waardeerde."
+        },
+        "soon": {
+          "eyebrow": "Binnenkort drinken",
+          "body": "Staat bij je wijnen om binnenkort te drinken. Vraag wat erbij past.",
+          "ask": "Wat eet ik bij {wine}?"
+        },
+        "recent": "Verder waar je was"
+      },
+      "hint": "Enter verstuurt, Shift+Enter begint een nieuwe regel.",
+      "answeredAt": "Antwoord van {when}",
+      "latest": "Naar het laatste bericht"
+    },
     "feedback": {
       "label": "Was dit antwoord nuttig?",
       "positive": "Nuttig",

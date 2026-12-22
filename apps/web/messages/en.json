@@ -423,6 +423,110 @@
     "sommelier": "Sommelier",
     "newChat": "New conversation",
     "newChatFailed": "A new conversation could not be started. Try again.",
+    "history": {
+      "title": "Conversations",
+      "open": "Open conversations",
+      "show": "Show conversations",
+      "hide": "Hide conversations",
+      "new": "New conversation",
+      "search": "Search your conversations",
+      "clearSearch": "Clear search",
+      "results": "Search results",
+      "searchHint": "Type at least two characters.",
+      "searchFailed": "Searching did not work.",
+      "noResults": "Nothing found for “{query}”.",
+      "resultCount": "{count, plural, one {# conversation found} other {# conversations found}}",
+      "matched": {
+        "title": "In the title",
+        "question": "In your question",
+        "answer": "In the answer"
+      },
+      "loadFailed": "Your conversations could not be loaded.",
+      "emptyTitle": "No conversations yet",
+      "emptyBody": "Ask your first question. Every conversation is kept here after that.",
+      "group": {
+        "pinned": "Pinned",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "week": "Previous 7 days",
+        "month": "Previous 30 days",
+        "older": "Older"
+      },
+      "more": "Show more",
+      "offline": "You are offline. You see what was already loaded.",
+      "private": "Only you can see these conversations.",
+      "keptUntilDeleted": "They are kept until you delete them.",
+      "keptDays": "{days, plural, one {A conversation is removed # day after your last question in it.} other {A conversation is removed # days after your last question in it.}}",
+      "actions": "Actions for “{title}”",
+      "rename": "Rename",
+      "renameLabel": "Name of the conversation",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "pinned": "pinned",
+      "delete": "Delete",
+      "changeFailed": "That change did not work. Try again.",
+      "deleteTitle": "Delete this conversation?",
+      "deleteBody": "“{title}” and every message in it are deleted for good. Your thumbs up and down are kept as ratings, without the words.",
+      "deleteConfirm": "Delete conversation",
+      "deleted": "Conversation deleted",
+      "deleteFailed": "Deleting did not work. Try again.",
+      "deleteAll": "Delete all conversations",
+      "deleteAllTitle": "Delete all conversations?",
+      "deleteAllBody": "{count, plural, one {Your one conversation is} other {All # of your conversations are}} deleted for good, with every message in them. Your thumbs up and down are kept as ratings, without the words. This cannot be undone.",
+      "deleteAllConfirm": "Delete everything",
+      "deletedAll": "All conversations deleted",
+      "opening": "Opening the conversation",
+      "gone": "This conversation no longer exists.",
+      "openFailed": "This conversation could not be opened.",
+      "older": "Show earlier messages",
+      "olderFailed": "Earlier messages could not be loaded.",
+      "busyElsewhere": "CELLR Sommelier is still answering your question in another conversation.",
+      "searchOffline": "Search works again once you are connected.",
+      "failedElsewhere": "Your question in the other conversation was not answered.",
+      "goneElsewhere": "The conversation of your question no longer exists.",
+      "showQuestion": "Show question"
+    },
+    "premium": {
+      "brand": "CELLR Sommelier",
+      "conversation": "Conversation with CELLR Sommelier",
+      "thinking": "CELLR Sommelier is thinking…",
+      "newHere": "New conversation",
+      "lead": "Ask what to open and why. I know your cellar.",
+      "leadEmpty": "Add your first bottle and I will help you choose what to open.",
+      "start": {
+        "ideas": "Start here",
+        "tonight": {
+          "title": "Open tonight",
+          "body": "One bottle from your cellar, with the reason."
+        },
+        "pairing": {
+          "title": "Wine with dinner",
+          "body": "Tell me what is on the table and I will choose.",
+          "draft": "Which wine goes with "
+        },
+        "ready": {
+          "title": "At its best now",
+          "body": "What is drinking best today?"
+        },
+        "guests": {
+          "title": "Wine for guests",
+          "body": "A choice for an evening with more people."
+        },
+        "taste": {
+          "title": "Advice for your taste",
+          "body": "Based on what you rated highly before."
+        },
+        "soon": {
+          "eyebrow": "Drink soon",
+          "body": "Among your wines to drink soon. Ask what goes with it.",
+          "ask": "What should I eat with {wine}?"
+        },
+        "recent": "Pick up where you left off"
+      },
+      "hint": "Enter sends, Shift+Enter starts a new line.",
+      "answeredAt": "Answer from {when}",
+      "latest": "Jump to the latest message"
+    },
     "feedback": {
       "label": "Was this answer useful?",
       "positive": "Useful",

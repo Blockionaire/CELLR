@@ -46,6 +46,10 @@ copyrightable work; these rows are here for honesty about influence, not because
 | ---------- | ------ | ----------------- | ------- | -------------- | ------- |
 | none       |        |                   |         |                |         |
 
+Phase 4b (Sommelier Premium: the history and the redrawn `/sommelier`) took over no source: every part is built
+on CELLR's own primitives (`Sheet`, `Menu`, `ConfirmSheet`, `Skeleton`, `Button`, `Logo`), with no new dependency.
+The component matrix is in `docs/sprints/sommelier-premium/UISTACKS-MATRIX.md`.
+
 Phase 1d took over no source either. What was looked at, and why each idea was rebuilt on CELLR's own primitives or
 left out, is in [REFERENCE-REGISTER.md](REFERENCE-REGISTER.md).
 
