@@ -1,16 +1,73 @@
-# CELLR Expo proof client
+# CELLR for iPhone (Expo)
 
-The Expo (React Native) candidate of the client comparison in
-[`docs/mobile/CLIENT-COMPARISON-PROTOCOL.md`](../../docs/mobile/CLIENT-COMPARISON-PROTOCOL.md). It is a proof, not a
-product: it shows that the native auth contract
-([`docs/mobile/NATIVE-AUTH-CONTRACT.md`](../../docs/mobile/NATIVE-AUTH-CONTRACT.md)) and the `/api/v1` data path work
-from React Native, with as little else as possible.
+The native CELLR app for iPhone, built with Expo (React Native) on the `/api/v1` API and the native auth contract
+([`docs/mobile/NATIVE-AUTH-CONTRACT.md`](../../docs/mobile/NATIVE-AUTH-CONTRACT.md)). It began as the Expo candidate of
+the client comparison ([`docs/mobile/CLIENT-COMPARISON-PROTOCOL.md`](../../docs/mobile/CLIENT-COMPARISON-PROTOCOL.md)),
+and the proof's scan, save and place flow is still in it, unchanged in what it does. The app is built in work packages
+(`docs/mobile/NATIVE-APP-PLAN.md`); this is the shell of WP0: navigation, guards, design tokens, translations and the
+production environment. The areas are built from here on, each package in its own files ("The shell", below).
 
-**Status:** unit-tested, and its iOS JavaScript bundle builds. It covers the whole Phase 0 demonstration
-([`docs/ultra-sprint/PHASE-0.md`](../../docs/ultra-sprint/PHASE-0.md), step 2): sign-in, renewal, scan, one bottle
-saved once after a retry, placement, restart, sign-out and no residue of the previous account. It has **not** run on a
-device, against a real Supabase Auth or against a real `/api/v1` yet: the tests use stand-ins. Nothing here was built
-with EAS, and no Expo project, account or credential belongs to it.
+**Status:** unit-tested, and its iOS JavaScript bundle builds. The proof covered the whole Phase 0 demonstration
+([`docs/ultra-sprint/PHASE-0.md`](../../docs/ultra-sprint/PHASE-0.md), step 2) and passed it on a physical iPhone in
+Expo Go against staging on 2026-12-21 ("Device test", below). The shell around it has not run on a device yet. Nothing
+here was built with EAS, and no Expo project, account or credential belongs to it.
+
+## The shell
+
+Routes are files in `src/app` (Expo Router). The root layout (`src/app/_layout.tsx`) loads the fonts, restores the
+session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.Protected`):
+
+| Guard                                   | Shows                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Signed out                              | `sign-in`                                                                                      |
+| Signed in, no household yet             | `onboarding` (WP7 builds it out; for now "check again" and sign out)                           |
+| Signed in, with a household             | The tabs, and above them `scan` and `consent` (modal), `add`, `wine/[vintageId]` and `history` |
+| Session being restored, `me` being read | A cover, so no guarded screen flashes                                                          |
+
+The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
+it opens the `scan` modal. The offline banner sits above the tab bar.
+
+Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
+touching one another's:
+
+| Package | Routes                                   | Own files                                                                                | Copy (`src/i18n/messages/mobile/`) |
+| ------- | ---------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------- |
+| WP1     | `sign-in`, `(tabs)/profile/security`     | `src/auth/**`, `src/features/security/**`                                                | `security.*`                       |
+| WP3     | `consent`                                | `src/features/consent/**`                                                                | `consent.*`                        |
+| WP4     | `(tabs)/cellar/**`, `wine/**`, `history` | `src/features/cellar/**`, `src/api/{cellar,wines,tastings}.ts`                           | `cellar.*`                         |
+| WP5     | `scan`, `add`                            | `src/scan/**`, `src/features/add/**`, `src/api/{scan,bottles,catalog}.ts`                | `add.*`                            |
+| WP6     | `(tabs)/places/**`                       | `src/features/places/**` (`PlacePicker` is there), `src/api/places.ts`                   | `places.*`                         |
+| WP7     | `(tabs)/index`, `onboarding/**`          | `src/features/{home,onboarding}/**`, `src/api/home.ts`                                   | `home.*`, `onboarding.*`           |
+| WP8     | `(tabs)/profile/**` (not `security`)     | `src/features/account/**` (`useSignOut` is there), `src/api/{me,households,feedback}.ts` | `profile.*`                        |
+
+Shared, and changed only on purpose: `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`, `src/ui/`, `src/api/keys.ts`,
+`src/i18n/` (except a package's own copy files) and `src/config/`. `app.config.ts` is WP9's once WP0 is merged.
+
+The interfaces a package plugs into:
+
+- **Data.** `src/api/keys.ts` names every query key: `[kind, userId, householdId, …]`. A new kind is added there,
+  never written inline, so that `dropOtherHouseholds` and `refreshAfterChange` (`src/api/query-cache.ts`) know it.
+  The query cache is in memory only and is already one of the session's cleaners. A package that keeps anything else
+  (a file, a stored value, an image cache) registers it as a session cleaner (`src/auth/session.ts`), so sign-out
+  wipes it.
+- **Copy.** `useTranslations` from `use-intl`, typed against the English catalogue. The web's messages are copied, by
+  namespace (`src/i18n/web-namespaces.json`), into `src/i18n/messages/web.{en,nl}.json` with
+  `pnpm mobile:messages`; never edit those two by hand. Copy of the app's own goes in
+  `src/i18n/messages/mobile/<area>.{en,nl}.json`, in English and Dutch. `src/i18n/catalog.test.ts` checks that both
+  languages have the same keys, that every message parses, and that the copy of the web's messages is current.
+  `useLocaleChoice()` (`src/i18n/provider.tsx`) is the language switch for WP8.
+- **Look.** `src/ui/tokens.ts` holds the web's design tokens: Maison (light) and Noir (dark), radii, spacing, type
+  scale, durations and fonts (Geist, Instrument Serif). `src/ui/tokens.test.ts` compares them with the web's CSS,
+  so a change on one side fails until the other follows. `useTheme()` and `makeStyles()` (`src/ui/theme.ts`) follow
+  the phone's light or dark mode.
+- **Components** (`src/ui/`): `Screen` (safe areas), `Text` and `Eyebrow` (Dynamic Type, capped for the serif steps),
+  `Button` (at least 44 points, a busy state, VoiceOver labels), `Card`, `ListRow`, `Icon` (SF Symbols), `Loading`,
+  `ComingSoon`, `OfflineBanner`, and `useStackHeader()`/`useLargeTitle()` for headers. `useReducedMotion()` and
+  `useDurations()` (`src/ui/motion.ts`) give no animation when the phone asks for reduced motion.
+- **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
+
+The proof's screens are still the cellar list (`(tabs)/cellar/index.tsx`, until WP4) and the scanner (`scan.tsx`,
+until WP5), in English. The other areas show what is coming, in English and Dutch.
 
 ## What it does
 
@@ -113,20 +170,48 @@ server-only engines, anything from `apps/web` and `console` are refused.
 
 ## Configuration
 
-Four build-time variables, named here and never valued in the repository. Everything prefixed `EXPO_PUBLIC_` is
-inlined into the bundle and readable by anyone who has the app, so only public values belong in them.
+Four variables inlined into the bundle, named here and never valued in the repository. Everything prefixed
+`EXPO_PUBLIC_` is readable by anyone who has the app, so only public values belong in them.
 
 | Variable                               | What                                                                                                                                  |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `EXPO_PUBLIC_CELLR_ENV`                | `local` or `staging`. Production is deliberately not accepted.                                                                        |
+| `EXPO_PUBLIC_CELLR_ENV`                | `local`, `staging` or `production`. Production only in a release build, and only with production's own hosts (below)                  |
 | `EXPO_PUBLIC_API_BASE_URL`             | The origin of the CELLR API of that environment (no path). `https`, except for `local`                                                |
 | `EXPO_PUBLIC_SUPABASE_URL`             | The Supabase project of the same environment                                                                                          |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key (public by design): `sb_publishable_…`, or a legacy key whose role is `anon`. Anything else is refused |
 
-Production is kept out twice. `production` is not an accepted environment name, and, whatever the name says, a host
-whose SHA-256 is in `FORBIDDEN_HOST_SHA256` (`src/config/env.ts`) is refused for either URL. That list holds hashes
-only, so no production host appears in this public repository, and it is **empty for now**. That is safe only while
-builds point at the local stack (protocol §1.1, E1).
+The production guard works in both directions, on the SHA-256 of each URL's host in `PRODUCTION_HOST_SHA256`
+(`src/config/env.ts`). It holds hashes only, so no production host appears in this public repository.
+
+- A build that is **not** production refuses either production host, for either URL, whatever else is set.
+- A **production** build accepts for each URL only production's own host: the API URL must hash to production's API
+  host and the Supabase URL to production's Supabase host, over `https`. Anything else, a staging host included, is
+  refused.
+- A production environment in a development bundle (`__DEV__`, such as Expo Go or `expo start`) is refused too.
+  Production is for release builds only.
+
+`src/config/env.test.ts` tests both directions with made-up hosts. The host is compared as DNS names it; see "Which
+environment the phone can reach", below, for what the guard does not catch.
+
+Three more variables are read by `app.config.ts` when a build is configured, and are not inlined into the bundle:
+
+| Variable               | What                                                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CELLR_APP_VARIANT`    | `development`, `preview` or `production` (unset). The bundle identifier is `com.blockionaire.winecellar`, with `.dev` or `.preview` for the first two |
+| `CELLR_IOS_BUNDLE_ID`  | Replaces that bundle identifier, whole                                                                                                                |
+| `CELLR_EAS_PROJECT_ID` | The EAS project id, once the app is linked to the owner's Expo account. Unset, no project id is written                                               |
+
+The name people see is in one place, `src/config/app-name.json` (`APP_NAME`): `app.config.ts` uses it for the Home
+Screen and the permission prompts, and the app's own copy writes it as `{app}`. The bundle identifier, the slug
+(`winecellar`) and the URL scheme (the bundle identifier) become permanent once an App Store Connect record or an
+Expo project uses them; neither exists yet. The Keychain item (`cellr.session.<environment>`, `src/auth/token-store.ts`)
+and the install marker (`cellr-installed`) keep the proof's names: renaming either needs a migration that moves the
+stored session, or a phone that runs the proof is signed out and its old item is left behind.
+
+`eas.json` has three build profiles, each setting `CELLR_APP_VARIANT`: `development` (internal), `preview` (store,
+`EXPO_PUBLIC_CELLR_ENV=staging`) and `production` (store, `EXPO_PUBLIC_CELLR_ENV=production`). Each profile reads the
+other variables from the EAS environment of the same name. None of them has run: that needs the owner's Expo and
+Apple accounts.
 
 Copy [`.env.example`](.env.example) to `.env.local` in this directory and fill it in. `.env*` files are ignored by
 Git. Never put a service-role key, an `sb_secret_` key, any other server variable or a production URL in it: the
@@ -155,9 +240,9 @@ is free and needs no Apple Developer membership, no EAS build and no `eas` comma
 7. Scan the QR code in the terminal with the iPhone's Camera app, or pick the project from the list in Expo Go. The
    app loads over the local network. Prefer that to `--tunnel`, which serves the app from a public URL through a
    third party; when the local network does not work, see "Troubleshooting" under the device test below.
-8. Sign in with an e-mail address that is on the environment's list, type the code from the e-mail, and the active
-   household's cellar appears. Pull down to refresh; **Scan** opens the scanner; **Sign out** returns to the
-   sign-in screen. The whole Phase 0 run, step by step, is under "Device test (Phase 0, step 2)" below.
+8. Sign in with an e-mail address that is on the environment's list and type the code from the e-mail. The
+   app opens on Home. **Cellar** shows the active household's cellar (pull down to refresh); the **Scan** tab opens
+   the scanner; **Profile → Sign out** returns to the sign-in screen. The whole Phase 0 run, step by step, is under "Device test (Phase 0, step 2)" below.
 
 Which environment the phone can reach is the open part:
 
@@ -166,12 +251,13 @@ Which environment the phone can reach is the open part:
   on Windows at all. Neither has been tried from this app, and neither has a plain `http://` call to a LAN address
   from inside Expo Go.
 - **An approved non-production environment (protocol E2).** Its URL and publishable key go into `.env.local` on your
-  machine only. Using one is the owner's decision. **Gate (in place):** `FORBIDDEN_HOST_SHA256` in
+  machine only. Using one is the owner's decision. **Gate (in place):** `PRODUCTION_HOST_SHA256` in
   `src/config/env.ts` holds the hashes of production's API host and production's Supabase project host, so a build
-  configured with either refuses to start, whatever `EXPO_PUBLIC_CELLR_ENV` says. The host is compared as DNS
+  that is not production and is configured with either refuses to start ("Configuration", above). The host is compared as DNS
   names it (lowercase, trailing dots dropped, a dot written as `%2e` or as a Unicode full stop included), and a host
   written with a trailing dot is refused anyway. It is a guard against a mistake in `.env.local`, not against
-  someone who wants to get round it: another name for the same server (a CNAME, an IP address) is not on the list.
+  someone who wants to get round it: another name for the same server (a CNAME, an IP address) is not on the list,
+  and a production build refuses it for the same reason.
   Only the hashes are in the repository, never the host names.
 - **The staging deployment for the phone.** A Vercel preview cannot be called from the app: Vercel Authentication
   guards every preview URL. The one fixed staging API the phone can call is the Production target of the second
@@ -203,6 +289,14 @@ iPhone, `eas go`, builds Expo Go through EAS and needs the paid Apple membership
 | `expo-constants`, `expo-linking`, `react-native-screens`, `react-native-safe-area-context`, `react-native-gesture-handler` | the versions SDK 58 names | Peer dependencies Expo Router requires. Declared here so that pnpm does not pick a newer one than Expo Go carries.          |
 | `@supabase/supabase-js`                                                                                                    | 2.117.3                   | The same version as the web app. Used for Supabase Auth only.                                                               |
 | `@tanstack/react-query`                                                                                                    | 5.104.1                   | The same version as the web app. In memory only; nothing is persisted.                                                      |
+| `use-intl`                                                                                                                 | 4.14.9                    | Translations, with the web's ICU messages. The same version as the web's `next-intl`. MIT.                                  |
+| `@formatjs/intl-pluralrules`                                                                                               | 8.0.0                     | `Intl.PluralRules` for English and Dutch, installed only where the engine lacks it (Hermes). MIT.                           |
+| `expo-font`, `expo-splash-screen`                                                                                          | 58.0.12, 58.0.15          | Loads the fonts and keeps the splash screen up until they are there. MIT.                                                   |
+| `@expo-google-fonts/geist`, `@expo-google-fonts/instrument-serif`                                                          | 0.4.2, 0.4.1              | The web's typefaces as TTF files (iOS cannot load the web's WOFF2). Code MIT, fonts SIL Open Font License 1.1.              |
+| `expo-symbols`                                                                                                             | 58.0.5                    | SF Symbols, the system's own icons. MIT.                                                                                    |
+| `expo-localization`                                                                                                        | 58.0.5                    | The phone's languages and time zone. MIT.                                                                                   |
+| `expo-network`                                                                                                             | 58.0.6                    | Whether the phone is online, for the offline banner. MIT.                                                                   |
+| `expo-web-browser`                                                                                                         | 58.1.0                    | Opens web pages (privacy, terms, support) in an in-app browser. MIT.                                                        |
 | `vitest`                                                                                                                   | 5.0.3                     | The same test runner and version as the rest of the repository. See "Checks" for why not Expo's Jest preset.                |
 | `typescript`, `eslint`                                                                                                     | 6.0.3, 9.39.5             | The same versions as the rest of the workspace.                                                                             |
 
@@ -219,7 +313,7 @@ Followed from Expo's own documentation:
   SDK 54, Expo supports isolated dependencies". One version of `react` and of `react-native` in the workspace, as that
   page requires.
 - [Expo Router, manual installation](https://docs.expo.dev/router/installation/): `"main": "expo-router/entry"`, a
-  deep-linking `scheme` and the `expo-router` plugin in `app.json`. Routes live in `src/app`
+  deep-linking `scheme` and the `expo-router` plugin in `app.config.ts`. Routes live in `src/app`
   ([top-level src directory](https://docs.expo.dev/router/reference/src-directory/)), and the signed-in and
   signed-out screens are [protected routes](https://docs.expo.dev/router/advanced/protected/) (`Stack.Protected`).
 - [Environment variables](https://docs.expo.dev/guides/environment-variables/): `EXPO_PUBLIC_` names, read with
@@ -266,9 +360,13 @@ pnpm --filter @cellr/mobile-expo lint
 pnpm --filter @cellr/mobile-expo typecheck
 pnpm --filter @cellr/mobile-expo test
 pnpm --filter @cellr/mobile-expo bundle:ios   # expo export --platform ios: the JavaScript bundle, into dist/
+pnpm mobile:messages --check                  # the copy of the web's messages is current
 ```
 
-CI runs the same four in a job of its own, `mobile-expo` (_Expo proof client · types · tests · iOS bundle_), which
+After a change to `apps/web/messages/{en,nl}.json` in a namespace the app copies, run `pnpm mobile:messages` and
+commit the result: until then `src/i18n/catalog.test.ts` fails, in the required unit-test check as well.
+
+CI runs the same checks in a job of its own, `mobile-expo` (_Expo proof client · types · tests · iOS bundle_), which
 installs only this app and its workspace dependencies, and then runs the secret patterns of
 `scripts/check-bundle-secrets.sh` over a plain export (`pnpm --filter @cellr/mobile-expo bundle:ios:plain`, into
 `dist-plain/`). No EAS and no Expo account; not a required check.
@@ -314,7 +412,7 @@ own tests' job (`server/cellar/service.test.ts`, `supabase/tests/99_scan_session
 | T12  | Reinstall is signed out                | The install marker, unit-tested.                                                                                                                                                                                                                                                                                                                     | Run it with a packaged build. Expo Go cannot show it: the sandbox belongs to Expo Go, not to this app.                     |
 | T13  | Crash and hang logs                    | Nothing.                                                                                                                                                                                                                                                                                                                                             | After a device run.                                                                                                        |
 
-Also open: Dutch copy (the proof is English only), a retry of a sign-out the server never heard of (register risk
+Also open: Dutch for the proof's own screens (sign-in, the cellar list and the scanner are still English only), a retry of a sign-out the server never heard of (register risk
 R-NAT-4), resuming an add interrupted by closing the app (R-NAT-5) and linking the app to the owner's Expo account.
 
 ### Before a public release
@@ -331,31 +429,33 @@ build (`pnpm --filter @cellr/mobile-expo start`; the debug switch exists only th
 environment's list, A and B, in different households; A's household with one place (a small rack). Have the synthetic
 label photo in the iPhone's Photos, or print it.
 
-1. **Login.** Open the app, sign in as A with the e-mail code. A's cellar appears; note the bottle count.
+1. **Login.** Open the app, sign in as A with the e-mail code. Home appears; in **Cellar**, A's cellar; note the
+   bottle count.
 2. **Renewal.** Leave the app open past the access token's lifetime (an hour by default, shorter if the environment
    sets it), then pull down to refresh: the cellar loads without a new sign-in.
-3. **Scan.** Tap **Scan**, then **Take a photo** (allow the camera) or **Choose a photo**. The photo shows, then the
+3. **Scan.** Tap the **Scan** tab, then **Take a photo** (allow the camera) or **Choose a photo**. The photo shows, then the
    wine: "Recognised", a choice ("Which wine is it?") or "A wine you do not have yet", with the vintage.
 4. **One bottle after a retry.** Switch on **Drop the next write's answer**, then tap **Save one bottle**. The screen
    says you seem to be offline and that trying again cannot add a second bottle; the switch has turned itself off.
    Tap **Try saving again**: "Saved. The first try had gone through; trying again added no second bottle." Back in the
-   cellar (Done), the count went up by exactly one. (A new wine also needs `POST /wines` first: with the switch on,
+   **Cellar** tab (Done), the count went up by exactly one. (A new wine also needs `POST /wines` first: with the switch on,
    that is the answer dropped; the second try then adds the bottle, still exactly one.)
 5. **Placement.** On the same screen, under "Put it in a place", tap a free (open) spot of the rack. "Placed in …,
    shelf …, spot …". To see a lost move: before tapping, switch the debug switch on again; tap the spot, then tap it
    again after the error. The cellar shows the place's name for that wine.
 6. **Restart.** Close the app from the app switcher (and for T8 in full, restart the iPhone). Open Expo Go and the
    project again: still signed in as A, and the cellar shows the bottle, placed.
-7. **Sign-out.** Tap **Sign out**: the sign-in screen. Optional, offline: switch on airplane mode first; sign-out
+7. **Sign-out.** In **Profile**, tap **Sign out**: the sign-in screen. Optional, offline: switch on airplane mode first; sign-out
    still returns to the sign-in screen.
-8. **No residue.** Sign in as B. B's household name and cellar appear, and nothing of A's: not the wine, not the
+8. **No residue.** Sign in as B. In **Cellar**, B's household name and cellar appear, and nothing of A's: not the wine, not the
    bottle count, not the place. Open **Scan**: no photo or result of A's scan is shown.
 
 Write down per step: worked or not, the time it took, and anything unexpected. Expo Go cannot show T12 (reinstall)
 or measure T1, and the camera's original and copies sit in Expo Go's own cache folder for this project.
 
 **Run on 2026-12-21:** a physical iPhone, Expo Go, the staging environment. All 8 steps passed
-(`docs/ultra-sprint/PHASE-0.md`, "Progress").
+(`docs/ultra-sprint/PHASE-0.md`, "Progress"). That was the proof, before the shell: with the shell the steps are
+the same, reached through the tabs as written above, and have not been run again yet.
 
 ### Troubleshooting
 

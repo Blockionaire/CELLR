@@ -1,0 +1,11 @@
+{
+  "comingSoon": {
+    "title": "Elke fles op zijn plek",
+    "body": "Je wijnkoelkasten, rekken en kasten, plek voor plek, komen naar de app. Je kunt een fles nu al een plek geven meteen nadat je hem hebt gescand."
+  },
+  "picker": {
+    "free": "({count} vrij)",
+    "spotFree": "Plank {row}, positie {col}, vrij",
+    "spotTaken": "Plank {row}, positie {col}, bezet"
+  }
+}

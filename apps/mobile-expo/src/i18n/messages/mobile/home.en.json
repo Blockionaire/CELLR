@@ -1,0 +1,9 @@
+{
+  "title": "Home",
+  "comingSoon": {
+    "title": "Your cellar at a glance",
+    "body": "What to open tonight, bottles still waiting for a place and what you opened lately will gather here. Until then, your bottles are in Cellar."
+  },
+  "scan": "Scan a label",
+  "addByHand": "Add by hand"
+}

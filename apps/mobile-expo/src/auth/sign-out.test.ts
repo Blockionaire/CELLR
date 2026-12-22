@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { cellarKey, meKey } from "../api/cellar";
+import { cellarKey, meKey } from "../api/keys";
 import { ENVIRONMENTS } from "../config/env";
 import { deferred, fakeStorage, fakeWipeParts, jsonResponse, settle, tokens } from "../test/fakes";
 import { createSessionManager } from "./session";

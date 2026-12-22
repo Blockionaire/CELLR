@@ -1,0 +1,12 @@
+{
+  "comingSoon": "Binnenkort",
+  "places": "Plekken",
+  "opening": "Je kelder wordt geopend",
+  "testEnvironment": "Testomgeving",
+  "signOut": "Uitloggen",
+  "signingOut": "Bezig met uitloggen…",
+  "signOutIncomplete": {
+    "title": "Uitloggen is niet afgerond",
+    "body": "{app} kon de sessie niet van deze iPhone verwijderen. Verwijder de app om zeker te weten dat ze weg is."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "comingSoon": {
+    "title": "Every bottle in its place",
+    "body": "Your wine fridges, racks and cabinets, spot by spot, are coming to the app. You can already put a bottle in a place right after you scan it."
+  },
+  "picker": {
+    "free": "({count} free)",
+    "spotFree": "Shelf {row}, position {col}, free",
+    "spotTaken": "Shelf {row}, position {col}, taken"
+  }
+}
