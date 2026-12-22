@@ -17,6 +17,7 @@ only. **Not applied to staging or production**; that needs the owner's separate 
 | `public.sommelier_purge_expired` (0046)              | Replaced, same signature: `single` as before, `multi` by its retention. The pg_cron job is not touched                                                                                      |
 | Nine new public functions, eight private ones        | The history: `MASTER_PLAN.md` §4.2. None of the person's eight is granted to a client role                                                                                                  |
 | Eight `*_as_user` calls                              | The server's way to the person's eight, as the verified person (`private.act_as`, 0077). Service role only                                                                                  |
+| `private.app_rate_limits` (0070)                     | Replaced, same signature: 0070's budgets unchanged, plus `sommelier_search` and `sommelier_history` (`LIMITS` in `server/ratelimit/service.ts`)                                             |
 
 No row is changed by the migration. The existing rows get `kind = 'single'` through the column's default, which
 Postgres stores without rewriting the table.
