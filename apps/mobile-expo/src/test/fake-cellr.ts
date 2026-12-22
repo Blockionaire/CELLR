@@ -1,10 +1,14 @@
 import type {
   AddBottlesResult,
+  BottleView,
   CellarView,
+  HistoryView,
   Me,
   RackUnit,
   RackView,
   ScanResult,
+  TastingView,
+  VintageDetail,
   WineSummary,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
@@ -23,6 +27,9 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   another bottle holds; `to` with no place takes it off its spot;
  * - the places (`/storage`): a name is unique in a household (409); only an empty place is deleted (409), and only by
  *   the household's owner (403); a place that is not there is 404.
+ * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
+ *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
+ * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
  * the real server keeps these rules is proven by its own tests (server/cellar/service.test.ts,
@@ -37,6 +44,17 @@ export interface FakeBottle {
   locationId: string | null;
   row: number | null;
   col: number | null;
+  /** In the cellar unless set. */
+  status?: "in_cellar" | "opened";
+  openedAt?: string | null;
+}
+
+export interface FakeTasting {
+  userId: string;
+  bottleId: string;
+  score: number | null;
+  descriptors: TastingView["descriptors"];
+  note: string | null;
 }
 
 export interface FakeHousehold {
@@ -49,6 +67,9 @@ export interface FakeHousehold {
   adds: Map<string, { request: string; answer: AddBottlesResult }>;
   /** What the next photo is read as. */
   scan: (imageId: string) => Omit<ScanResult, "image">;
+  tastings: FakeTasting[];
+  /** `${userId}:${wineId}` of every starred wine. */
+  favorites: Set<string>;
 }
 
 export interface SentRequest {
@@ -107,6 +128,8 @@ export function fakeCellr() {
       bottles: [],
       units: [],
       adds: new Map(),
+      tastings: [],
+      favorites: new Set(),
       scan: () => ({
         outcome: "unread",
         facts: null,
@@ -121,10 +144,15 @@ export function fakeCellr() {
 
   const wineOf = (h: FakeHousehold, wineId: string) => h.wines.find((w) => w.id === wineId)!;
 
-  const cellar = (h: FakeHousehold): CellarView => {
+  const inCellar = (b: FakeBottle) => (b.status ?? "in_cellar") === "in_cellar";
+  const vintageOf = (b: Pick<FakeBottle, "wineId" | "year">) => `vintage-${b.wineId}:${b.year}`;
+  const labelOf = (h: FakeHousehold, locationId: string | null) =>
+    locationId === null ? null : (h.units.find((u) => u.id === locationId)?.label ?? null);
+
+  const cellar = (h: FakeHousehold, userId: string): CellarView => {
     type Item = CellarView["items"][number];
     const items = new Map<string, Item>();
-    for (const b of h.bottles) {
+    for (const b of h.bottles.filter(inCellar)) {
       const wine = wineOf(h, b.wineId);
       const key = `${b.wineId}:${b.year}`;
       const item: Item =
@@ -142,7 +170,7 @@ export function fakeCellr() {
           places: [],
           unplaced: 0,
           image: null,
-          favorite: false,
+          favorite: h.favorites.has(`${userId}:${wine.id}`),
           rating: null,
         } as unknown as Item);
       item.count += 1;
@@ -153,8 +181,89 @@ export function fakeCellr() {
       }
       items.set(key, item);
     }
-    return { items: [...items.values()], bottleCount: h.bottles.length };
+    return { items: [...items.values()], bottleCount: h.bottles.filter(inCellar).length };
   };
+
+  const bottleView = (h: FakeHousehold, b: FakeBottle): BottleView => ({
+    id: b.id,
+    status: b.status ?? "in_cellar",
+    locationId: b.locationId,
+    locationLabel: labelOf(h, b.locationId),
+    row: b.row,
+    col: b.col,
+    priceCents: null,
+    currency: null,
+    purchasedAt: null,
+    addedAt: "2026-12-01T10:00:00Z",
+    openedAt: b.openedAt ?? null,
+  });
+
+  const tastingView = (t: FakeTasting, vintageId: string, userId: string): TastingView => ({
+    id: `tasting-${t.userId}-${t.bottleId}`,
+    vintageId,
+    bottleId: t.bottleId,
+    userId: t.userId,
+    userName: null,
+    score: t.score,
+    descriptors: t.descriptors,
+    note: t.note,
+    tastedAt: "2026-12-02T20:00:00Z",
+    mine: t.userId === userId,
+  });
+
+  const vintage = (h: FakeHousehold, userId: string, vintageId: string): VintageDetail | null => {
+    const bottles = h.bottles.filter((b) => vintageOf(b) === vintageId);
+    const first = bottles[0];
+    if (!first) return null;
+    const wine = wineOf(h, first.wineId);
+    const ids = new Set(bottles.map((b) => b.id));
+    return {
+      vintageId,
+      drink: {
+        phase: "unknown",
+        from: null,
+        until: null,
+        urgency: 0,
+        yearsUntilOpen: null,
+        yearsLeft: null,
+        position: null,
+        source: "estimate",
+        reliable: false,
+        uncertain: false,
+      },
+      wine: { ...wine, appellation: null, favorite: h.favorites.has(`${userId}:${wine.id}`) },
+      year: first.year,
+      image: null,
+      backImage: null,
+      bottles: bottles.filter(inCellar).map((b) => bottleView(h, b)),
+      opened: bottles.filter((b) => !inCellar(b)).map((b) => bottleView(h, b)),
+      tastings: h.tastings
+        .filter((t) => ids.has(t.bottleId))
+        .map((t) => tastingView(t, vintageId, userId)),
+      averagePriceCents: null,
+      currency: null,
+    };
+  };
+
+  const history = (h: FakeHousehold, userId: string): HistoryView => ({
+    items: h.bottles
+      .filter((b) => !inCellar(b))
+      .map((b) => {
+        const wine = wineOf(h, b.wineId);
+        const mine = h.tastings.find((t) => t.userId === userId && t.bottleId === b.id);
+        return {
+          bottleId: b.id,
+          vintageId: vintageOf(b),
+          producer: wine.producer,
+          wineName: wine.name,
+          type: wine.type,
+          year: b.year,
+          status: "opened" as const,
+          at: b.openedAt ?? "2026-12-02T20:00:00Z",
+          myScore: mine?.score ?? null,
+        };
+      }),
+  });
 
   const racks = (h: FakeHousehold): RackView => ({
     units: h.units.map((u) => {
@@ -204,7 +313,66 @@ export function fakeCellr() {
       };
       return jsonResponse(200, me);
     }
-    if (method === "GET" && path === "/cellar") return jsonResponse(200, cellar(h));
+    if (method === "GET" && path === "/cellar") return jsonResponse(200, cellar(h, userId));
+    if (method === "GET" && path === "/cellar/history")
+      return jsonResponse(200, history(h, userId));
+    const insight = /^\/cellar\/([^/]+)\/insight$/.exec(path);
+    if (method === "GET" && insight) {
+      if (!vintage(h, userId, decodeURIComponent(insight[1]!))) return error(404, "NOT_FOUND");
+      return jsonResponse(200, {
+        ready: true,
+        insight: null,
+        myValueCents: null,
+        currency: "EUR",
+        valuationsReady: true,
+        valuation: null,
+        valueHistory: [],
+        nextValuationAt: null,
+      });
+    }
+    const one = /^\/cellar\/([^/]+)$/.exec(path);
+    if (method === "GET" && one) {
+      const detail = vintage(h, userId, decodeURIComponent(one[1]!));
+      return detail
+        ? jsonResponse(200, detail)
+        : error(404, "NOT_FOUND", "We couldn't find that wine.");
+    }
+
+    const tasting = /^\/bottles\/([^/]+)\/tasting$/.exec(path);
+    if (tasting && (method === "PUT" || method === "DELETE")) {
+      const bottleId = decodeURIComponent(tasting[1]!);
+      const bottle = h.bottles.find((b) => b.id === bottleId);
+      if (!bottle) return error(404, "NOT_FOUND", "We couldn't find that bottle.");
+      const mine = (t: FakeTasting) => t.userId === userId && t.bottleId === bottleId;
+      if (method === "DELETE") {
+        const before = h.tastings.length;
+        h.tastings = h.tastings.filter((t) => !mine(t));
+        return jsonResponse(200, { deleted: h.tastings.length < before });
+      }
+      if (inCellar(bottle))
+        return error(409, "CONFLICT", "Open the bottle first, then tell us how it was.");
+      const input = body as Omit<FakeTasting, "userId" | "bottleId">;
+      const saved: FakeTasting = { userId, bottleId, ...input };
+      h.tastings = [...h.tastings.filter((t) => !mine(t)), saved];
+      return jsonResponse(200, tastingView(saved, vintageOf(bottle), userId));
+    }
+
+    const favorite = /^\/wines\/([^/]+)\/favorite$/.exec(path);
+    if (method === "PUT" && favorite) {
+      const wineId = decodeURIComponent(favorite[1]!);
+      if (!h.wines.some((w) => w.id === wineId)) return error(404, "NOT_FOUND");
+      const { favorite: on } = body as { favorite: boolean };
+      if (on) h.favorites.add(`${userId}:${wineId}`);
+      else h.favorites.delete(`${userId}:${wineId}`);
+      return jsonResponse(200, { wineId, favorite: on });
+    }
+    const editWine = /^\/wines\/([^/]+)$/.exec(path);
+    if (method === "PATCH" && editWine) {
+      const wine = h.wines.find((w) => w.id === decodeURIComponent(editWine[1]!));
+      if (!wine) return error(404, "NOT_FOUND");
+      Object.assign(wine, body as Partial<WineSummary>);
+      return jsonResponse(200, { ...wine, appellation: null, favorite: false });
+    }
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
 
     const placeView = (u: FakeHousehold["units"][number]) => {
@@ -323,11 +491,31 @@ export function fakeCellr() {
     if (method === "PATCH" && move) {
       const bottle = h.bottles.find((b) => b.id === decodeURIComponent(move[1]!));
       if (!bottle) return error(404, "NOT_FOUND");
-      const { to } = body as {
+      const { action, to } = body as {
+        action: "move" | "open" | "restore";
         to: { locationId: string | null; row: number | null; col: number | null };
       };
       const previous = { locationId: bottle.locationId, row: bottle.row, col: bottle.col };
-      const view = () => ({ bottle: { ...bottle, status: "in_cellar" }, previous });
+      const view = () => ({ bottle: bottleView(h, bottle), previous });
+      if (action === "open") {
+        if (!inCellar(bottle))
+          return error(409, "CONFLICT", "That bottle has already been opened.");
+        Object.assign(bottle, { status: "opened", openedAt: "2026-12-22T19:00:00Z" });
+        return jsonResponse(200, view());
+      }
+      if (action === "restore") {
+        if (inCellar(bottle)) return jsonResponse(200, view()); // a second Undo is harmless
+        const free = !h.bottles.some(
+          (b) =>
+            inCellar(b) && b.locationId === to.locationId && b.row === to.row && b.col === to.col,
+        );
+        Object.assign(
+          bottle,
+          { status: "in_cellar", openedAt: null },
+          free ? to : { locationId: null, row: null, col: null },
+        );
+        return jsonResponse(200, view());
+      }
       if (bottle.locationId === to.locationId && bottle.row === to.row && bottle.col === to.col)
         return jsonResponse(200, view());
       if (to.locationId === null) {

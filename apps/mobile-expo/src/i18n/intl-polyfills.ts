@@ -7,3 +7,7 @@
 import "@formatjs/intl-pluralrules/polyfill.js";
 import "@formatjs/intl-pluralrules/locale-data/en.js";
 import "@formatjs/intl-pluralrules/locale-data/nl.js";
+// Country names ("France", "Frankrijk"): Hermes has no Intl.DisplayNames (i18n/display-names.ts).
+import { installRegionNames } from "./display-names";
+
+installRegionNames();
