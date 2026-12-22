@@ -70,7 +70,7 @@ function cursor(value: unknown): HistoryCursor | null {
 }
 
 /**
- * The history (migration 0081) of the person `userId` names: every call is one of the database's own functions,
+ * The history (migration 0084) of the person `userId` names: every call is one of the database's own functions,
  * run by the service role AS that person (their `*_as_user` call). No signed-in session can call any of them
  * (the server spends the budgets and checks the switch first); the database applies the person's own checks.
  * `userId` is this request's verified session subject, never a value from the client, and it goes last, so no

@@ -47,7 +47,7 @@ state-changing requests from the app's own origin only.
 
 The key is the app's; the database gives each question a primary key of its own and keeps the key beside it,
 unique **per person**. Two people who send the same key are each answered and kept apart: nobody learns from a
-refusal whether an id exists. A question of the conversation of before (migration 0046), kept before 0081 without a
+refusal whether an id exists. A question of the conversation of before (migration 0046), kept before 0084 without a
 key beside its id, is found by its id the same way, so a retry after the switch is not answered twice.
 
 ## Rules the routes rely on (and where each is enforced)

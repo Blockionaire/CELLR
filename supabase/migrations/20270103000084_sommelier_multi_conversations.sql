@@ -1,12 +1,13 @@
 -- =====================================================================
--- 0081 The sommelier keeps several conversations: a history, with titles, pins and search
+-- 0084 The sommelier keeps several conversations: a history, with titles, pins and search
 -- =====================================================================
 -- ADDITIVE AND BACKWARDS COMPATIBLE. docs/sprints/sommelier-premium/MASTER_PLAN.md §4. Release order:
--- docs/MIGRATIONS.md §2e. REQUIRES 20261230000080 FIRST: section 10 repeats 0080's budgets, so apply 0081 on a
--- target only after 0080 is applied there. Between the app and this migration either order is safe: the app live
--- before it keeps working unchanged, and the new app calls nothing of it while the switch
--- `sommelier_conversations` is off.
--- Written as 0069 (#225) and renumbered to 0081 before it was applied anywhere hosted.
+-- docs/MIGRATIONS.md §2e. APPLIED LAST of 0080, 0082 (AI consent), 0083 (PIN sign-in) and this one, so the
+-- Sommelier's history (release 1.1) never holds up the first iPhone release. REQUIRES 20261230000080 FIRST: section
+-- 10 repeats 0080's budgets, so apply 0084 on a target only after 0080 is applied there (0082 and 0083 do not touch
+-- private.app_rate_limits). Between the app and this migration either order is safe: the app live before it keeps
+-- working unchanged, and the new app calls nothing of it while the switch `sommelier_conversations` is off.
+-- Written as 0069 (#225), renumbered to 0081 and then to 0084 before it was applied anywhere hosted.
 --
 -- 0. WHAT STAYS. Migration 0046's conversation is untouched in meaning: one per person, alive 7 days after its last
 --    question, replaced by "new conversation". Every row that exists today is such a conversation (kind 'single', the
@@ -43,7 +44,7 @@
 --    repairs or rewrites data (kind gets its default without a table rewrite).
 -- 7. Four app budgets join the database's list as 0080 leaves it (10): the server spends them before it reads,
 --    searches, keeps in or changes a history.
--- 8. From the security review of #271, before 0081 was applied anywhere: a question's key is the person's own, never
+-- 8. From the security review of #271, before 0084 was applied anywhere: a question's key is the person's own, never
 --    a primary key another person's question could collide with (1); a question of the history is answered once,
 --    reserved before the sommelier is asked (1, 7); both deletes name their household (7); a conversation is read at
 --    most 100 exchanges back (7); at most 50 pinned and 1,000 conversations in all per person per household (6, 7).
@@ -120,7 +121,7 @@ create table private.sommelier_retention (
   tier          text primary key check (tier ~ '^[a-z][a-z0-9_]{0,30}$'),
   inactive_days integer check (inactive_days is null or inactive_days between 1 and 36500),
   changed_at    timestamptz not null default now(),
-  changed_by    text not null default 'migration 20261231000081'
+  changed_by    text not null default 'migration 20270103000084'
 );
 insert into private.sommelier_retention (tier, inactive_days) values ('default', 7);
 alter table private.sommelier_retention enable row level security;

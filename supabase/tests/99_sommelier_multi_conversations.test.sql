@@ -1,4 +1,4 @@
--- 0081: the sommelier's history. Several conversations per person per household, read only through functions that take
+-- 0084: the sommelier's history. Several conversations per person per household, read only through functions that take
 -- the person from auth.uid(); today's single conversation (0046) keeps working next to it; retention is configuration.
 -- No session may call the history's functions: the server runs them as the person (their *_as_user calls, service
 -- role only). Their logic is tested as a person meets it, through the test-only role of _api_caller.sql (granted the

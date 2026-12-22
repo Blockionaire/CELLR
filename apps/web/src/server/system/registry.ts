@@ -492,7 +492,7 @@ const components = [
     name: "Scan recognition",
     layer: "service",
     status: "implemented",
-    summary: "Label photo → recall, text match, vision AI, candidates",
+    summary: "Label photo â†’ recall, text match, vision AI, candidates",
     responsibility:
       "Recognises a label: first a recall of a confirmed identical photo (no AI), then label text against the catalogue, then (only with scan_record_text, which needs scan_resolver) label text against the records of sources shown to people, offered as a new wine to fill in, then the vision model. Notes each read for catalogue learning. Proposes, never decides: the person confirms. A photo that names a batch is first taken by its scan session (see Scan sessions), which is told afterwards which step answered; the hourly allowance of paid readings follows the household's plan.",
     inputs: ["Label photo", "Optional on-device label text", "Optional batch session and photo id"],
@@ -777,7 +777,7 @@ const components = [
     status: "implemented",
     summary: "Kept conversation, ratings of answers; a history behind a switch",
     responsibility:
-      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0081): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; deletes name the household the screen showed and the server refuses a stale one; and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
+      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0084): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; deletes name the household the screen showed and the server refuses a stale one; and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
     inputs: ["Question", "Rating"],
     outputs: ["Messages and feedback rows"],
     sources: [
@@ -797,7 +797,7 @@ const components = [
       {
         name: "sommelier_conversations",
         kind: "feature",
-        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history (docs/sprints/sommelier-premium/MASTER_PLAN.md). Needs migration 0081 first, which needs 0080 (docs/MIGRATIONS.md §2e).",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history (docs/sprints/sommelier-premium/MASTER_PLAN.md). Needs migration 0084 first, applied last after 0080, 0082 and 0083 (docs/MIGRATIONS.md Â§2e).",
       },
     ],
     risks: [
@@ -806,7 +806,7 @@ const components = [
         severity: "medium",
         title: "Retention of the history is an open owner decision",
         detail:
-          "Migration 0081 ships a retention of 7 days without use for history conversations (private.sommelier_retention), the same as today. The owner's preference is to keep them until the person deletes them; that changes what the privacy statement must say, and the data export does not include conversations yet. Decided before the switch goes on in production (docs/sprints/sommelier-premium/RETENTION-AND-PRIVACY.md).",
+          "Migration 0084 ships a retention of 7 days without use for history conversations (private.sommelier_retention), the same as today. The owner's preference is to keep them until the person deletes them; that changes what the privacy statement must say, and the data export does not include conversations yet. Decided before the switch goes on in production (docs/sprints/sommelier-premium/RETENTION-AND-PRIVACY.md).",
       },
       {
         id: "R-SOM-1",
@@ -1042,7 +1042,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0081 repeats them and adds the sommelier history's four: reading it, searching it, keeping a question in it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0084 repeats them and adds the sommelier history's four: reading it, searching it, keeping a question in it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -1065,7 +1065,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, the sommelier's kept conversation and its history (the history read and changed as the verified person, migration 0081), scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, the sommelier's kept conversation and its history (the history read and changed as the verified person, migration 0084), scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1413,12 +1413,12 @@ const components = [
     status: "implemented",
     summary: "Conversations, messages, ratings (purged hourly)",
     responsibility:
-      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0081 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it).",
+      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0084 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it).",
     inputs: [],
     outputs: [],
     sources: [
       M + "20261123000046_sommelier_conversations.sql",
-      M + "20261231000081_sommelier_multi_conversations.sql",
+      M + "20270103000084_sommelier_multi_conversations.sql",
     ],
     tables: ["sommelier_conversations", "sommelier_feedback", "sommelier_messages"],
   },
@@ -1463,7 +1463,7 @@ const components = [
     status: "implemented",
     summary: "E-mail OTP, JWT, user admin",
     responsibility:
-      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md §1.1, P3).",
+      "Issues and verifies sessions; deletes users on request (service role). Locally, email confirmation is on, so a password sign-up gets no session; the hosted setting is unverified (docs/mobile/NATIVE-AUTH-CONTRACT.md Â§1.1, P3).",
     inputs: ["Sign-in requests"],
     outputs: ["Signed JWTs"],
     sources: ["supabase/config.toml", "supabase/templates/"],
@@ -1510,7 +1510,7 @@ const components = [
     sources: [
       M + "20261101000024_catalog_learning.sql",
       M + "20261123000046_sommelier_conversations.sql",
-      M + "20261231000081_sommelier_multi_conversations.sql",
+      M + "20270103000084_sommelier_multi_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
     ],
@@ -1526,7 +1526,7 @@ const components = [
         severity: "low",
         title: "Job runs are watched, not alerted",
         detail:
-          "Since sprint 2 the health monitor reads cron.job_run_details and shows a failed or overdue job on System › Health; nothing alerts anyone about it yet (sprint 3).",
+          "Since sprint 2 the health monitor reads cron.job_run_details and shows a failed or overdue job on System â€º Health; nothing alerts anyone about it yet (sprint 3).",
       },
     ],
   },
@@ -1641,7 +1641,7 @@ const components = [
         severity: "medium",
         title: "A workflow can write the production catalogue",
         detail:
-          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md §9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200), and run 46449726353 was valid and accepted (B6.5).",
+          "production-catalog.yml imports records and rating aggregates into production. Its safety is the production URL as an environment secret released by a required reviewer (hosted configuration, unverified here), the code's run checks (against accidents) and the database's own rights checks. Its acceptance mode writes nothing (read-only transactions and sessions, every statement checked before it is sent) but saturates the database's CPU for a few minutes, through the same project's transaction pooler; it is run at a quiet moment. Its validity checks read unrounded values and fail closed: the first production run (46428367359) was not valid (the batch limit left one backend under the 85% occupancy at level 1; PERF-LADDER.md Â§9a) and counts as indicative only; the acceptance now runs 4000 searches per level with a batch limit of 600 (staging unchanged at 200), and run 46449726353 was valid and accepted (B6.5).",
       },
       {
         id: "R-CI-1",
@@ -1676,7 +1676,7 @@ const components = [
         severity: "high",
         title: "No restore of the hosted project has been observed",
         detail:
-          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2). For milestone 1 the owner accepted this risk on 2026-11-30 and deliberately deferred B1.2–B1.5 (Storage backup, production export, separate restore, equivalence check): none of them was done for that release, and recovery rests on the daily hosted backup alone (ACTIVATION.md, R-BAK-1 decision). Stays open until B1.2–B1.5 and a hosted restore rehearsal with timing are done after milestone 1.",
+          "CI proves the round trip on local stacks only. A real restore of database and Storage together, with timing, is not evidenced (architecture review P2). For milestone 1 the owner accepted this risk on 2026-11-30 and deliberately deferred B1.2â€“B1.5 (Storage backup, production export, separate restore, equivalence check): none of them was done for that release, and recovery rests on the daily hosted backup alone (ACTIVATION.md, R-BAK-1 decision). Stays open until B1.2â€“B1.5 and a hosted restore rehearsal with timing are done after milestone 1.",
       },
     ],
   },
@@ -1689,7 +1689,7 @@ const components = [
     status: "implemented",
     summary: "Probes, rounds, history; unknown when unmeasured",
     responsibility:
-      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System › Health and the health overlay on this map.",
+      "Runs bounded server-side checks (database, Auth, Storage, pg_cron, AI traffic, CI and deployment when configured), stores codes and numbers per round, and judges them: missing, stale or failed is never healthy. Feeds System â€º Health and the health overlay on this map.",
     inputs: ["Round trigger with its secret", "ai_usage", "pg_cron run history"],
     outputs: ["Health per probe and per component id", "Public liveness, token-guarded readiness"],
     sources: [
@@ -1809,7 +1809,7 @@ const components = [
         severity: "low",
         title: "Anyone can learn whether an address is on the guest list",
         detail:
-          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract §1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
+          "POST /api/v1/auth/otp/request answers SIGNUP_CLOSED for an address that is neither on the list nor registered, before Supabase Auth is called, so no budget applies: CELLR has no rate limit for anonymous callers, and a caller outside a browser sets the Origin header the origin check wants. Once the publishable key is distributed (contract Â§1.1), Supabase Auth itself answers a refused address's code request with a server error, within its own per-IP limits; the native client turns that answer into 'not on the list yet' (contract S5). The owner accepted that this message reveals list membership. A dedicated, silent pre-check route was specified, not built: it would need a budget for anonymous callers first.",
       },
       {
         id: "R-NAT-3",
@@ -1826,7 +1826,7 @@ const components = [
     name: "Sommelier quality engine",
     layer: "planned",
     status: "planned",
-    summary: "Ratings → evaluation → better answers",
+    summary: "Ratings â†’ evaluation â†’ better answers",
     responsibility:
       "Evaluates answers with the stored ratings and feeds the result back into prompts or model choice.",
     inputs: ["sommelier_feedback"],
@@ -1838,7 +1838,7 @@ const components = [
     name: "Automatic 2D bottle art",
     layer: "planned",
     status: "planned",
-    summary: "Contributed photo → generated art → review",
+    summary: "Contributed photo â†’ generated art â†’ review",
     responsibility: "Generates bottle artwork from approved photos, with human review and rights.",
     inputs: ["Approved contributions"],
     outputs: ["Draft artwork"],
@@ -1884,7 +1884,7 @@ const wired = (from: ComponentId, to: ComponentId, label: string, contains: stri
   edge(from, to, "request", label, web(SERVICES, contains));
 
 const edges: SystemEdge[] = [
-  // Clients → edge
+  // Clients â†’ edge
   edge(
     "app-pwa",
     "api-v1",
@@ -1970,7 +1970,7 @@ const edges: SystemEdge[] = [
     web("app/admin/page.tsx", "@/server/admin/service"),
   ),
 
-  // Edge → core
+  // Edge â†’ core
   edge(
     "api-v1",
     "request-context",
@@ -2043,7 +2043,7 @@ const edges: SystemEdge[] = [
     web("server/push/cron.ts", "getCronSecret"),
   ),
 
-  // Composition root → services (dependency injection)
+  // Composition root â†’ services (dependency injection)
   wired("composition-root", "svc-cellar", "builds", "createCellarService(cellars"),
   wired("composition-root", "svc-smart-cellar", "builds", "createSmartCellarService({"),
   wired("composition-root", "svc-households", "builds", "createHouseholdService("),
@@ -2392,14 +2392,14 @@ const edges: SystemEdge[] = [
     "svc-scans",
     "data-catalog",
     "data-read",
-    "label text → wines",
+    "label text â†’ wines",
     web("server/scans/repository.ts", '.rpc("find_wines_by_label_text"'),
   ),
   edge(
     "svc-scans",
     "data-providers",
     "data-read",
-    "label text → records of sources shown to people (scan_record_text)",
+    "label text â†’ records of sources shown to people (scan_record_text)",
     web("server/scans/repository.ts", '.rpc("find_records_by_label_text"'),
   ),
   edge(
@@ -2886,7 +2886,7 @@ const edges: SystemEdge[] = [
     // account purge: lists and removes what is left in the person's own folder of bottle-submissions
     web("server/privileged/bottle-library.ts", "sweepPhotoFolder(db.storage.from(PHOTOS), userId)"),
   ),
-  // The RPC name is a variable there (`db.rpc(name, …)`): the inventory cannot see these calls.
+  // The RPC name is a variable there (`db.rpc(name, â€¦)`): the inventory cannot see these calls.
   edge(
     "privileged-ops",
     "supabase-postgres",
@@ -2970,7 +2970,7 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-sommelier",
     "data-write",
-    "record the exchange; the history, as the person (*_as_user, migration 0081): reserve a question's key, keep its answer with the token, read, change and delete",
+    "record the exchange; the history, as the person (*_as_user, migration 0084): reserve a question's key, keep its answer with the token, read, change and delete",
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange"'),
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange_v2"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_begin_exchange_as_user"'),
@@ -3181,8 +3181,8 @@ const edges: SystemEdge[] = [
   ),
   // No edge from github-actions to web-foundation for the visual regression of /design, on purpose: it is named in
   // the github-actions component above, like the end-to-end run of the whole app. Drawn as an edge it joins CI to
-  // everything the foundation reaches (web-foundation → app-pwa → composition-root → every service), so the trace of
-  // any component that leads to CI (scans → … → health-monitor → github-actions) lit up almost the whole map, and
+  // everything the foundation reaches (web-foundation â†’ app-pwa â†’ composition-root â†’ every service), so the trace of
+  // any component that leads to CI (scans â†’ â€¦ â†’ health-monitor â†’ github-actions) lit up almost the whole map, and
   // it stopped telling a person what a component depends on (e2e/admin-system.spec.ts expects otherwise, rightly).
   edge(
     "backup-tooling",
@@ -3407,7 +3407,7 @@ const edges: SystemEdge[] = [
     "admin-service",
     "health-monitor",
     "request",
-    "System › Health, the overview's status, the map's overlay, Measure now",
+    "System â€º Health, the overview's status, the map's overlay, Measure now",
     web("server/admin/service.ts", "export async function adminHealthOverlay"),
   ),
   edge(
@@ -3640,7 +3640,7 @@ const step = (from: ComponentId, to: ComponentId, kind: EdgeKind) => edgeId({ fr
 const flows: SystemFlow[] = [
   {
     id: "scan-learning",
-    name: "Scanner → a more reliable catalogue",
+    name: "Scanner â†’ a more reliable catalogue",
     status: "partial",
     summary:
       "A label is read (recall, text, vision); the person confirms; the confirmation becomes signals and candidates; an admin reviews them; the reviewed catalogue improves later matches.",
@@ -3658,7 +3658,7 @@ const flows: SystemFlow[] = [
   },
   {
     id: "taste",
-    name: "Tasting → personal taste",
+    name: "Tasting â†’ personal taste",
     status: "proven",
     summary:
       "Ratings and stated preferences are stored; buildTasteProfile turns them into a profile that the sommelier, Tonight and Koopcheck use on the next request. Deterministic, no training.",
@@ -3673,7 +3673,7 @@ const flows: SystemFlow[] = [
   },
   {
     id: "sommelier-quality",
-    name: "Sommelier rating → quality",
+    name: "Sommelier rating â†’ quality",
     status: "partial",
     summary:
       "Answers are kept and rated. The loop back into evaluation, prompts or a model does not exist yet.",
@@ -3688,7 +3688,7 @@ const flows: SystemFlow[] = [
   },
   {
     id: "wine-knowledge",
-    name: "AI wine knowledge → stored intelligence",
+    name: "AI wine knowledge â†’ stored intelligence",
     status: "partial",
     summary:
       "An insight or value is asked from the model (optionally with web research), stored, reused instead of a new call, and published as a shared profile that Koopcheck can reuse. A household's own or a shared profile can also be taken without any model call (the insight route's PATCH); Bulk Scan's profile queue does that first for every wine of a batch.",
@@ -3718,7 +3718,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.38.0",
+  version: "1.40.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,

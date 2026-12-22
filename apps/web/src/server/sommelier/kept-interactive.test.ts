@@ -267,9 +267,9 @@ describe("the same question twice at once: the one kept first is the answer", ()
     });
 });
 
-/** The later changes to sommelier_messages, statement by statement: the question's own key (0081), nothing else. */
+/** The later changes to sommelier_messages, statement by statement: the question's own key (0084), nothing else. */
 const ALLOWED_MESSAGE_CHANGES: Record<string, string[]> = {
-  "20261231000081_sommelier_multi_conversations.sql": [
+  "20270103000084_sommelier_multi_conversations.sql": [
     "alter table public.sommelier_messages add column client_key uuid;",
   ],
 };

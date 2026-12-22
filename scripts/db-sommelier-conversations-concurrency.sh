@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The sommelier's history, migration 0081, under real concurrency: separate database sessions at the same moment,
+# The sommelier's history, migration 0084, under real concurrency: separate database sessions at the same moment,
 # committing for real. Each question is one request of the app's server (service role), as the route runs it: it
 # reserves the question's key (sommelier_begin_exchange_as_user), asks the sommelier (here: nothing), then keeps the
 # answer with the reservation's token (sommelier_record_exchange_v2); a key that is busy is tried again, as the server

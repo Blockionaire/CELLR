@@ -47,7 +47,7 @@ export interface SommelierConversationRepository {
   rate(messageId: string, rating: SommelierRating | null): Promise<SommelierRating | null>;
 }
 
-// ---- The history (migration 0081, switch `sommelier_conversations`) ------------------------------------------------
+// ---- The history (migration 0084, switch `sommelier_conversations`) ------------------------------------------------
 
 /** A question and its answer for the history: `conversationId` null begins a new conversation. */
 export interface HistoryExchangeEntry extends ExchangeEntry {

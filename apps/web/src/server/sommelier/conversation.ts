@@ -26,7 +26,7 @@ import type {
   SommelierHistoryRepository,
 } from "./types";
 
-/** The history (migration 0081): what the chat service needs for it. */
+/** The history (migration 0084): what the chat service needs for it. */
 export interface SommelierHistoryDeps {
   /** Reads and changes as the signed-in person: the database decides what is theirs and alive. */
   repo: SommelierHistoryRepository;

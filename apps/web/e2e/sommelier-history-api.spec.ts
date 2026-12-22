@@ -4,7 +4,7 @@ import { askAt, DEFAULT_URL, furnish, marker, modelCalls, program } from "./somm
 
 /**
  * THE SOMMELIER'S HISTORY, OVER THE REAL STACK (Sommelier Premium, PR B). The API with the switch
- * `sommelier_conversations` on (server 3106): the app, PostgREST, migration 0081 and its functions, with a signed-in
+ * `sommelier_conversations` on (server 3106): the app, PostgREST, migration 0084 and its functions, with a signed-in
  * person's own token. What is proven here is what unit tests with a fake database cannot: that the routes, the
  * service, the functions and their grants fit together, and that isolation holds through all of them.
  *

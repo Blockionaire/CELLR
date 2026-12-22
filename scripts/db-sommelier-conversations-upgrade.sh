@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Upgrade rehearsal for migration 0081 (the sommelier's history): a database that already holds conversations of
+# Upgrade rehearsal for migration 0084 (the sommelier's history): a database that already holds conversations of
 # migration 0046 gets the migration, and afterwards
 #   * every conversation, message and rating is still there, byte for byte, and every conversation is kind 'single';
 #   * today's application (its direct statements and its writer) works on them exactly as before;
@@ -23,7 +23,7 @@ su() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "$1"; }
 as() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_user($1); $2; commit;" | grep -v '^$' | tail -1; }
 # The app's server (service role): the history is read only like this, as the person (their *_as_user calls).
 srv() { psql "$PGURL" -X -qtA -v ON_ERROR_STOP=1 -c "begin; select test.as_service(); $1; commit;" | grep -v '^$' | tail -1; }
-MIGRATION="$ROOT/supabase/migrations/20261231000081_sommelier_multi_conversations.sql"
+MIGRATION="$ROOT/supabase/migrations/20270103000084_sommelier_multi_conversations.sql"
 ANSWER='{"source":"ai","text":"Open the Barolo.","bottles":[],"interactive":{"v":1}}'
 
 start_temp_cluster 25485
@@ -35,7 +35,7 @@ done
 for f in "$ROOT"/supabase/seed/*.sql; do "${PSQL[@]}" -X -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null 2>&1; done
 psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
 
-echo "• before 0081: three people, a live conversation, an expired one, one of a person who left, a rating"
+echo "• before 0084: three people, a live conversation, an expired one, one of a person who left, a rating"
 su "select test.mk_users(3)" >/dev/null
 H=$(as 1 "select public.create_household('Upgrade')")
 su "insert into public.household_members (household_id, user_id, role) values ('$H', test.uid(2), 'member'), ('$H', test.uid(3), 'member')" >/dev/null
@@ -53,9 +53,9 @@ snapshot() {
 }
 BEFORE=$(snapshot)
 
-echo "• applying 0081, in one transaction"
-"${PSQL[@]}" -X -v ON_ERROR_STOP=1 -q --single-transaction -f "$MIGRATION" >"$CLUSTER/migration.out" 2>&1 || fail "0081 did not apply on a database with conversations: $(cat "$CLUSTER/migration.out")"
-grep -qi 'warning' "$CLUSTER/migration.out" && fail "0081 warned (a statement outside its transaction?): $(cat "$CLUSTER/migration.out")"
+echo "• applying 0084, in one transaction"
+"${PSQL[@]}" -X -v ON_ERROR_STOP=1 -q --single-transaction -f "$MIGRATION" >"$CLUSTER/migration.out" 2>&1 || fail "0084 did not apply on a database with conversations: $(cat "$CLUSTER/migration.out")"
+grep -qi 'warning' "$CLUSTER/migration.out" && fail "0084 warned (a statement outside its transaction?): $(cat "$CLUSTER/migration.out")"
 
 [ "$(snapshot)" = "$BEFORE" ] || fail "a conversation, message or rating changed"
 [ "$(su "select count(*) from public.sommelier_conversations where kind <> 'single' or title is not null or pinned_at is not null")" = 0 ] || fail "an existing conversation is not a plain 'single' one"
