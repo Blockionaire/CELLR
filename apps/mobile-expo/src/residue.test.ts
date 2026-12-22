@@ -2,8 +2,8 @@ import type { CellarView, RackView, WineSummary } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
-import { fetchCellar, fetchMe } from "./api/cellar";
-import { cellarKey, meKey, racksKey } from "./api/keys";
+import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
+import { cellarKey, historyKey, meKey, racksKey, wineInsightKey, wineKey } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
@@ -12,8 +12,9 @@ import type { LocalPhoto } from "./api/scan";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
-import type { TokenSet } from "./auth/tokens";
+import { RenewalError, type TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
+import { createCellarWrites } from "./features/cellar/actions";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
 import { createScanFlow, type Camera } from "./scan/flow";
@@ -162,10 +163,29 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     return { me, cellar };
   }
 
+  /** What the wine's page and History load (WP4), and the cellar's writes as the screens make them. */
+  async function openWine(userId: string, householdId: string, vintageId: string) {
+    await queryClient.fetchQuery({
+      queryKey: wineKey(userId, householdId, vintageId),
+      queryFn: () => fetchVintage(api, vintageId),
+    });
+    await queryClient.fetchQuery({
+      queryKey: wineInsightKey(userId, householdId, vintageId),
+      queryFn: () => fetchInsight(api, vintageId),
+    });
+    await queryClient.fetchQuery({
+      queryKey: historyKey(userId, householdId),
+      queryFn: () => fetchHistory(api),
+    });
+  }
+  const writes = (userId: string) => createCellarWrites({ api, queryClient, userId });
+
   return {
     api,
     session,
     queryClient,
+    openWine,
+    writes,
     scans,
     scan,
     photoFiles,
@@ -557,6 +577,121 @@ describe("places (WP6): nothing of A's places after a sign-out, a household swit
     });
     server.role("user-a", "owner");
     expect((await writes.run(() => deletePlace(app.api, emptyId))).status).toBe("done");
+  });
+});
+
+describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
+  const VINTAGE_A = "vintage-wine-a:2019";
+  const NOTE = "Notes of A, tasted with friends";
+
+  /** A has opened a bottle, written a note, starred the wine, and has the list, the wine and History open. */
+  async function aWithAWine() {
+    const w = world();
+    for (const n of [1, 2])
+      w.a.bottles.push({
+        id: `bottle-a${n}`,
+        wineId: WINE_A.id,
+        year: 2019,
+        imageId: null,
+        locationId: "rack-a",
+        row: 1,
+        col: n,
+      });
+    const keychain = fakeStorage();
+    const app = launch(w.server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    await app.openCellar("user-a");
+    const writes = app.writes("user-a");
+    await writes.open("bottle-a1");
+    await writes.saveTasting("bottle-a1", { score: 8, descriptors: ["fruity"], note: NOTE });
+    await writes.setFavorite(WINE_A.id, true);
+    await app.openWine("user-a", w.a.id, VINTAGE_A);
+    const held = everything(app);
+    expect(held).toContain(NOTE);
+    expect(held).toContain("bottle-a1");
+    return { ...w, keychain, app };
+  }
+
+  const traces = (a: { id: string }) => [
+    "user-a",
+    a.id,
+    "Household A",
+    "Cuvée Alpha",
+    "Domaine Fictif A",
+    "Rack A",
+    "bottle-a",
+    "Notes of A",
+  ];
+
+  it("after A signs out and B signs in, B's cellar and History hold nothing of A's", async () => {
+    const { app, a } = await aWithAWine();
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(app.queryClient.getMutationCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const { me } = await app.openCellar("user-b");
+    await app.queryClient.fetchQuery({
+      queryKey: historyKey("user-b", me.activeHouseholdId!),
+      queryFn: () => fetchHistory(app.api),
+    });
+    const held = everything(app);
+    for (const trace of traces(a)) expect(held).not.toContain(trace);
+  });
+
+  it("a household switch drops the wine, its stored value and History of the household left", async () => {
+    const { app, a } = await aWithAWine();
+    dropOtherHouseholds(app.queryClient, "user-a", "house-other");
+    const kinds = app.queryClient
+      .getQueryCache()
+      .getAll()
+      .map((q) => q.queryKey[0]);
+    expect(kinds).toEqual(["me"]);
+    const held = everything(app);
+    for (const trace of [NOTE, "bottle-a1", "Cuvée Alpha", "Rack A"])
+      expect(held).not.toContain(trace);
+    expect(a.id).toBeTruthy(); // only /me, the person's own list of households, still names it
+  });
+
+  it("a 401 whose renewal is refused ends the session and leaves no wine, note or History", async () => {
+    const { app, server, keychain } = await aWithAWine();
+    server.revoke("access-1");
+    app.refresh.mockRejectedValueOnce(new RenewalError("refused"));
+    await app.queryClient
+      .fetchQuery({
+        queryKey: wineKey("user-a", "any", VINTAGE_A),
+        queryFn: () => fetchVintage(app.api, VINTAGE_A),
+      })
+      .catch(() => undefined);
+    await settle();
+    expect(app.session.getSnapshot().status).toBe("signedOut");
+    expect(keychain.items.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(app.imageCache.cleared).toBeGreaterThan(0);
+  });
+
+  it("A's open whose answer arrives after the sign-out changes nothing on B's screens", async () => {
+    const { app, server } = await aWithAWine();
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const opening = app
+      .writes("user-a")
+      .open("bottle-a2")
+      .catch((error: unknown) => error);
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await app.openCellar("user-b");
+    late.resolve();
+    expect(await opening).toMatchObject({ name: "SignedOutError" });
+    await settle();
+    expect(everything(app)).not.toContain("bottle-a");
+    expect(everything(app)).not.toContain("Cuvée Alpha");
   });
 });
 
