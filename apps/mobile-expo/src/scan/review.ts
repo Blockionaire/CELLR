@@ -1,0 +1,207 @@
+import {
+  CreateWineSchema,
+  draftOrigins,
+  existingWineOrigins,
+  suggestedType,
+  suggestWine,
+  vintageOrigin,
+  WINE_FIELDS,
+  type CreateWine,
+  type DraftFields,
+  type FieldOrigin,
+  type FieldSource,
+  type ScanResult,
+  type WineField,
+  type WineSummary,
+  type WineType,
+} from "@cellr/domain";
+
+/**
+ * THE REVIEW OF A SCAN: what the label said, and how sure each part of it is, by the web's own rules
+ * (apps/web/src/features/scan/scan-review.tsx, on the domain's `scan-provenance` and `wine-type-hint`). Plain
+ * TypeScript, so every rule is unit-tested; the screen (features/add/scan-review.tsx) only shows it.
+ *
+ * - A wine found is chosen for the person only when the label does not contradict who it is (producer, name, kind):
+ *   a label that names another cuvée is never added to that wine by default; it is offered, to tap.
+ * - Several candidates: none is chosen; two cuvées of a producer look alike.
+ * - Otherwise a NEW wine, from fields that start with what the label says. When the label names no kind but its
+ *   grapes settle it ("Chardonnay"), the kind starts as the grape's (`suggestedType`), marked "suggested from the
+ *   grape, check it". Without this, a label without the word "white" could not be added at all.
+ * - Every field says where its value comes from: the label, the CELLR catalogue, the household's own wine, an
+ *   earlier confirmation of this photo, the grape's suggestion, the person's own typing, or nothing.
+ */
+
+/** What the review says first. */
+export type ReviewStatus =
+  /** The household's (or the catalogue's) wine, and the label agrees: chosen. */
+  | "found"
+  /** A wine was found but the label differs in a detail: offered, not chosen. */
+  | "check"
+  /** Several of the household's wines look like it: the person picks. */
+  | "choose"
+  /** No wine known: a new one from the label. */
+  | "new"
+  /** The label was not read: the person fills it in (the photo is kept). */
+  | "unread";
+
+export type FieldsStart = "label" | "catalog" | "remembered" | "none";
+
+export interface Review {
+  status: ReviewStatus;
+  /** The wine the server is sure of, if any (also when the label differs from it). */
+  match: WineSummary | null;
+  /** Whether `match` is chosen for the person: the label does not contradict it. */
+  reliable: boolean;
+  /** The wines to tap: the candidates, or a match the label differs from. */
+  offered: WineSummary[];
+  /** The kind the grape suggests, when the label names none and its grapes settle it. */
+  hintedType: WineType | null;
+  /** The new wine's fields as they start. */
+  start: DraftFields;
+  /** What those fields were started from. */
+  startedFrom: FieldsStart;
+  /** Some part of the label was hard to read ("please check the details"). */
+  hardToRead: boolean;
+  /** The label names no kind: suggested from the grape, or to be chosen. Null when the label names it. */
+  typeNote: { kind: "suggested"; type: WineType } | { kind: "unclear" } | null;
+  /** The new wine starts as the review's choice (rather than a wine that exists, or none). */
+  startsNew: boolean;
+}
+
+export const EMPTY_FIELDS: DraftFields = {
+  producer: "",
+  name: "",
+  type: null,
+  countryCode: "",
+  region: "",
+};
+
+/** Whether the label disagrees with who this wine is: another producer, name or kind. */
+const contradicts = (wine: WineSummary, result: ScanResult) => {
+  const origins = existingWineOrigins(wine, result.facts, pathOf(result));
+  return (["producer", "name", "type"] as const).some((f) => origins[f].conflict !== undefined);
+};
+
+const pathOf = (result: ScanResult) => ({
+  remembered: result.remembered,
+  fromText: result.fromText,
+});
+
+export function reviewOf(result: ScanResult): Review {
+  const { outcome, facts, matches } = result;
+  const match = outcome === "found" ? (matches[0]?.wine ?? null) : null;
+  const reliable = match !== null && !contradicts(match, result);
+  const offered =
+    outcome === "choose" ? matches.map((m) => m.wine) : match && !reliable ? [match] : [];
+  const hintedType = facts && outcome !== "unread" ? suggestedType(facts) : null;
+  const read = facts && outcome !== "unread" ? suggestWine(facts) : null;
+  const start: DraftFields = read
+    ? {
+        producer: read.producer,
+        name: read.name,
+        type: read.type ?? hintedType,
+        countryCode: read.countryCode ?? "",
+        region: read.region ?? "",
+      }
+    : EMPTY_FIELDS;
+  const startedFrom: FieldsStart =
+    !facts || outcome === "unread"
+      ? "none"
+      : result.remembered
+        ? "remembered"
+        : result.fromText
+          ? "catalog"
+          : "label";
+  const status: ReviewStatus =
+    outcome === "unread"
+      ? "unread"
+      : match && reliable
+        ? "found"
+        : match
+          ? "check"
+          : outcome === "choose"
+            ? "choose"
+            : "new";
+  return {
+    status,
+    match,
+    reliable,
+    offered,
+    hintedType,
+    start,
+    startedFrom,
+    hardToRead:
+      outcome !== "unread" && facts !== null && Object.values(facts.confidence).includes("low"),
+    typeNote:
+      facts && outcome !== "unread" && facts.type === null
+        ? hintedType
+          ? { kind: "suggested", type: hintedType }
+          : { kind: "unclear" }
+        : null,
+    startsNew: !(match && reliable) && offered.length === 0,
+  };
+}
+
+/** The new wine these fields make, as the server takes it; null while something it needs is missing or wrong. */
+export function newWineOf(fields: DraftFields): CreateWine | null {
+  if (fields.type === null) return null;
+  const parsed = CreateWineSchema.safeParse({
+    producer: fields.producer,
+    name: fields.name,
+    type: fields.type,
+    ...(fields.countryCode.trim() ? { countryCode: fields.countryCode.trim() } : {}),
+    ...(fields.region.trim() ? { region: fields.region.trim() } : {}),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+/** What is missing before these fields make a wine, in the order of the form; null when nothing is. */
+export function fieldsProblem(fields: DraftFields): "producer" | "name" | "type" | "other" | null {
+  if (!fields.producer.trim()) return "producer";
+  if (!fields.name.trim()) return "name";
+  if (fields.type === null) return "type";
+  return newWineOf(fields) ? null : "other";
+}
+
+/** Where each field of the new wine comes from now: as started, unless the person changed it since. */
+export function newWineOrigins(
+  review: Review,
+  fields: DraftFields,
+): Record<WineField, FieldOrigin> {
+  const suggested: WineField[] =
+    review.hintedType && review.startedFrom === "label" ? ["type"] : [];
+  return draftOrigins(fields, review.start, review.startedFrom, suggested);
+}
+
+/** Where each part of a wine that exists comes from, and what the label says that differs from it. */
+export function existingOrigins(
+  wine: WineSummary,
+  result: ScanResult,
+): Record<WineField, FieldOrigin> {
+  return existingWineOrigins(wine, result.facts, pathOf(result));
+}
+
+/** A wine's parts grouped by where they come from ("From the label: producer, name"), in the fields' order. */
+export function groupedSources(
+  origins: Record<WineField, FieldOrigin>,
+): { source: FieldSource; fields: WineField[] }[] {
+  const groups = new Map<FieldSource, WineField[]>();
+  for (const f of WINE_FIELDS) {
+    const { source } = origins[f];
+    groups.set(source, [...(groups.get(source) ?? []), f]);
+  }
+  return [...groups.entries()].map(([source, fields]) => ({ source, fields }));
+}
+
+/** What the label says that differs from the wine chosen, field by field. */
+export const conflictsOf = (origins: Record<WineField, FieldOrigin>) =>
+  WINE_FIELDS.filter((f) => origins[f].conflict !== undefined).map((f) => ({
+    field: f,
+    value: origins[f].conflict!,
+  }));
+
+/** Where the vintage the review starts with comes from: "labelCheck" when it was hard to read there. */
+export function vintageSource(result: ScanResult): "label" | "labelCheck" | "remembered" | "unknown" {
+  const origin = vintageOrigin(result.facts, pathOf(result));
+  return origin.source === "label" && origin.check ? "labelCheck" : origin.source;
+}
