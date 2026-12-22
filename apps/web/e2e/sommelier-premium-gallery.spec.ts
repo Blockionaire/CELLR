@@ -185,7 +185,7 @@ async function seed(browser: Browser, request: Parameters<typeof apiClient>[0], 
     [dinner],
   );
   // The screen of before: its one kept conversation, of a person of its own (a kept conversation of the same
-  // person would be taken into the history, as migration 0081 does for a conversation that is still alive).
+  // person would be taken into the history, as migration 0084 does for a conversation that is still alive).
   const beforeContext = await browser.newContext({ baseURL: INTERACTIVE_URL });
   const earlier = await arrive(await beforeContext.newPage(), `galb${locale}`);
   await furnish((await apiClient(request, earlier.email)).call);

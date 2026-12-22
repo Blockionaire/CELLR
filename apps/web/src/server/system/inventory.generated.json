@@ -285,7 +285,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 70, "latest": "20261231000081_sommelier_multi_conversations.sql" },
+  "migrations": { "count": 70, "latest": "20270103000084_sommelier_multi_conversations.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",

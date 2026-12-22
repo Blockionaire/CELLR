@@ -10,7 +10,7 @@ owner's open decisions and the acceptance criteria. Written 2026-12-14 on `main`
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `main`                          | `f776f7a` (pull request 221, production-equivalent CI). Polish pull requests 220 and 219 are merged; `HANDOVER-REDESIGN.md` confirms the Sommelier files are free for phase 4                                                                    |
 | Conversation store today        | Migration 0046: one conversation per person (`unique (user_id)`), alive 7 days after its last question, replaced on "new conversation", at most 100 messages, feedback without words                                                             |
-| Migration numbers               | Written as 0069. Renumbered to **0081** (`20261231000081_…`) on 2026-12-22: `main` holds applied migrations up to 0079 and 0080 is reserved                                                                                                      |
+| Migration numbers               | Written as 0069. Renumbered to 0081 and then to **0084** (`20270103000084_…`) on 2026-12-22: applied last, after 0080, 0082 and 0083                                                                                                             |
 | Open pull requests on Sommelier | #94 to #106 (Sommelier 3.0 drafts and V1+ S11): none changes `sommelier_conversations`, `conversation.ts`, `repository.ts` or the screen's composer. Their migrations (0051 to 0053) are stale numbers of their own and are not ours to renumber |
 | Redesign 2.0                    | Phases 0 to 2b merged; 2c and P3 in review; phase 3 and 4 "not started" (`ROUTE-REGISTER.md`). Nobody has started on `/sommelier`                                                                                                                |
 | Backlog issues                  | #222 (e2e shards, flaky `scan.spec.ts:512`) and #223 (four CI profile rules): out of scope unless they block. #224 (forced colours): **in scope**                                                                                                |
@@ -50,7 +50,7 @@ No second storage structure. `sommelier_conversations` gets a `kind`:
 - `multi`: a conversation of the history. Any number per person per household, with `title`, `title_source`
   (`auto` | `manual`) and `pinned_at`.
 
-`unique (user_id)` becomes a partial unique index on `single` rows. Everything else in 0081 is added.
+`unique (user_id)` becomes a partial unique index on `single` rows. Everything else in 0084 is added.
 
 **Why `multi` rows are read through functions and not through row-level security.** The application that runs today
 reads `sommelier_conversations` directly and expects at most one row (`maybeSingle`), and "new conversation" deletes
@@ -61,7 +61,7 @@ from `auth.uid()` and check membership and retention themselves. No session may 
 them as the person, through their `*_as_user` calls (service role only, as 0077 does for the functions 0078 closed).
 The service role alone writes messages, as today.
 
-### 4.2 Functions (migration 0081)
+### 4.2 Functions (migration 0084)
 
 | Function                                                              | Caller       | What                                                                                                                                                                                              |
 | --------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -82,7 +82,7 @@ a missing id, someone else's id, another household's id and an expired one.
 
 `private.sommelier_retention (tier, inactive_days)`: `inactive_days` null means "until the person deletes it".
 `private.sommelier_retention_days(user)` returns the value for a person; today that is the `default` tier for
-everyone, and a later migration can map a plan to a tier without touching any caller. **0081 ships
+everyone, and a later migration can map a plan to a tier without touching any caller. **0084 ships
 `default = 7`**: until the owner decides (§8, D1), a conversation of the history lives exactly as long as today's.
 `single` conversations never read this table: with the switch off the 7 days are literally the code of 0046.
 
@@ -125,7 +125,7 @@ Stacked, each reviewable on its own; each is green on its own.
 
 | PR  | Branch                                  | Content                                                                                                                                                                      | Depends on |
 | --- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| A   | `claude/project-thread-0jbf85`          | This plan, migration 0081, database tests (permissions, isolation, retention, concurrency, upgrade), generated types, the switch, repository and privileged writer, register | `main`     |
+| A   | `claude/project-thread-0jbf85`          | This plan, migration 0084, database tests (permissions, isolation, retention, concurrency, upgrade), generated types, the switch, repository and privileged writer, register | `main`     |
 | B   | `claude/sommelier-premium-b-api`        | Chat service in multi mode, routes, schemas, context isolation, unit and route tests                                                                                         | A          |
 | C   | `claude/sommelier-premium-c-history`    | History panel and sheet, list, search, menus, rename, pin, delete, state per conversation, e2e server 3106                                                                   | B          |
 | D   | `claude/sommelier-premium-d-redesign`   | Branding "CELLR Sommelier", start screen, composer, messages, interactive cards, motion, #224, handover items 4 and 5, `/design` gallery                                     | C          |

@@ -105,7 +105,7 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Migration 0078 (server calls, close)       | **Applied 2026-12-21 by step 4 of §2b** (staging, then production), after the app of PR (b) was live. Takes from sessions the eight functions, the event and feedback inserts, the scan and cache measurements and the hidden profile columns; an unknown friend request is an answer that spends the budget                                                                                                                                                                                                                                                                                                                                  |
 > | Migration 0079 (SEC-3 review fixes)        | **Applied 2026-12-21 by step 2 of §2c** (staging, then production), after #265 was live. Others' friend codes are no longer returned; wine profiles and valuations are written by the server only, and members no longer delete profiles; a drink reminder is marked known only for a wine still in a cellar                                                                                                                                                                                                                                                                                                                                  |
 > | Migration 0080 (rate limit visibility)     | **Not applied yet: needs the owner's approval, then §2d** (staging, then production), before the app of its pull request (which replaces #198) is merged. Expand only: raises the upload budget to 500 and the default scan allowance to 200 an hour in `private.app_rate_limits()`, adds `app_rate_limit_retry_after` and `admin_rate_limit_usage` (both service role only, reads only) and an index on `private.rate_events (at)`. The app live before it keeps working ([`sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`](sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md) §13)                                                                  |
-> | Migration 0081 (sommelier history)         | **Not applied to staging or production.** `20261231000081_sommelier_multi_conversations.sql` (Sommelier Premium, written as 0069 in #225; release §2e, **after 0080**). Additive: conversations get a kind (`single`, every existing row, or `multi`, the history), a title and a pin; the two policies are narrowed to `single`; the history is read and changed only by the server, as the person (`*_as_user`, service role). Inert until the switch `sommelier_conversations` is on                                                                                                                                                       |
+> | Migration 0084 (sommelier history)         | **Not applied to staging or production.** `20270103000084_sommelier_multi_conversations.sql` (Sommelier Premium, written as 0069 in #225; release §2e, **last: after 0080, 0082 and 0083**). Additive: conversations get a kind (`single`, every existing row, or `multi`, the history), a title and a pin; the two policies are narrowed to `single`; the history is read and changed only by the server, as the person (`*_as_user`, service role). Inert until the switch `sommelier_conversations` is on                                                                                                                                  |
 >
 > Live without any switch since the releases:
 >
@@ -490,8 +490,9 @@ What it means for the app that is live at each moment:
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
 each target `pnpm exec supabase migration list --linked` shows `20261229000079` as the last version applied
-remotely. **Anything else: stop**, and compare with §5. 0081 is reserved for another change: if it is applied on a
-target before 0080, `db push` refuses 0080 there (`--include-all` is forbidden) and 0080 must be renumbered above it.
+remotely. **Anything else: stop**, and compare with §5. Later migrations (0082 to 0084) are written to follow it: if one
+is applied on a target before 0080, `db push` refuses 0080 there (`--include-all` is forbidden) and 0080 must be
+renumbered above it.
 
 **Step 1. Apply 0080, staging first, then production.** The pull request carries the migration and the app, and
 merging it deploys the app, so the migration is applied **before the merge**, from the pull request's head commit
@@ -524,12 +525,15 @@ functions and the index can stay: nothing else uses them.
 It contains no data repair. If the index waits on a busy `private.rate_events`, rerun at a quieter moment. Otherwise
 read the error, fix the cause, rerun (the dry run lists 0080 again).
 
-## 2e. Release 0081 (the sommelier's history): after 0080; deploy, apply, then switch on separately
+## 2e. Release 0084 (the sommelier's history): last, after 0080, 0082 and 0083; deploy, apply, then switch on separately
 
 One pull request (Sommelier Premium, foundation) and two steps, each with the owner's go for that step, staging first,
 then production. A third step, switching the history on, is not part of the release
-(`sprints/sommelier-premium/MIGRATION-0081.md` §4 and `ACCEPTANCE.md`). `20261231000081_sommelier_multi_conversations.sql`
-**requires 0080 (§2d) on the same target first**. Between this app and 0081 itself, either order works:
+(`sprints/sommelier-premium/MIGRATION-0084.md` §4 and `ACCEPTANCE.md`). `20270103000084_sommelier_multi_conversations.sql`
+**is applied last**: after 0080 (§2d), 0082 (AI consent) and 0083 (PIN sign-in), so this 1.1 feature never holds up
+the first iPhone release. It **requires 0080 on the same target first**; 0082 and 0083 touch nothing it builds on
+(neither redefines `private.app_rate_limits()`), they only come first in the order. Between this app and 0084
+itself, either order works:
 
 - **Applied, with the app of before (or the new app with the switch off):** exactly today's behaviour. The app's
   direct reads see the one `single` conversation, its writer and its "new conversation" touch `single` rows only,
@@ -548,40 +552,41 @@ then production. A third step, switching the history on, is not part of the rele
 - It waits at most 5 seconds for a table lock (`set local lock_timeout`), inside the one transaction `db push`
   applies it in.
 
-**0080 first, always.** 0081 is written on top of 0080: it repeats 0080's budgets, so applied without 0080 it would
+**0080 first, always; 0082 and 0083 before it too.** 0084 is written on top of 0080: it repeats 0080's budgets, so applied without 0080 it would
 raise the upload and scan budgets ahead of 0080's release, and `db push` would then refuse 0080 (older than the newest
-applied version). So: merge 0080's pull request before this one (this one is stacked on it), and apply 0081 on a
-target only after 0080 is applied there. A change to 0080's budgets before it is applied means a change to 0081's
+applied version). So: merge 0080's pull request before this one (this one is stacked on it), and apply 0084 on a
+target only after 0080, 0082 and 0083 are applied there (a lower number applied after 0084 would be refused the
+same way). A change to 0080's budgets before it is applied means a change to 0084's
 list too (the unit test `server/ratelimit/limits-parity.test.ts` reads the last migration that defines it).
 
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
-each target `pnpm exec supabase migration list --linked` shows `20261230000080` (§2d) as the last
-version applied remotely. **Anything else: stop**, and compare with §5.
+each target `pnpm exec supabase migration list --linked` shows 0083 (PIN sign-in) as the last version applied
+remotely, with 0080 (§2d) and 0082 (AI consent) before it. **Anything else: stop**, and compare with §5.
 
-**Step 1. Merge the pull request** (after 0080's). Vercel then deploys the new app with the switch off; 0081 is on `main` and
+**Step 1. Merge the pull request** (after those of 0080, 0082 and 0083). Vercel then deploys the new app with the switch off; 0084 is on `main` and
 applied nowhere. Check on production that a question to the sommelier is answered and kept (reload: it is still
 there), a rating can be given, and "new conversation" starts over. Vercel's _Instant Rollback_ is safe in this window
 and after step 2.
 
-**Step 2. Apply 0081, staging first, then production.** From a fresh checkout of `main` at the merge, with no other
+**Step 2. Apply 0084, staging first, then production.** From a fresh checkout of `main` at the merge, with no other
 migration merged after it:
 
 ```bash
 pnpm install
 pnpm exec supabase link --project-ref <project-ref>
-pnpm exec supabase migration list --linked                  # last remote: 0080
-pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0081
+pnpm exec supabase migration list --linked                  # last remote: 0083
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0084
 pnpm exec supabase db push --linked --skip-vault
 ```
 
 After the push, check `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`),
-`pnpm db:types:check`, the read-only checks of `sprints/sommelier-premium/MIGRATION-0081.md` §5, and that the
+`pnpm db:types:check`, the read-only checks of `sprints/sommelier-premium/MIGRATION-0084.md` §5, and that the
 clean-up job `sommelier-conversations-purge` still exists and is active. Repeat step 1's checks. The app of before
-keeps working against 0081, so a rollback of the app stays safe.
+keeps working against 0084, so a rollback of the app stays safe.
 
-**If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0081 is applied.
+**If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0084 is applied.
 It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
-quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0081 again).
+quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0084 again).
 
 **Not in this release.** Switching `sommelier_conversations` on (owner decisions D1 to D5 first, then staging, then
 production, each with its own go), and any change of the retention (`private.sommelier_retention`, 7 days as

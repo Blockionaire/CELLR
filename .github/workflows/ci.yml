@@ -213,11 +213,11 @@ jobs:
         run: bash scripts/db-layout-cas-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
-      # The sommelier's history (0081): one question from many sessions, a follow-up racing a delete, today's writer
+      # The sommelier's history (0084): one question from many sessions, a follow-up racing a delete, today's writer
       # next to the history's, and the migration on a database that already holds conversations of 0046.
-      - name: Sommelier history under concurrency (0081)
+      - name: Sommelier history under concurrency (0084)
         run: bash scripts/db-sommelier-conversations-concurrency.sh
-      - name: Upgrade rehearsal · existing sommelier conversations are not touched (0081)
+      - name: Upgrade rehearsal · existing sommelier conversations are not touched (0084)
         run: bash scripts/db-sommelier-conversations-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against
       # throwaway databases built like staging, on the full schema and on the schema before migration 0065. Seeding,

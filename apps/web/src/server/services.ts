@@ -485,7 +485,7 @@ export function servicesFor(ctx: RequestContext) {
       record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId }),
       userId: ctx.userId,
       householdId: async () => (await household()).id,
-      // Sommelier Premium (migration 0081): a history of conversations, only where the deployment names the switch.
+      // Sommelier Premium (migration 0084): a history of conversations, only where the deployment names the switch.
       history: features.sommelier_conversations
         ? {
             repo: createSommelierHistoryRepository(ctx.userId),

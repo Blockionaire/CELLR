@@ -97,7 +97,7 @@ export interface SommelierConversationView {
   conversation: SavedSommelierConversation | null;
 }
 
-// ---- The history (migration 0081, switch `sommelier_conversations`) ------------------------------------------------
+// ---- The history (migration 0084, switch `sommelier_conversations`) ------------------------------------------------
 
 export const SOMMELIER_TITLE_MAX = 80;
 export const SOMMELIER_SEARCH_MIN = 2;

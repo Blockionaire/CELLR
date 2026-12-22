@@ -60,7 +60,7 @@ export async function recordSommelierExchange(
 }
 
 /**
- * The same for the history (migration 0081, switch `sommelier_conversations`): the question and its answer go into
+ * The same for the history (migration 0084, switch `sommelier_conversations`): the question and its answer go into
  * the conversation named, or begin a new one. The database checks that the conversation is this person's own live
  * one in this household; anything else is refused there and nothing is kept.
  *

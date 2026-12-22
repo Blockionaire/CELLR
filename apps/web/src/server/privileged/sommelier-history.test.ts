@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * THE HISTORY'S REPOSITORY (migration 0081). Every read and change is one of the database's own functions, run by the
+ * THE HISTORY'S REPOSITORY (migration 0084). Every read and change is one of the database's own functions, run by the
  * service role as the person of this request (its `*_as_user` call: no session may call the history itself); the
  * repository adds nothing to who may see what. What these tests hold: the right function with the right arguments
  * and this request's person as `p_actor`, nothing else (no table is read directly, no second call), and that what

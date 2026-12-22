@@ -23,7 +23,7 @@ import type {
 } from "./types";
 
 /**
- * THE CHAT SERVICE WITH A HISTORY (switch `sommelier_conversations`, migration 0081). What these tests hold:
+ * THE CHAT SERVICE WITH A HISTORY (switch `sommelier_conversations`, migration 0084). What these tests hold:
  *  - a question lands in the conversation it names, a question that names none begins a new one;
  *  - before anything is asked: the keeping budget is spent, then the database takes the question's key; a
  *    conversation that is not the person's own, or a key used for another one, costs no model call;

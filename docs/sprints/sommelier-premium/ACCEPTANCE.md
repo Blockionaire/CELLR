@@ -34,7 +34,7 @@ performance and cost. None found a blocker.
 
 | Finding                                                                                      | Where    |
 | -------------------------------------------------------------------------------------------- | -------- |
-| Clean-up scanned row by row; no index on the person; the page cursor exposed a shared count  | A (0081) |
+| Clean-up scanned row by row; no index on the person; the page cursor exposed a shared count  | A (0084) |
 | A re-read that failed was tried again without end                                            | E        |
 | Day headings differed between server and browser, and never moved after midnight             | E        |
 | A question that failed after its conversation was left was silent and unreachable            | E        |
@@ -55,7 +55,7 @@ performance and cost. None found a blocker.
 
 ### Known and accepted (each is small, none leaks or loses data)
 
-- (Settled 2026-12-22, MIGRATION-0081.md §6: the history's functions are no longer callable by a signed-in session;
+- (Settled 2026-12-22, MIGRATION-0084.md §6: the history's functions are no longer callable by a signed-in session;
   the server calls them as the person.) The clean-up job must run before the switch goes on.
 - Pinned conversations have no maximum, and pinning does not exempt a conversation from expiry (owner decision D5).
 - Search has no index (fine at 7 days; first thing to revisit with long retention) and its text is in the query
@@ -96,9 +96,9 @@ for the owner; the link is in the sprint's report.
    #227 to #229; never C or D without E). With the switch off, production's screen and API are those of today.
    CI's production profile proves it on `main`, nightly and by hand, not on pull requests: run it by hand on the
    last branch before the first merge.
-3. Apply migration 0081 by `docs/MIGRATIONS.md` §2e, only where 0080 is applied, staging first, then production. It is additive; the 7-day
+3. Apply migration 0084 by `docs/MIGRATIONS.md` §2e, last, after 0080, 0082 and 0083, staging first, then production. It is additive; the 7-day
    rule and every existing conversation stay as they are.
-4. Confirm the clean-up job `sommelier-conversations-purge` is scheduled and has run (hard gate, MIGRATION-0081.md
+4. Confirm the clean-up job `sommelier-conversations-purge` is scheduled and has run (hard gate, MIGRATION-0084.md
    §4).
 5. Set the retention the owner decided in `private.sommelier_retention`, and update the privacy statement (D3).
 6. Turn the switch on in staging; walk the acceptance list; then for the owner's own account in production; then
@@ -113,7 +113,7 @@ for the owner; the link is in the sprint's report.
 | D1  | How long a history conversation is kept             | 7 days after last use     | 24 months after last use (the owner prefers "until deleted"; see RETENTION-AND-PRIVACY.md) |
 | D2  | Whether a rating outlives its deleted conversation  | yes, without words        | keep, and say so in the privacy statement                                                  |
 | D3  | The privacy statement's wording for the history     | not changed               | update before the switch goes on                                                           |
-| D4  | Order and moment of merges and of migration 0081    | nothing merged or applied | §5                                                                                         |
+| D4  | Order and moment of merges and of migration 0084    | nothing merged or applied | §5                                                                                         |
 | D5  | Whether a pinned conversation is exempt from expiry | no                        | no while retention is short; revisit with D1                                               |
 
 The component reference (UI Stacks) was used as visual inspiration only; no licence was bought and none is needed

@@ -37,7 +37,7 @@ export const FEATURES = [
    */
   "sommelier_interactive",
   /**
-   * Sommelier Premium: the general chat keeps a history of conversations (migration 0081) instead of one that is
+   * Sommelier Premium: the general chat keeps a history of conversations (migration 0084) instead of one that is
    * replaced: titles, pins, search, resuming. Needs nothing else, changes no prompt and makes no model call. Off:
    * the one conversation of migration 0046, alive 7 days, exactly as before.
    */

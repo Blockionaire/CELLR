@@ -777,7 +777,7 @@ const components = [
     status: "implemented",
     summary: "Kept conversation, ratings of answers; a history behind a switch",
     responsibility:
-      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0081): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; deletes name the household the screen showed and the server refuses a stale one; and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
+      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0084): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; deletes name the household the screen showed and the server refuses a stale one; and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
     inputs: ["Question", "Rating"],
     outputs: ["Messages and feedback rows"],
     sources: [
@@ -797,7 +797,7 @@ const components = [
       {
         name: "sommelier_conversations",
         kind: "feature",
-        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history, and the Sommelier page shows it (a panel on a desktop, a sheet on a phone, each conversation under its own id) with the redrawn screen (start screen, docked question box); off, the screen of before (docs/sprints/sommelier-premium/MASTER_PLAN.md, REDESIGN.md). Needs migration 0081 first, which needs 0080 (docs/MIGRATIONS.md §2e).",
+        note: "Sommelier Premium: the general chat keeps a history of conversations (titles, pins, search) instead of one that is replaced. Never turned on by `all`: it must be named. Off: migration 0046's one conversation, 7 days, exactly as before, and the routes /api/v1/sommelier/conversations answer 404. On: the composition root gives the chat service the history, and the Sommelier page shows it (a panel on a desktop, a sheet on a phone, each conversation under its own id) with the redrawn screen (start screen, docked question box); off, the screen of before (docs/sprints/sommelier-premium/MASTER_PLAN.md, REDESIGN.md). Needs migration 0084 first, applied last after 0080, 0082 and 0083 (docs/MIGRATIONS.md §2e).",
       },
     ],
     risks: [
@@ -806,7 +806,7 @@ const components = [
         severity: "medium",
         title: "Retention of the history is an open owner decision",
         detail:
-          "Migration 0081 ships a retention of 7 days without use for history conversations (private.sommelier_retention), the same as today. The owner's preference is to keep them until the person deletes them; that changes what the privacy statement must say, and the data export does not include conversations yet. Decided before the switch goes on in production (docs/sprints/sommelier-premium/RETENTION-AND-PRIVACY.md).",
+          "Migration 0084 ships a retention of 7 days without use for history conversations (private.sommelier_retention), the same as today. The owner's preference is to keep them until the person deletes them; that changes what the privacy statement must say, and the data export does not include conversations yet. Decided before the switch goes on in production (docs/sprints/sommelier-premium/RETENTION-AND-PRIVACY.md).",
       },
       {
         id: "R-SOM-1",
@@ -1042,7 +1042,7 @@ const components = [
     status: "implemented",
     summary: "Per-person limits per task, in the database",
     responsibility:
-      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0081 repeats them and adds the sommelier history's four: reading it, searching it, keeping a question in it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
+      "Counts and enforces per-person limits (scans, uploads, chat, insights, search, feedback, export) atomically in Postgres. These are technical safety limits, the same for every plan; commercial Free/Premium limits are a separate, future decision. The database fixes bucket names, windows and default budgets (uploads 500 and scans 200 an hour since migration 0080; 0084 repeats them and adds the sommelier history's four: reading it, searching it, keeping a question in it and changing it). The scan limit's size comes from the household's plan (scanLimitOf; the same bucket either way). A refusal says which limit and, through app_rate_limit_retry_after (0080, service role, that person's own events only), when the person can go on.",
     inputs: ["Task and person"],
     outputs: [
       "Allow or RATE_LIMITED (with the limit and the seconds until the next call is allowed)",
@@ -1065,7 +1065,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, the sommelier's kept conversation and its history (the history read and changed as the verified person, migration 0081), scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, the sommelier's kept conversation and its history (the history read and changed as the verified person, migration 0084), scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1413,12 +1413,12 @@ const components = [
     status: "implemented",
     summary: "Conversations, messages, ratings (purged hourly)",
     responsibility:
-      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0081 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it).",
+      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0084 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it).",
     inputs: [],
     outputs: [],
     sources: [
       M + "20261123000046_sommelier_conversations.sql",
-      M + "20261231000081_sommelier_multi_conversations.sql",
+      M + "20270103000084_sommelier_multi_conversations.sql",
     ],
     tables: ["sommelier_conversations", "sommelier_feedback", "sommelier_messages"],
   },
@@ -1510,7 +1510,7 @@ const components = [
     sources: [
       M + "20261101000024_catalog_learning.sql",
       M + "20261123000046_sommelier_conversations.sql",
-      M + "20261231000081_sommelier_multi_conversations.sql",
+      M + "20270103000084_sommelier_multi_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
     ],
@@ -2970,7 +2970,7 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-sommelier",
     "data-write",
-    "record the exchange; the history, as the person (*_as_user, migration 0081): reserve a question's key, keep its answer with the token, read, change and delete",
+    "record the exchange; the history, as the person (*_as_user, migration 0084): reserve a question's key, keep its answer with the token, read, change and delete",
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange"'),
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange_v2"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_begin_exchange_as_user"'),
@@ -3718,7 +3718,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.39.0",
+  version: "1.41.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,

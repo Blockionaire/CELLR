@@ -1,9 +1,12 @@
-# Migration 0081 · the sommelier's history
+# Migration 0084 · the sommelier's history
 
-`supabase/migrations/20261231000081_sommelier_multi_conversations.sql`. Written as 0069 (#225) and renumbered to 0081
-when the stack was brought up to date with `main` (applied migrations there end at 0079). Tested locally and in CI
-only. **Not applied to staging or production**; that needs the owner's separate go and follows `docs/MIGRATIONS.md`
-§2e. **It requires 0080 (`20261230000080_rate_limit_visibility.sql`) first**: section 10 repeats 0080's budgets.
+`supabase/migrations/20270103000084_sommelier_multi_conversations.sql`. Written as 0069 (#225), renumbered to 0081
+when the stack was brought up to date with `main` (applied migrations there end at 0079), and to 0084 on 2026-12-22:
+it is applied **last**, after 0080 (scanner limits), 0082 (AI consent) and 0083 (PIN sign-in), so the Sommelier's
+history (release 1.1) never holds up the first iPhone release. Tested locally and in CI only. **Not applied to staging
+or production**; that needs the owner's separate go and follows `docs/MIGRATIONS.md` §2e. **It requires 0080
+(`20261230000080_rate_limit_visibility.sql`) first**: section 10 repeats 0080's budgets. 0082 and 0083 do not touch
+that function.
 
 ## 1. What it does
 
@@ -37,7 +40,7 @@ Supabase applies a migration; `scripts/db-sommelier-conversations-upgrade.sh` ap
 | Switch off after it was on: rating                                           | `PUT /sommelier/feedback` does not know the switch: a person can still rate an answer of their own kept in the history (an id only a screen that showed it has). A rating changes no conversation and makes nothing readable (`API.md`, after a rollback)                      |
 
 Proof: `supabase/tests/99_sommelier_multi_conversations.test.sql` ("today's conversation next to a history") and
-`scripts/db-sommelier-conversations-upgrade.sh`, which applies 0081 to a database that already holds conversations
+`scripts/db-sommelier-conversations-upgrade.sh`, which applies 0084 to a database that already holds conversations
 and compares every row before and after.
 
 ## 3. Undo
@@ -49,7 +52,7 @@ not written in advance.
 
 ## 4. Order for production (for the owner's go, not done)
 
-1. Release the migration by `docs/MIGRATIONS.md` §2e, after 0080 (merge with the switch off, then apply, staging first). Nothing
+1. Release the migration by `docs/MIGRATIONS.md` §2e, last: after 0080, 0082 and 0083 (merge with the switch off, then apply, staging first). Nothing
    visible changes; the database suite runs against the real stack in CI; check
    `select jobname, active from cron.job where jobname = 'sommelier-conversations-purge'` still shows the job.
 2. Decide D1 and D2 (`RETENTION-AND-PRIVACY.md`), and update the privacy statement if D1 is not 7 days.
