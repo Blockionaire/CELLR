@@ -201,7 +201,9 @@ export const conflictsOf = (origins: Record<WineField, FieldOrigin>) =>
   }));
 
 /** Where the vintage the review starts with comes from: "labelCheck" when it was hard to read there. */
-export function vintageSource(result: ScanResult): "label" | "labelCheck" | "remembered" | "unknown" {
+export function vintageSource(
+  result: ScanResult,
+): "label" | "labelCheck" | "remembered" | "unknown" {
   const origin = vintageOrigin(result.facts, pathOf(result));
   return origin.source === "label" && origin.check ? "labelCheck" : origin.source;
 }

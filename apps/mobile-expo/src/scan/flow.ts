@@ -33,8 +33,21 @@ import type { ScanDraft, ScanStore, WineChoice } from "./store";
 export type PhotoSource = "camera" | "library";
 
 export interface Camera {
-  /** A photo ready to upload, or null when the person cancelled or refused the permission. */
+  /**
+   * A photo ready to upload, or null when the person cancelled. Throws PermissionDeniedError when the camera may not
+   * be used (the screen then leads to the iPhone's Settings), anything else when the photo could not be made.
+   */
   take(source: PhotoSource): Promise<LocalPhoto | null>;
+}
+
+/** The person (or a restriction on the phone) refused this app the camera: only Settings can change that now. */
+export class PermissionDeniedError extends Error {
+  readonly source: PhotoSource;
+  constructor(source: PhotoSource) {
+    super("The camera may not be used.");
+    this.name = "PermissionDeniedError";
+    this.source = source;
+  }
 }
 
 /** The photo files on this device. */
@@ -322,7 +335,12 @@ export function createScanFlow(deps: {
       if (!draft || draft.busy || draft.saved) return;
       // The key stays: if an earlier attempt did go through, the server answers that one (`replayedDifferent`)
       // and adds nothing, whatever was chosen since.
-      store.update(draft.id, { choice, editingNew: choice.kind === "new", wineId: null, error: null });
+      store.update(draft.id, {
+        choice,
+        editingNew: choice.kind === "new",
+        wineId: null,
+        error: null,
+      });
     },
 
     editNew(fields) {
