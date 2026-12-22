@@ -1,5 +1,5 @@
--- WP3 (docs/mobile/NATIVE-APP-PLAN.md §3 and §4): a person's consent to send label photos and label text to the AI
--- provider, stored per person and withdrawable. EXPAND only: one new table, nothing existing changes. Safe to apply
+-- WP3 (docs/mobile/NATIVE-APP-PLAN.md §3 and §4): a person's consent to send label photos to the AI provider (which
+-- reads their text), stored per person and withdrawable. EXPAND only: one new table, nothing existing changes. Safe to apply
 -- before the app that uses it is deployed (docs/MIGRATIONS.md §2d): the live app never touches the table, and the
 -- new app reads a missing table as "no consent recorded" and refuses to record one until the table exists.
 --

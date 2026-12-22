@@ -1,5 +1,5 @@
 /**
- * Consent to send label photos and label text to the AI provider (native app plan, WP3). Stored per person by the
+ * Consent to send label photos to the AI provider, which reads their text (native app plan, WP3). Stored per person by the
  * server (migration 20270101000082), never shared with the household, and withdrawable.
  *
  * The person agrees to one version of the consent text. When the text changes in a way that needs asking again
@@ -7,8 +7,10 @@
  * version is then asked again, because their consent is no longer `current`. A correction of wording that changes
  * nothing for the person keeps the version.
  *
- * Version "2026-12-22" covers: label photos taken or chosen for a scan, and the text read from them, are sent to
- * OpenAI to recognise the wine. The text a client shows must say at least that.
+ * Version "2026-12-22" covers: a label photo taken or chosen for a scan is sent to OpenAI, which reads the label to
+ * recognise the wine. The text a client shows must say at least that. (Label text read on the device goes only to
+ * CELLR's own server, for a lookup in its wine list; the Sommelier and wine profiles, which send more, are not
+ * covered by this version.)
  */
 export const AI_CONSENT_VERSION = "2026-12-22";
 

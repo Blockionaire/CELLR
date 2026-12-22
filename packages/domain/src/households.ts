@@ -117,7 +117,7 @@ export interface Me {
   activeHouseholdId: string | null;
   households: HouseholdSummary[];
   /**
-   * My consent to send label photos and label text to the AI provider. Only I see it. The server always sends it
+   * My consent to send label photos to the AI provider. Only I see it. The server always sends it
    * (since WP3); optional only so that clients built before it still compile. Treat a missing value as no consent.
    */
   aiConsent?: AiConsentView;
