@@ -7,8 +7,8 @@ import type { LabelFacts } from "./scan";
  * suggestion to check. It never replaces what the label says, is never used to match a wine, and is never derived
  * from the producer or the place alone.
  *
- * Careful by design, so silence is the usual answer to doubt: every grape printed must be one of these and give the
- * same colour, and any word for another style (sparkling, sweet, rosé, orange, fortified) rules the suggestion out.
+ * Careful by design, so silence is the answer to doubt: every grape printed must be one of these and give the same
+ * colour, and any other word for a colour or style ("White Zinfandel", "Pét-Nat", "Vintage Port") rules it out.
  * Left out on purpose: grapes that are as often sparkling or sweet as dry (glera, muscat, furmint) or often orange.
  */
 const WHITE = [
@@ -117,65 +117,80 @@ const KIND_OF_GRAPE: ReadonlyMap<string, WineType> = new Map<string, WineType>([
 ]);
 const LONGEST = Math.max(...[...KIND_OF_GRAPE.keys()].map((g) => g.split(" ").length));
 
-/** Words that make the grape's usual colour the wrong answer, wherever the label shows them. */
-const OTHER_STYLE = new Set(
-  // rosé, orange, and a colour the grape alone would get wrong
+/** Also the name of a place ("Vino Nobile di Montepulciano"): a grape only where the label lists its grapes. */
+const ALSO_A_PLACE: ReadonlySet<string> = new Set(["montepulciano"]);
+
+/**
+ * Words that leave the kind in doubt when they stand outside a grape's own name: "Tempranillo Blanco" is no red,
+ * "Sauvignon Blanc" is only its name.
+ */
+const DOUBT: ReadonlySet<string> = new Set(
+  // a colour
   (
-    "rose rosado rosato blush gris ramato orange weissherbst saignee macerated skin amphora noirs " +
+    "white blanc blancs blanco blanca bianco bianca branco weiss weisser red rouge rosso rossa rojo tinto tinta rot " +
+    "noir noirs nero rose roses rosado rosada rosato rosata blush gris grigio ramato orange amber anjou saignee " +
+    "weissherbst schilcher macerated maceration skin amphora qvevri " +
     // sparkling
-    "champagne cremant cava prosecco franciacorta sekt spumante frizzante petillant mousseux brut sparkling " +
+    "champagne cremant cava prosecco franciacorta trento sekt winzersekt spumante frizzante lambrusco petillant pet " +
+    "petnat nat ancestrale ancestral methode metodo metode traditionnelle traditional classique mousseux mousserend " +
+    "brut extra perlwein sparkling bubbles " +
     // sweet
-    "sauternes barsac tokaji auslese beerenauslese trockenbeerenauslese eiswein icewine passito recioto vendanges " +
-    "vendange tardive tardives late moelleux liquoreux dolce sweet dessert " +
+    "sauternes barsac monbazillac tokaji tokaj auslese beerenauslese trockenbeerenauslese eiswein icewine ice " +
+    "passito recioto santo vendanges vendange vendimia tardive tardives tardia late nobles noble botrytis moelleux " +
+    "liquoreux doux demi dolce dulce sweet dessert lieblich suss suess " +
     // fortified
-    "port porto sherry jerez madeira marsala banyuls maury rivesaltes fortified"
+    "port porto sherry jerez madeira marsala banyuls maury rivesaltes fortified " +
+    // grapes that do not settle it
+    "muscat moscato moscatel muskateller muskat glera furmint malvasia brachetto palomino ximenez savagnin"
   ).split(" "),
 );
-/** The grape's own name holds one of those words, and says nothing about the style. */
-const OWN_NAME = /\bpinot gris\b/g;
+const JOINERS: ReadonlySet<string> = new Set(["and", "et", "y", "e", "und", "en"]);
 
-const tokens = (text: string | null) =>
-  normalizeText(text ?? "")
-    .split(" ")
-    .filter(Boolean);
+type Word = { kind: WineType } | string;
 
-/** The grapes a wine's name mentions, the longest name first: "Cabernet Sauvignon" is never read as "Sauvignon". */
-function kindsInName(name: string | null): WineType[] {
-  const words = tokens(name);
-  const found: WineType[] = [];
+/** A text's words, with each grape's name taken together, the longest first: "Cabernet Sauvignon" is one, and red. */
+function read(text: string, listed: boolean): Word[] {
+  const words = normalizeText(text.replace(/[&+/]/g, " and ")).split(" ").filter(Boolean);
+  const out: Word[] = [];
   for (let at = 0; at < words.length;) {
     let taken = 1;
-    for (let n = Math.min(LONGEST, words.length - at); n > 0; n--) {
-      const kind = KIND_OF_GRAPE.get(words.slice(at, at + n).join(" "));
-      if (!kind) continue;
-      found.push(kind);
-      taken = n;
-      break;
+    let kind: WineType | undefined;
+    for (let n = Math.min(LONGEST, words.length - at); n > 0 && !kind; n--) {
+      const name = words.slice(at, at + n).join(" ");
+      kind = listed || !ALSO_A_PLACE.has(name) ? KIND_OF_GRAPE.get(name) : undefined;
+      if (kind) taken = n;
     }
+    out.push(kind ? { kind } : words[at]!);
     at += taken;
   }
-  return found;
+  return out;
 }
+
+/** "Chardonnay & Something": a partner that is no grape we know leaves the blend open. */
+const halfKnownBlend = (words: readonly Word[]) =>
+  words.some((word, i) => {
+    if (typeof word !== "string" || !JOINERS.has(word)) return false;
+    const sides = [words[i - 1], words[i + 1]].map((side) => typeof side === "object");
+    return sides[0] !== sides[1];
+  });
 
 /** The kind the printed grapes settle, or null: the label already says it, says another style, or leaves doubt. */
 export function suggestedType(
   facts: Pick<LabelFacts, "type" | "name" | "region" | "appellation" | "grapes">,
 ): WineType | null {
   if (facts.type !== null) return null;
-  const printed = [facts.name, facts.region, facts.appellation, ...facts.grapes]
-    .map((text) => normalizeText(text ?? ""))
-    .join(" | ")
-    .replace(OWN_NAME, "");
-  if (tokens(printed).some((word) => OTHER_STYLE.has(word))) return null;
+  const name = read(facts.name ?? "", false);
+  // a grape's share ("Merlot 60%") is not part of its name
+  const grapes = facts.grapes.map((g) => read(g.replace(/[\d.,]+\s*%?/g, " "), true));
+  const place = [facts.region, facts.appellation].flatMap((text) => read(text ?? "", false));
 
-  const kinds: (WineType | undefined)[] = kindsInName(facts.name);
-  for (const grape of facts.grapes) {
-    // "Merlot 60%": the share is not part of the name
-    const plain = tokens(grape)
-      .filter((word) => !/^\d+$/.test(word))
-      .join(" ");
-    if (plain) kinds.push(KIND_OF_GRAPE.get(plain));
-  }
+  if ([...name, ...place, ...grapes.flat()].some((w) => typeof w === "string" && DOUBT.has(w)))
+    return null;
+  if (halfKnownBlend(name)) return null;
+  // Every grape listed must be known, whole; the name only adds the grapes it mentions. The place never adds one.
+  if (grapes.some((words) => words.some((w) => typeof w === "string" && !JOINERS.has(w))))
+    return null;
+  const kinds = [...name, ...grapes.flat()].flatMap((w) => (typeof w === "string" ? [] : [w.kind]));
   const [first] = kinds;
   return first !== undefined && kinds.every((kind) => kind === first) ? first : null;
 }

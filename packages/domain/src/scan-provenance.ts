@@ -162,7 +162,7 @@ export interface DraftFields {
 export function draftOrigins(
   value: DraftFields,
   start: DraftFields,
-  startedFrom: "label" | "record" | "none",
+  startedFrom: "label" | "catalog" | "remembered" | "record" | "none",
   suggested: readonly WineField[] = [],
 ): Record<WineField, FieldOrigin> {
   const one = (field: WineField): FieldOrigin => {

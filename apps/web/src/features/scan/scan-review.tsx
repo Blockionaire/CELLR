@@ -178,12 +178,21 @@ export function ScanReview({
   // What the person has in the new-wine fields: kept while another wine is tried, so nothing typed is lost.
   const [fields, setFields] = useState<WineFieldsValue>(read);
   // What the fields were started from (the label's reading, or a record): a field still as started says so.
-  const [start, setStart] = useState<{ value: WineFieldsValue; from: "label" | "record" | "none" }>(
-    () => ({
-      value: read,
-      from: facts && outcome !== "unread" ? "label" : "none",
-    }),
-  );
+  const [start, setStart] = useState<{
+    value: WineFieldsValue;
+    from: "label" | "catalog" | "remembered" | "record" | "none";
+  }>(() => ({
+    value: read,
+    // A remembered photo was not read again, and a wine named by the phone's text is the catalogue's.
+    from:
+      !facts || outcome === "unread"
+        ? "none"
+        : result.remembered
+          ? "remembered"
+          : result.fromText
+            ? "catalog"
+            : "label",
+  }));
   // A record of an external source chosen to start the fields: named above them, and sent along (R-27 provenance).
   const [fromRecord, setFromRecord] = useState<{
     recordId: string | null;
@@ -535,7 +544,7 @@ export function ScanReview({
                   </p>
                 )}
                 {fromRecord?.credit && <RecordCredit source={fromRecord.credit} />}
-                {facts && facts.type === null && !fromRecord && (
+                {facts && facts.type === null && start.from !== "record" && (
                   <p className="text-small text-ink" data-testid="scan-type-note">
                     {hintedType
                       ? t("typeSuggested", { type: tTypes(hintedType) })

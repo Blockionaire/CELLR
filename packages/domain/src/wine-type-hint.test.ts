@@ -39,6 +39,34 @@ describe("the kind of wine a printed grape settles", () => {
     expect(hint({ name: "Blanc de Noirs", grapes: ["Pinot Noir"] })).toBeNull();
   });
 
+  it("a colour or style beside the grape's own name wins", () => {
+    for (const name of [
+      "White Zinfandel",
+      "Bianco di Merlot",
+      "Tempranillo Blanco",
+      "Cabernet d’Anjou",
+      "Riesling Late Harvest",
+      "Chardonnay Extra Dry",
+    ])
+      expect(hint({ name }), name).toBeNull();
+    expect(hint({ grapes: ["Zinfandel"], name: "White Zinfandel" })).toBeNull();
+    expect(hint({ grapes: ["Pinot Noir"], name: "Pét-Nat" })).toBeNull();
+    expect(hint({ grapes: ["Chardonnay"], name: "Méthode Traditionnelle" })).toBeNull();
+  });
+
+  it("a blend named in the wine's name needs every partner known", () => {
+    expect(hint({ name: "Cabernet Sauvignon & Merlot" })).toBe("red");
+    expect(hint({ name: "Chardonnay & Muscat", grapes: ["Chardonnay"] })).toBeNull();
+    expect(hint({ name: "Chardonnay & Somethingelse" })).toBeNull();
+    expect(hint({ grapes: ["Syrah / Grenache"] })).toBe("red");
+  });
+
+  it("Montepulciano is a grape only where the grapes are listed", () => {
+    const place = "Vino Nobile di Montepulciano";
+    expect(hint({ name: place, appellation: place })).toBeNull();
+    expect(hint({ name: "Riserva", grapes: ["Montepulciano"] })).toBe("red");
+  });
+
   it("never from the place alone, and never over what the label says", () => {
     expect(hint({ appellation: "Chablis", region: "Bourgogne" })).toBeNull();
     expect(hint({ type: "sparkling", grapes: ["Chardonnay"] })).toBeNull();

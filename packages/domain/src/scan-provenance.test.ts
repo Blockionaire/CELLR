@@ -163,6 +163,9 @@ describe("a new wine's fields", () => {
       source: "typed",
     });
   });
+  it("from an earlier confirmation of this photo: said as such, not as read off the label", () => {
+    expect(draftOrigins(start, start, "remembered").producer).toEqual({ source: "remembered" });
+  });
   it("from an external record: a suggestion to check, never verified", () => {
     expect(draftOrigins(start, start, "record").producer).toEqual({ source: "record" });
   });
