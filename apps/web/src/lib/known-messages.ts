@@ -116,6 +116,11 @@ export const KNOWN_MESSAGES = {
   "That export version isn't available.": "exportVersionUnavailable",
   "Notifications are already on for ten devices. Turn them off on one of them first.":
     "pushDeviceLimit",
+  // The sommelier's history (switch sommelier_conversations).
+  "That question is still being answered. Try again in a moment.": "sommelierStillAnswering",
+  "You switched household since. Look at the list again before you delete.":
+    "sommelierHouseholdChanged",
+  "At most 50 conversations can be pinned. Unpin one first.": "sommelierTooManyPinned",
 } as const;
 
 /** Sentences with a part that changes, or a family of sentences that all mean the same to the person. */

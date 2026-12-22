@@ -490,8 +490,12 @@ export function servicesFor(ctx: RequestContext) {
         ? {
             repo: createSommelierHistoryRepository(ctx.userId),
             record: (entry) => recordSommelierHistoryExchange({ ...entry, userId: ctx.userId }),
+            spendRead: () => limiter.enforce(LIMITS.sommelierRead),
             spendSearch: () => limiter.enforce(LIMITS.sommelierSearch),
+            spendKeep: () => limiter.enforce(LIMITS.sommelierKeep),
             spendChange: () => limiter.enforce(LIMITS.sommelierHistory),
+            belongsTo: async (householdId) =>
+              (await households.me()).households.some((x) => x.id === householdId),
           }
         : null,
     }),

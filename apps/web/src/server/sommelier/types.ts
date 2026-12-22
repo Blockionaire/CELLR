@@ -52,7 +52,24 @@ export interface SommelierConversationRepository {
 /** A question and its answer for the history: `conversationId` null begins a new conversation. */
 export interface HistoryExchangeEntry extends ExchangeEntry {
   conversationId: string | null;
+  /** The token sommelier_begin_exchange gave for this question: without it (or once it is gone) nothing is kept. */
+  reservation: string;
 }
+
+/**
+ * What the database says before the sommelier is asked (sommelier_begin_exchange): the kept answer of a question
+ * sent again; "busy" while another request answers the same question; or a reservation to ask and keep with.
+ */
+export type HistoryBegin =
+  | {
+      state: "replay";
+      conversationId: string;
+      messageId: string;
+      answer: SommelierAnswer;
+      conversation: SommelierConversationSummary | null;
+    }
+  | { state: "busy" }
+  | { state: "reserved"; token: string };
 
 export interface RecordedHistoryExchange extends RecordedExchange {
   /** The conversation as it now stands (its title, its last use). */
@@ -87,16 +104,13 @@ export interface SommelierHistoryRepository {
     page: { before?: number | undefined; limit?: number | undefined },
   ): Promise<SommelierConversationPage>;
   search(householdId: string, query: string, limit?: number): Promise<SommelierSearchResult[]>;
-  /** A question of theirs already answered and kept in a live conversation in this household; null otherwise. */
-  findExchange(
-    householdId: string,
-    questionId: string,
-  ): Promise<{
-    conversationId: string;
-    messageId: string;
-    answer: SommelierAnswer;
-    conversation: SommelierConversationSummary | null;
-  } | null>;
+  /**
+   * Before the sommelier is asked: the question's key is answered once. A conversation named that is not theirs and
+   * alive here is NOT_FOUND; a key already used for another conversation is CONFLICT.
+   */
+  begin(householdId: string, conversationId: string | null, key: string): Promise<HistoryBegin>;
+  /** Gives a reservation back (the sommelier could not answer), so a retry need not wait for it. */
+  release(key: string, token: string): Promise<void>;
   rename(
     householdId: string,
     conversationId: string,
@@ -107,8 +121,8 @@ export interface SommelierHistoryRepository {
     conversationId: string,
     pinned: boolean,
   ): Promise<SommelierConversationSummary>;
-  /** Deletes one conversation; silent when there was nothing (of theirs) to delete. */
-  remove(conversationId: string): Promise<void>;
+  /** Deletes one conversation in that household; silent when there was nothing (of theirs) to delete. */
+  remove(householdId: string, conversationId: string): Promise<void>;
   /** Deletes every conversation they have in this household; how many went. */
   removeAll(householdId: string): Promise<number>;
 }

@@ -55,8 +55,15 @@ export const LIMITS = {
   feedback: { bucket: "feedback", limit: 10, windowSeconds: 3600 },
   /** Wine-name autocomplete: a debounced search per pause in typing; a long evening of entry, not a scraper. */
   catalogSearch: { bucket: "catalog_search", limit: 600, windowSeconds: 3600 },
+  /** Reading one's own sommelier history: a page of the list or a conversation; no model. */
+  sommelierRead: { bucket: "sommelier_read", limit: 600, windowSeconds: 3600 },
   /** Searching one's own sommelier history: a search per pause in typing; no model, but a read of every message. */
   sommelierSearch: { bucket: "sommelier_search", limit: 600, windowSeconds: 3600 },
+  /**
+   * A question kept in the history, spent before it is looked at (with or without a model answer): what the history
+   * stores stays bounded also when the chat's own budget is spent or no model is asked.
+   */
+  sommelierKeep: { bucket: "sommelier_keep", limit: 120, windowSeconds: 3600 },
   /** Renaming, pinning and deleting conversations: plenty for tidying a history, not for a loop. */
   sommelierHistory: { bucket: "sommelier_history", limit: 300, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimit>;
