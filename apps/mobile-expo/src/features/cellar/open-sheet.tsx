@@ -13,7 +13,7 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import type { Place } from "../../api/cellar";
-import { settledOpen, type CellarWrites } from "./actions";
+import { bottleToOpen, settledOpen, type CellarWrites } from "./actions";
 import { spotOf } from "./detail";
 import type { Write } from "./hooks";
 import { Notice, Sheet, useErrorText } from "./parts";
@@ -60,9 +60,14 @@ export function OpenSheet({
   const errorMessage = useErrorText();
   const [chosen, setChosen] = useState<string | null>(null);
 
+  // The bottle the last attempt was for. Once that attempt may have gone through, a retry is for this very bottle,
+  // also when the list was fetched again meanwhile and no longer has it: never for the next one in the list.
+  const [attempted, setAttempted] = useState<VintageDetail["bottles"][number] | null>(null);
+
   const bottles = detail.bottles;
-  const selected = bottles.find((b) => b.id === chosen) ?? bottles[0] ?? null;
   const locked = write.state.status === "failed" && write.state.uncertain;
+  const held = locked || (write.state.status === "pending" && write.state.uncertain);
+  const selected = bottleToOpen(bottles, chosen, held ? attempted : null);
   const busy = write.state.status === "pending";
 
   const close = () => {
@@ -72,7 +77,8 @@ export function OpenSheet({
 
   const submit = async () => {
     if (!selected) return;
-    const remaining = bottles.length - 1;
+    setAttempted(selected);
+    const remaining = bottles.filter((b) => b.id !== selected.id).length;
     const outcome = await write.run(() => writes.open(selected.id), settledOpen);
     if (outcome.status !== "done") return;
     onOpened({
