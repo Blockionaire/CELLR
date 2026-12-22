@@ -25,6 +25,10 @@ const SIGN_IN_MESSAGES: Record<SignInFailure, string> = {
   INTERNAL: ERROR_MESSAGES.INTERNAL,
 };
 
+/**
+ * Restarting is offered only where it cannot bring the last account back (auth/session.ts, rule 7: the error's
+ * `restartIsSafe`).
+ */
 /** A sign-in that gave up waiting for the last sign-out to finish (auth/session.ts): nothing was stored. */
 export const WIPE_STILL_RUNNING_MESSAGE =
   "The last sign-out is still clearing this device. Try again in a moment, or restart the app.";
@@ -33,9 +37,17 @@ export const WIPE_STILL_RUNNING_MESSAGE =
 export const WIPE_INCOMPLETE_MESSAGE =
   "The previous session is not fully removed from this iPhone yet, so nobody can sign in now. Try again in a moment; if it keeps failing, restart the app.";
 
+/** Either of those, when a restart could open the last account again: no restart advice. */
+export const LAST_ACCOUNT_MAY_REMAIN_MESSAGE =
+  "The last account may still be on this iPhone: it could not be removed. Keep trying until this works, and do not hand the phone to anyone else before then. Restarting the app would not remove it.";
+
 export function signInMessage(error: unknown): string {
-  if (error instanceof WipeStillRunningError) return WIPE_STILL_RUNNING_MESSAGE;
-  if (error instanceof WipeIncompleteError) return WIPE_INCOMPLETE_MESSAGE;
+  if (error instanceof WipeStillRunningError || error instanceof WipeIncompleteError) {
+    if (!error.restartIsSafe) return LAST_ACCOUNT_MAY_REMAIN_MESSAGE;
+    return error instanceof WipeStillRunningError
+      ? WIPE_STILL_RUNNING_MESSAGE
+      : WIPE_INCOMPLETE_MESSAGE;
+  }
   return SIGN_IN_MESSAGES[error instanceof SignInError ? error.failure : "INTERNAL"];
 }
 

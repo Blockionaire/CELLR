@@ -760,16 +760,20 @@ describe("a wipe that could not finish is never silent, also when the session en
   const sandboxMarker = () => {
     const marker = {
       present: true,
-      /** Make the sandbox refuse to write the marker (a full disk, say). */
-      failing: { write: false },
+      /** Make the sandbox refuse to write or delete the marker (a full disk, say). */
+      failing: { write: false, remove: false },
+      /** Runs once the file is written, before the write's promise settles: something that comes in between. */
+      onWrite: null as (() => void) | null,
       async exists() {
         return marker.present;
       },
       async write() {
         if (marker.failing.write) throw new Error("marker write failed");
         marker.present = true;
+        marker.onWrite?.();
       },
       async remove() {
+        if (marker.failing.remove) throw new Error("marker delete failed");
         marker.present = false;
       },
     };
@@ -1218,6 +1222,107 @@ describe("a wipe that could not finish is never silent, also when the session en
       await settle();
       expect(ctx.session.getSnapshot().status).toBe("signedOut");
       expect(stored(storage)).toBeNull(); // deleted in turn after the write
+    });
+  });
+
+  describe("re-review of #267", () => {
+    it("R1. a wipe that overlaps the marker write of the wipe before it is not forgotten: B survives a restart", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launch(storage, marker);
+      await ctx.session.restore();
+      await ctx.session.adopt(tokens(1));
+      let second: Promise<void> | null = null;
+      // A signs out; just as that wipe has written the marker back, a second wipe comes and takes it away again.
+      marker.onWrite = () => {
+        marker.onWrite = null;
+        second = ctx.session.wipe();
+      };
+      await ctx.session.wipe();
+      await second;
+      expect(marker.present).toBe(true); // the second wipe put it back after its own delete
+      await ctx.session.adopt(tokens(5, { userId: "user-b" }));
+      const relaunch = launch(storage, marker);
+      await relaunch.session.restore();
+      expect(relaunch.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    });
+
+    it("R1. the same when the marker write is a failed renewal's clean-up and a sign-out comes in between", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launchRenewing(storage, marker);
+      await ctx.session.restore();
+      await ctx.session.adopt(tokens(1, { expiresAt: NOW + 10 }));
+      storage.failing.set = true; // the renewed pair cannot be written: its step deletes the item, then the marker...
+      let signOut: Promise<void> | null = null;
+      marker.onWrite = () => {
+        marker.onWrite = null;
+        storage.failing.set = false;
+        signOut = ctx.session.wipe(); // ...and a sign-out takes it away again before that write has finished
+      };
+      await expect(ctx.session.accessToken()).rejects.toThrow();
+      await signOut;
+      await ctx.session.adopt(tokens(5, { userId: "user-b" }));
+      expect(marker.present).toBe(true);
+      const relaunch = launchRenewing(storage, marker);
+      await relaunch.session.restore();
+      expect(relaunch.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    });
+
+    it("R2. says a restart is not safe when the marker, the delete and the tombstone all failed", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launch(storage, marker);
+      await ctx.session.restore();
+      await ctx.session.adopt(tokens(1));
+      storage.failing.delete = true;
+      storage.failing.set = true;
+      marker.failing.remove = true;
+      await expect(ctx.session.wipe()).rejects.toMatchObject({
+        name: "WipeIncompleteError",
+        restartIsSafe: false,
+      });
+      await expect(ctx.session.adopt(tokens(5, { userId: "user-b" }))).rejects.toMatchObject({
+        name: "WipeIncompleteError",
+        restartIsSafe: false,
+      });
+      // Why: a restart once storage works again would open A.
+      storage.failing.delete = false;
+      storage.failing.set = false;
+      const relaunch = launch(storage, marker);
+      await relaunch.session.restore();
+      expect(relaunch.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    });
+
+    it("R2. says a restart is safe when the marker was taken away, also when the Keychain refused the delete", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launch(storage, marker);
+      await ctx.session.restore();
+      await ctx.session.adopt(tokens(1));
+      storage.failing.delete = true;
+      storage.failing.set = true;
+      await expect(ctx.session.wipe()).rejects.toMatchObject({ restartIsSafe: true });
+      storage.failing.delete = false;
+      storage.failing.set = false;
+      const relaunch = launch(storage, marker);
+      await relaunch.session.restore();
+      expect(relaunch.session.getSnapshot().status).toBe("signedOut"); // as promised
+    });
+
+    it("R2. a removal that works again makes a restart safe again", async () => {
+      const storage = fakeStorage();
+      const marker = sandboxMarker();
+      const ctx = launch(storage, marker);
+      await ctx.session.restore();
+      await ctx.session.adopt(tokens(1));
+      storage.failing.delete = true;
+      storage.failing.set = true;
+      marker.failing.remove = true;
+      await expect(ctx.session.wipe()).rejects.toMatchObject({ restartIsSafe: false });
+      marker.failing.remove = false;
+      await expect(ctx.session.finishWipe()).rejects.toMatchObject({ restartIsSafe: true });
+      expect(marker.present).toBe(false);
     });
   });
 });

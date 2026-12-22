@@ -23,11 +23,14 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  *    write, and only then hands the pair out (memory, `signedIn`), synchronously. A generation that ended during the
  *    write never gets its pair, and the wipe that ended it deletes it in a later step.
  * 3. THE MARKER GOES FIRST. Every wipe takes the install marker away synchronously, before it tells anyone that the
- *    session is over (the file delete in device/install-marker-file.ts is synchronous). If the app is killed before
+ *    session is over (the file delete in device/install-marker-file.ts is synchronous); a sign-out does so already
+ *    when it starts, before it asks the server (`markEnding`, auth/sign-out.ts). If the app is killed before
  *    the queued delete has run, the next launch finds no marker and deletes every Keychain item before it reads one
  *    (install-marker.ts). The marker is written back only inside a step, and only while the Keychain holds nothing
  *    old: after a delete (or a tombstone) worked, after the fresh-install wipe, or by a sign-in before it writes.
  *    By rule 1 nothing can be in flight then, so a wipe that comes during that step has nothing new to protect.
+ *    Every removal and write goes through `takeMarkerAway` and `markerWritten`: a write counts (`markerAway`
+ *    false) only if no removal came while it ran, so a wipe that overlaps a marker write is never forgotten.
  * 4. NO SIGN-IN OVER A DEBT. A sign-in is admitted only when the last wipe is finished: the Keychain item deleted,
  *    every cleaner run, this launch's fresh-install wipe done (`finishWipe`, run again for it), and the marker back
  *    (written and checked, before its own write). Otherwise it fails with WipeIncompleteError, and it has written
@@ -40,11 +43,16 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  * 6. A WIPE IS NEVER SILENT. When the Keychain item could not be removed (neither the delete nor the tombstone
  *    worked), a cleaner failed, or this launch's fresh-install wipe failed, `wipeIncomplete()` says so, also when the
  *    session ended by itself. Concurrent retries (`finishWipe`) share one run.
+ * 7. NO RESTART ADVICE THAT COULD OPEN THE LAST ACCOUNT. When the marker could not be taken away and the Keychain may
+ *    still hold the ended session, a restart could open it again: the errors say so (`restartIsSafe` false), and the
+ *    sign-in screen tells the person to keep trying instead (ui/copy.ts). In every other case a restart is safe: the
+ *    next launch deletes before it reads, or the Keychain holds nothing old.
  *
- * What these rules do not cover: a marker delete that fails while the app is killed before the queued Keychain delete
- * (the delete's failure is then reported, if it fails too); and a cleaner's failure is remembered for this launch
- * only: after a restart the next sign-in is let in, with any file that cleaner could not delete still in the app's
- * cache folder, where no screen shows it.
+ * What these rules do not cover: a marker delete that fails and the app killed before the queued Keychain delete (a
+ * restart then opens the ended session; while the app runs, rule 7 applies); a power loss in the moment after the
+ * marker delete, before iOS has made it durable; and a cleaner's failure is remembered for this launch only: after a
+ * restart the next sign-in is let in, with any file that cleaner could not delete still in the app's cache folder,
+ * where no screen shows it (README, "Before a public release").
  *
  * supabase-js must not renew on its own: two renewers for one refresh token is how a session gets ended by accident.
  * `autoRefreshToken: false` stops only its timer. A client that kept a session would still renew it by itself inside
@@ -66,25 +74,33 @@ export interface SessionSnapshot {
 /** Something that holds data of the signed-in person and must forget it when the session ends. */
 export type Cleaner = () => void | Promise<void>;
 
-/** The session is gone from memory, but part of the wipe failed (the Keychain item may still exist). */
+/**
+ * The session is gone from memory, but part of the wipe failed (the Keychain item may still exist).
+ * `restartIsSafe` is false when a restart could open the ended session again: the install marker could not be
+ * taken away and the Keychain may still hold that session (rule 7).
+ */
 export class WipeIncompleteError extends Error {
   readonly failures: readonly unknown[];
-  constructor(failures: readonly unknown[]) {
+  readonly restartIsSafe: boolean;
+  constructor(failures: readonly unknown[], restartIsSafe = true) {
     super("The session was not removed completely.");
     this.name = "WipeIncompleteError";
     this.failures = failures;
+    this.restartIsSafe = restartIsSafe;
   }
 }
 
 /**
  * A sign-in gave up waiting for the last sign-out to finish clearing this device (a cleaner, or the Keychain, that
  * does not return). Nothing was stored, and the late work can never clear a session that was not let in. Retryable:
- * once that work has finished, the next sign-in goes through; restarting the app ends it for certain.
+ * once that work has finished, the next sign-in goes through. `restartIsSafe` as for WipeIncompleteError.
  */
 export class WipeStillRunningError extends Error {
-  constructor() {
+  readonly restartIsSafe: boolean;
+  constructor(restartIsSafe = true) {
     super("The last sign-out has not finished clearing this device.");
     this.name = "WipeStillRunningError";
+    this.restartIsSafe = restartIsSafe;
   }
 }
 
@@ -114,6 +130,12 @@ export interface SessionManager {
   epoch(): number;
   /** Forgets the session everywhere on this device and runs every cleaner. Safe to call twice. */
   wipe(): Promise<void>;
+  /**
+   * A sign-out has begun: takes the install marker away now (synchronously), while the session stays in memory for
+   * ending it on the server. If the app is killed before the wipe, the next launch deletes the session before it
+   * reads it. The wipe that follows writes the marker back once the Keychain holds nothing old.
+   */
+  markEnding(): void;
   /**
    * Signed out, but the last wipe did not finish: the session may still be in the Keychain, a cleaner failed, or
    * this launch's fresh-install wipe failed (nothing was read, and a sign-in waits until it has been done).
@@ -182,6 +204,13 @@ export function createSessionManager(options: {
   let freshWipePending = false;
   /** The install marker may be missing (a wipe took it away) and has not been written back since. */
   let markerAway = false;
+  /** Every removal of the marker so far: a marker write counts only if none came while it ran. */
+  let removals = 0;
+  /**
+   * The last removal of the marker failed and the Keychain may still hold an ended session: a restart could open it
+   * again (rule 7). Cleared once a removal works or the Keychain holds nothing old.
+   */
+  let markerStuck = false;
 
   const listeners = new Set<() => void>();
   const tell = () => {
@@ -210,26 +239,47 @@ export function createSessionManager(options: {
     return run;
   };
 
-  /** Rule 3: synchronous up to the file delete; answers the delete's failure. */
+  // Rule 3. Every write and removal of the marker goes through `takeMarkerAway` and `markerWritten`, so that what
+  // this manager believes (`markerAway`) can never be newer than the file: a write that a removal overtook does not
+  // count, even when the write finished first.
+  /** Synchronous up to the file delete; answers the delete's failure. */
   const takeMarkerAway = (): Promise<unknown[]> => {
     if (!installMarker) return Promise.resolve([]);
     markerAway = true;
+    removals += 1;
+    const mine = removals;
     return installMarker.remove().then(
-      () => [],
-      (error: unknown) => [error],
+      () => {
+        if (mine === removals) markerStuck = false;
+        return [];
+      },
+      (error: unknown) => {
+        if (mine === removals) markerStuck = true;
+        return [error];
+      },
     );
   };
-  /** Rule 3: only inside a step, and only while the Keychain holds nothing old. Answers the write's failure. */
+  /** Runs `write`, which ends with the marker written; it counts as back only if no removal came meanwhile. */
+  const markerWritten = async (write: () => Promise<void>): Promise<void> => {
+    const before = removals;
+    await write();
+    if (removals === before) markerAway = false;
+  };
+  /** Only inside a step, and only while the Keychain holds nothing old. Answers the write's failure. */
   const giveMarkerBack = async (): Promise<unknown[]> => {
     if (!markerAway || !installMarker) return [];
     try {
-      await installMarker.write(); // checks that the file is there (device/install-marker-file.ts)
-      markerAway = false;
+      // checks that the file is there (device/install-marker-file.ts)
+      await markerWritten(() => installMarker.write());
       return [];
     } catch (error) {
       return [error];
     }
   };
+  /** Rule 7: what the error tells the person about restarting. */
+  const restartIsSafe = () => !markerStuck;
+  const incomplete = (failures: readonly unknown[]) =>
+    new WipeIncompleteError(failures, restartIsSafe());
   /**
    * Inside a step: deletes the session item (`taking` is the marker's removal, started when the wipe was asked).
    * The marker comes back when the delete worked; a marker that will not come back is harmless then (the Keychain is
@@ -240,6 +290,7 @@ export function createSessionManager(options: {
     try {
       await store.clear();
       reporting(() => (unremoved = false));
+      markerStuck = false; // nothing old left for a restart to open
       await giveMarkerBack();
       return [];
     } catch (error) {
@@ -251,8 +302,10 @@ export function createSessionManager(options: {
   const settleFreshWipe = async (): Promise<unknown[]> => {
     if (!freshWipePending) return [];
     try {
-      await beforeFirstRead?.(); // deletes every item, then writes the marker
-      markerAway = false;
+      await markerWritten(async () => {
+        await beforeFirstRead?.(); // deletes every item, then writes the marker
+      });
+      markerStuck = false;
       reporting(() => {
         unremoved = false;
         freshWipePending = false;
@@ -305,7 +358,7 @@ export function createSessionManager(options: {
         const cleaning = await runCleaners();
         reporting(() => (uncleaned = cleaning.length > 0));
         failures.push(...cleaning);
-        if (failures.length > 0) throw new WipeIncompleteError(failures);
+        if (failures.length > 0) throw incomplete(failures);
       })(),
     );
     // Told last: a subscriber that signs in at once already finds this wipe to wait for.
@@ -369,7 +422,7 @@ export function createSessionManager(options: {
           if (owner === generation) reporting(() => (uncleaned = cleaning.length > 0));
           failures.push(...cleaning);
         }
-        if (failures.length > 0) throw new WipeIncompleteError(failures);
+        if (failures.length > 0) throw incomplete(failures);
       })(),
     );
     finishing = { owner, run: tracked };
@@ -384,7 +437,7 @@ export function createSessionManager(options: {
   const deadline = () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new WipeStillRunningError()), wipeWaitMs);
+      timer = setTimeout(() => reject(new WipeStillRunningError(restartIsSafe())), wipeWaitMs);
     });
     late.catch(() => {});
     return {
@@ -423,10 +476,10 @@ export function createSessionManager(options: {
           },
           async () => {
             // Settled before this step, but owed again (this launch's restore failed after it): not now.
-            if (owed()) throw new WipeIncompleteError([]);
+            if (owed()) throw incomplete([]);
             // The Keychain holds nothing old here: the marker comes back before the new session is written.
             const failures = await giveMarkerBack();
-            if (failures.length > 0) throw new WipeIncompleteError(failures);
+            if (failures.length > 0) throw incomplete(failures);
           },
         ),
       );
@@ -568,6 +621,9 @@ export function createSessionManager(options: {
     renew,
     epoch: () => generation,
     wipe,
+    markEnding() {
+      if (tokens) void takeMarkerAway(); // its failure is seen by the wipe that follows (rule 7)
+    },
     wipeIncomplete: isIncomplete,
     finishWipe,
   };
