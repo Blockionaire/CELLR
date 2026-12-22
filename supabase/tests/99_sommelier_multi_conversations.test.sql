@@ -116,6 +116,12 @@ begin
     and test.denied(format('select public.sommelier_list_conversations_as_user(%L, %L)', test.uid(1), h1))
     and test.denied(format('select public.sommelier_delete_all_conversations_as_user(%L, %L)', test.uid(1), h1)));
 
+  -- ---- the history's budgets: the database knows them (the server spends one before each search or change) --------
+  perform test.as_service();
+  perform test.rec('the server can spend the budgets of searching and of changing the history',
+    public.consume_app_rate_limit(test.uid(4), 'sommelier_search')
+    and public.consume_app_rate_limit(test.uid(4), 'sommelier_history'));
+
   -- ---- writing: a new conversation per call without an id, a follow-up with one -----------------------------------
   perform test.as_service();
   r := public.sommelier_record_exchange_v2(test.uid(1), h1, null, q1, '  What goes
@@ -227,9 +233,9 @@ begin
   perform test.rec('nor deleted: a delete acted for them leaves mine, and says nothing',
     test.raw(format('select 1 from public.sommelier_conversations where id = %L', c1)) = 1
     and test.raw(format('select 1 from public.sommelier_messages where conversation_id = %L', c1)) = 4);
-  perform test.rec('acting for someone outside the household, its history is closed',
+  perform test.rec('acting for someone outside the household, its history is closed, and their "delete all" there deletes nothing',
     test.denied(format('select public.sommelier_list_conversations_as_user(%L, %L)', test.uid(3), h1))
-    and test.denied(format('select public.sommelier_delete_all_conversations_as_user(%L, %L)', test.uid(3), h1)));
+    and public.sommelier_delete_all_conversations_as_user(test.uid(3), h1) = 0);
   perform test.rec('and nothing of mine was changed by any of it',
     (public.sommelier_get_conversation_as_user(test.uid(1), h1, c1) -> 'conversation' ->> 'title') = 'What goes with lamb?'
     and (public.sommelier_get_conversation_as_user(test.uid(1), h1, c1) -> 'conversation' ->> 'pinned')::boolean = false);

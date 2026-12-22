@@ -39,6 +39,7 @@
 --    the history, and it does so only with the switch on.
 -- 6. Waiting for a table lock is bounded: a busy table aborts the migration cleanly, to be retried. Nothing here
 --    repairs or rewrites data (kind gets its default without a table rewrite).
+-- 7. Two app budgets join the database's list (10): the server spends them before it searches or changes a history.
 set local lock_timeout = '5s';
 
 -- ---- 1. The table: kinds, titles, pins ----------------------------------------------------------------------------
@@ -785,3 +786,18 @@ begin
   get diagnostics v_n = row_count;
   return v_total + v_n;
 end $$;
+
+-- ---- 10. App budgets: the history's two -------------------------------------------------------------------------
+-- 20261220000070's budgets, unchanged, and two for the history: searching it, and renaming, pinning and deleting in
+-- it. Keep in sync with LIMITS in apps/web/src/server/ratelimit/service.ts (a unit test compares the two). The app
+-- live before this migration never names the new buckets; create or replace keeps the function's privileges.
+create or replace function private.app_rate_limits()
+  returns table (bucket text, budget integer, window_seconds integer)
+  language sql immutable set search_path = '' as $$
+  values ('events', 120, 60), ('uploads', 60, 3600), ('chat', 60, 3600),
+         ('sommelier_engine', 300, 3600), ('export', 10, 3600), ('scans', 40, 3600),
+         ('insights', 40, 3600), ('valuations', 30, 3600), ('import', 6, 3600),
+         ('purchase_check', 120, 3600), ('feedback', 10, 3600), ('catalog_search', 600, 3600),
+         ('sommelier_search', 600, 3600), ('sommelier_history', 300, 3600)
+$$;
+revoke all on function private.app_rate_limits() from public, anon, authenticated, service_role;
