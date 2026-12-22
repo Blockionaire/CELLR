@@ -1,5 +1,5 @@
 import { NATIVE_CLIENT_HEADER, NATIVE_CLIENT_VALUE, NativePinSessionSchema } from "@cellr/domain";
-import { deadline, REQUEST_TIMEOUT_MS, type Fetch } from "../api/client";
+import { deadline, readJsonWithin, REQUEST_TIMEOUT_MS, type Fetch } from "../api/client";
 import { SignInError } from "./auth-errors";
 import type { TokenSet } from "./tokens";
 
@@ -17,8 +17,16 @@ import type { TokenSet } from "./tokens";
  * The PIN is sent once and kept nowhere: not here, not in the session, not in any cache. Wrong tries are counted by
  * the server per account (five and the PIN is off, whichever client made them); this client never retries a PIN by
  * itself.
+ *
+ * The whole answer, its body included, comes within the deadline (`readJsonWithin`): Expo's fetch resolves when the
+ * headers are in, and a body that never comes is "not reached", never a wait without end. `signal` lets the caller
+ * give up on it (a newer sign-in attempt, or the screen going away).
  */
-export type PinSignIn = (email: string, pin: string) => Promise<TokenSet>;
+export type PinSignIn = (
+  email: string,
+  pin: string,
+  options?: { signal?: AbortSignal },
+) => Promise<TokenSet>;
 
 /** Which person an access token is for: the JWT's `sub`. Read, not verified: the server verifies every call. */
 export function subjectOf(accessToken: string): string | null {
@@ -64,8 +72,8 @@ export function createPinSignIn(options: {
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
-  return async (email, pin) => {
-    const { signal, done } = deadline(timeoutMs);
+  return async (email, pin, call) => {
+    const { signal, done } = deadline(timeoutMs, call?.signal);
     let status: number;
     let body: unknown = null;
     try {
@@ -83,9 +91,10 @@ export function createPinSignIn(options: {
       });
       status = response.status;
       try {
-        body = await response.json();
-      } catch {
-        body = null;
+        body = await readJsonWithin(response, signal);
+      } catch (error) {
+        if (signal.aborted) throw error; // the deadline, or the caller gave up: not reached
+        body = null; // a body that is not JSON
       }
     } catch {
       throw new SignInError("NETWORK");

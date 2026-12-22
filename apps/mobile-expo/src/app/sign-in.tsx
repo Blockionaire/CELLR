@@ -1,18 +1,21 @@
 import { EmailSchema, OtpCodeSchema } from "@cellr/domain";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { createPinSignIn } from "../auth/pin-sign-in";
+import { adoptFor, createSignInAttempts, type SignInAttempt } from "../auth/sign-in-attempts";
 import { APP_NAME } from "../config/app-name";
-import { PinField } from "../features/security/pin-field";
 import { PIN_LENGTH } from "../features/security/pin-choice";
+import { PinPad } from "../features/security/pin-pad";
 import { getRuntime, type Runtime } from "../runtime";
 import { Button } from "../ui/button";
+import { PrivacyCover } from "../ui/privacy-cover";
 import { signInMessage, type SignInMessageKey } from "../ui/copy";
 import { Text } from "../ui/text";
 import { makeStyles, useTheme } from "../ui/theme";
 import { space, spacing } from "../ui/tokens";
+import { useAppActive } from "../ui/use-app-active";
 import { useSession, useWipeIncomplete } from "../ui/use-session";
 
 /**
@@ -20,7 +23,12 @@ import { useSession, useWipeIncomplete } from "../ui/use-session";
  * (docs/mobile/NATIVE-AUTH-CONTRACT.md §3.1), or with the PIN through `POST /api/v1/auth/pin` and its native branch
  * (§3.1.1). The address, the code and the PIN are checked with the web's own schemas first. Either way the session
  * that comes back goes to the session manager's `adopt`, which writes it to the Keychain before the app uses it; the
- * guard in the root layout then opens the app. The PIN is kept in this screen's state only until it is sent.
+ * guard in the root layout then opens the app.
+ *
+ * Every step is one attempt (auth/sign-in-attempts.ts): another address, a newer step, the screen going away or the
+ * session changing hands meanwhile overtakes it, and an overtaken answer is never adopted nor shown. The PIN is typed
+ * on the app's own keypad and kept in this screen's state only until it is sent; it is cleared when the app leaves the
+ * foreground, and the screen is covered while it is not in the foreground.
  */
 export default function SignInScreen() {
   const result = getRuntime();
@@ -58,10 +66,13 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     () => createPinSignIn({ baseUrl: runtime.config.apiBaseUrl }),
     [runtime.config.apiBaseUrl],
   );
+  const attempts = useMemo(() => createSignInAttempts(runtime.session), [runtime.session]);
+  useEffect(() => () => attempts.cancel(), [attempts]); // the screen gone: nothing it started is adopted
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
+  const active = useAppActive(() => setPin("")); // leaving the app forgets a PIN being typed
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<
     | SignInMessageKey
@@ -78,15 +89,17 @@ function SignIn({ runtime }: { runtime: Runtime }) {
       </View>
     );
 
-  const run = async (work: () => Promise<void>) => {
+  /** One attempt: what it shows (an error, busy) is only shown while it is still this screen's latest. */
+  const run = async (work: (attempt: SignInAttempt) => Promise<void>) => {
+    const attempt = attempts.begin();
     setBusy(true);
     setError(null);
     try {
-      await work();
+      await work(attempt);
     } catch (failure) {
-      setError(signInMessage(failure));
+      if (attempt.current()) setError(signInMessage(failure));
     } finally {
-      setBusy(false);
+      if (!attempt.overtaken()) setBusy(false);
     }
   };
 
@@ -105,8 +118,9 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     const address = checkedEmail();
     if (!address) return;
     setPin("");
-    void run(async () => {
+    void run(async (attempt) => {
       await runtime.auth.sendCode(address);
+      if (!attempt.current()) return; // overtaken: this screen has moved on
       setCode("");
       setStep("code");
     });
@@ -115,15 +129,18 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   const verify = () => {
     const parsed = OtpCodeSchema.safeParse(code);
     if (!parsed.success) return setError("errors.known.otpCode");
-    void run(async () => {
-      const tokens = await runtime.auth.verifyCode(email, parsed.data);
-      await runtime.session.adopt(tokens); // the Keychain first; the guard in the layout then shows the app
+    const address = email;
+    void run(async (attempt) => {
+      // the Keychain first; the guard in the layout then shows the app. Never for an overtaken attempt.
+      await adoptFor(attempt, runtime.session, () => runtime.auth.verifyCode(address, parsed.data));
     });
   };
 
   const choosePin = () => {
     const address = checkedEmail();
     if (!address) return;
+    attempts.cancel();
+    setBusy(false);
     setError(null);
     setPin("");
     setStep("pin");
@@ -132,13 +149,16 @@ function SignIn({ runtime }: { runtime: Runtime }) {
   const signInWithPin = (value: string) => {
     if (value.length !== PIN_LENGTH) return setError("errors.known.sixDigits");
     setPin(""); // sent once, kept nowhere: a wrong PIN is typed again
-    void run(async () => {
-      const tokens = await pinSignIn(email, value);
-      await runtime.session.adopt(tokens); // exactly as for a code session
+    const address = email;
+    void run(async (attempt) => {
+      // exactly as for a code session; the call itself is aborted when the attempt is overtaken
+      await adoptFor(attempt, runtime.session, (signal) => pinSignIn(address, value, { signal }));
     });
   };
 
   const otherAddress = () => {
+    attempts.cancel(); // whatever was under way for the old address is never adopted
+    setBusy(false);
     setError(null);
     setPin("");
     setStep("email");
@@ -222,9 +242,8 @@ function SignIn({ runtime }: { runtime: Runtime }) {
             <>
               <Text variant="headline">{t("pin.welcomeBack")}</Text>
               <Text>{t("pin.enterFor", { email })}</Text>
-              <PinField
-                autoFocus
-                editable={!busy}
+              <PinPad
+                disabled={busy}
                 label={t("pin.enter")}
                 onChange={(value) => {
                   setPin(value);
@@ -233,12 +252,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
                 onComplete={signInWithPin}
                 value={pin}
               />
-              <Button
-                busy={busy}
-                disabled={pin.length !== PIN_LENGTH}
-                label={t("signIn.verify")}
-                onPress={() => signInWithPin(pin)}
-              />
+              {busy ? <ActivityIndicator color={colors.accentFg} /> : null}
               <Button disabled={busy} kind="quiet" label={t("pin.useCode")} onPress={sendCode} />
               <Button disabled={busy} kind="quiet" label={t("pin.notYou")} onPress={otherAddress} />
             </>
@@ -251,6 +265,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      <PrivacyCover shown={!active && step === "pin"} />
     </SafeAreaView>
   );
 }

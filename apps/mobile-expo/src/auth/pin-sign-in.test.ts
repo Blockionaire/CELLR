@@ -101,6 +101,50 @@ describe("PIN sign-in (contract §3.1.1)", () => {
     await expect(signIn("a@example.test", "482916")).rejects.toMatchObject({ failure: "NETWORK" });
   });
 
+  it("gives up on a body that never comes: headers in, the body never, within the same deadline", async () => {
+    let bodyAsked = false;
+    const signIn = createPinSignIn({
+      baseUrl: BASE,
+      timeoutMs: 5,
+      fetch: async () =>
+        ({
+          status: 200,
+          ok: true,
+          json: () => {
+            bodyAsked = true;
+            return new Promise(() => {}); // the body never arrives, and never fails either
+          },
+        }) as unknown as Response,
+    });
+    await expect(signIn("a@example.test", "482916")).rejects.toMatchObject({ failure: "NETWORK" });
+    expect(bodyAsked).toBe(true);
+  });
+
+  it("stops when the caller gives up, body or no body", async () => {
+    const caller = new AbortController();
+    const signIn = createPinSignIn({
+      baseUrl: BASE,
+      fetch: async () =>
+        ({ status: 200, ok: true, json: () => new Promise(() => {}) }) as unknown as Response,
+    });
+    const pending = signIn("a@example.test", "482916", { signal: caller.signal });
+    caller.abort();
+    await expect(pending).rejects.toMatchObject({ failure: "NETWORK" });
+  });
+
+  it("a body that is not JSON is our failure, not the person's", async () => {
+    const signIn = createPinSignIn({
+      baseUrl: BASE,
+      fetch: async () =>
+        ({
+          status: 200,
+          ok: true,
+          json: () => Promise.reject(new SyntaxError("Unexpected token <")),
+        }) as unknown as Response,
+    });
+    await expect(signIn("a@example.test", "482916")).rejects.toMatchObject({ failure: "INTERNAL" });
+  });
+
   it.each([
     ["no tokens", {}],
     ["no refresh token", { access_token: fakeJwt("user-a"), expires_at: 9_000 }],
