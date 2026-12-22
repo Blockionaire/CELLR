@@ -7,7 +7,7 @@
   "helpSection": "Hulp en juridisch",
   "tryAgain": "Probeer opnieuw",
   "sameAgain": "Misschien is het al opgeslagen. Opnieuw proberen doet hetzelfde nog een keer, niets dubbel.",
-  "version": "{app} {version}",
+  "version": "{app} versie {version}",
   "name": {
     "hint": "Wijzig de naam die je huishouden ziet"
   },

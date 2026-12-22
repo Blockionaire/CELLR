@@ -13,7 +13,13 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { settleActive } from "./cache";
-import { useAccountScope, useAccountWrite, useHousehold, useText, type AccountScope } from "./hooks";
+import {
+  useAccountScope,
+  useAccountWrite,
+  useHousehold,
+  useText,
+  type AccountScope,
+} from "./hooks";
 import { householdNameMatches, leaveBlock } from "./model";
 import { Field, LoadFailed, Section, WriteFailed } from "./parts";
 
@@ -118,7 +124,8 @@ function Details({
       } catch (error) {
         if (!(members.uncertain && gone(error))) throw error;
       }
-      if (member.isYou) await settleActive({ api: scope.api, client: members.client, userId: scope.userId });
+      if (member.isYou)
+        await settleActive({ api: scope.api, client: members.client, userId: scope.userId });
     });
     if (result.status !== "done") return;
     if (member.isYou) {
@@ -167,7 +174,10 @@ function Details({
 
   const me = detail.members.find((m) => m.isYou) ?? null;
   return (
-    <Screen edges={[]} refreshControl={<RefreshControl onRefresh={refetch} refreshing={refreshing} />}>
+    <Screen
+      edges={[]}
+      refreshControl={<RefreshControl onRefresh={refetch} refreshing={refreshing} />}
+    >
       <View accessible style={styles.head}>
         <Text variant="headline">{detail.name}</Text>
         <Text tone="ink2">
@@ -187,7 +197,9 @@ function Details({
             </View>
             {owner && !m.isYou ? (
               <Button
-                accessibilityHint={t("mobile.profile.household.removeHint", { name: m.displayName ?? unnamed })}
+                accessibilityHint={t("mobile.profile.household.removeHint", {
+                  name: m.displayName ?? unnamed,
+                })}
                 disabled={anyBusy}
                 kind="quiet"
                 label={t("profile.remove")}
@@ -248,8 +260,13 @@ function Details({
       </Section>
 
       {owner ? (
-        <Section title={t("profile.deleteHouseholdTitle", { household: detail.name })} tone="danger">
-          <Text tone="ink2">{t("mobile.profile.household.deleteBody", { household: detail.name })}</Text>
+        <Section
+          title={t("profile.deleteHouseholdTitle", { household: detail.name })}
+          tone="danger"
+        >
+          <Text tone="ink2">
+            {t("mobile.profile.household.deleteBody", { household: detail.name })}
+          </Text>
           <Field
             autoCapitalize="none"
             autoCorrect={false}
@@ -269,7 +286,11 @@ function Details({
             busy={removal.busy}
             disabled={!householdNameMatches(typed, detail) || (anyBusy && !removal.busy)}
             kind="danger"
-            label={removal.error && removal.uncertain ? t("mobile.profile.tryAgain") : t("profile.deleteHouseholdConfirm")}
+            label={
+              removal.error && removal.uncertain
+                ? t("mobile.profile.tryAgain")
+                : t("profile.deleteHouseholdConfirm")
+            }
             onPress={() => void destroy()}
           />
         </Section>

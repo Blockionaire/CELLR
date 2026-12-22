@@ -98,10 +98,16 @@ describe("the profile and household calls (WP8): the web's routes, in bodies the
 
 describe("PUT, and DELETE with a body, through the API client", () => {
   it("are sent as JSON with the bearer and no cookies", async () => {
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }));
+    const fetch = vi.fn(
+      async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }),
+    );
     const api = createApiClient({
       baseUrl: "http://localhost:3000",
-      session: { accessToken: async () => "access-1", renew: async () => "access-2", epoch: () => 1 },
+      session: {
+        accessToken: async () => "access-1",
+        renew: async () => "access-2",
+        epoch: () => 1,
+      },
       fetch,
     });
     await setActiveHousehold(api, HOUSE);
@@ -115,7 +121,11 @@ describe("PUT, and DELETE with a body, through the API client", () => {
       credentials: init.credentials,
     }));
     expect(sent.map((s) => [s.method, s.url, s.body])).toEqual([
-      ["PUT", "http://localhost:3000/api/v1/households/active", JSON.stringify({ householdId: HOUSE })],
+      [
+        "PUT",
+        "http://localhost:3000/api/v1/households/active",
+        JSON.stringify({ householdId: HOUSE }),
+      ],
       ["DELETE", "http://localhost:3000/api/v1/me", JSON.stringify({ email: "ann@example.org" })],
       ["DELETE", `http://localhost:3000/api/v1/households/${HOUSE}`, undefined],
     ]);

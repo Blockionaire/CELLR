@@ -121,7 +121,8 @@ describe("the Profile screens' words", () => {
     for (const locale of LOCALES) {
       const t = translator(locale);
       for (const c of FEEDBACK_CATEGORIES) t(`feedback.category.${c}`);
-      for (const p of ["home", "cellar", "scan", "wine", "profile", "other"]) t(`feedback.place.${p}`);
+      for (const p of ["home", "cellar", "scan", "wine", "profile", "other"])
+        t(`feedback.place.${p}`);
       for (const doc of ["privacy", "terms", "support"]) t(`mobile.profile.legal.${doc}`);
       for (const key of ["displayName", "householdName", "inviteCode"]) t(`errors.known.${key}`);
     }

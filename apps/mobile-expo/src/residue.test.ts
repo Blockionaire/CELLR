@@ -580,7 +580,8 @@ describe("profile (WP8): another household, and deleting the account, leave noth
     afterSwitch(app.queryClient, "user-a", await setActiveHousehold(app.api, second.id));
     expect(app.queryClient.getQueryData(cellarKey("user-a", a.id))).toBeUndefined();
     expect(app.queryClient.getQueryData(racksKey("user-a", a.id))).toBeUndefined();
-    for (const trace of ["Rack A", "rack-a\"", "Cuvée Alpha"]) expect(answers(app)).not.toContain(trace);
+    for (const trace of ["Rack A", 'rack-a"', "Cuvée Alpha"])
+      expect(answers(app)).not.toContain(trace);
 
     const { me, cellar } = await app.openCellar("user-a");
     expect(me.activeHouseholdId).toBe(second.id);
@@ -595,7 +596,10 @@ describe("profile (WP8): another household, and deleting the account, leave noth
       "switched",
     );
     expect(server.exists(a)).toBe(false);
-    expect(app.queryClient.getQueryData<{ activeHouseholdId: string }>(meKey("user-a"))?.activeHouseholdId).toBe(second.id);
+    expect(
+      app.queryClient.getQueryData<{ activeHouseholdId: string }>(meKey("user-a"))
+        ?.activeHouseholdId,
+    ).toBe(second.id);
     for (const trace of ["Rack A", "Cuvée Alpha", a.id]) expect(answers(app)).not.toContain(trace);
   });
 
@@ -639,7 +643,9 @@ describe("profile (WP8): another household, and deleting the account, leave noth
       session: app.session,
     });
     expect((await deletion.delete("ann@example.org")).step).toBe("ended");
-    expect(server.requests.filter((r) => r.method === "DELETE" && r.path === "/me")).toHaveLength(1);
+    expect(server.requests.filter((r) => r.method === "DELETE" && r.path === "/me")).toHaveLength(
+      1,
+    );
     expect(server.deleted("user-a")).toBe(true);
     expect(keychain.items.size).toBe(0);
     expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
@@ -682,7 +688,9 @@ describe("profile (WP8): another household, and deleting the account, leave noth
     expect(plan.blocking.map((h) => h.name)).toEqual(["Household A"]);
     expect(plan.deleted.map((h) => h.name)).toEqual(["Household A2"]);
     const t = ((key: string, values?: Record<string, string>) =>
-      key === "mobile.profile.deleteAccount.blockedBy" ? `blocked by ${values?.households}` : key) as never;
+      key === "mobile.profile.deleteAccount.blockedBy"
+        ? `blocked by ${values?.households}`
+        : key) as never;
     expect(deletionMessage(t, outcome, plan.blocking)).toBe("blocked by Household A");
   });
 });

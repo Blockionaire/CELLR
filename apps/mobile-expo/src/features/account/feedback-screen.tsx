@@ -94,7 +94,11 @@ function Feedback({ scope }: { scope: AccountScope }) {
     <Screen edges={[]}>
       <Text tone="ink2">{t("feedback.intro")}</Text>
 
-      <View accessibilityLabel={t("feedback.categoryLabel")} accessibilityRole="radiogroup" style={styles.gap}>
+      <View
+        accessibilityLabel={t("feedback.categoryLabel")}
+        accessibilityRole="radiogroup"
+        style={styles.gap}
+      >
         <Text tone="ink2" variant="small" weight="medium">
           {t("feedback.categoryLabel")}
         </Text>
@@ -122,7 +126,11 @@ function Feedback({ scope }: { scope: AccountScope }) {
         value={message}
       />
 
-      <View accessibilityLabel={t("feedback.placeLabel")} accessibilityRole="radiogroup" style={styles.gap}>
+      <View
+        accessibilityLabel={t("feedback.placeLabel")}
+        accessibilityRole="radiogroup"
+        style={styles.gap}
+      >
         <Text tone="ink2" variant="small" weight="medium">
           {t("feedback.placeLabel")}
         </Text>

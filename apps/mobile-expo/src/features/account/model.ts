@@ -139,7 +139,10 @@ export function legalUrl(apiOrigin: string, doc: LegalDoc, locale: string): stri
 }
 
 /** "0.1.0 (12)", "0.1.0", or null when the build does not say. */
-export function versionLine(version: string | null | undefined, build?: string | null): string | null {
+export function versionLine(
+  version: string | null | undefined,
+  build?: string | null,
+): string | null {
   if (!version) return null;
   return build ? `${version} (${build})` : version;
 }

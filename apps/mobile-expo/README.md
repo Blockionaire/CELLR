@@ -67,8 +67,8 @@ The interfaces a package plugs into:
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 
 The proof's screens are still the cellar list (`(tabs)/cellar/index.tsx`, until WP4) and the scanner (`scan.tsx`,
-until WP5), in English. Places is built (WP6, "Places", below), in English and Dutch. The other areas show what is
-coming, in English and Dutch.
+until WP5), in English. Places (WP6, "Places", below) and Profile (WP8, "Profile and account", below) are built, in
+English and Dutch. The other areas show what is coming, in English and Dutch.
 
 ## What it does
 
@@ -195,6 +195,75 @@ messages); what only the app says is in `mobile/places.*.json`.
   the plain grid templates are offered; resizing and changing the kind stay on the web in v1.
 - **`ApiClient.delete`** (`src/api/client.ts`) was added for `DELETE /storage/:id`: a request without a body, under
   the same rules as the others.
+
+### Profile and account (WP8)
+
+The Profile tab (`src/app/(tabs)/profile/`: thin route files; the screens and their logic in
+`src/features/account/`). The behaviour and the words are the web's Profile (`apps/web/src/features/account/*`, the
+`profile`, `feedback`, `onboarding` and `errors` messages); what only the app says is in `mobile/profile.*.json`.
+
+| Screen                   | What                                                                                                                                                                                                                                                              |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profile/index`          | Name and e-mail; the active household and "Your households"; language, sign-in and security (WP1), label reading (WP3); feedback, privacy policy, terms and support; sign out; under "Danger zone", **Delete my account**; the app's version. Pull to refresh.    |
+| `profile/name`           | `PATCH /me { displayName }`.                                                                                                                                                                                                                                      |
+| `profile/language`       | English or Dutch: the app switches at once (`useLocaleChoice`) and `PATCH /me { locale }` saves it in the profile. When saving fails the app keeps the language and offers to save it again.                                                                      |
+| `profile/households`     | Every household with my role and its size; **Switch** makes another active (`PUT /households/active`).                                                                                                                                                            |
+| `profile/add-household`  | Start one (`POST /households`) or join one with a code (`POST /households/join`); it becomes the active one, as on the web.                                                                                                                                       |
+| `profile/household?id=`  | Any of my households (`GET /households/:id`): members, owners first. Owner: an invite code through the iOS share sheet (`POST /households/:id/invites`), removing someone, deleting the household (its name typed). Anyone: leaving, unless that would strand it. |
+| `profile/feedback`       | `POST /feedback`: a category, the person's words, optionally where and a coarse device line ("iPhone · iOS app") they tick.                                                                                                                                       |
+| `profile/delete-account` | Deleting the account, complete in the app (below).                                                                                                                                                                                                                |
+
+- **The legal pages** (privacy policy, terms, support) open in the in-app browser (`expo-web-browser`) at the
+  configured API origin, which is the web app's, with the paths of PR #278 (`/privacy`, `/terms`, `/support`) and
+  `?lang=` in the app's language. No host is written in the code. Until #278 is merged and deployed, the in-app
+  browser shows whatever the web answers for a page it does not have.
+- **Another household** (switching, creating, joining, or the active one left or deleted): the new `Me` goes into the
+  cache and every answer of the other households is dropped (`afterSwitch` in `features/account/cache.ts`, which calls
+  `dropOtherHouseholds`; the root layout does the same for a switch made on the web). The Places and Profile stacks
+  are keyed by person and household, so both start again on their first screen; Home is one screen and reads the new
+  household. The Cellar tab's stack (WP4's `(tabs)/cellar/_layout.tsx`) is not keyed yet: today it holds only its
+  list, which reads the new household; once WP4 adds screens to it, it needs the same key. The scanner binds its
+  draft to the household itself (WP5).
+- **After leaving or deleting a household**, the server forgets an active household I am no longer in. When others
+  remain, the first becomes active (`settleActive`), so the guard does not send a person with households to
+  onboarding; with none left, onboarding follows (WP7).
+- **Writes** go through the Places runner (`features/places/writes.ts`): one at a time, never resent by the app,
+  `Me` and the members fetched again after one went through, dropped when the screen, person or household changed.
+  A switch, a rename, a language or a removal done twice is the same result (a removal or delete answered 404 the
+  second time is done). A create or join whose answer was lost first looks for a household that was not there when
+  the screen opened, before it sends again (`appeared`). Feedback whose answer was lost says it may have arrived and
+  that sending again could send it twice. An invite whose answer was lost only leaves an unused code.
+- **The server's refusals** are the web's sentences, translated (`errors.known.*`): not the owner, the last owner, a
+  wrong invite code, and so on. Leaving is not offered as the only member or the only owner (the web's rule, with its
+  words).
+- **`ApiClient.put`, and `ApiClient.delete` with a body** (`src/api/client.ts`) were added for
+  `PUT /households/active` and `DELETE /me { email }`, under the same rules as the others.
+
+**Deleting the account** (App Store guideline 5.1.1(v); `features/account/delete-account.ts`). One tap from
+Profile, under "Danger zone". The screen says, before anything happens, that it is immediate and cannot be undone,
+what goes (the sign-in, name and photo, favourites, ratings and notes, Sommelier chats, feedback, bottle photos shared
+with the library), what stays (households shared with others keep their cellars, with the bottles and label photos
+the person added there), and per household what will happen to it, by the server's own rule (`deletionPlan`). It is
+confirmed by typing the account's e-mail address, as `DELETE /me` asks.
+
+- A household that blocks it (the only owner, others still in it) is named, with a button to that household's
+  screen, where its members can be removed or it can be deleted. The server's 409 names them the same way.
+- Before the request is sent, the install marker is taken away (`markEnding`): if the app is killed while the server
+  deletes, the next launch deletes the stored session instead of opening a deleted account.
+- Deleted: the whole device is wiped through the session manager (`session.wipe()`, as a sign-out: the Keychain item
+  and every cleaner), the guard shows the sign-in screen, and an alert over it says the account was deleted. No
+  `POST /auth/sign-out`: the server has ended that session already.
+- No answer: the app asks Supabase Auth, once, to renew the session. Deleting an account deletes its sessions, so a
+  refused renewal means the sign-in is gone: the session manager wipes, and the alert says the person was signed out
+  and that the account was deleted or its sign-in ended. A renewal that works means the account is still there; the
+  screen says so and the person may try again. Offline for that too: the screen says plainly that it is not known,
+  with **Check again** and **Sign out of this iPhone**. Nothing is resent behind the person's back.
+- **Not covered:** after a refused deletion the marker stays away until the next wipe, so the next launch is signed
+  out (the session manager has no way to put the marker back without a wipe; it would need one, WP1's `src/auth`).
+  A request still running on the server after the app gave up (20 seconds) can be checked too early: the check then
+  says the account is still there and deleting finishes on the server; the next renewal is refused and signs the
+  person out. That Supabase Auth refuses the refresh token of a deleted user, and that iOS sends a body with
+  `DELETE`, is how the platforms are documented, not yet seen on a device.
 
 ### Against the contract as written
 
@@ -424,14 +493,15 @@ need [`jest-expo`](https://docs.expo.dev/develop/unit-testing/) after all, toget
 The tests cover the token store, the single-flight renewal, sign-out and what it leaves behind, the API client's
 401 handling, the configuration and the error mapping, and for step 2:
 
-| What                     | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scan                     | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer, as their own bytes with a declared length; a failed read (network or file) keeps the photo; a cancelled camera, a camera error or a photo taken while the session changed hands sends nothing. `api/multipart.test.ts`: the body through the installed `expo/fetch` and a standard multipart parser. `device/camera.test.ts`: the two JPEGs, the original deleted, every file deleted when a copy fails or a wipe ran meanwhile. `api/scan.test.ts`, `residue.test.ts`: the upload is bound to the session generation of before the file reads; A's photo, read slowly while A signs out and B signs in, is never sent. `scan/flow.test.ts`: a scan left while its files are read sends nothing; after an answer that may have reached the server the photo is read again only on confirmation. |
-| One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile. The cellar is told about a save and a placement, also a slow placement that lands after Done, and not after the session changed hands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Places                   | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or rename. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused.                                                                                                             |
-| Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| What                     | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scan                     | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer, as their own bytes with a declared length; a failed read (network or file) keeps the photo; a cancelled camera, a camera error or a photo taken while the session changed hands sends nothing. `api/multipart.test.ts`: the body through the installed `expo/fetch` and a standard multipart parser. `device/camera.test.ts`: the two JPEGs, the original deleted, every file deleted when a copy fails or a wipe ran meanwhile. `api/scan.test.ts`, `residue.test.ts`: the upload is bound to the session generation of before the file reads; A's photo, read slowly while A signs out and B signs in, is never sent. `scan/flow.test.ts`: a scan left while its files are read sends nothing; after an answer that may have reached the server the photo is read again only on confirmation.                                                                                                                                                                                                                        |
+| One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile. The cellar is told about a save and a placement, also a slow placement that lands after Done, and not after the session changed hands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Places                   | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or rename. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused.                                                                                                                                                                                                                                                                                                                                    |
+| Profile                  | `features/account/model.test.ts`: what deleting does to each household (the server's rule), leaving, the checks, a lost create or join found again, the legal addresses from the configured origin. `delete-account.test.ts`: over the real session manager, deleted wipes everything and writes the marker back, the marker goes before the request, a refusal wipes nothing, a lost answer is checked by one renewal (refused: wiped; works: still there; offline: said so), never resent. `copy.test.ts`: every key the Profile screens use, in English and Dutch; the 409 names the households. `api/households.test.ts`: the routes and bodies the server's schemas accept, `PUT` and `DELETE` with a body through the client. `residue.test.ts`: another household leaves no answer of the one before; deleting the active one makes another active; a deleted account leaves nothing for B; a lost answer after the deletion is never resent and ends signed out; one that never reached the server leaves the person signed in; the only owner of a shared household is refused, the household named. |
+| Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 They use stand-ins for the Keychain, the files, Supabase Auth and CELLR's `/api/v1` (`src/test/fake-cellr.ts`, which
 keeps the server rules the client depends on: the bearer, one add per key, an existing wine, a harmless repeated
@@ -537,6 +607,52 @@ in), once in light and once in dark mode.
     text size (Settings › Accessibility › Display & Text Size) nothing is cut off and every button can still be hit.
 11. **Nothing left behind.** With a place open, sign out (Profile). Sign in as B: Places shows only B's places, and
     the tab starts on its list. Once WP8 lets you switch households, the Places tab starts again on the list of the new household.
+
+Write down per step: worked or not, and anything unexpected.
+
+### Device test: Profile and account (WP8)
+
+Not run yet. The same set-up (Expo Go, a **non-production** environment). You need: account A, the owner of
+household A1 and of a second household A2 that only A is in; account C, a member of A1. Do it once in English and
+once in Dutch, once in light and once in dark mode, and once at the largest text size.
+
+> **Delete only a test account.** Step 9 deletes the account it is run with, at once and for good, with every
+> household only that account is in. Use a throwaway test account on a non-production environment, never your own
+> or anyone's real account, and never production.
+
+1. **Profile.** Sign in as A, open **Profile**: your name and e-mail, the active household, Your households, Language,
+   Sign-in and security, Label reading, Share feedback, Privacy policy, Terms of use, Support, **Sign out**, under
+   "Danger zone" **Delete my account**, and the version at the bottom.
+2. **Name and language.** Change your name: it shows at once, and on the web after a reload. Switch the language to
+   Dutch: the whole app is Dutch at once; on the web, Profile shows Dutch after a reload.
+3. **Legal pages.** Tap Privacy policy, Terms of use and Support: each opens in a browser inside the app, in the
+   app's language, on the environment's own web address. (Before PR #278 is deployed there, these pages do not
+   exist yet.)
+4. **Switch.** In **Your households**, switch to A2. Every tab starts again: Places shows A2's places from its list,
+   Cellar A2's cellar, and nothing of A1 shows anywhere. Switch back to A1.
+5. **Invite.** In A1, tap **Invite someone**: the code appears and the share sheet opens; send it to yourself.
+6. **Create and join.** **Start or join another household** → **Start a new household**, name it "Test 3": it
+   becomes the active one. With the debug switch **Drop the next write's answer** on (Scan tab), create "Test 4",
+   then **Try again**: there is exactly one "Test 4" in Your households.
+7. **Members, remove, leave.** In A1 as A: C is listed as Member, with **Remove** (confirm; then invite C back).
+   Sign in as C: on A1, **Leave household** (confirm): C goes to onboarding if A1 was C's only household. As A on
+   "Test 3", leaving is not offered ("You're the only one in this household…").
+8. **Delete a household.** As A on "Test 4": type a wrong name, the button stays off; type "Test 4", **Delete
+   everything**: it is gone, and if it was active another household is active now.
+9. **Delete the account (refused, then done).** As A, **Delete my account**: the screen lists A1 as blocking ("you
+   are its only owner and others are still in it") with **Go to A1**. Type A's e-mail address, tap **Delete my
+   account**: "Your account was not deleted. You are the only owner of A1…". Tap **Go to A1**, remove C. Back on the
+   delete screen, A1 now reads "deleted too". Delete: the sign-in screen appears with "Your account has been
+   deleted". Sign in as C: A1 is not among C's households. On the web, nothing of A's old account (name, households,
+   cellar) shows for A's address.
+10. **Lost answer** (development build, with another throwaway account D): switch on **Drop the next write's
+    answer**, then delete D's account: the answer is thrown away after the server deleted it, the app checks, and the
+    sign-in screen appears with "You've been signed out"; never the app still signed in, and one request only. With airplane mode switched on right after tapping delete: the screen
+    says it could not tell, with **Check again** and **Sign out of this iPhone**; switch airplane mode off and tap
+    **Check again**.
+11. **Feedback.** **Share feedback**: pick a category, write at least 10 characters, tick the device line, send:
+    "Thank you!". In the admin inbox on the web it shows with "iPhone · iOS app".
+12. **VoiceOver.** Every row and button reads what it does; the destructive buttons say what they remove.
 
 Write down per step: worked or not, and anything unexpected.
 

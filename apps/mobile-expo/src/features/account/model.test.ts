@@ -33,10 +33,11 @@ const person = (userId: string, role: "owner" | "member"): HouseholdMemberView =
   isYou: userId === ME,
 });
 
-const detail = (
-  s: HouseholdSummary,
-  members: HouseholdMemberView[],
-): HouseholdDetail => ({ ...s, memberCount: members.length, members });
+const detail = (s: HouseholdSummary, members: HouseholdMemberView[]): HouseholdDetail => ({
+  ...s,
+  memberCount: members.length,
+  members,
+});
 
 describe("what deleting the account does to each household (the server's rule)", () => {
   const alone = summary("alone", "owner");

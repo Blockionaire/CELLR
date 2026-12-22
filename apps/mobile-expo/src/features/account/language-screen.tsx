@@ -46,7 +46,11 @@ function Language({ scope }: { scope: AccountScope }) {
 
   return (
     <Screen edges={[]}>
-      <View accessibilityLabel={t("profile.languageLabel")} accessibilityRole="radiogroup" style={styles.group}>
+      <View
+        accessibilityLabel={t("profile.languageLabel")}
+        accessibilityRole="radiogroup"
+        style={styles.group}
+      >
         {LOCALES.map((l) => (
           <Choice
             disabled={write.busy}

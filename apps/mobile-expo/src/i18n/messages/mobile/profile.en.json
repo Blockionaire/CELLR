@@ -7,7 +7,7 @@
   "helpSection": "Help and legal",
   "tryAgain": "Try again",
   "sameAgain": "It may have been saved already. Trying again does the same once more, nothing twice.",
-  "version": "{app} {version}",
+  "version": "{app} version {version}",
   "name": {
     "hint": "Change the name your household sees"
   },

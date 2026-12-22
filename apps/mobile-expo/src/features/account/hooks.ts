@@ -1,10 +1,5 @@
 import type { HouseholdDetail, HouseholdSummary, Me } from "@cellr/domain";
-import {
-  useQueries,
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { fetchMe } from "../../api/cellar";

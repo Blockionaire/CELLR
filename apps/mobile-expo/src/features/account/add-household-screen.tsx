@@ -34,7 +34,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const t = useText();
   const styles = useStyles();
   const write = useAccountWrite(scope);
-  const before = useRef(new Set(me.households.map((h) => h.id))).current;
+  const [before] = useState(() => new Set(me.households.map((h) => h.id)));
   /** Per way in: an attempt may have gone through, so the next one looks before it sends. */
   const maybe = useRef<Record<Mode, boolean>>({ create: false, join: false });
   const [mode, setMode] = useState<Mode>("create");
@@ -71,7 +71,11 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const busy = write.busy;
   return (
     <Screen edges={[]}>
-      <View accessibilityLabel={t("onboarding.modeLabel")} accessibilityRole="radiogroup" style={styles.modes}>
+      <View
+        accessibilityLabel={t("onboarding.modeLabel")}
+        accessibilityRole="radiogroup"
+        style={styles.modes}
+      >
         <Choice
           disabled={busy}
           label={t("onboarding.modeCreate")}

@@ -97,11 +97,15 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     expect(app.refresh).not.toHaveBeenCalled(); // a certain answer needs no check
   });
 
-  it("\"We couldn't finish deleting your account\" is certain too: the sign-in is still there", async () => {
+  it('"We couldn\'t finish deleting your account" is certain too: the sign-in is still there', async () => {
     const app = await signedIn();
     const deletion = createAccountDeletion({
       send: async () => {
-        throw new ApiError("INTERNAL", "We couldn't finish deleting your account. Try again.", true);
+        throw new ApiError(
+          "INTERNAL",
+          "We couldn't finish deleting your account. Try again.",
+          true,
+        );
       },
       session: app.session,
     });

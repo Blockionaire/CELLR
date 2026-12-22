@@ -66,7 +66,9 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
               </View>
               {current ? null : (
                 <Button
-                  accessibilityHint={t("mobile.profile.households.switchHint", { household: h.name })}
+                  accessibilityHint={t("mobile.profile.households.switchHint", {
+                    household: h.name,
+                  })}
                   busy={write.busy && switching === h.id}
                   disabled={write.busy}
                   kind="secondary"

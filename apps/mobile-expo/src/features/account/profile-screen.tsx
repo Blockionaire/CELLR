@@ -93,7 +93,9 @@ function Profile({ scope }: { scope: AccountScope }) {
         {household ? (
           <ListRow
             icon="house"
-            onPress={() => router.push({ pathname: "/profile/household", params: { id: household.id } })}
+            onPress={() =>
+              router.push({ pathname: "/profile/household", params: { id: household.id } })
+            }
             subtitle={`${household.role === "owner" ? t("profile.roleOwner") : t("profile.roleMember")} · ${t("profile.memberCount", { count: household.memberCount })}`}
             title={household.name}
           />
@@ -135,7 +137,13 @@ function Profile({ scope }: { scope: AccountScope }) {
         {LEGAL.map((doc) => (
           <ListRow
             accessibilityHint={t("mobile.profile.legal.hint")}
-            icon={doc === "privacy" ? "hand.raised" : doc === "terms" ? "doc.text" : "questionmark.circle"}
+            icon={
+              doc === "privacy"
+                ? "hand.raised"
+                : doc === "terms"
+                  ? "doc.text"
+                  : "questionmark.circle"
+            }
             key={doc}
             onPress={() => void openLegal(doc)}
             title={t(`mobile.profile.legal.${doc}`)}
@@ -163,9 +171,7 @@ function Profile({ scope }: { scope: AccountScope }) {
 
       <View accessible style={styles.footer}>
         <Text tone="ink3" variant="small">
-          {version
-            ? t("mobile.profile.version", { version })
-            : APP_NAME}
+          {version ? t("mobile.profile.version", { version }) : APP_NAME}
         </Text>
       </View>
     </Screen>

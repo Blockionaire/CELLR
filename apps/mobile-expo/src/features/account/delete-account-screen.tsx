@@ -1,6 +1,6 @@
 import type { HouseholdSummary, Me } from "@cellr/domain";
 import { Stack, useRouter } from "expo-router";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Alert, View } from "react-native";
 import { deleteAccount } from "../../api/me";
 import { Button } from "../../ui/button";
@@ -37,18 +37,21 @@ const locked = (state: DeletionState) => state.step === "sending" || state.step 
 
 function DeleteAccount({ scope }: { scope: AccountScope }) {
   const t = useText();
-  const deletion = useRef<AccountDeletion | null>(null);
-  deletion.current ??= createAccountDeletion({
-    send: (email) => deleteAccount(scope.api, email),
-    session: scope.runtime.session,
-  });
-  const machine = deletion.current;
+  // One per screen (the screen is keyed by person and household).
+  const [machine] = useState(() =>
+    createAccountDeletion({
+      send: (email) => deleteAccount(scope.api, email),
+      session: scope.runtime.session,
+    }),
+  );
   const state = useSyncExternalStore(machine.subscribe, machine.state);
   const me = scope.me.data;
 
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: !locked(state), headerBackVisible: !locked(state) }} />
+      <Stack.Screen
+        options={{ gestureEnabled: !locked(state), headerBackVisible: !locked(state) }}
+      />
       {me ? (
         <Form machine={machine} me={me} scope={scope} state={state} />
       ) : (
@@ -182,10 +185,16 @@ function Form({
 function PlanLines({ plan, t }: { plan: DeletionPlan; t: Translate }) {
   const styles = useStyles();
   const lines = [
-    ...plan.deleted.map((h) => t("mobile.profile.deleteAccount.plan.deleted", { household: h.name })),
+    ...plan.deleted.map((h) =>
+      t("mobile.profile.deleteAccount.plan.deleted", { household: h.name }),
+    ),
     ...plan.left.map((h) => t("mobile.profile.deleteAccount.plan.left", { household: h.name })),
-    ...plan.blocking.map((h) => t("mobile.profile.deleteAccount.plan.blocking", { household: h.name })),
-    ...plan.unknown.map((h) => t("mobile.profile.deleteAccount.plan.unknown", { household: h.name })),
+    ...plan.blocking.map((h) =>
+      t("mobile.profile.deleteAccount.plan.blocking", { household: h.name }),
+    ),
+    ...plan.unknown.map((h) =>
+      t("mobile.profile.deleteAccount.plan.unknown", { household: h.name }),
+    ),
   ];
   if (lines.length === 0) return null;
   return (
