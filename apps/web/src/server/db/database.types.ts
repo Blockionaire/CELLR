@@ -3558,6 +3558,10 @@ export type Database = {
         Args: { p_daily: number; p_estimate: number; p_monthly: number; p_task: string };
         Returns: string;
       };
+      app_rate_limit_retry_after: {
+        Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
+        Returns: number;
+      };
       attach_back_label_if_empty: {
         Args: { p_image_id: string; p_vintage_id: string };
         Returns: string;
@@ -3995,10 +3999,6 @@ export type Database = {
         Returns: boolean;
       };
       purge_bottle_photo_raws: { Args: { p_limit: number }; Returns: Json };
-      rate_limit_retry_after: {
-        Args: { p_bucket: string; p_limit: number; p_window_seconds: number };
-        Returns: number;
-      };
       recall_confirmed_scan: {
         Args: { p_fingerprint: string; p_household_id: string };
         Returns: {

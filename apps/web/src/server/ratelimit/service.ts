@@ -15,7 +15,9 @@ export interface RateLimit {
 }
 
 /**
- * Well-known limits live here so every endpoint spends from the same, reviewable budget.
+ * Well-known limits live here so every endpoint spends from the same, reviewable budget. The database fixes the
+ * same names, budgets and windows (private.app_rate_limits(), migrations 0070 and 0080; limits-parity.test.ts
+ * compares the two): only the scan allowance of a plan is passed by the server.
  *
  * These are TECHNICAL SAFETY LIMITS: they stop a script or a runaway loop, never a person using the app, and they
  * are the same for every plan. Commercial Free/Premium limits are a separate, future decision (the scan allowance
@@ -26,8 +28,8 @@ export const LIMITS = {
   events: { bucket: "events", limit: 120, windowSeconds: 60 },
   /**
    * Photos take storage and, for scans, money. Digitising a cellar sends about three per wine (the label, its
-   * straightened label for the 3D bottle, and any bottle photos), so the default is generous. The number can be
-   * set per deployment (`CELLR_UPLOAD_LIMIT_PER_HOUR`, `uploadLimit`); this is the default.
+   * straightened label for the 3D bottle, and any bottle photos), so the budget is generous. Changing it takes a
+   * migration, like every budget but the scan allowance.
    */
   uploads: { bucket: "uploads", limit: 500, windowSeconds: 3600 },
   /** A conversation costs money too: a long evening of questions is fine, a script is not. */
@@ -63,31 +65,6 @@ export const scanLimitOf = (allowance: { limit: number; windowSeconds: number })
   bucket: LIMITS.scans.bucket,
   limit: allowance.limit,
   windowSeconds: allowance.windowSeconds,
-});
-
-/** A configured upload limit stays between these: never zero by accident, never without a ceiling. */
-export const UPLOAD_LIMIT_BOUNDS = Object.freeze({ min: 1, max: 5000 });
-
-/**
- * Reads `CELLR_UPLOAD_LIMIT_PER_HOUR`: a whole number of photos per person per hour. Unset, empty or nonsense keeps
- * the default (`LIMITS.uploads`); a number is kept within the bounds. There is no value for "unlimited".
- */
-export function parseUploadLimit(value: string | undefined | null): number {
-  return uploadLimitIsSet(value)
-    ? Math.min(UPLOAD_LIMIT_BOUNDS.max, Number((value ?? "").trim()))
-    : LIMITS.uploads.limit;
-}
-
-/** Whether the setting holds a usable number (otherwise the default applies, as if it were unset). */
-export function uploadLimitIsSet(value: string | undefined | null): boolean {
-  const text = (value ?? "").trim();
-  return /^\d{1,9}$/.test(text) && Number(text) >= UPLOAD_LIMIT_BOUNDS.min;
-}
-
-/** The upload limit of this deployment (the same bucket whatever the number). */
-export const uploadLimit = (configured: string | undefined | null): RateLimit => ({
-  ...LIMITS.uploads,
-  limit: parseUploadLimit(configured),
 });
 
 export function createRateLimiter(repo: RateLimitRepository) {
@@ -128,17 +105,15 @@ export function createRateLimiter(repo: RateLimitRepository) {
 export type RateLimiter = ReturnType<typeof createRateLimiter>;
 
 /**
- * Every per-person limit as this deployment enforces it, for the admin pages: the fixed ones, the upload limit as
- * configured, and the scan allowance per plan. Names the environment variable that set a number, never its value.
+ * Every per-person limit as this deployment enforces it, for the admin pages: the fixed ones and the scan allowance
+ * per plan. Names the environment variable that set a number, never its value.
  */
 export function rateLimitSettings(config: {
-  uploadLimit: string | undefined | null;
   scanAllowances: ScanAllowanceOverrides;
 }): RateLimitSetting[] {
   const fixed = Object.values(LIMITS)
-    .filter((l) => l.bucket !== LIMITS.uploads.bucket && l.bucket !== LIMITS.scans.bucket)
+    .filter((l) => l.bucket !== LIMITS.scans.bucket && l.bucket !== LIMITS.uploads.bucket)
     .map((l) => ({ ...l, source: "code" }));
-  const upload = uploadLimit(config.uploadLimit);
   const scans = (["free", "premium"] as const).map((plan) => ({
     ...scanLimitOf(scanAllowanceOf(plan, config.scanAllowances)),
     plan,
@@ -154,10 +129,7 @@ export function rateLimitSettings(config: {
   const sameForAll = free!.limit === premium!.limit && free!.source === premium!.source;
   return [
     ...(sameForAll ? [{ ...LIMITS.scans, limit: free!.limit, source: free!.source }] : scans),
-    {
-      ...upload,
-      source: uploadLimitIsSet(config.uploadLimit) ? "CELLR_UPLOAD_LIMIT_PER_HOUR" : "code",
-    },
+    { ...LIMITS.uploads, source: "code" },
     ...fixed,
   ];
 }

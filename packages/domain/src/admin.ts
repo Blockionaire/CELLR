@@ -436,7 +436,7 @@ export function sumActivity(days: readonly AdminActivityDay[]) {
 // ---- Per-person rate limits (Scanner 2.0 rate limit improvement) ---------------------------------------------
 
 /**
- * How much of each limit was used in a window, from `admin_rate_limit_usage` (migration 0064): calls, the people who
+ * How much of each limit was used in a window, from `admin_rate_limit_usage` (migration 0080): calls, the people who
  * made them, and the most any one person made. Counts only: no user ids. Buckets carry the database's `app:` prefix.
  */
 export const AdminRateLimitUsageSchema = z.array(

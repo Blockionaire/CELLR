@@ -104,6 +104,7 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Migration 0077 (server calls, expand)      | **Applied 2026-12-21 by step 2 of §2b** (staging, then production), with 0076. Additive: service-role calls that act as the verified person (`*_as_user`) for the seven functions 0078 takes away from sessions, and `my_profile()`                                                                                                                                                                                                                                                                                                                                                                                                           |
 > | Migration 0078 (server calls, close)       | **Applied 2026-12-21 by step 4 of §2b** (staging, then production), after the app of PR (b) was live. Takes from sessions the eight functions, the event and feedback inserts, the scan and cache measurements and the hidden profile columns; an unknown friend request is an answer that spends the budget                                                                                                                                                                                                                                                                                                                                  |
 > | Migration 0079 (SEC-3 review fixes)        | **Applied 2026-12-21 by step 2 of §2c** (staging, then production), after #265 was live. Others' friend codes are no longer returned; wine profiles and valuations are written by the server only, and members no longer delete profiles; a drink reminder is marked known only for a wine still in a cellar                                                                                                                                                                                                                                                                                                                                  |
+> | Migration 0080 (rate limit visibility)     | **Not applied yet: needs the owner's approval, then §2d** (staging, then production), before the app of its pull request (which replaces #198) is merged. Expand only: raises the upload budget to 500 and the default scan allowance to 200 an hour in `private.app_rate_limits()`, adds `app_rate_limit_retry_after` and `admin_rate_limit_usage` (both service role only, reads only) and an index on `private.rate_events (at)`. The app live before it keeps working ([`sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`](sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md) §13)                                                                  |
 >
 > Live without any switch since the releases:
 >
@@ -453,7 +454,74 @@ It contains no data repair. With `canceling statement due to lock timeout` a tab
 quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0079 again).
 
 **Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
-`20261229000079`.
+`20261229000079`. #198's 0064 is now `20261230000080_rate_limit_visibility.sql` (§2d).
+
+## 2d. Release 0080 (rate limits that fit digitising a cellar): migration first, then the app
+
+One pull request (it replaces #198) and two steps, each with the owner's go for that step, staging first, then
+production. 0080 is **expand only**: it works with the app that is live before it, and the app of the pull request
+needs it. So the migration goes first and the app after it, the usual order of §2.
+
+What 0080 changes, `20261230000080_rate_limit_visibility.sql`:
+
+- **Two budgets in `private.app_rate_limits()`** (0070) are raised: uploads 60 → 500 an hour, and the default scan
+  allowance 40 → 200 an hour. Every other budget and every window stays as it is. The server still passes the scan
+  allowance of the person's plan (1–500) to `consume_app_rate_limit`.
+- **`public.app_rate_limit_retry_after(p_user, p_bucket, p_scan_limit)`**, service role only, reads only: in how many
+  seconds a verified person's next call of one app budget is allowed. It takes the budget and window from
+  `private.app_rate_limits()` and accepts the same arguments as `consume_app_rate_limit`, so a caller chooses no
+  limit or window.
+- **`public.admin_rate_limit_usage(p_window_seconds)`**, service role only, reads only: calls, people and the busiest
+  person's count per bucket, without user ids.
+- **An index on `private.rate_events (at)`**, a plain `create index` that briefly holds writes to that table.
+- No row is changed, nothing is dropped, and no grant to `anon` or `authenticated` is added.
+
+What it means for the app that is live at each moment:
+
+- **0080 applied, old app still live:** the old app keeps working. Its uploads get the budget of 500 at once (it
+  passes no upload size; the database decides). Its label readings keep the allowance it passes itself, 40 an hour.
+  It does not call the two new functions.
+- **New app, after 0080:** readings 200 an hour (it passes 200 unless `CELLR_SCAN_ALLOWANCE_*` says otherwise), uploads
+  500, a refusal says when the person can go on, and Admin › AI shows the use of each limit.
+- **New app without 0080 (wrong order):** it still works, but uploads stay at 60 while its message names 500, a
+  refusal says "within the hour" without a time, and the admin view shows the limits without their use. Do not
+  deploy it first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20261229000079` as the last version applied
+remotely. **Anything else: stop**, and compare with §5. 0081 is reserved for another change: if it is applied on a
+target before 0080, `db push` refuses 0080 there (`--include-all` is forbidden) and 0080 must be renumbered above it.
+
+**Step 1. Apply 0080, staging first, then production.** The pull request carries the migration and the app, and
+merging it deploys the app, so the migration is applied **before the merge**, from the pull request's head commit
+that its CI passed on (record that commit in the pull request). From then on the migration file must not change in
+the pull request; a change would need a new migration. (If the owner prefers the order of §2a, the migration and its
+test can first be merged alone as their own pull request, and this step runs from `main`.)
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0079
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0080
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check` (0080 adds two function signatures; `database.types.ts` of the pull request has them). The live
+app is unaffected except for the larger upload budget.
+
+**Step 2. Merge the pull request (merge gate)** only when `migration list --linked` **on production** shows 0080 on
+both sides. Vercel then deploys the new app. Check on production that a scan answers, a bottle photo can be sent,
+and Admin › AI › Per-person limits shows the limits with their use.
+
+**Rolling back.** The app: Vercel's _Instant Rollback_ is safe at any time after step 1, because the app before this
+release works with 0080. The migration is not rolled back in a hurry (§1); if the larger budgets must go, a new
+migration sets `private.app_rate_limits()` back (uploads 60, scans 40) and the app's `LIMITS` with it. The two
+functions and the index can stay: nothing else uses them.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0080 is applied.
+It contains no data repair. If the index waits on a busy `private.rate_events`, rerun at a quieter moment. Otherwise
+read the error, fix the cause, rerun (the dry run lists 0080 again).
 
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 

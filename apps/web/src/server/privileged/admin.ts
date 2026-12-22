@@ -186,7 +186,7 @@ export function readCatalog(session: AdminSession, from: Date, to: Date): Read<A
   );
 }
 
-/** "missing" here also means only the rate-limit step (20261214000064) is still to be taken. */
+/** "missing" here also means only the rate-limit step (20261230000080) is still to be taken. */
 export function readRateLimitUsage(
   session: AdminSession,
   windowSeconds: number,

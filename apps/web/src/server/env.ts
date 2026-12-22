@@ -22,7 +22,6 @@ import { getPublicEnv, type PublicEnv } from "@/lib/public-env";
 import { environmentLabelIn } from "@/lib/database-isolation";
 import { APPROVED_STAGING_DATABASE_HOSTS } from "@/lib/staging-databases";
 import { logWarn } from "./log";
-import { uploadLimit, type RateLimit } from "./ratelimit/service";
 
 /** Server-side view of the environment. Validated lazily, so `next build` works without secrets. */
 export type ServerEnv = PublicEnv;
@@ -193,19 +192,6 @@ export function getPushEnv(): PushEnv | null {
   const subject = clean(process.env.VAPID_SUBJECT);
   if (!publicKey || !privateKey || !subject) return null;
   return { publicKey, privateKey, subject };
-}
-
-/**
- * Photos per person per hour (`CELLR_UPLOAD_LIMIT_PER_HOUR`, a technical safety limit for every plan). Unset or
- * nonsense keeps the default of 500; see server/ratelimit/service.ts.
- */
-export function getUploadLimit(): RateLimit {
-  return uploadLimit(getUploadLimitSetting());
-}
-
-/** The raw upload-limit setting, for the admin overview (which shows where a number came from). */
-export function getUploadLimitSetting(): string | undefined {
-  return process.env.CELLR_UPLOAD_LIMIT_PER_HOUR;
 }
 
 /** What a scheduled job must show to run (Vercel sends it as "Authorization: Bearer …"). Null = no scheduled jobs. */

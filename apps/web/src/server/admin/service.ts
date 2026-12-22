@@ -43,7 +43,6 @@ import {
   getCronSecret,
   getHealthEnv,
   getScanGate,
-  getUploadLimitSetting,
 } from "@/server/env";
 import { rateLimitSettings } from "@/server/ratelimit/service";
 import {
@@ -256,10 +255,7 @@ const LIMIT_USAGE_SECONDS = 3600;
 export async function adminRateLimits(session: AdminSession) {
   assertAdmin(session);
   const usage = await readRateLimitUsage(session, LIMIT_USAGE_SECONDS).catch(() => null);
-  const settings = rateLimitSettings({
-    uploadLimit: getUploadLimitSetting(),
-    scanAllowances: getScanGate().allowances,
-  });
+  const settings = rateLimitSettings({ scanAllowances: getScanGate().allowances });
   return {
     windowSeconds: LIMIT_USAGE_SECONDS,
     rows: summarizeRateLimits(

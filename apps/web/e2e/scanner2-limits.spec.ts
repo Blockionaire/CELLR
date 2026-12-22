@@ -51,7 +51,7 @@ for (const limit of [
   }) => {
     test.slow();
     const { email, householdId } = await furnish(page, request, limit.who);
-    const sizes = [uniqueSize(), uniqueSize(), uniqueSize()];
+    const sizes = [await uniqueSize(), await uniqueSize(), await uniqueSize()];
     const labels = [LABELS.margaux(), LABELS.leflaive(), LABELS.tempier()];
     for (const [i, size] of sizes.entries()) await programModel(size, { content: labels[i] });
     await useUp(email, limit.bucket, limit.max);
@@ -121,7 +121,7 @@ test("a single scan at the photo limit says which limit, and when the person can
   request,
 }) => {
   const { email } = await furnish(page, request, "lmsingle", ["margaux"]);
-  const size = uniqueSize();
+  const size = await uniqueSize();
   await programModel(size, { content: LABELS.margaux() });
   await useUp(email, "uploads", 500);
   await page.goto("/scan");

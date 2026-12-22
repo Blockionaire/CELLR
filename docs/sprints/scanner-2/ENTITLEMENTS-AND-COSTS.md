@@ -31,7 +31,7 @@ function `scan_session_start` applies the same rule again when a batch is really
 | A session takes at most **30 different photos**: the 20 the screen holds at a time, and 10 for photos removed or retaken | `public.scan_session_note` (session row locked) and a table constraint                                              | DB test; 50 simultaneous photos on a throwaway database: 30 accepted |
 | One photo is read at most **3 times** in a session (so at most 90 readings a session)                                    | the same function, `private.scan_session_items`, and a table constraint                                             | DB test; 12 simultaneous re-readings: 2 accepted after the first     |
 | A refused photo costs nothing                                                                                            | the session is asked before the upload limit, the storage, the budget and the model                                 | unit test (`server/scan-sessions/service.test.ts`)                   |
-| Paid readings per person per hour (the scan allowance), by plan                                                          | `consume_rate_limit`, bucket `scans`, as before                                                                     | existing tests; the plan-aware part by unit test                     |
+| Paid readings per person per hour (the scan allowance), by plan                                                          | `consume_app_rate_limit` (service role), bucket `scans`                                                             | existing tests; the plan-aware part by unit test                     |
 | The platform AI budget (daily/monthly), for everyone together                                                            | `server/ai/budget.ts`, unchanged                                                                                    | existing tests                                                       |
 | Under the `premium` policy nothing fails open                                                                            | `server/scan-sessions/service.ts`: no service key, no migration or a failing database means "unavailable" / refused | unit test                                                            |
 | Bottles are added once per idempotency key                                                                               | `public.add_bottles_once` (§6)                                                                                      | DB test; 8 simultaneous adds with one key: 1 added, 7 replayed       |
@@ -66,7 +66,6 @@ Server-side environment variables, read in `apps/web/src/lib/scan-bulk-gate.ts` 
 | `CELLR_BULK_SCAN_INTRO_BATCHES` | whole number 0–100            | 0. Only read under `premium`: batches a household without Premium may start for free                                                 |
 | `CELLR_SCAN_ALLOWANCE_FREE`     | whole number 1–500 (per hour) | 200 (was 40 until the rate limit improvement, §13). Larger numbers are capped at 500; there is no value for "unlimited"              |
 | `CELLR_SCAN_ALLOWANCE_PREMIUM`  | whole number 1–500 (per hour) | 200                                                                                                                                  |
-| `CELLR_UPLOAD_LIMIT_PER_HOUR`   | whole number 1–5000           | 500 photos per person per hour, every plan (read in `server/ratelimit/service.ts` through `getUploadLimit()`)                        |
 
 While both allowances are equal (the default) no plan is read for a scan and no extra database call is made. When
 they differ and the plan cannot be read, the smaller of the two applies. Both plans spend from the same `scans`
@@ -430,13 +429,13 @@ repository's rules.
 
 ### What changed
 
-| Limit (per person)          | Before   | Now                                               | Where                                     |
-| --------------------------- | -------- | ------------------------------------------------- | ----------------------------------------- |
-| Label readings (`scans`)    | 40 / h   | **200 / h**, Free and Premium alike               | `DEFAULT_SCAN_ALLOWANCE` (`scan-plan.ts`) |
-| Photo uploads (`uploads`)   | 60 / h   | **500 / h**, or `CELLR_UPLOAD_LIMIT_PER_HOUR`     | `LIMITS.uploads`, `getUploadLimit()`      |
-| Wine profiles (`insights`)  | 40 / h   | 40 / h (unchanged)                                | `LIMITS.insights`                         |
-| Bulk Scan batch             | 20 / bat | 20 photos per batch (unchanged); open to everyone | `BATCH_LIMIT`, `CELLR_BULK_SCAN` unset    |
-| Daily and monthly AI budget | —        | unchanged, still on top of every limit            | `server/ai/budget.ts`                     |
+| Limit (per person)          | Before   | Now                                               | Where                                         |
+| --------------------------- | -------- | ------------------------------------------------- | --------------------------------------------- |
+| Label readings (`scans`)    | 40 / h   | **200 / h**, Free and Premium alike               | `DEFAULT_SCAN_ALLOWANCE` (`scan-plan.ts`)     |
+| Photo uploads (`uploads`)   | 60 / h   | **500 / h**, every plan                           | `LIMITS.uploads`, `private.app_rate_limits()` |
+| Wine profiles (`insights`)  | 40 / h   | 40 / h (unchanged)                                | `LIMITS.insights`                             |
+| Bulk Scan batch             | 20 / bat | 20 photos per batch (unchanged); open to everyone | `BATCH_LIMIT`, `CELLR_BULK_SCAN` unset        |
+| Daily and monthly AI budget | —        | unchanged, still on top of every limit            | `server/ai/budget.ts`                         |
 
 **Technical, not commercial.** These are safety limits against scripts and runaway loops, equal for every plan.
 Commercial Free/Premium limits remain a separate, future decision through `CELLR_SCAN_ALLOWANCE_FREE` /
@@ -446,7 +445,8 @@ Commercial Free/Premium limits remain a separate, future decision through `CELLR
 
 - A refusal now says **which** limit was reached, its size, and **when** the person can go on: "You've reached the
   limit of 200 label readings an hour. You can go on at 14:32." The time comes from
-  `public.rate_limit_retry_after` (migration 0064), which reads only the caller's own events; when it cannot be
+  `public.app_rate_limit_retry_after` (migration 0080, service role only, called by the server for the verified
+  person with the same budget and window as the spend), which reads only that person's own events; when it cannot be
   read the message says "within the hour" instead. The API adds the details to the `RATE_LIMITED` body
   (`error.limit`) and sets `Retry-After`.
 - In a batch, a photo refused by an hourly limit is **paused, not failed**: nothing was read or charged. The batch
@@ -470,9 +470,8 @@ Commercial Free/Premium limits remain a separate, future decision through `CELLR
 ### Admin
 
 `/admin/ai` › **Per-person limits** lists every limit (the scan allowance, per plan only when the plans differ;
-uploads; the fixed ones),
-which setting made the number (by name, never its value), and the use in the last hour from
-`public.admin_rate_limit_usage` (migration 0064, service role only): calls, people, and the most any one person used
+uploads; the fixed ones), which setting made the number (by name, never its value), and the use in the last hour
+from `public.admin_rate_limit_usage` (migration 0080, service role only): calls, people, and the most any one person used
 (never who). Without the migration the limits are still shown, without their use.
 
 ### Cost exposure (estimates of §9 and §11, not measurements)
@@ -520,9 +519,20 @@ limits. Photo retention is unchanged (#185 tracks the decision).
 
 ### Rollout
 
-Migration `20261214000064_rate_limit_visibility.sql` changes no rows (two functions and one index on
-`private.rate_events (at)`, so the admin overview does not read the whole table; on a small table the index is built
-in moments, a plain `create index` that briefly holds writes to the table) and is
-optional for the app: without it refusals still work and say "within the hour", and the admin overview shows the
-limits without their use. Apply it through `docs/MIGRATIONS.md` §2, after the owner's approval. No setting needs to
-change; `CELLR_UPLOAD_LIMIT_PER_HOUR` stays unset unless the owner wants another number.
+Migration `20261230000080_rate_limit_visibility.sql` (first written as 0064 in #198, renumbered after SEC-1..3)
+changes no rows. It raises two sizes in `private.app_rate_limits()` (uploads 500, the default scan allowance 200),
+and adds two service-role functions and one index on `private.rate_events (at)`, so the admin overview does not
+read the whole table (on a small table the index is built in moments, a plain `create index` that briefly holds
+writes to the table).
+
+Since SEC-1 (0070) the database fixes every budget but the scan allowance, so **the migration goes first**, then the
+app (`docs/MIGRATIONS.md` §2d):
+
+- Applied before the new app: the live app keeps working. Its uploads get the new budget of 500 at once; its
+  readings keep the allowance it passes itself (40), until the new app passes 200.
+- The new app without the migration would still work, but uploads would stay at 60 while its message names 500,
+  and refusals would say "within the hour" without a time. So do not deploy it first.
+
+No setting needs to change. Changing the upload budget later is a new migration, like every fixed budget.
+(#198 had proposed `CELLR_UPLOAD_LIMIT_PER_HOUR`; it was dropped because since 0070 the database, not the app,
+decides that number.)

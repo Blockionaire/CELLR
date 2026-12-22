@@ -314,8 +314,8 @@ describe("database-first recognition paths", () => {
 
 describe("per-person rate limits", () => {
   const settings = [
-    { bucket: "scans", limit: 200, windowSeconds: 3600, source: "code" },
-    { bucket: "uploads", limit: 500, windowSeconds: 3600, source: "CELLR_UPLOAD_LIMIT_PER_HOUR" },
+    { bucket: "scans", limit: 200, windowSeconds: 3600, source: "CELLR_SCAN_ALLOWANCE_FREE" },
+    { bucket: "uploads", limit: 500, windowSeconds: 3600, source: "code" },
     { bucket: "events", limit: 120, windowSeconds: 60, source: "code" },
   ];
 
@@ -334,7 +334,8 @@ describe("per-person rate limits", () => {
     );
     expect(rows[0]).toMatchObject({ calls: 30, people: 2, busiest: 50, busiestShare: 0.25 });
     expect(rows[1]).toMatchObject({ calls: 0, people: 0, busiest: 0, busiestShare: 0 });
-    expect(rows[1]?.source).toBe("CELLR_UPLOAD_LIMIT_PER_HOUR");
+    expect(rows[0]?.source).toBe("CELLR_SCAN_ALLOWANCE_FREE");
+    expect(rows[1]?.source).toBe("code");
   });
 
   it("shows no use for a limit measured over another window, or when usage could not be read", () => {
