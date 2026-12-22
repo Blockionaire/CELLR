@@ -14,6 +14,11 @@ const gateway = (): AuthGateway & { sent: string[]; verified: [string, string][]
       return { userId: "u1" };
     }),
     verifyTokenHash: vi.fn(async () => {}),
+    exchangeTokenHash: vi.fn(async () => ({
+      access_token: "a",
+      refresh_token: "r",
+      expires_at: 1,
+    })),
     signOut: vi.fn(async () => {}),
     revokeSession: vi.fn(async () => {}),
   };
@@ -67,6 +72,23 @@ describe("auth service", () => {
       code: "PIN_INVALID",
     });
     expect(g.verifyTokenHash).toHaveBeenCalledTimes(1);
+  });
+  it("a native PIN sign-in checks the PIN the same way and hands the session back, never through cookies", async () => {
+    const g = gateway();
+    const d = deps(true, "482916");
+    const service = createAuthService(g, d);
+    await expect(service.signInWithPinNative({ email: "a@b.co", pin: "482916" })).resolves.toEqual({
+      access_token: "a",
+      refresh_token: "r",
+      expires_at: 1,
+    });
+    expect(g.exchangeTokenHash).toHaveBeenCalledWith("th");
+    await expect(
+      service.signInWithPinNative({ email: "a@b.co", pin: "111222" }),
+    ).rejects.toMatchObject({ code: "PIN_INVALID" });
+    expect(d.checkPin).toHaveBeenCalledTimes(2);
+    expect(g.exchangeTokenHash).toHaveBeenCalledTimes(1);
+    expect(g.verifyTokenHash).not.toHaveBeenCalled();
   });
   it("signs a browser out through its cookie session", async () => {
     const g = gateway();

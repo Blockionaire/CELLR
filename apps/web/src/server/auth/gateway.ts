@@ -1,7 +1,8 @@
 import "server-only";
-import { AuthError } from "@supabase/supabase-js";
+import { AuthError, createClient } from "@supabase/supabase-js";
 import { DomainError } from "@cellr/domain";
 import { createBearerClient, createCookieClient } from "@/server/db/clients";
+import { getServerEnv } from "@/server/env";
 import type { AuthGateway } from "./types";
 
 /** Keep upstream text and nested causes out of the API error path. */
@@ -70,6 +71,25 @@ export async function createAuthGateway(): Promise<AuthGateway> {
       const db = await createCookieClient();
       const { error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
       if (error) throw mapAuthError(error, "send"); // a token we just made should work: if not, it is ours
+    },
+    async exchangeTokenHash(tokenHash) {
+      // No cookie store, no storage, no refresh timer: the session lives in this client's memory only, for as long as
+      // it takes to hand it to the native caller, which renews it with Supabase Auth itself.
+      const { supabaseUrl, supabasePublishableKey } = getServerEnv();
+      const db = createClient(supabaseUrl, supabasePublishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+      if (error) throw mapAuthError(error, "send"); // as above: a token we just made should work
+      const session = data.session;
+      if (!session?.access_token || !session.refresh_token || !session.expires_at) {
+        throw new DomainError("INTERNAL", undefined, { retryable: true });
+      }
+      return {
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        expires_at: session.expires_at,
+      };
     },
     async signOut() {
       const db = await createCookieClient();

@@ -1,6 +1,7 @@
 import "server-only";
 import {
   DomainError,
+  type NativePinSession,
   type OtpRequest,
   type OtpVerify,
   type PinSignIn,
@@ -37,6 +38,16 @@ export function createAuthService(
       const token = await deps.checkPin(email, pin);
       if (!token) throw new DomainError("PIN_INVALID");
       await gateway.verifyTokenHash(token.tokenHash);
+    },
+    /**
+     * The same PIN check for a native client, and so the same lockout: wrong tries are counted per account, whichever
+     * client made them. Answered with the session itself instead of cookies. Only for a request `nativePinCaller`
+     * accepted.
+     */
+    async signInWithPinNative({ email, pin }: PinSignIn): Promise<NativePinSession> {
+      const token = await deps.checkPin(email, pin);
+      if (!token) throw new DomainError("PIN_INVALID");
+      return gateway.exchangeTokenHash(token.tokenHash);
     },
     /** Ends this browser's cookie session. */
     async signOut(): Promise<void> {

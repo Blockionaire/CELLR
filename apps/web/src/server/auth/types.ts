@@ -1,4 +1,5 @@
 import "server-only";
+import type { NativePinSession } from "@cellr/domain";
 
 /** What the auth service needs from Supabase Auth. Implemented by gateway.ts; faked in tests. */
 export interface AuthGateway {
@@ -7,6 +8,11 @@ export interface AuthGateway {
   verifyEmailOtp(email: string, code: string): Promise<{ userId: string }>;
   /** Exchanges a one-time sign-in token (made by the server after a right PIN) for a session (cookies). */
   verifyTokenHash(tokenHash: string): Promise<void>;
+  /**
+   * The same exchange for a native client, with a client that holds no cookies: the session is returned, to go into
+   * the response body, and nothing is written to the response's cookies.
+   */
+  exchangeTokenHash(tokenHash: string): Promise<NativePinSession>;
   /** Ends the cookie session of this browser (local scope). */
   signOut(): Promise<void>;
   /**

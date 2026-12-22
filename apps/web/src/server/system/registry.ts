@@ -441,9 +441,22 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
-    inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
-    outputs: ["Session cookies", "Ended native session"],
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401. PIN sign-in has a native branch (contract S4): a request with x-cellr-client: native and none of a browser's headers (Origin, Cookie, Sec-Fetch-*, Authorization) gets the same PIN check and lockout, and the one-time token is exchanged by a Supabase client with no cookie store, so the session comes back in the body ({ access_token, refresh_token, expires_at }, no-store) and never as a cookie; the header with another value, or on a browser-looking request, is a 403 before any PIN is checked.",
+    inputs: [
+      "E-mail address, code or PIN",
+      "Bearer token (native sign-out)",
+      "x-cellr-client: native (native PIN sign-in)",
+    ],
+    outputs: ["Session cookies", "Native session in the body (PIN)", "Ended native session"],
+    risks: [
+      {
+        id: "R-NAT-7",
+        severity: "low",
+        title: "PIN guessing is limited per account, not per caller",
+        detail:
+          "Five wrong PINs in a row delete the account's PIN (pin_failed, migration 0016), whichever client made them, so one account allows at most five guesses at a 6-digit PIN before an e-mailed code is needed. Nothing limits a caller across many accounts, and anyone who knows an address can switch its PIN off with five wrong tries (the person then signs in with a code). Both were true of the browser flow before the native branch (a caller outside a browser sets the Origin it wants); the native branch adds no tries. A budget for anonymous callers would need a new migration; the host's firewall settings are not verified here.",
+      },
+    ],
     sources: [W + "server/auth/"],
     routes: [
       "/api/v1/auth/otp/request",
@@ -2313,8 +2326,9 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "supabase-auth",
     "external-call",
-    "OTP, magic link, sign-out (cookie, or a native token's session)",
+    "OTP, magic link, PIN token exchange (cookie, or a stateless client for a native caller), sign-out (cookie, or a native token's session)",
     web("server/auth/gateway.ts", "auth.signInWithOtp"),
+    web("server/auth/gateway.ts", "createClient(supabaseUrl, supabasePublishableKey"),
   ),
   edge(
     "svc-auth",

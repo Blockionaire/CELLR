@@ -42,3 +42,22 @@ export interface PinStatus {
   ready: boolean;
   enabled: boolean;
 }
+
+// ---- Native PIN sign-in (docs/mobile/NATIVE-AUTH-CONTRACT.md, S4) -----------------------------------------
+
+/**
+ * The header a native client sends to `POST /api/v1/auth/pin` to get its session in the body instead of in cookies.
+ * It is not a CORS-safelisted header, so a page on another site cannot send it without a preflight, which CELLR never
+ * grants. The server also refuses it on any request that looks like a browser's (an Origin, a Cookie, Sec-Fetch-*).
+ */
+export const NATIVE_CLIENT_HEADER = "x-cellr-client";
+export const NATIVE_CLIENT_VALUE = "native";
+
+/** What a native PIN sign-in answers: a Supabase session for the client to adopt and renew itself. */
+export const NativePinSessionSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1),
+  /** Seconds since the epoch, as Supabase Auth gives it. */
+  expires_at: z.number().int().positive(),
+});
+export type NativePinSession = z.infer<typeof NativePinSessionSchema>;
