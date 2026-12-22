@@ -57,6 +57,7 @@ beforeEach(() => {
 describe("GET /api/v1/sommelier/conversations", () => {
   it("lists a page for the signed-in person, never cached", async () => {
     chat.conversations.mockResolvedValue({
+      householdId: "h1",
       conversations: [],
       next: null,
       total: 0,

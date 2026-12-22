@@ -10,8 +10,8 @@ import { servicesFor } from "@/server/services";
  * The sommelier's history (switch `sommelier_conversations`; without it these routes answer 404, before anything of
  * the request is read).
  *
- * GET → { conversations, next, total, retentionDays }: a page of your conversations in your active household, pinned
- * first, then by last question. `?cursor=` (the `next` of the page before) and `?limit=` (1 to 50, default 30).
+ * GET → { householdId, conversations, next, total, retentionDays }: a page of your conversations in your active
+ * household (named, so a delete from this screen can send it back), pinned first, then by last question. `?cursor=` (the `next` of the page before) and `?limit=` (1 to 50, default 30).
  * Searching is POST /api/v1/sommelier/conversations/search. Neither asks the sommelier anything.
  */
 export const GET = authed(async ({ request, ctx }) => {

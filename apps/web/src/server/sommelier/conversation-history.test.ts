@@ -444,7 +444,7 @@ describe("the history itself never asks the sommelier", () => {
   it("lists a page and hands out an unreadable cursor that comes back as the same row", async () => {
     const { service, state } = setup({ conversations: { [C1]: [] } });
     const page = await service.conversations({ limit: 30 });
-    expect(page).toMatchObject({ total: 1, retentionDays: 7 });
+    expect(page).toMatchObject({ householdId: "h1", total: 1, retentionDays: 7 });
     expect(page.conversations).toEqual([summaryOf(C1)]);
     expect(page.next).not.toContain(C1);
     await service.conversations({ cursor: page.next! });
