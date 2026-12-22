@@ -131,8 +131,8 @@ begin
         'public.sommelier_delete_conversation_as_user(uuid, uuid, uuid)',
         'public.sommelier_delete_all_conversations_as_user(uuid, uuid)',
         'public.sommelier_record_exchange_v2(uuid, uuid, uuid, uuid, uuid, text, jsonb, text, text)']::regprocedure[]) f)
-    and (select bool_and(not has_table_privilege(g, 'private.sommelier_reservations', 'select, insert, update, delete'))
-           from unnest(array['anon', 'authenticated', 'service_role', 'test_api_caller']) g));
+    and (select bool_and(not has_table_privilege(roles.role_name, 'private.sommelier_reservations', 'select, insert, update, delete'))
+           from unnest(array['anon', 'authenticated', 'service_role', 'test_api_caller']) as roles(role_name)));
   perform test.as_service();
   perform test.rec('the service role cannot call the person''s functions directly (no person to act for)',
     test.denied(format('select public.sommelier_list_conversations(%L)', h1))
@@ -759,9 +759,9 @@ begin
   -- ---- 1,000 conversations in all, the pinned included ----------------------------------------------------------
   perform test.su();
   insert into public.sommelier_conversations (user_id, household_id, kind, title, title_source, last_activity_at, pinned_at)
-  select test.uid(1), h1, 'multi', 'Old ' || g, 'auto', now() - make_interval(mins => 2000 - g),
-         case when g <= 50 then now() - interval '1 day' end
-    from generate_series(1, 1000) g;
+  select test.uid(1), h1, 'multi', 'Old ' || series.num, 'auto', now() - make_interval(mins => 2000 - series.num),
+         case when series.num <= 50 then now() - interval '1 day' end
+    from generate_series(1, 1000) as series(num);
   perform test.as_service();
   r := test.keep(test.uid(1), h1, null, gen_random_uuid(), 'One too many', answer, null, 'general');
   perform test.rec('a new conversation past 1,000 makes the least recently used unpinned one go: never a pinned one',
