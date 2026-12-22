@@ -250,6 +250,7 @@
     "INVITE_INVALID": "That invite code didn't work. Check it, or ask for a new one.",
     "OTP_INVALID": "That code didn't work. Check it, or ask for a new one.",
     "PIN_INVALID": "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
+    "REAUTH_REQUIRED": "First confirm it's you with a code we email you.",
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
@@ -568,7 +569,14 @@
     "sectionOn": "On: you sign in with your 6-digit PIN instead of an email code.",
     "sectionOff": "Sign in with a 6-digit PIN instead of waiting for an email code.",
     "change": "Change PIN",
-    "turnOff": "Switch off"
+    "turnOff": "Switch off",
+    "stepUpTitle": "First confirm it's you",
+    "stepUpBody": "To set or change your PIN, enter the code we email to {email}.",
+    "stepUpSend": "Email me a code",
+    "stepUpSent": "We sent a code to {email}. It is valid for a few minutes.",
+    "stepUpCode": "Code from the email",
+    "stepUpConfirm": "Confirm",
+    "stepUpResend": "Send a new code"
   },
   "placement": {
     "spot": {

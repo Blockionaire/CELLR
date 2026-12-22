@@ -107,6 +107,9 @@ export function servicesFor(ctx: RequestContext) {
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);
+  // how this session began, from its verified token: the PIN's email-code check (migration 0083)
+  const signIn = ctx.signIn ?? { sessionId: null, otpAt: null };
+  const stepUpCaller = { userId: ctx.userId, email: ctx.email, sessionId: signIn.sessionId };
   const cellars = { ...createCellarRepository(ctx.db, calls), updateStorage: writer.updateStorage };
   const household = async () => {
     const found = await cellars.getActiveHousehold(ctx.userId);
@@ -466,14 +469,24 @@ export function servicesFor(ctx: RequestContext) {
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
     }),
     pin: {
-      status: () => pinStatus(ctx.userId),
+      status: () => pinStatus(ctx.userId, signIn),
+      /** Only with a recent email code (`setPin`): REAUTH_REQUIRED otherwise. */
       set: async (pin: string) => {
-        await setPin(ctx.userId, pin);
-        return { ready: true, enabled: true };
+        await setPin(ctx.userId, pin, signIn);
+        return { ready: true, enabled: true, confirmed: true };
       },
+      /** No email code needed: removing only takes a way in away, and the email code always remains. */
       remove: async () => {
         await removePin(ctx.userId);
         return { ready: true, enabled: false };
+      },
+      sendCode: async () => {
+        await (await getAuthService()).sendPinStepUpCode(stepUpCaller);
+        return { ok: true };
+      },
+      confirmCode: async (code: string) => {
+        await (await getAuthService()).confirmPinStepUpCode(stepUpCaller, code);
+        return pinStatus(ctx.userId, signIn);
       },
     },
     analytics: createAnalyticsService(createAnalyticsRepository(ctx), limiter),

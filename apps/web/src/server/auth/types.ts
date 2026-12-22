@@ -13,6 +13,16 @@ export interface AuthGateway {
    * the response body, and nothing is written to the response's cookies.
    */
   exchangeTokenHash(tokenHash: string): Promise<NativePinSession>;
+  /**
+   * Sends a 6-digit code to an existing account's email, to confirm it is them before a PIN is set or changed. With a
+   * client that holds no cookies: the browser's session and its sign-in state are not touched, and no account is made.
+   */
+  sendStepUpCode(email: string): Promise<void>;
+  /**
+   * Checks such a code with Supabase Auth. Auth answers a right code with a new session; that session is ended at once
+   * and its tokens never leave the server. Returns whose code it was.
+   */
+  confirmStepUpCode(email: string, code: string): Promise<{ userId: string }>;
   /** Ends the cookie session of this browser (local scope). */
   signOut(): Promise<void>;
   /**

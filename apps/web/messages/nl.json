@@ -971,6 +971,7 @@
     "INVITE_INVALID": "Die uitnodigingscode werkte niet. Controleer hem, of vraag een nieuwe.",
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
+    "REAUTH_REQUIRED": "Bevestig eerst dat jij het bent, met een code die we je mailen.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
@@ -2125,7 +2126,14 @@
     "sectionOn": "Aan: je logt in met je pincode van 6 cijfers in plaats van een code per e-mail.",
     "sectionOff": "Log in met een pincode van 6 cijfers in plaats van te wachten op een code per e-mail.",
     "change": "Pincode wijzigen",
-    "turnOff": "Uitzetten"
+    "turnOff": "Uitzetten",
+    "stepUpTitle": "Bevestig eerst dat jij het bent",
+    "stepUpBody": "Om je pincode in te stellen of te wijzigen, vul je de code in die we naar {email} mailen.",
+    "stepUpSend": "Mail me een code",
+    "stepUpSent": "We hebben een code gestuurd naar {email}. Hij is een paar minuten geldig.",
+    "stepUpCode": "Code uit de e-mail",
+    "stepUpConfirm": "Bevestigen",
+    "stepUpResend": "Stuur een nieuwe code"
   },
   "insightsEntry": {
     "title": "Inzichten",

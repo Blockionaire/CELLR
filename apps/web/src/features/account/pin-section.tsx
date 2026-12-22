@@ -67,8 +67,9 @@ export function PinSection({ email }: { email: string | null }) {
           <div className="pb-4">
             <PinSetup
               email={email}
+              confirmed={status.data.confirmed}
               onDone={() => {
-                queryClient.setQueryData(pinKey, { ready: true, enabled: true });
+                queryClient.setQueryData(pinKey, { ready: true, enabled: true, confirmed: true });
                 setOpen(false);
                 toast.show(t("saved"));
               }}

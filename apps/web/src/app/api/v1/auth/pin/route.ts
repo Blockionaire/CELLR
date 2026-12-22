@@ -1,12 +1,16 @@
 import { PinSignInSchema } from "@cellr/domain";
+import { clientSource } from "@/server/auth/client-source";
 import { nativePinCaller } from "@/server/auth/native-pin";
 import { errorResponse, jsonResponse, open, readJson } from "@/server/http";
 import { getAuthService } from "@/server/services";
 
-/** POST { email, pin } → signs in with the PIN instead of an emailed code (cookies). */
+/**
+ * POST { email, pin } → signs in with the PIN instead of an emailed code (cookies). Both branches spend the same
+ * budgets before the PIN is looked up (per source, from `clientSource`, and global) and count the same tries.
+ */
 const browser = open(async ({ request }) => {
   const input = await readJson(request, PinSignInSchema);
-  await (await getAuthService()).signInWithPin(input);
+  await (await getAuthService()).signInWithPin(input, clientSource(request));
   return { ok: true };
 });
 
@@ -17,7 +21,9 @@ const browser = open(async ({ request }) => {
 async function native(request: Request): Promise<Response> {
   try {
     const input = await readJson(request, PinSignInSchema);
-    return jsonResponse(await (await getAuthService()).signInWithPinNative(input));
+    return jsonResponse(
+      await (await getAuthService()).signInWithPinNative(input, clientSource(request)),
+    );
   } catch (error) {
     return errorResponse(error);
   }

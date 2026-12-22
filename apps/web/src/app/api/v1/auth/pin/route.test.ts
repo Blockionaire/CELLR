@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NativePinSessionSchema } from "@cellr/domain";
 
 // POST /api/v1/auth/pin as a browser and a native client meet it. The route, the auth service and the auth gateway are
-// the real ones. Stand-ins: the PIN store (it behaves as migration 0016's pin_for_email and pin_failed do: five wrong
-// tries in a row and the PIN is gone), and the two Supabase clients the gateway can use: the cookie client, which
+// the real ones. Stand-ins: the PIN store (five wrong tries in a row and the PIN is gone, as migration 0083's
+// pin_attempt_begin and pin_attempt_finish do; their budgets and races are tested against Postgres in
+// supabase/tests/99_pin_attempts.test.sql and scripts/db-pin-concurrency.sh), and the two Supabase clients the gateway can use: the cookie client, which
 // writes the browser's session into cookies, and the stateless one, which hands the session back.
 const fake = vi.hoisted(() => {
   const pins = new Map<string, { pin: string; failed: number }>();
@@ -24,7 +25,8 @@ const fake = vi.hoisted(() => {
     cookieWrites,
     statelessOptions,
     setExchange: (f: typeof exchange) => void (exchange = f),
-    checkPin: vi.fn(async (email: string, pin: string) => {
+    checkPin: vi.fn(async (email: string, pin: string, source: string | null) => {
+      void source; // which source each call had is read from the mock's calls
       const row = pins.get(email);
       if (!row) return null;
       if (row.pin !== pin) {
@@ -33,7 +35,7 @@ const fake = vi.hoisted(() => {
         return null;
       }
       row.failed = 0;
-      return { tokenHash: `hash-for-${email}` };
+      return { tokenHash: `hash-for-${email}`, userId: `id-of-${email}` };
     }),
     createCookieClient: vi.fn(async () => ({
       auth: {
@@ -63,6 +65,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => ({
 vi.mock("@/server/env", () => ({
   getServerEnv: () => ({ supabaseUrl: "https://auth.test", supabasePublishableKey: "pk" }),
   getTrustedDemoOrigins: () => new Set<string>(),
+  isOnVercel: () => process.env.VERCEL === "1",
 }));
 vi.mock("@/server/services", async () => {
   const { createAuthService } = await import("@/server/auth/service");
@@ -73,6 +76,8 @@ vi.mock("@/server/services", async () => {
         isSignupAllowed: async () => true,
         checkPin: fake.checkPin,
         pinStatus: async () => ({ ready: true, enabled: true }),
+        spendPinStepUp: async () => {},
+        recordPinProof: async () => {},
       }),
   };
 });
@@ -299,6 +304,47 @@ describe("POST /api/v1/auth/pin", () => {
       for (let i = 0; i < 4; i++) await call(NATIVE, wrong);
       expect((await call(BROWSER, wrong)).status).toBe(422);
       expect(fake.pins.has("a@b.co")).toBe(false);
+    });
+  });
+
+  describe("the caller's source, for the per-source budget", () => {
+    const vercel = process.env.VERCEL;
+    const restore = () => {
+      if (vercel === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = vercel;
+    };
+
+    it("off Vercel, no header is trusted: no source, only the global budget", async () => {
+      delete process.env.VERCEL;
+      try {
+        const spoofed = { "x-vercel-forwarded-for": "192.0.2.1", "x-forwarded-for": "192.0.2.2" };
+        await call({ ...NATIVE, ...spoofed });
+        await call({ ...BROWSER, ...spoofed });
+        expect(fake.checkPin.mock.calls.map((c) => c[2])).toEqual([null, null]);
+      } finally {
+        restore();
+      }
+    });
+
+    it("on Vercel, the platform's own header, for both clients alike; never x-forwarded-for or x-real-ip", async () => {
+      process.env.VERCEL = "1";
+      try {
+        const headers = {
+          "x-vercel-forwarded-for": "198.51.100.7",
+          "x-forwarded-for": "192.0.2.2",
+          "x-real-ip": "192.0.2.3",
+        };
+        await call({ ...NATIVE, ...headers });
+        await call({ ...BROWSER, ...headers });
+        await call({ ...NATIVE, "x-forwarded-for": "192.0.2.2", "x-real-ip": "192.0.2.3" });
+        expect(fake.checkPin.mock.calls.map((c) => c[2])).toEqual([
+          "v4:198.51.100.7",
+          "v4:198.51.100.7",
+          "unknown",
+        ]);
+      } finally {
+        restore();
+      }
     });
   });
 });

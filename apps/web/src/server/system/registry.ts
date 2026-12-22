@@ -441,20 +441,29 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401. PIN sign-in has a native branch (contract S4): a request with x-cellr-client: native and none of a browser's headers (Origin, Cookie, Sec-Fetch-*, Authorization) gets the same PIN check and lockout, and the one-time token is exchanged by a Supabase client with no cookie store, so the session comes back in the body ({ access_token, refresh_token, expires_at }, no-store) and never as a cookie; the header with another value, or on a browser-looking request, is a 403 before any PIN is checked.",
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401. PIN sign-in has a native branch (contract S4): a request with x-cellr-client: native and none of a browser's headers (Origin, Cookie, Sec-Fetch-*, Authorization) gets the same PIN check and lockout, and the one-time token is exchanged by a Supabase client with no cookie store, so the session comes back in the body ({ access_token, refresh_token, expires_at }, no-store) and never as a cookie; the header with another value, or on a browser-looking request, is a 403 before any PIN is checked. Since 1.35.0 (review of WP1, migration 0083) both branches spend the same budgets before the PIN is looked up: 10 attempts per 15 minutes and 30 per UTC day per source, 1,000 per hour for all sources; the source is Vercel's x-vercel-forwarded-for, read only when VERCEL is 1 (an IPv6 address as its /64; off Vercel no header is trusted and only the global budget applies), stored only as a salted daily hash for two days. Each attempt is counted before its scrypt check and finished only against the same PIN hash, every attempt makes the same calls with one scrypt (a fixed decoy when there is nothing to check), any database error refuses, and the one-time token is made only after a finish that said yes. Setting or changing a PIN (PUT /me/pin) needs a recent e-mail code: a session whose otp sign-in (amr) is under 10 minutes old with no PIN sign-in of that person recorded since five minutes before it, or one that confirmed a code through POST /me/pin/code and /me/pin/confirm in the last 10 minutes (sent and checked with a Supabase client with no cookie store; the session Auth makes for the code is ended at once); otherwise 403 REAUTH_REQUIRED. Removing a PIN needs no code.",
     inputs: [
       "E-mail address, code or PIN",
       "Bearer token (native sign-out)",
       "x-cellr-client: native (native PIN sign-in)",
+      "x-vercel-forwarded-for on Vercel (PIN budget per source)",
+      "Verified session id and amr sign-in time (PIN change)",
     ],
     outputs: ["Session cookies", "Native session in the body (PIN)", "Ended native session"],
     risks: [
       {
         id: "R-NAT-7",
         severity: "low",
-        title: "PIN guessing is limited per account, not per caller",
+        title: "Anyone who knows an address can switch its PIN off",
         detail:
-          "Five wrong PINs in a row delete the account's PIN (pin_failed, migration 0016), whichever client made them, so one account allows at most five guesses at a 6-digit PIN before an e-mailed code is needed. Nothing limits a caller across many accounts, and anyone who knows an address can switch its PIN off with five wrong tries (the person then signs in with a code). Both were true of the browser flow before the native branch (a caller outside a browser sets the Origin it wants); the native branch adds no tries. A budget for anonymous callers would need a new migration; the host's firewall settings are not verified here.",
+          "Five wrong PINs in a row delete the account's PIN, whichever client made them, and parallel guesses cannot pass five (counted before the check, migration 0083). Guessing across accounts is bounded by the per-source and global budgets (1.35.0), but anyone who knows an address can still switch its PIN off with five wrong tries, within those budgets: the person then signs in with a code. The global budget (1,000 an hour) can be used up by many sources together; that switches PIN sign-in off for an hour for everyone, never e-mail code sign-in. The source is only as trustworthy as Vercel's x-vercel-forwarded-for, which Vercel documents as set by its edge; not observed on a deployment here. The host's firewall settings are not verified here.",
+      },
+      {
+        id: "R-NAT-8",
+        severity: "low",
+        title: "A PIN sign-in is told from an e-mail code by a record, not by the token",
+        detail:
+          "Supabase Auth names both an e-mail code sign-in and a PIN sign-in (a magic-link token the server made) otp in the token's amr, and keeps that time through refreshes. The PIN change check (pin_change_allowed, migration 0083) therefore trusts a recent otp time only when no PIN sign-in of that person was recorded since five minutes before it; every right PIN is recorded by a trigger on account_pins, the server from before 0083 included. A clock difference of more than five minutes between Supabase Auth and the database would weaken that; both run in one hosted project, not verified here. Until the server of 0083 is deployed, the server from before sets a PIN for any session.",
       },
     ],
     sources: [W + "server/auth/"],
@@ -464,6 +473,8 @@ const components = [
       "/api/v1/auth/pin",
       "/api/v1/auth/sign-out",
       "/api/v1/me/pin",
+      "/api/v1/me/pin/code",
+      "/api/v1/me/pin/confirm",
     ],
   },
   {
@@ -3006,8 +3017,15 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-write",
-    "account PINs",
+    "account PINs, attempts, budgets, sign-in records and proofs",
     web("server/privileged/pin.ts", '.from("account_pins")'),
+    web("server/privileged/pin.ts", 'db.rpc("pin_attempt_begin"'),
+    web("server/privileged/pin.ts", 'db.rpc("pin_attempt_finish"'),
+    web("server/privileged/pin.ts", 'rpc("pin_set"'),
+    web("server/privileged/pin.ts", 'rpc("pin_change_allowed"'),
+    web("server/privileged/pin.ts", 'rpc("pin_proof_record"'),
+    web("server/privileged/pin.ts", 'rpc("pin_step_up_allowed"'),
+    ev(M + "20270102000083_pin_attempts.sql", "create table if not exists private.pin_sign_ins"),
   ),
   edge(
     "privileged-ops",

@@ -39,6 +39,14 @@ export function getEnvironmentLabel(): "staging" | null {
   return environmentLabelIn(process.env, APPROVED_STAGING_DATABASE_HOSTS);
 }
 
+/**
+ * Running on Vercel: `VERCEL` is "1", set by the platform at build and at run time. Only there does the PIN's
+ * per-source budget trust a header for the caller's address (server/auth/client-source.ts).
+ */
+export function isOnVercel(): boolean {
+  return process.env.VERCEL === "1";
+}
+
 /** The exact origins the local demonstration's server also accepts for changes (see lib/demo-origins.ts). */
 export function getTrustedDemoOrigins(): ReadonlySet<string> {
   return demoOriginsIn(process.env);

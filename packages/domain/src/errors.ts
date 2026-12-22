@@ -14,6 +14,7 @@ export const ERROR_CODES = [
   "INVITE_INVALID",
   "OTP_INVALID",
   "PIN_INVALID",
+  "REAUTH_REQUIRED",
   "SIGNUP_CLOSED",
   "INTERNAL",
 ] as const;
@@ -33,6 +34,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   INVITE_INVALID: 422,
   OTP_INVALID: 422,
   PIN_INVALID: 422,
+  REAUTH_REQUIRED: 403,
   SIGNUP_CLOSED: 403,
   INTERNAL: 500,
 };
@@ -54,6 +56,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   OTP_INVALID: "That code didn't work. Check it, or ask for a new one.",
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
+  REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };

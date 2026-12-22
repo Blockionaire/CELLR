@@ -455,6 +455,42 @@ quieter moment. Otherwise read the error, fix the cause, rerun (the dry run list
 **Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
 `20261229000079`.
 
+## 2d. Release 0083 (native PIN sign-in, WP1): expand, then deploy
+
+One pull request (WP1 part A, the server's native PIN sign-in) and two steps, each with the owner's go for that step,
+staging first, then production. `20270102000083_pin_attempts.sql` only adds: two tables of counts and salts, a record of
+PIN sign-ins, a table of email-code proofs (all in `private`, no client role), a trigger on `account_pins`, and six
+functions for the service role only. `pin_for_email` and `pin_failed` stay, so the server live before the release
+keeps working against it unchanged. The server of the pull request needs it: without it every PIN sign-in, PIN status
+and PIN change answers our own error (500), never a session. So the migration goes first, the usual order of §2.
+
+What 0083 changes:
+
+- **A PIN attempt is counted before it is checked** (`pin_attempt_begin`) and finished only against the same PIN
+  (`pin_attempt_finish`); per-source and global budgets are spent before the lookup.
+- **Every right PIN is recorded** (`private.pin_sign_ins`), by a trigger on the update that marks it. The server from
+  before 0083 makes that update too, so its PIN sign-ins are recorded from the moment 0083 is applied.
+- **Setting or changing a PIN** needs a recent email code (`pin_set`, `pin_change_allowed`, `pin_proof_record`,
+  `pin_step_up_allowed`); only the server of the pull request calls them. The server from before 0083 still sets a PIN
+  directly until it is replaced: the check holds from step 2.
+- It waits at most 5 seconds for a table lock (`set local lock_timeout`).
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows the newest version on `main` before 0083 as the last one
+applied remotely. **Anything else: stop**, and compare with §5.
+
+**Step 1. Apply 0083, staging first, then production,** from a checkout of the pull request's head (or `main` once it is
+merged and nothing newer is), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0083),
+`db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. PIN sign-in keeps working
+with the server already live.
+
+**Step 2. Merge the pull request** (Vercel deploys it). Then check: a PIN sign-in on the web; the PIN section in Profile
+asks for a code from an older session, and not right after a code sign-in; a wrong code is refused. Rolling the app back
+is safe: the server from before still works against 0083.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0083 is applied.
+With `canceling statement due to lock timeout` `account_pins` was busy: rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

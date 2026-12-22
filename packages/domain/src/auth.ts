@@ -36,11 +36,19 @@ export const PinSchema = SixDigits.refine(
 export const SetPinSchema = z.object({ pin: PinSchema });
 export const PinSignInSchema = z.object({ email: EmailSchema, pin: SixDigits });
 export type PinSignIn = z.infer<typeof PinSignInSchema>;
+/** `POST /api/v1/me/pin/confirm`: the code sent by `POST /api/v1/me/pin/code`, before a PIN may be set or changed. */
+export const PinStepUpConfirmSchema = z.object({ code: OtpCodeSchema });
 
 export interface PinStatus {
   /** False until the database step for the PIN has been taken. */
   ready: boolean;
   enabled: boolean;
+  /**
+   * May this session set or change the PIN now, without first confirming a code sent by email? True for a session
+   * that began with an email code less than 10 minutes ago, or that confirmed one in the last 10 minutes. Only
+   * `GET /api/v1/me/pin` says; a PIN sign-in never counts.
+   */
+  confirmed?: boolean;
 }
 
 // ---- Native PIN sign-in (docs/mobile/NATIVE-AUTH-CONTRACT.md, S4) -----------------------------------------

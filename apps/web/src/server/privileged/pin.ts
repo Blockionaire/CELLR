@@ -46,8 +46,13 @@ export async function verifyPin(pin: string, stored: string): Promise<boolean> {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-// A fixed hash to check against when there is no PIN, so "no such PIN" takes as long as "wrong PIN".
-let decoy: Promise<string> | null = null;
+/**
+ * A fixed hash to check against when there is no PIN to check, so "no such PIN" costs one scrypt like "wrong PIN"
+ * does, the first time included. It is the hash of 32 random bytes that were thrown away: no PIN matches it.
+ */
+const DECOY_HASH =
+  "scrypt$16384$8$1$ngL3_IV1V7hc-s-eD9r8LQ$srQ8ruz4o6XJFW1Zy9dX_eJ2Rz_zro0Dz62jefYSmpg";
+const NOBODY = "00000000-0000-0000-0000-000000000000";
 
 const service = () => {
   const db = createServiceClient();
@@ -55,8 +60,35 @@ const service = () => {
   return db;
 };
 
-/** Is there a PIN for this person (and can there be one yet)? */
-export async function pinStatus(userId: string): Promise<PinStatus> {
+/** Any database error in a PIN step refuses: never a session, never a hint. Only its name and code are kept. */
+function refused(error: { code?: string; message?: string }): DomainError {
+  return new DomainError("INTERNAL", undefined, {
+    retryable: true,
+    cause: { name: "PinDatabaseError", code: error.code },
+  });
+}
+
+/**
+ * What a session's verified access token says about how it began (`identify`): its Supabase Auth session id, and when
+ * its "otp" sign-in happened. Both are null when the token does not say.
+ */
+export interface SignInProof {
+  sessionId: string | null;
+  otpAt: string | null;
+}
+
+const proofArgs = (userId: string, proof: SignInProof) => ({
+  p_user: userId,
+  // No session id or no sign-in time: values that match no proof and no recent sign-in (pin_change_allowed).
+  p_session: proof.sessionId ?? NOBODY,
+  p_otp_at: proof.otpAt ?? "1970-01-01T00:00:00Z",
+});
+
+/**
+ * Is there a PIN for this person (and can there be one yet)? With a proof: may this session set or change it now,
+ * without confirming an e-mail code first (`confirmed`)?
+ */
+export async function pinStatus(userId: string, proof?: SignInProof): Promise<PinStatus> {
   const db = createServiceClient();
   if (!db) return { ready: false, enabled: false };
   const { data, error } = await db
@@ -66,51 +98,101 @@ export async function pinStatus(userId: string): Promise<PinStatus> {
     .maybeSingle();
   if (error && isMissingTable(error)) return { ready: false, enabled: false };
   if (error) throw error;
-  return { ready: true, enabled: data !== null };
+  if (!proof) return { ready: true, enabled: data !== null };
+  const allowed = await db.rpc("pin_change_allowed", proofArgs(userId, proof));
+  if (allowed.error && (isMissingTable(allowed.error) || allowed.error.code === "PGRST202")) {
+    return { ready: false, enabled: data !== null };
+  }
+  if (allowed.error) throw refused(allowed.error);
+  return { ready: true, enabled: data !== null, confirmed: allowed.data === true };
 }
 
-export async function setPin(userId: string, pin: string): Promise<void> {
-  const { error } = await service()
-    .from("account_pins")
-    .upsert(
-      {
-        user_id: userId,
-        pin_hash: await hashPin(pin),
-        failed: 0,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
-  if (error && isMissingTable(error)) throw new DomainError("INTERNAL", NOT_READY);
-  if (error) throw error;
+/**
+ * Sets or replaces the PIN, only for a session that began with an e-mail code less than 10 minutes ago, or that
+ * confirmed one in the last 10 minutes (`pin_set`, migration 0083, checks and writes in one statement). Otherwise
+ * REAUTH_REQUIRED, and nothing changes.
+ */
+export async function setPin(userId: string, pin: string, proof: SignInProof): Promise<void> {
+  const { data, error } = await service().rpc("pin_set", {
+    ...proofArgs(userId, proof),
+    p_pin_hash: await hashPin(pin),
+  });
+  if (error && (isMissingTable(error) || error.code === "PGRST202")) {
+    throw new DomainError("INTERNAL", NOT_READY);
+  }
+  if (error) throw refused(error);
+  if (data !== true) throw new DomainError("REAUTH_REQUIRED");
 }
 
+/** Removing a PIN needs no e-mail code: it only takes a way in away, and the e-mail code always remains. */
 export async function removePin(userId: string): Promise<void> {
   const { error } = await service().from("account_pins").delete().eq("user_id", userId);
   if (error && !isMissingTable(error)) throw error;
 }
 
+/** This session confirmed an e-mail code just now: it may set a PIN for the next 10 minutes. */
+export async function recordPinProof(userId: string, sessionId: string): Promise<void> {
+  const { error } = await service().rpc("pin_proof_record", {
+    p_user: userId,
+    p_session: sessionId,
+  });
+  if (error) throw refused(error);
+}
+
+/** Spends one of this person's e-mail code requests (3 per 15 minutes) or confirmations (5 per 15 minutes). */
+export async function spendPinStepUp(userId: string, step: "code" | "confirm"): Promise<void> {
+  const { data, error } = await service().rpc("pin_step_up_allowed", {
+    p_user: userId,
+    p_step: step,
+  });
+  if (error) throw refused(error);
+  if (data !== true) throw new DomainError("RATE_LIMITED", undefined, { retryable: true });
+}
+
 /**
- * Checks a PIN. Right: a one-time sign-in token for that person (to be exchanged for a session by the cookie
- * client). Wrong, or no PIN for that email: null, and the wrong try is counted (five in a row and it is off).
+ * Checks a PIN, in three steps that every attempt takes, whatever the account (migration 0083):
+ *  1. `pin_attempt_begin` spends the anonymous budgets (per source, and global) before anything is looked up, then
+ *     counts this attempt against the person's PIN BEFORE it is checked, so parallel guesses cannot pass five;
+ *  2. one scrypt: against the stored hash, or against a fixed decoy when there is nothing to check;
+ *  3. `pin_attempt_finish`, which says yes only for a right PIN whose hash is still the one checked (not changed or
+ *     removed meanwhile); wrong: the attempt stays counted, and at five the PIN is off.
+ * Right: a one-time sign-in token for that person, made only after that yes. Wrong, or no PIN for that email: null.
+ * A used-up budget is RATE_LIMITED, decided before the lookup, so it says nothing about the account. Any database
+ * error is INTERNAL: never a session.
+ *
+ * `source`: the caller's address as the platform saw it (`clientSource`), or null when the server cannot know it;
+ * only the global budget then applies.
  */
-export async function checkPin(email: string, pin: string): Promise<{ tokenHash: string } | null> {
+export async function checkPin(
+  email: string,
+  pin: string,
+  source: string | null,
+): Promise<{ tokenHash: string; userId: string } | null> {
   const db = service();
-  const { data, error } = await db.rpc("pin_for_email", { p_email: email });
-  if (error && (isMissingTable(error) || error.code === "PGRST202")) return null;
-  if (error) throw error;
-  const row = data[0];
-  if (!row) {
-    decoy ??= hashPin("000000");
-    await verifyPin(pin, await decoy);
-    return null;
+  const begun = await db.rpc("pin_attempt_begin", { p_email: email, p_source: source ?? "" });
+  if (begun.error) throw refused(begun.error);
+  const row = begun.data[0];
+  if (!row) throw refused({ code: "no_outcome" });
+  if (row.outcome === "limited")
+    throw new DomainError("RATE_LIMITED", undefined, { retryable: true });
+  const checking = row.outcome === "check" && row.user_id && row.pin_hash ? row : null;
+
+  const right = await verifyPin(pin, checking?.pin_hash ?? DECOY_HASH);
+
+  const finished = await db.rpc("pin_attempt_finish", {
+    p_user: checking?.user_id ?? NOBODY,
+    p_pin_hash: checking?.pin_hash ?? DECOY_HASH,
+    p_ok: right && checking !== null,
+  });
+  if (finished.error) throw refused(finished.error);
+  if (!checking || finished.data !== true) return null;
+
+  const link = await db.auth.admin.generateLink({ type: "magiclink", email: checking.email });
+  if (link.error) {
+    throw new DomainError("INTERNAL", undefined, {
+      retryable: true,
+      cause: { name: "AuthError", code: link.error.code, status: link.error.status },
+    });
   }
-  if (!(await verifyPin(pin, row.pin_hash))) {
-    await db.rpc("pin_failed", { p_user: row.user_id });
-    return null;
-  }
-  await db.from("account_pins").update({ failed: 0 }).eq("user_id", row.user_id);
-  const link = await db.auth.admin.generateLink({ type: "magiclink", email: row.email });
-  if (link.error) throw link.error;
-  return { tokenHash: link.data.properties.hashed_token };
+  return { tokenHash: link.data.properties.hashed_token, userId: checking.user_id };
 }
