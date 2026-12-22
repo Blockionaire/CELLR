@@ -67,7 +67,8 @@ The interfaces a package plugs into:
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 
 The proof's screens are still the cellar list (`(tabs)/cellar/index.tsx`, until WP4) and the scanner (`scan.tsx`,
-until WP5), in English. The other areas show what is coming, in English and Dutch.
+until WP5), in English. Places is built (WP6, "Places", below), in English and Dutch. The other areas show what is
+coming, in English and Dutch.
 
 ## What it does
 
@@ -151,6 +152,49 @@ server-only engines, anything from `apps/web` and `console` are refused.
   left. A request already in flight is cancelled first, for both at once before either is fetched again: TanStack
   Query 5.104 would otherwise hand out that older answer as the refetch when nothing was cached yet.
 - **No server change** was needed: every route used is an `authed` route that takes the bearer token.
+
+### Places (WP6)
+
+The Places tab (`src/app/(tabs)/places/`: thin route files; the screens and their logic in `src/features/places/`).
+Everything is read from one answer, `GET /api/v1/racks` (key `racksKey`), so the list, a place's map and the picker
+never disagree. The behaviour and the words are the web's Places (`apps/web/src/features/cellar/racks-view.tsx`,
+`new-place-sheet.tsx`, `rack-sheets.tsx`; the `racks`, `newPlace`, `placement`, `moveBottle` and `errors`
+messages); what only the app says is in `mobile/places.*.json`.
+
+| Screen                | What                                                                                                                                                                                                                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `places/index`        | Each place: its kind (an SF Symbol and the word), its name, "12 of 40 · 28 free" and a bar. The bottles without a place, each a tap away from the picker. Loading, empty ("Where do your bottles live?"), error, offline (the web's "You're offline") and out-of-date states; pull to refresh. |
+| `places/[id]`         | One place as a flat map: shelves top to bottom, positions left to right, numbered on both edges; a wide place scrolls sideways (30 by 30 is the largest the database allows). Or as a list, shelf by shelf, the default while VoiceOver is on. A taken spot: move the bottle, or see the wine. |
+| `places/new`          | A kind, which brings its template's shelves and positions (`DEFAULT_TEMPLATE_FOR_KIND`, the web's starting grids) and a free name ("Wine fridge 2"); then `POST /storage`.                                                                                                                     |
+| `places/edit?id=`     | Rename (`PATCH /storage/:id { label }`), and delete (`DELETE /storage/:id`).                                                                                                                                                                                                                   |
+| `places/move?bottle=` | The real `PlacePicker` over every place: a free spot (`PATCH /bottles/:id { action: "move" }`), or off its spot.                                                                                                                                                                               |
+
+- **Writes** (`features/places/writes.ts`): one at a time (a second tap sends nothing), never resent by the app, and
+  after one that went through `refreshAfterChange`. A failure says whether it may have happened (no answer, a server
+  error) and what trying again does. None of these writes has a key, and none needs one: a create that may have gone
+  through first looks for a place of that name, and its retry is refused by the server as a name that exists
+  (names are unique), so it opens that place instead of making a second; the same rename or move twice is the same
+  result; a delete answered "not found" is done.
+- **Deleting**: the server deletes only an empty place, and only for the household's owner. A place with bottles in
+  it says so and the button is off. The role is not checked on the phone (it can change on the web): a member who
+  tries gets the server's own sentence, translated ("Only the household's owner can delete a place.").
+- **Moving**: a spot taken meanwhile (409) is certain: the places are reloaded and the person picks another. After no
+  answer, "tap the same spot again" (harmless). A bottle gone meanwhile says so.
+- **Nothing of the person or household before**: every Places screen is keyed by person and active household, and so
+  is the tab's stack: another household or a new sign-in starts the tab again from its list. A write whose answer
+  comes after that is dropped (no message, no navigation, no refresh for the next person). The cached answers are
+  the query cache's, which the wipe and `dropOtherHouseholds` already clear.
+- **`PlacePicker`** (`features/places/place-picker.tsx`) keeps the props the scanner uses (`units`, `disabled`,
+  `onPick(spot, label)`) and adds `currentBottleId` (that spot marked "this bottle, now") and `notPlaced` ("Not
+  placed yet", or another label: no place at all). The screen that shows it fetches `GET /racks` and sends the write,
+  so it owns the loading, error and 409 states. WP5 and WP4 use it as it is.
+- **Accessibility**: every spot is its own VoiceOver element ("Shelf 2, spot 5: Producer · Wine 2019", "…: free"); the
+  list reads free spots as runs ("Free: 1–4, 6–8"); targets are 44 points or more; text follows Dynamic Type (the
+  spot numbers are capped so they stay inside their spot); nothing animates, so there is nothing to reduce.
+- **Not used**: Shared Racks, the Rack Builder and Smart Cellar 3D (`/smart-cellar/*`), gated server features. Only
+  the plain grid templates are offered; resizing and changing the kind stay on the web in v1.
+- **`ApiClient.delete`** (`src/api/client.ts`) was added for `DELETE /storage/:id`: a request without a body, under
+  the same rules as the others.
 
 ### Against the contract as written
 
@@ -385,6 +429,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | Scan                     | `scan/flow.test.ts`: the photo and its small copy go to `POST /scans` with the bearer, as their own bytes with a declared length; a failed read (network or file) keeps the photo; a cancelled camera, a camera error or a photo taken while the session changed hands sends nothing. `api/multipart.test.ts`: the body through the installed `expo/fetch` and a standard multipart parser. `device/camera.test.ts`: the two JPEGs, the original deleted, every file deleted when a copy fails or a wipe ran meanwhile. `api/scan.test.ts`, `residue.test.ts`: the upload is bound to the session generation of before the file reads; A's photo, read slowly while A signs out and B signs in, is never sent. `scan/flow.test.ts`: a scan left while its files are read sends nothing; after an answer that may have reached the server the photo is read again only on confirmation. |
 | One bottle after a retry | `scan/flow.test.ts`: the debug switch drops the add's answer after the server did it; the retry sends the same key and there is one bottle; also several lost answers, an unreadable success, a request that never left, a lost wine creation, another wine picked after an uncertain attempt (the first add's wine shown), a double tap; leaving during a save keeps the key, discarding sends no `POST /bottles`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Placement                | `scan/flow.test.ts`: `PATCH /bottles/:id`, never `/smart-cellar`; a lost move answer, then the same move again; a spot taken meanwhile. The cellar is told about a save and a placement, also a slow placement that lands after Done, and not after the session changed hands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Places                   | `features/places/model.test.ts`: the map of a place (900 spots without a search per spot), shelves as runs, the templates' sizes, free names, the checks before a create or rename. `writes.test.ts`: one write at a time, never resent, refreshed once after it went through, dropped after a sign-out or when its screen went away; what a failed move, create or delete means. `copy.test.ts`: the spot labels and the server's refusals in English and Dutch from the real catalogue. `api/places.test.ts`: the routes and bodies the server's schemas accept, `DELETE` with the bearer. `residue.test.ts`: nothing of A's places after a sign-out or a household switch; A's create landing after B signed in shows and refreshes nothing; a member's delete refused.                                                                                                             |
 | Restart                  | `residue.test.ts`: a second launch that shares only the Keychain with the first is signed in and reads the cellar with the stored token; no token in the caches, the scan, the files or a request body; a renewed pair survives the restart.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | No residue               | `residue.test.ts`: after A signs out (also offline) the Keychain, the answers, the scan, the photo files and the image caches are empty, and B sees nothing of A; a late answer for A lands nowhere; a failed file delete is reported and retried.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -456,6 +501,44 @@ or measure T1, and the camera's original and copies sit in Expo Go's own cache f
 **Run on 2026-12-21:** a physical iPhone, Expo Go, the staging environment. All 8 steps passed
 (`docs/ultra-sprint/PHASE-0.md`, "Progress"). That was the proof, before the shell: with the shell the steps are
 the same, reached through the tabs as written above, and have not been run again yet.
+
+### Device test: Places (WP6)
+
+Not run yet. The same set-up as above (Expo Go, a non-production environment, accounts A and B in different
+households), and A **the owner** of their household, with a second account C who is a **member** of A's household.
+Do it once in English and once in Dutch (Settings › General › Language & Region, or Profile › Language once WP8 is
+in), once in light and once in dark mode.
+
+1. **List.** Sign in as A, open **Places**. Each place shows its kind, its name, "x of y · z free" and a bar. With no
+   places: "Where do your bottles live?" and **New place**. With airplane mode on and the app freshly opened: "You're
+   offline" and **Try again**; with places already loaded, they stay and a line says they may be out of date.
+2. **New place.** Tap **+** (or **New place**). Pick **Rack**: shelves 5, positions 8, name "Rack" (or "Rack 2" if you
+   have one). Change the name, tap **Create place**: the new place opens, empty. Back on the list it is there.
+3. **The name twice.** Create another place with the same name: "You already have a place called …".
+4. **Lost answer** (development build): switch on the scanner's **Drop the next write's answer** (Scan tab), come back,
+   create a place. The screen says it may have been made; tap **Try again**: that place opens, and the list has it
+   **once**.
+5. **The map.** Open a place with bottles. Taken spots are filled in their wine's colour, numbered by shelf and spot;
+   a wide place scrolls sideways. Tap a taken spot: **Move**, **Details**, **Cancel**. Switch to **List**: shelf by
+   shelf, the bottles by spot and "Free: …".
+6. **Move.** **Move** a bottle, tap a free spot in another place: back on the place, the bottle is gone from its old
+   spot; in the other place it is on the new one. Move one with **Take it out of its place**: it appears under "Not
+   placed yet" on the list; tap it there and give it a spot.
+7. **Spot taken meanwhile (409).** Open the move screen for a bottle on the phone; on the web, put another bottle on
+   a free spot of that place; on the phone tap that same spot: "That spot was just taken. Pick another." and the map
+   shows it taken.
+8. **Rename and delete.** On a place, **Rename or delete**: rename it, **Save changes**. On a place with bottles the
+   delete button is off and says "There are still bottles in it…". On an empty place, **Delete this place**, confirm:
+   back on the list, gone.
+9. **Not the owner.** Sign in as C (the member), try to delete an empty place: "Only the household's owner can delete
+   a place." and the place stays.
+10. **VoiceOver.** With VoiceOver on, open a place: it opens as the list. Each spot reads like "Shelf 2, spot 5:
+    Producer · Wine 2019"; in the move screen a free spot reads "…: free" with "Puts the bottle here". At the largest
+    text size (Settings › Accessibility › Display & Text Size) nothing is cut off and every button can still be hit.
+11. **Nothing left behind.** With a place open, sign out (Profile). Sign in as B: Places shows only B's places, and
+    the tab starts on its list. Once WP8 lets you switch households, the Places tab starts again on the list of the new household.
+
+Write down per step: worked or not, and anything unexpected.
 
 ### Troubleshooting
 
