@@ -24,6 +24,7 @@ Current decisions take precedence over older intake proposals. Record private ev
 | OD-018 | Native sign-up message for addresses not on the allow-list                              | APP        | Approved 2026-12-19                                            |
 | OD-019 | Cost control for every tool and account                                                 | All        | Standing rule from 2026-12-19                                  |
 | OD-020 | PostHog EU Cloud for product analytics ([proposal](POSTHOG-PROPOSAL.md))                | CST / APP  | In the planning; build decision pending, iPhone not before 1.1 |
+| OD-021 | App name, store countries and bundle identifier                                         | APP        | Approved 2026-12-22                                            |
 
 For each resolution record date, scope, permitted actions, conditions, reference, evidence location (safe/abstract), and what is explicitly NOT authorised. No approval transfers from one PR or environment to another automatically.
 
@@ -48,3 +49,7 @@ Evidence for the above is the owner-held planning conversation. Existing authori
 - **OD-019.** No cost, new subscription or free-tier overrun without the owner's prior approval, for every tool and account. Expected costs are raised early, before they arise.
 
 Evidence for the above is the owner-held planning conversation. These approvals do not extend to other PRs, environments or operations.
+
+## Decisions recorded 2026-12-22
+
+- **OD-021.** The app keeps the name CELLR and is offered in the App Store of EU countries only. Any other country is a separate owner decision. The bundle identifier is neutral: it does not contain the app's name, so the name can change without a new app. Working value: `com.blockionaire.winecellar`; it becomes permanent when the app record is created in App Store Connect, and the owner confirms it once more before that. Not authorised: creating the app record, a build, a domain purchase or a trademark filing.
