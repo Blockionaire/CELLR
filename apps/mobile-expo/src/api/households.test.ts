@@ -55,16 +55,16 @@ describe("the profile and household calls (WP8): the web's routes, in bodies the
     const r = recordingApi();
     await setActiveHousehold(r.api, HOUSE);
     await createHousehold(r.api, "Thuis");
-    await joinHousehold(r.api, "abcd-ef01-2345");
+    await joinHousehold(r.api, "aaaa-bbbb-cccc");
     expect(r.put).toHaveBeenCalledWith("/households/active", { householdId: HOUSE }, undefined);
     expect(SetActiveHouseholdSchema.safeParse({ householdId: HOUSE }).success).toBe(true);
     expect(r.post.mock.calls[0]!.slice(0, 2)).toEqual(["/households", { name: "Thuis" }]);
     expect(CreateHouseholdSchema.safeParse({ name: "Thuis" }).success).toBe(true);
     expect(r.post.mock.calls[1]!.slice(0, 2)).toEqual([
       "/households/join",
-      { code: "abcd-ef01-2345" },
+      { code: "aaaa-bbbb-cccc" },
     ]);
-    expect(JoinHouseholdSchema.safeParse({ code: "abcd-ef01-2345" }).success).toBe(true);
+    expect(JoinHouseholdSchema.safeParse({ code: "aaaa-bbbb-cccc" }).success).toBe(true);
   });
 
   it("one household, its invite, removing someone and deleting it, by id", async () => {
