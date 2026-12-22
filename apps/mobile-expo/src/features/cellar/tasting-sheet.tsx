@@ -1,0 +1,156 @@
+import { DESCRIPTORS, MAX_NOTE_LENGTH, type TastingView } from "@cellr/domain";
+import { useState } from "react";
+import { View } from "react-native";
+import { useTranslations } from "use-intl";
+import { Button } from "../../ui/button";
+import { makeStyles } from "../../ui/theme";
+import { space } from "../../ui/tokens";
+import type { CellarWrites } from "./actions";
+import { checkText } from "./errors";
+import { tastingFormOf, tastingInput, type TastingForm } from "./forms";
+import { useWrite } from "./hooks";
+import { toggle } from "./list";
+import {
+  Chip,
+  ChipGroup,
+  Field,
+  Notice,
+  Sheet,
+  StarsInput,
+  useErrorText,
+  wordError,
+} from "./parts";
+
+/**
+ * "HOW WAS IT?", as the web's sheet (apps/web/src/features/cellar/rate-sheet.tsx): stars, a few words, a note; saved
+ * only with "Save review". A failure keeps everything as it was typed, to try again: the note is a `PUT` that
+ * replaces the person's own, so a second try after a lost answer saves it once. "Remove what I said" asks once more
+ * before it takes everything back. Mounted afresh for each bottle (the caller keys it), so what was typed for one
+ * never reaches the next.
+ */
+export function TastingSheet({
+  bottleId,
+  title,
+  existing,
+  writes,
+  onClose,
+  onSaved,
+}: {
+  bottleId: string;
+  title: string;
+  existing: TastingView | null;
+  writes: CellarWrites;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const styles = useStyles();
+  const t = useTranslations("tasting");
+  const tErrors = useTranslations("errors");
+  const tCellar = useTranslations("mobile.cellar");
+  const errorMessage = useErrorText();
+  const [form, setForm] = useState<TastingForm>(() => tastingFormOf(existing));
+  const [problem, setProblem] = useState<string | null>(null);
+  const [askRemove, setAskRemove] = useState(false);
+  const save = useWrite<TastingView>();
+  const remove = useWrite<{ deleted: boolean }>();
+  const busy = save.state.status === "pending" || remove.state.status === "pending";
+
+  const submit = async () => {
+    if (busy) return;
+    const input = tastingInput(form);
+    if (!input.ok) {
+      setProblem(input.empty ? t("needSomething") : wordError(checkText(input.message), tErrors));
+      return;
+    }
+    setProblem(null);
+    const outcome = await save.run(() => writes.saveTasting(bottleId, input.tasting));
+    if (outcome.status === "done") onSaved(t("saved"));
+  };
+
+  const takeBack = async () => {
+    if (busy) return;
+    const outcome = await remove.run(() => writes.deleteTasting(bottleId));
+    if (outcome.status === "done") onSaved(t("removed"));
+  };
+
+  const failed =
+    save.state.status === "failed"
+      ? save.state
+      : remove.state.status === "failed"
+        ? remove.state
+        : null;
+
+  return (
+    <Sheet
+      footer={
+        <Button
+          busy={save.state.status === "pending"}
+          disabled={busy}
+          label={t("saveReview")}
+          onPress={() => void submit()}
+        />
+      }
+      onClose={onClose}
+      open
+      subtitle={title}
+      title={t("title")}
+    >
+      <StarsInput onChange={(score) => setForm((f) => ({ ...f, score }))} score={form.score} />
+
+      <ChipGroup title={t("wordsTitle")}>
+        {DESCRIPTORS.map((d) => (
+          <Chip
+            key={d}
+            label={t(`descriptors.${d}`)}
+            onPress={() => setForm((f) => ({ ...f, words: toggle(f.words, d) }))}
+            selected={form.words.includes(d)}
+          />
+        ))}
+      </ChipGroup>
+
+      <Field
+        accessibilityHint={tCellar("words", { count: form.words.length })}
+        label={t("noteLabel")}
+        maxLength={MAX_NOTE_LENGTH}
+        multiline
+        onChangeText={(note) => setForm((f) => ({ ...f, note }))}
+        placeholder={t("notePlaceholder")}
+        textAlignVertical="top"
+        value={form.note}
+      />
+
+      {problem ? <Notice message={problem} /> : null}
+      {failed ? (
+        <Notice
+          message={errorMessage(failed.error)}
+          note={failed.uncertain ? tCellar("save.uncertain") : null}
+        />
+      ) : null}
+
+      {existing ? (
+        <View style={styles.remove}>
+          {askRemove ? (
+            <Button
+              busy={remove.state.status === "pending"}
+              disabled={busy}
+              kind="danger"
+              label={t("removeConfirm")}
+              onPress={() => void takeBack()}
+            />
+          ) : (
+            <Button
+              disabled={busy}
+              kind="quiet"
+              label={t("remove")}
+              onPress={() => setAskRemove(true)}
+            />
+          )}
+        </View>
+      ) : null}
+    </Sheet>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  remove: { alignItems: "center", gap: space.sm },
+}));
