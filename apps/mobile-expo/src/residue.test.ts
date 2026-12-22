@@ -1,4 +1,4 @@
-import type { CellarView, WineSummary } from "@cellr/domain";
+import type { CellarView, RackView, WineSummary } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
@@ -6,12 +6,15 @@ import { fetchCellar, fetchMe } from "./api/cellar";
 import { cellarKey, meKey, racksKey } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
 import { withWriteFaults } from "./api/faults";
+import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
+import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
 import type { LocalPhoto } from "./api/scan";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
 import type { TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
+import { createWriteRunner } from "./features/places/writes";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { createScanStore } from "./scan/store";
@@ -398,5 +401,143 @@ describe("sign out from A, sign in as B: nothing of A's household is left (proto
     app.disk.failing.delete = false;
     await app.session.wipe();
     expect(app.disk.files.size).toBe(0);
+  });
+});
+
+describe("places (WP6): nothing of A's places after a sign-out, a household switch or a write that lands late", () => {
+  /** A signed in, with a place made and renamed in the app and a bottle moved into it, all cached. */
+  async function aWithPlaces() {
+    const w = world();
+    const keychain = fakeStorage();
+    const app = launch(w.server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const writes = createWriteRunner({
+      refresh: () => refreshAfterChange(app.queryClient, "user-a"),
+      current: () => app.session.getSnapshot().userId === "user-a",
+    });
+    await app.openCellar("user-a");
+    const made = await writes.run(() =>
+      createPlace(app.api, { label: "Kelder A", kind: "cabinet", rows: 4, cols: 6 }),
+    );
+    expect(made.status).toBe("done");
+    const placeId = made.status === "done" ? made.value.id : "";
+    expect((await writes.run(() => renamePlace(app.api, placeId, "Kelder A2"))).status).toBe(
+      "done",
+    );
+    await app.scan.start("user-a", "camera");
+    await app.scan.save();
+    const bottleId = w.a.bottles[0]!.id;
+    expect(
+      (
+        await writes.run(() =>
+          moveBottleTo(app.api, bottleId, { locationId: placeId, row: 2, col: 3 }),
+        )
+      ).status,
+    ).toBe("done");
+    // refreshAfterChange marked A's places out of date (a screen showing them would fetch them at once); read
+    // again, they hold the new place with its bottle.
+    expect(app.queryClient.getQueryState(racksKey("user-a", w.a.id))?.isInvalidated).toBe(true);
+    const racks = await app.queryClient.fetchQuery<RackView>({
+      queryKey: racksKey("user-a", w.a.id),
+      queryFn: () => fetchRacks(app.api),
+    });
+    expect(racks?.units.find((u) => u.id === placeId)).toMatchObject({
+      label: "Kelder A2",
+      used: 1,
+    });
+    return { ...w, app, keychain, placeId, writes };
+  }
+
+  it("a sign-out leaves no place, spot or bottle of A's, and B sees only B's places", async () => {
+    const { app, server, a } = await aWithPlaces();
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await app.openCellar("user-b");
+    const held = everything(app);
+    for (const trace of ["Kelder A", "Rack A", "rack-a", "place-", "Cuvée Alpha", a.id])
+      expect(held).not.toContain(trace);
+    expect(held).toContain("Rack B");
+    expect(server.requests.at(-1)!.authorization).toBe("Bearer access-b");
+  });
+
+  it("another household: what was cached for the first one goes before the new one is shown", async () => {
+    const { app, server, a } = await aWithPlaces();
+    const second = server.household("Household A, the second", []);
+    second.units.push({ id: "rack-a2", label: "Second rack", kind: "rack", rows: 1, cols: 2 });
+    server.member("user-a", second, "access-1"); // the active household is now the second
+
+    const me = await app.queryClient.fetchQuery({
+      queryKey: meKey("user-a"),
+      queryFn: () => fetchMe(app.api),
+      staleTime: 0,
+    });
+    expect(me.activeHouseholdId).toBe(second.id);
+    dropOtherHouseholds(app.queryClient, "user-a", second.id); // what the root layout does (src/app/_layout.tsx)
+    await app.queryClient.fetchQuery({
+      queryKey: racksKey("user-a", second.id),
+      queryFn: () => fetchRacks(app.api),
+    });
+
+    expect(app.queryClient.getQueryData(racksKey("user-a", a.id))).toBeUndefined();
+    // The answers only: the scanner's draft belongs to the person, not to a household (scan/store.ts), and is not
+    // what this test is about.
+    const held = JSON.stringify(
+      app.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => ({ key: q.queryKey, data: q.state.data })),
+    );
+    for (const trace of ["Kelder A", "Rack A", "Cuvée Alpha"]) expect(held).not.toContain(trace);
+    expect(held).toContain("Second rack");
+  });
+
+  it("a place made by A whose answer comes after A signed out and B signed in shows nothing, and refreshes nothing of B's", async () => {
+    const w = world();
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await w.server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const refresh = vi.fn(() => refreshAfterChange(app.queryClient, "user-a"));
+    const writes = createWriteRunner({
+      refresh,
+      current: () => app.session.getSnapshot().userId === "user-a",
+    });
+    const making = writes.run(() =>
+      createPlace(app.api, { label: "Kelder A", kind: "rack", rows: 2, cols: 2 }),
+    );
+    await settle();
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await app.openCellar("user-b");
+    late.resolve();
+    expect(await making).toEqual({ status: "dropped" });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(everything(app)).not.toContain("Kelder A");
+  });
+
+  it("deleting as a member is refused by the server, and the refusal is the web's sentence", async () => {
+    const { app, server, writes } = await aWithPlaces();
+    const empty = await writes.run(() =>
+      createPlace(app.api, { label: "Empty", kind: "rack", rows: 1, cols: 1 }),
+    );
+    const emptyId = empty.status === "done" ? empty.value.id : "";
+    server.role("user-a", "member");
+    const refused = await writes.run(() => deletePlace(app.api, emptyId));
+    expect(refused).toMatchObject({
+      status: "failed",
+      uncertain: false,
+      error: { code: "FORBIDDEN", serverMessage: "Only the household's owner can delete a place." },
+    });
+    server.role("user-a", "owner");
+    expect((await writes.run(() => deletePlace(app.api, emptyId))).status).toBe("done");
   });
 });

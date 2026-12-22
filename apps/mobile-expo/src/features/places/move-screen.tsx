@@ -1,0 +1,140 @@
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
+import { AccessibilityInfo, View } from "react-native";
+import type { Spot } from "../../api/bottles";
+import { moveBottleTo, NO_PLACE, type NoPlace } from "../../api/places";
+import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
+import { Loading } from "../../ui/loading";
+import { Screen } from "../../ui/screen";
+import { Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
+import { space } from "../../ui/tokens";
+import { whereLabel } from "./copy";
+import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
+import { findBottle, wineLine } from "./model";
+import { PlacePicker } from "./place-picker";
+import { LoadFailed, WriteFailed } from "./states";
+import { moveFailure, spotTakenMeanwhile } from "./writes";
+
+/**
+ * MOVE A BOTTLE to a free spot of any place, or take it off its spot: the real PlacePicker over `GET /racks`, and
+ * `PATCH /bottles/:id { action: "move" }`. A spot taken meanwhile (409) reloads the places and says so; an answer
+ * that never came leaves the choice to the person: the same spot again is harmless.
+ */
+export function MoveBottleScreen() {
+  const scope = usePlacesScope();
+  const { bottle } = useLocalSearchParams<{ bottle: string }>();
+  if (!scope || typeof bottle !== "string") return null;
+  return <Move bottleId={bottle} key={scope.key} scope={scope} />;
+}
+
+function Move({ scope, bottleId }: { scope: PlacesScope; bottleId: string }) {
+  const t = useText();
+  const router = useRouter();
+  const styles = useStyles();
+  const racks = useRacks(scope);
+  const write = usePlaceWrite(scope);
+  const [note, setNote] = useState<string | null>(null);
+
+  if (racks.data === undefined)
+    return (
+      <Screen edges={[]}>
+        {racks.error ? (
+          <LoadFailed
+            error={racks.error}
+            onRetry={() => void racks.refetch()}
+            retrying={racks.isFetching}
+            t={t}
+          />
+        ) : (
+          <Loading label={t("mobile.places.loading")} />
+        )}
+      </Screen>
+    );
+
+  const where = findBottle(racks.data, bottleId);
+  if (where.kind === "gone")
+    return (
+      <Screen edges={[]}>
+        <Card>
+          <Text>{t("placement.goneMeanwhile")}</Text>
+          <Button kind="secondary" label={t("mobile.places.backToPlaces")} onPress={router.back} />
+        </Card>
+      </Screen>
+    );
+
+  const { bottle } = where;
+  const now =
+    where.kind === "placed"
+      ? whereLabel(t, { unit: where.unit.label, row: bottle.row!, col: bottle.col! })
+      : t("vintage.notPlaced");
+  const units = racks.data.units;
+
+  async function move(to: Spot | NoPlace, unitLabel: string | null) {
+    setNote(null);
+    const result = await write.run(() => moveBottleTo(scope.api, bottleId, to));
+    if (result.status === "done") {
+      AccessibilityInfo.announceForAccessibility(
+        to.locationId === null
+          ? t("moveBottle.movedOut")
+          : t("moveBottle.moved", {
+              where: whereLabel(t, { unit: unitLabel ?? "", row: to.row, col: to.col }),
+            }),
+      );
+      router.back();
+      return;
+    }
+    if (result.status !== "failed") return;
+    const kind = moveFailure(result.error);
+    if (kind === "uncertain") return setNote(t("mobile.places.move.uncertain"));
+    if (kind === "reload") {
+      // Certain: nothing moved, and the map was out of date. Show the places as they are now.
+      await racks.refetch();
+      if (!write.current()) return;
+      setNote(
+        spotTakenMeanwhile(result.error)
+          ? t("mobile.places.move.reloadedTaken")
+          : t("mobile.places.move.reloaded"),
+      );
+    }
+  }
+
+  return (
+    <Screen edges={[]}>
+      <View accessible style={styles.bottle}>
+        <Text variant="title">{wineLine(bottle)}</Text>
+        <Text tone="ink2">{t("placement.now", { where: now })}</Text>
+      </View>
+      {write.error ? <WriteFailed error={write.error} note={note} t={t} /> : null}
+      {units.length === 0 ? (
+        <Card>
+          <Text tone="ink2">{t("moveBottle.noPlaces")}</Text>
+          <Button label={t("moveBottle.createPlace")} onPress={() => router.push("/places/new")} />
+        </Card>
+      ) : (
+        <>
+          <Text tone="ink2" variant="small">
+            {t("moveBottle.pickSpot")}
+          </Text>
+          <PlacePicker
+            currentBottleId={bottleId}
+            disabled={write.busy}
+            notPlaced={
+              where.kind === "placed"
+                ? { label: t("moveBottle.takeOut"), onPick: () => void move(NO_PLACE, null) }
+                : undefined
+            }
+            onPick={(spot, label) => void move(spot, label)}
+            units={units}
+          />
+        </>
+      )}
+      {write.busy ? <Loading label={t("mobile.places.move.moving")} /> : null}
+    </Screen>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  bottle: { gap: space.xs },
+}));

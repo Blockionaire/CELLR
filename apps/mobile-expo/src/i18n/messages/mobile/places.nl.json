@@ -1,11 +1,57 @@
 {
-  "comingSoon": {
-    "title": "Elke fles op zijn plek",
-    "body": "Je wijnkoelkasten, rekken en kasten, plek voor plek, komen naar de app. Je kunt een fles nu al een plek geven meteen nadat je hem hebt gescand."
+  "loading": "Je plekken laden…",
+  "failed": "Je plekken konden niet geladen worden",
+  "stale": "Wat je ziet kan verouderd zijn. Trek omlaag om het opnieuw te proberen.",
+  "openHint": "Opent de plek, plek voor plek",
+  "unplacedHint": "Tik op een fles om hem een plek te geven.",
+  "unplacedRowHint": "Kies er een vrije plek voor",
+  "backToPlaces": "Terug naar je plekken",
+  "manage": "Hernoemen of verwijderen",
+  "tryAgain": "Probeer opnieuw",
+  "created": "“{name}” staat klaar.",
+  "createUncertain": "We hoorden niets terug van {app}, dus de plek is misschien al gemaakt. Opnieuw proberen kan geen tweede maken: als hij gemaakt is, gaat hij open.",
+  "view": {
+    "label": "Toon de plek als",
+    "map": "Kaart",
+    "list": "Lijst"
+  },
+  "list": {
+    "shelf": "Plank {row}",
+    "spot": "Plek {col}",
+    "free": "Vrij: {spots}",
+    "noneFree": "Geen vrije plekken",
+    "takenHint": "Verplaats deze fles, of bekijk de wijn"
   },
   "picker": {
     "free": "({count} vrij)",
-    "spotFree": "Plank {row}, positie {col}, vrij",
-    "spotTaken": "Plank {row}, positie {col}, bezet"
+    "full": "(vol)",
+    "hint": "Zet de fles hier",
+    "notPlaced": "Nog geen plek"
+  },
+  "place": {
+    "size": "{rows, plural, one {# plank} other {# planken}} van {cols, plural, one {# positie} other {# posities}}",
+    "tapHint": "Tik op een fles om hem te verplaatsen of de wijn te bekijken.",
+    "empty": "Er ligt nog niets in. Een fles die je hier neerlegt, zie je op zijn plek.",
+    "goneTitle": "Deze plek is er niet meer",
+    "goneBody": "Misschien is hij verwijderd, hier of op het web."
+  },
+  "new": {
+    "title": "Nieuwe plek"
+  },
+  "edit": {
+    "title": "Hernoemen of verwijderen",
+    "renameUncertain": "We hoorden niets terug van {app}. De nieuwe naam is misschien al opgeslagen; nog eens opslaan kan geen kwaad.",
+    "deleteNote": "Alleen een lege plek kan worden verwijderd, en alleen door de eigenaar van het huishouden.",
+    "deleteTitle": "“{name}” verwijderen?",
+    "deleteBody": "De plek verdwijnt voorgoed. Er liggen geen flessen in, dus die blijven onaangeroerd.",
+    "deleteConfirm": "Verwijderen",
+    "deleteUncertain": "We hoorden niets terug van {app}. De plek is misschien al verwijderd; opnieuw proberen kan geen kwaad."
+  },
+  "move": {
+    "title": "Fles verplaatsen",
+    "moving": "Verplaatsen…",
+    "uncertain": "We hoorden niets terug van {app}, dus de fles is misschien al verplaatst. Tik nog eens op dezelfde plek: een fles twee keer verplaatsen kan geen kwaad.",
+    "reloadedTaken": "Je plekken zijn opnieuw geladen: kies een andere vrije plek.",
+    "reloaded": "Je plekken zijn opnieuw geladen, zodat je ze ziet zoals ze nu zijn."
   }
 }
