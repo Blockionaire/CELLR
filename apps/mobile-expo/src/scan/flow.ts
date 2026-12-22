@@ -1,13 +1,17 @@
 import {
   CreateWineSchema,
+  suggestedType,
   VintageYearSchema,
   type CreateWine,
+  type DraftFields,
   type LabelFacts,
   type ScanResult,
 } from "@cellr/domain";
 import { addBottle, createWine, moveBottle, type Spot } from "../api/bottles";
 import { ApiError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
+import type { AiConsentGate } from "./consent-gate";
+import { EMPTY_FIELDS, newWineOf, reviewOf } from "./review";
 import type { ScanDraft, ScanStore, WineChoice } from "./store";
 
 /**
@@ -29,8 +33,21 @@ import type { ScanDraft, ScanStore, WineChoice } from "./store";
 export type PhotoSource = "camera" | "library";
 
 export interface Camera {
-  /** A photo ready to upload, or null when the person cancelled or refused the permission. */
+  /**
+   * A photo ready to upload, or null when the person cancelled. Throws PermissionDeniedError when the camera may not
+   * be used (the screen then leads to the iPhone's Settings), anything else when the photo could not be made.
+   */
   take(source: PhotoSource): Promise<LocalPhoto | null>;
+}
+
+/** The person (or a restriction on the phone) refused this app the camera: only Settings can change that now. */
+export class PermissionDeniedError extends Error {
+  readonly source: PhotoSource;
+  constructor(source: PhotoSource) {
+    super("The camera may not be used.");
+    this.name = "PermissionDeniedError";
+    this.source = source;
+  }
 }
 
 /** The photo files on this device. */
@@ -54,13 +71,17 @@ export type StartResult =
   /** A save of the current scan may have gone through: it is kept, and no new scan is started. */
   | { status: "pending" };
 
-/** What the label says, as a new wine the server will accept, or null when too little was read. */
+/**
+ * What the label says, as a new wine the server will accept, or null when too little was read. The kind is the
+ * label's, or else the one its grapes settle (`suggestedType`: "Chardonnay" is white), as the web's review starts it.
+ */
 export function proposalOf(facts: LabelFacts | null): CreateWine | null {
-  if (!facts?.producer || !facts.name || !facts.type) return null;
+  const type = facts ? (facts.type ?? suggestedType(facts)) : null;
+  if (!facts?.producer || !facts.name || !type) return null;
   const parsed = CreateWineSchema.safeParse({
     producer: facts.producer,
     name: facts.name,
-    type: facts.type,
+    type,
     ...(facts.countryCode ? { countryCode: facts.countryCode } : {}),
     ...(facts.region ? { region: facts.region } : {}),
   });
@@ -74,15 +95,17 @@ export function yearOf(facts: LabelFacts | null): number | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The wine to use without asking: the one the server is sure of, or a new one when it knows none. */
+/**
+ * The wine to use without asking (scan/review.ts, the web's rules): the one the server found, when the label does
+ * not contradict it; a new one from the label's fields when it knows none. Null when the person must pick (several
+ * candidates, or a found wine the label differs from) or fill something in (a label not read, a field missing).
+ */
 export function defaultChoice(result: ScanResult): WineChoice | null {
-  const [first] = result.matches;
-  if (result.outcome === "found" && first) return { kind: "existing", wine: first.wine };
-  if (result.outcome === "new") {
-    const wine = proposalOf(result.facts);
-    return wine ? { kind: "new", wine } : null;
-  }
-  return null; // "choose": the person picks; "unread": nothing to pick
+  const review = reviewOf(result);
+  if (review.match && review.reliable) return { kind: "existing", wine: review.match };
+  if (!review.startsNew || result.outcome === "unread") return null;
+  const wine = newWineOf(review.start);
+  return wine ? { kind: "new", wine } : null;
 }
 
 /** The draft a step worked for is gone (discarded, or wiped at sign-out): the step stops. */
@@ -114,6 +137,13 @@ export interface ScanFlow {
    */
   read(options?: { again?: boolean }): Promise<void>;
   choose(choice: WineChoice): void;
+  /**
+   * The new wine's fields were changed, or "a new wine" was picked: the choice becomes the wine these fields make
+   * (none while one is missing). The key stays, as with `choose`.
+   */
+  editNew(fields: DraftFields): void;
+  /** The vintage was changed (null: non-vintage). */
+  setYear(year: number | null): void;
   /** Saves the bottle, or tries again with the same key. */
   save(): Promise<void>;
   /** Puts the saved bottle on this spot. */
@@ -125,6 +155,13 @@ export interface ScanFlow {
   leave(): Promise<boolean>;
   /** Ends the scan whatever its state: forgets the draft (and its key) and deletes its photo files. */
   discard(): Promise<void>;
+  /**
+   * The person or the active household is now this (scan/scope.ts calls it whenever either may have changed): a
+   * scan of anyone or any household else is dropped, key and photo files included, and so is a photo still being
+   * taken. A step of it on its way sends nothing more, and its answer lands nowhere. `householdId` undefined: not
+   * known (yet), which drops nothing. Answers whether a scan was dropped.
+   */
+  scopeChanged(userId: string | null, householdId: string | null | undefined): Promise<boolean>;
 }
 
 export function createScanFlow(deps: {
@@ -136,6 +173,14 @@ export function createScanFlow(deps: {
   newKey: () => string;
   /** Who is signed in now. A photo taken while the session changed hands is thrown away. */
   currentUser: () => string | null;
+  /**
+   * The household active now, as the app knows it (`GET /me`), or undefined while it is not known. With it, a draft
+   * is bound to the household it began in, and a step for it stops when another one is active. Without it (some
+   * tests), drafts are bound to the person only.
+   */
+  currentHousehold?: () => string | null | undefined;
+  /** Asked before a photo is sent to be read (scan/consent-gate.ts). Without it, photos are always sent. */
+  consent?: AiConsentGate;
   /**
    * Told when a bottle was saved or placed, within the session that did it, also when the scan was left meanwhile:
    * the cellar and the places change (runtime.ts invalidates their cached answers).
@@ -149,8 +194,25 @@ export function createScanFlow(deps: {
    */
   let preparing = 0;
 
-  /** After every wait: a draft that was discarded or wiped meanwhile sends nothing more. */
+  /** Whether another household than the draft's is active now (a known one: unknown is not another). */
+  const foreign = (draft: ScanDraft) => {
+    if (!deps.currentHousehold) return false;
+    const now = deps.currentHousehold();
+    return now !== undefined && now !== draft.householdId;
+  };
+  /** Drops the draft and its photo, if it is still the current one. */
+  const drop = (draft: ScanDraft) => {
+    if (store.get()?.id !== draft.id) return;
+    preparing += 1;
+    store.clear();
+    void files.forget(draft.photo);
+  };
+  /**
+   * After every wait: a draft that was discarded or wiped meanwhile sends nothing more, and neither does one of
+   * another household than the active one (it is dropped: its bottle must not go to the household now active).
+   */
   const ensureCurrent = (draft: ScanDraft) => {
+    if (store.get()?.id === draft.id && foreign(draft)) drop(draft);
     if (store.get()?.id !== draft.id) throw new DraftGoneError();
   };
   /** Tells about a change, if the session that made it is still the current one. */
@@ -165,6 +227,7 @@ export function createScanFlow(deps: {
     work: (draft: ScanDraft) => Promise<Partial<ScanDraft>>,
   ): Promise<void> {
     const draft = store.get();
+    if (draft && foreign(draft)) return drop(draft);
     if (!draft || draft.busy || !ready(draft)) return;
     store.update(draft.id, { busy, error: null });
     try {
@@ -180,17 +243,28 @@ export function createScanFlow(deps: {
       "reading",
       (d) => d.result === null && (!d.readUncertain || options.again === true),
       async (draft) => {
+        // The one gate before a photo is sent to be read (scan/consent-gate.ts): asked every time, before the files
+        // are read. Not granted: nothing is read or sent.
+        if (deps.consent) {
+          const answer = await deps.consent.beforeSendingPhoto(draft.userId);
+          ensureCurrent(draft);
+          if (answer !== "granted") return { consentNeeded: true };
+        }
         try {
           const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
             // After the file reads, after any wait for a token and before a retry: a scan cancelled meanwhile
             // sends nothing.
             beforeSend: () => ensureCurrent(draft),
           });
+          const review = reviewOf(result);
           return {
             result,
             choice: defaultChoice(result),
+            fields: review.start,
+            editingNew: review.startsNew,
             year: yearOf(result.facts),
             readUncertain: false,
+            consentNeeded: false,
           };
         } catch (error) {
           if (readMayHaveReached(error)) store.update(draft.id, { readUncertain: true });
@@ -210,6 +284,9 @@ export function createScanFlow(deps: {
         await files.forget(previous.photo);
       }
       if (preparation !== preparing) return { status: "cancelled" };
+      // The household this scan is for: the one active now. Not known yet (the app is still asking): no scan.
+      const householdId = deps.currentHousehold ? deps.currentHousehold() : null;
+      if (householdId === undefined) return { status: "cancelled" };
       let photo: LocalPhoto | null;
       try {
         photo = await camera.take(source);
@@ -217,18 +294,27 @@ export function createScanFlow(deps: {
         return { status: "failed", error }; // the camera deleted what it had made
       }
       if (!photo) return { status: "cancelled" };
-      if (preparation !== preparing || currentUser() !== userId || store.get() !== null) {
-        // Left (or another scan began) while the camera was open, or signed out (or in as someone else) meanwhile:
-        // this photo is not this scan's, and nothing is sent.
+      if (
+        preparation !== preparing ||
+        currentUser() !== userId ||
+        (deps.currentHousehold !== undefined && deps.currentHousehold() !== householdId) ||
+        store.get() !== null
+      ) {
+        // Left (or another scan began) while the camera was open, signed out (or in as someone else), or another
+        // household became active meanwhile: this photo is not this scan's, and nothing is sent.
         await files.forget(photo);
         return { status: "cancelled" };
       }
       store.start({
         userId,
+        householdId,
         photo,
         result: null,
         readUncertain: false,
+        consentNeeded: false,
         choice: null,
+        fields: EMPTY_FIELDS,
+        editingNew: false,
         year: null,
         key: newKey(),
         wineId: null,
@@ -249,7 +335,32 @@ export function createScanFlow(deps: {
       if (!draft || draft.busy || draft.saved) return;
       // The key stays: if an earlier attempt did go through, the server answers that one (`replayedDifferent`)
       // and adds nothing, whatever was chosen since.
-      store.update(draft.id, { choice, wineId: null, error: null });
+      store.update(draft.id, {
+        choice,
+        editingNew: choice.kind === "new",
+        wineId: null,
+        error: null,
+      });
+    },
+
+    editNew(fields) {
+      const draft = store.get();
+      if (!draft || draft.busy || draft.saved || !draft.result) return;
+      const wine = newWineOf(fields);
+      store.update(draft.id, {
+        fields,
+        editingNew: true,
+        choice: wine ? { kind: "new", wine } : null,
+        wineId: null,
+        error: null,
+      });
+    },
+
+    setYear(year) {
+      const draft = store.get();
+      if (!draft || draft.busy || draft.saved) return;
+      const parsed = VintageYearSchema.safeParse(year);
+      if (parsed.success) store.update(draft.id, { year: parsed.data, error: null });
     },
 
     save: () =>
@@ -312,6 +423,24 @@ export function createScanFlow(deps: {
       const draft = store.get();
       store.clear();
       if (draft) await files.forget(draft.photo);
+    },
+
+    async scopeChanged(userId, householdId) {
+      const draft = store.get();
+      const otherPerson = draft !== null && draft.userId !== userId;
+      const otherHousehold =
+        draft !== null &&
+        householdId !== undefined &&
+        deps.currentHousehold !== undefined &&
+        draft.householdId !== householdId;
+      if (!draft || (!otherPerson && !otherHousehold)) {
+        // No draft of anyone else; a photo still being taken checks the person and household itself (`start`).
+        return false;
+      }
+      preparing += 1;
+      store.clear();
+      await files.forget(draft.photo);
+      return true;
     },
   };
 }

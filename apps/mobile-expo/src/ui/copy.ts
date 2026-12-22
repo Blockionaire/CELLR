@@ -1,13 +1,7 @@
-import {
-  ERROR_MESSAGES,
-  formatVintage,
-  type AddBottlesResult,
-  type ScanResult,
-} from "@cellr/domain";
+import { ERROR_MESSAGES } from "@cellr/domain";
 import { ApiError } from "../api/client";
 import { SignInError, type SignInFailure } from "../auth/auth-errors";
 import { WipeIncompleteError, WipeStillRunningError } from "../auth/session";
-import type { ScanDraft } from "../scan/store";
 
 /**
  * The proof's wording, English only (the product's Dutch and English copy lives in the web app's messages; bringing
@@ -57,44 +51,4 @@ export function apiMessage(error: unknown): string {
   return error.serverMessage ?? ERROR_MESSAGES[error.code];
 }
 
-/** Why a photo could not be read (ScanResult.reason). The photo itself was kept by the server either way. */
-const UNREAD_MESSAGES: Record<NonNullable<ScanResult["reason"]>, string> = {
-  "ai-off": "Reading labels is switched off here. The photo was kept.",
-  "ai-down": "The label reader is not answering right now. Try again in a moment.",
-  limit: "This household has reached its scan limit for now. Try again later.",
-  budget: "Label reading is paused for now. Try again later.",
-  "not-a-label": "That does not look like a wine label. Try another photo.",
-};
-
-export function unreadMessage(reason: ScanResult["reason"]): string {
-  return reason ? UNREAD_MESSAGES[reason] : "The label could not be read. Try another photo.";
-}
-
-/** What the screen says once the add has an answer, first time or repeated (AddBottlesResult.replayed). */
-/** What was saved, from the server's answer: after a replay this is the first add's wine and year, not the last choice. */
-export function savedWine(saved: AddBottlesResult): string {
-  return `${saved.wine.producer} · ${saved.wine.name} · ${formatVintage(saved.year)}`;
-}
-
-export function savedMessage(saved: AddBottlesResult): string {
-  if (saved.replayedDifferent)
-    return "This bottle had already been added, as shown here. Nothing was added or changed now.";
-  if (saved.replayed)
-    return "Saved. The first try had gone through; trying again added no second bottle.";
-  return "Saved.";
-}
-
-/** Under a failed save: why trying again is safe. */
-export const SAVE_RETRY_NOTE =
-  "It may have been saved already. Trying again cannot add a second bottle: it is sent with the same key.";
-
-/**
- * The scanner's way out, named for what it does (scan/flow.ts, `leave`). During a save it does not cancel anything:
- * the request goes on and the scan is kept with its key, so it never says "Cancel" then.
- */
-export function leaveLabel(draft: Pick<ScanDraft, "busy" | "saved" | "attempts"> | null): string {
-  if (draft?.saved) return "Done";
-  if (draft?.busy === "saving") return "Leave (saving continues)";
-  if (draft && draft.attempts > 0) return "Leave (the scan is kept)";
-  return "Cancel";
-}
+// The scanner's words are in features/add/copy.ts (WP5), in English and Dutch.

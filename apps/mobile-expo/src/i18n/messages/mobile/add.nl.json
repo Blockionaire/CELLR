@@ -1,7 +1,79 @@
 {
   "title": "Fles toevoegen",
-  "comingSoon": {
-    "title": "Een fles met de hand toevoegen",
-    "body": "Zoeken in de catalogus en een fles toevoegen zonder foto van het etiket komt naar de app. Scan tot die tijd het etiket."
+  "byHand": "Met de hand toevoegen",
+  "byHandHint": "Zoek in de catalogus, of typ de wijn zelf in.",
+  "camera": {
+    "denied": "{app} mag de camera niet gebruiken. Sta het toe in Instellingen, of kies een foto.",
+    "settings": "Open Instellingen",
+    "failed": "De foto kon niet worden voorbereid. Probeer het opnieuw."
+  },
+  "scan": {
+    "pending": "De vorige fles is misschien al bewaard. Rond die scan eerst af of gooi hem weg.",
+    "one": "Eén fles per scan. Meer van dezelfde wijn? Voeg ze met de hand toe.",
+    "saveAgain": "Opnieuw bewaren",
+    "discard": "Deze scan weggooien",
+    "discardTitle": "Deze scan weggooien?",
+    "discardBody": "De fles is misschien al bewaard: kijk in de kelder. Scan je hem opnieuw, dan weet {app} niet dat het dezelfde fles is.",
+    "keep": "Bewaren",
+    "discardConfirm": "Weggooien"
+  },
+  "read": {
+    "uncertain": "De foto is misschien al bij {app} aangekomen. Opnieuw lezen kan als extra scan tellen en de foto twee keer bewaren.",
+    "again": "Opnieuw lezen",
+    "confirmTitle": "Deze foto opnieuw lezen?",
+    "notNow": "Nu niet",
+    "confirm": "Lees opnieuw"
+  },
+  "consent": {
+    "needed": "Voordat een etiketfoto wordt gelezen, vraagt {app} je toestemming.",
+    "open": "Verder"
+  },
+  "saveRetryNote": "Misschien is hij al bewaard. Opnieuw proberen kan geen tweede fles toevoegen: het gaat met dezelfde sleutel.",
+  "saved": {
+    "replayed": "De eerste poging was gelukt: opnieuw proberen voegde niets nog eens toe.",
+    "replayedDifferent": "Deze flessen waren al toegevoegd, zoals hier staat. Er is nu niets toegevoegd of veranderd."
+  },
+  "where": {
+    "loading": "Je plekken laden…",
+    "saving": "Toevoegen…",
+    "placing": "Neerzetten…",
+    "chosen": "Gaat naar: {where}",
+    "placed": "Neergezet in {where}.",
+    "reloaded": "De plekken zijn opnieuw geladen: kies een andere vrije plek.",
+    "placeUncertain": "Misschien staat hij er al. Tik nog eens op dezelfde plek: twee keer neerzetten kan geen kwaad."
+  },
+  "limit": {
+    "until": "Dat is veel in korte tijd. Je kunt het om {time} opnieuw proberen. Er gaat niets verloren.",
+    "later": "Dat is veel in korte tijd. Probeer het over een tijdje opnieuw. Er gaat niets verloren."
+  },
+  "offline": "Je bent offline. Wat je hebt ingevuld blijft staan: probeer het opnieuw zodra je weer verbinding hebt.",
+  "search": {
+    "limited": "Dat was veel zoeken. Het zoeken gaat zo vanzelf verder; je kunt de wijn intussen zelf toevoegen.",
+    "offline": "{app} is nu niet bereikbaar. Wat je typte blijft staan.",
+    "error": "Zoeken werkt nu niet. Wat je typte blijft staan.",
+    "local": "Alleen in je eigen wijnen gezocht.",
+    "record": "Externe bron · {provider}"
+  },
+  "fields": {
+    "country": "Kies een land",
+    "dateHint": "Jaar-maand-dag, zoals {example}. Niet verplicht.",
+    "dateError": "Vul een dag in die al geweest is, zoals {example}.",
+    "today": "Vandaag",
+    "quantityError": "Van 1 tot {max} flessen.",
+    "quantityValue": "{count, plural, one {# fles} other {# flessen}}",
+    "field": "{field}: {source}"
+  },
+  "leave": {
+    "done": "Klaar",
+    "saving": "Verlaten (bewaren gaat door)",
+    "kept": "Verlaten (de scan blijft)",
+    "uncertainTitle": "Dit toevoegen verlaten?",
+    "uncertainBody": "De flessen zijn misschien al bewaard: kijk in de kelder. Voeg je ze opnieuw toe, dan weet {app} niet dat het dezelfde flessen zijn.",
+    "stay": "Blijven",
+    "leave": "Verlaten"
+  },
+  "debug": {
+    "title": "Het volgende antwoord laten vallen",
+    "note": "Debug (alleen ontwikkelbuilds): de server voert het volgende bewaren of verplaatsen uit, de telefoon hoort \"offline\"."
   }
 }

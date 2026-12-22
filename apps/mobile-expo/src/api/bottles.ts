@@ -52,6 +52,48 @@ export const addBottle = (
     options,
   );
 
+/** An add by hand (features/add/manual.ts): everything `POST /bottles` takes that the app offers. */
+export interface NewBottles {
+  wineId: string;
+  year: number | null;
+  /** 1 to MAX_BOTTLES_PER_ADD (the server's limit). */
+  quantity: number;
+  /** The place, or null: not placed yet. */
+  locationId: string | null;
+  /** The first bottle's spot in that place; the others take the next free spots. */
+  slot: { row: number; col: number } | null;
+  /** Per bottle, in the household's currency; null when not given. */
+  priceCents: number | null;
+  /** A calendar day (YYYY-MM-DD), or null. */
+  purchasedAt: string | null;
+  /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
+  idempotencyKey: string;
+}
+
+/**
+ * `POST /api/v1/bottles` for an add by hand: `quantity` bottles, in one place (the first on `slot`) or none. Once per
+ * `idempotencyKey`, as `addBottle`. A spot taken meanwhile is a 409 and adds nothing (never another spot instead).
+ */
+export const addBottles = (
+  api: ApiClient,
+  input: NewBottles,
+  options?: RequestOptions,
+): Promise<AddBottlesResult> =>
+  api.post<AddBottlesResult>(
+    "/bottles",
+    {
+      wineId: input.wineId,
+      year: input.year,
+      quantity: input.quantity,
+      locationId: input.locationId,
+      ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
+      priceCents: input.priceCents,
+      purchasedAt: input.purchasedAt,
+      idempotencyKey: input.idempotencyKey,
+    },
+    options,
+  );
+
 /** `GET /api/v1/racks`: every place of the household with what sits in each spot. */
 export const fetchRacks = (api: ApiClient, signal?: AbortSignal): Promise<RackView> =>
   api.get<RackView>("/racks", signal ? { signal } : undefined);
