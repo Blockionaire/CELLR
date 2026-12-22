@@ -1,0 +1,313 @@
+import { countryName, placeLine, type ScanResult, type WineSummary } from "@cellr/domain";
+import type { ReactNode } from "react";
+import { useMemo, useState } from "react";
+import { View } from "react-native";
+import { useLocale } from "use-intl";
+import type { ScanFlow } from "../../scan/flow";
+import {
+  conflictsOf,
+  existingOrigins,
+  fieldsProblem,
+  groupedSources,
+  newWineOrigins,
+  reviewOf,
+  vintageSource,
+  type Review,
+} from "../../scan/review";
+import type { ScanDraft } from "../../scan/store";
+import { Button } from "../../ui/button";
+import { Card } from "../../ui/card";
+import { Icon } from "../../ui/icon";
+import { Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
+import { space } from "../../ui/tokens";
+import type { Translate } from "./copy";
+import { parseYear } from "./details";
+import { NewWineFields, WineOption, YearField } from "./fields";
+
+/**
+ * THE REVIEW AFTER A SCAN (the web's `ScanReview`, for one bottle): what the label says, and how sure each part is.
+ * The rules are in scan/review.ts; this only shows them and passes the person's changes to the flow (scan/flow.ts:
+ * `choose`, `editNew`, `setYear`), so the draft, its key and its save stay the flow's.
+ */
+export function ScanReview({
+  draft,
+  result,
+  flow,
+  t,
+  footer,
+}: {
+  draft: ScanDraft;
+  result: ScanResult;
+  flow: ScanFlow;
+  t: Translate;
+  /** Under the review: the save, its failures and the ways out. Told whether the vintage is one yet. */
+  footer: (vintageReady: boolean) => ReactNode;
+}) {
+  const styles = useStyles();
+  const locale = useLocale();
+  const review = useMemo(() => reviewOf(result), [result]);
+  // The vintage as typed: a year that is not one yet keeps the save off (the flow holds only a real year or NV).
+  const [yearText, setYearText] = useState(() => (draft.year === null ? "" : String(draft.year)));
+  const [nv, setNv] = useState(() => draft.year === null && Boolean(result.facts?.nonVintage));
+  // As on the web: a vintage, or NV. A year the label did not give is typed or set to NV first.
+  const vintageReady = parseYear(yearText, nv) !== undefined;
+  const locked = draft.busy !== null || draft.saved !== null;
+  const status = statusText(t, review, result);
+  const chosen = draft.choice?.kind === "existing" ? draft.choice.wine : null;
+  const wineLine = (w: WineSummary) => `${w.producer} · ${w.name}`;
+  const detailOf = (w: WineSummary) =>
+    [t(`wineTypes.${w.type}`), placeLine(w.region, w.countryCode, locale)]
+      .filter(Boolean)
+      .join(" · ");
+
+  return (
+    <View style={styles.review}>
+      <View accessibilityLiveRegion="polite" accessible style={styles.status}>
+        {review.status === "found" ? <Icon name="checkmark.circle.fill" size={26} /> : null}
+        <View style={styles.statusText}>
+          <Text variant="headline">{status.title}</Text>
+          <Text tone="ink2">{status.body}</Text>
+          {review.hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
+        </View>
+      </View>
+
+      <Card>
+        <Text tone="ink2" variant="caption" weight="medium">
+          {t("scan.review.wineTitle").toUpperCase()}
+        </Text>
+
+        {review.offered.length > 0 ? (
+          <View accessibilityRole="radiogroup" style={styles.list}>
+            {review.offered.map((wine) => (
+              <WineOption
+                detail={detailOf(wine)}
+                disabled={locked}
+                key={wine.id}
+                onPress={() => flow.choose({ kind: "existing", wine })}
+                selected={!draft.editingNew && chosen?.id === wine.id}
+                title={wineLine(wine)}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {chosen && !review.offered.some((w) => w.id === chosen.id) && !draft.editingNew ? (
+          <View accessible style={styles.chosen}>
+            <Text variant="title">{wineLine(chosen)}</Text>
+            <Text tone="ink2" variant="small">
+              {detailOf(chosen)}
+            </Text>
+          </View>
+        ) : null}
+
+        {chosen && !draft.editingNew ? <Sources result={result} t={t} wine={chosen} /> : null}
+        {!chosen && !draft.editingNew && review.match && !review.reliable ? (
+          <Sources conflictsOnly result={result} t={t} wine={review.match} />
+        ) : null}
+
+        {draft.editingNew ? (
+          <View style={styles.list}>
+            {review.status !== "new" && review.status !== "unread" ? (
+              <Text variant="title">{t("scan.newTitle")}</Text>
+            ) : null}
+            {review.typeNote ? (
+              <Text variant="small">
+                {review.typeNote.kind === "suggested"
+                  ? t("scan.typeSuggested", { type: t(`wineTypes.${review.typeNote.type}`) })
+                  : t("scan.typeUnclear")}
+              </Text>
+            ) : null}
+            <NewWineFields
+              disabled={locked}
+              fields={draft.fields}
+              onChange={(fields) => flow.editNew(fields)}
+              origins={newWineOrigins(review, draft.fields)}
+              t={t}
+            />
+            <FieldsProblem draft={draft} t={t} />
+          </View>
+        ) : null}
+
+        {!locked ? (
+          <View style={styles.list}>
+            {review.match && review.reliable && chosen?.id !== review.match.id ? (
+              <Button
+                kind="secondary"
+                label={t("scan.review.useMatch", {
+                  wine: `${review.match.producer} ${review.match.name}`,
+                })}
+                onPress={() => flow.choose({ kind: "existing", wine: review.match! })}
+              />
+            ) : null}
+            {!draft.editingNew ? (
+              <Button
+                kind={review.status === "choose" ? "secondary" : "quiet"}
+                label={review.status === "choose" ? t("scan.noneOfThese") : t("scan.notThisOne")}
+                onPress={() => flow.editNew(draft.fields)}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </Card>
+
+      <Vintage
+        draft={draft}
+        flow={flow}
+        nv={nv}
+        onChange={(text, next) => {
+          setYearText(text);
+          setNv(next);
+        }}
+        result={result}
+        t={t}
+        text={yearText}
+      />
+      {footer(vintageReady)}
+    </View>
+  );
+}
+
+function statusText(t: Translate, review: Review, result: ScanResult) {
+  switch (review.status) {
+    case "unread":
+      return { title: t("scan.unreadTitle"), body: t(`scan.unread.${result.reason ?? "ai-down"}`) };
+    case "found":
+      return {
+        title: t("scan.foundTitle"),
+        body: t(
+          result.remembered
+            ? "scan.rememberedBody"
+            : result.fromText
+              ? result.facts?.year === null
+                ? "scan.fromTextNoYearBody"
+                : "scan.fromTextBody"
+              : "scan.foundBody",
+        ),
+      };
+    case "check":
+      return { title: t("scan.review.checkTitle"), body: t("scan.review.checkBody") };
+    case "choose":
+      return { title: t("scan.chooseTitle"), body: t("scan.chooseBody") };
+    default:
+      return { title: t("scan.newTitle"), body: t("scan.newBody") };
+  }
+}
+
+/** Under the wine chosen: where each part of it comes from, and what the label says that differs. */
+function Sources({
+  wine,
+  result,
+  t,
+  conflictsOnly = false,
+}: {
+  wine: WineSummary;
+  result: ScanResult;
+  t: Translate;
+  conflictsOnly?: boolean;
+}) {
+  const styles = useStyles();
+  const locale = useLocale();
+  const origins = existingOrigins(wine, result);
+  const said = (field: string, value: string) =>
+    field === "type"
+      ? t(`wineTypes.${value}`)
+      : field === "countryCode"
+        ? (countryName(value, locale) ?? value)
+        : value;
+  return (
+    <View style={styles.sources}>
+      {!conflictsOnly ? (
+        <Text tone="ink3" variant="caption">
+          {groupedSources(origins)
+            .map(({ source, fields }) =>
+              t("scan.source.group", {
+                source: t(`scan.source.${source}`),
+                fields: fields.map((f) => t(`scan.field.${f}`)).join(", "),
+              }),
+            )
+            .join(" · ")}
+        </Text>
+      ) : null}
+      {conflictsOf(origins).map(({ field, value }) => (
+        <Text key={field} variant="small">
+          {t("scan.source.conflict", {
+            field: t(`scan.field.${field}`),
+            value: said(field, value),
+          })}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function FieldsProblem({ draft, t }: { draft: ScanDraft; t: Translate }) {
+  const problem = fieldsProblem(draft.fields);
+  if (!problem || draft.choice) return null;
+  const text =
+    problem === "producer"
+      ? t("errors.known.producer")
+      : problem === "name"
+        ? t("errors.known.wineName")
+        : problem === "type"
+          ? t("addBottle.typeRequired")
+          : t("errors.VALIDATION");
+  return (
+    <Text tone="ink2" variant="small">
+      {text}
+    </Text>
+  );
+}
+
+/** The vintage, editable, with where it comes from. */
+function Vintage({
+  draft,
+  result,
+  flow,
+  t,
+  text,
+  nv,
+  onChange,
+}: {
+  draft: ScanDraft;
+  result: ScanResult;
+  flow: ScanFlow;
+  t: Translate;
+  text: string;
+  nv: boolean;
+  onChange: (text: string, nv: boolean) => void;
+}) {
+  const typed = parseYear(text, nv);
+  const locked = draft.busy !== null || draft.saved !== null;
+  const changed = (nextText: string, nextNv: boolean) => {
+    onChange(nextText, nextNv);
+    const year = parseYear(nextText, nextNv);
+    if (year !== undefined) flow.setYear(year);
+  };
+  const source = vintageSource(result);
+  return (
+    <YearField
+      disabled={locked}
+      error={!nv && text.length === 4 && typed === undefined ? t("addBottle.yearError") : null}
+      nv={nv}
+      onNv={(next) => changed(text, next)}
+      onYear={(next) => changed(next, nv)}
+      t={t}
+      tag={
+        <Text tone={source === "labelCheck" ? "accent" : "ink3"} variant="caption">
+          {t(`scan.vintageSource.${source}`)}
+        </Text>
+      }
+      year={text}
+    />
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  review: { gap: space.lg },
+  status: { flexDirection: "row", alignItems: "flex-start", gap: space.md },
+  statusText: { flex: 1, gap: space.xs },
+  list: { gap: space.md },
+  chosen: { gap: space.xxs },
+  sources: { gap: space.xs },
+}));

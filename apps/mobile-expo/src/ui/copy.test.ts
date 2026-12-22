@@ -1,69 +1,12 @@
-import type { AddBottlesResult } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
 import { SignInError } from "../auth/auth-errors";
 import { WipeIncompleteError, WipeStillRunningError } from "../auth/session";
-import type { ScanDraft } from "../scan/store";
 import {
   LAST_ACCOUNT_MAY_REMAIN_MESSAGE,
-  leaveLabel,
-  savedMessage,
-  savedWine,
   signInMessage,
-  unreadMessage,
   WIPE_INCOMPLETE_MESSAGE,
   WIPE_STILL_RUNNING_MESSAGE,
 } from "./copy";
-
-const saved = (extra: Partial<AddBottlesResult> = {}) =>
-  ({ bottleIds: ["b"], placed: 0, unplaced: 1, ...extra }) as AddBottlesResult;
-
-describe("the scanner's wording", () => {
-  it("says whether the retry found the bottle already added", () => {
-    expect(savedMessage(saved())).toBe("Saved.");
-    expect(savedMessage(saved({ replayed: true }))).toMatch(/added no second bottle/);
-    expect(savedMessage(saved({ replayed: true, replayedDifferent: true }))).toMatch(
-      /already been added, as shown here/,
-    );
-  });
-
-  it("shows the wine and year the server saved, which after a replay are the first add's", () => {
-    const first = saved({
-      wine: {
-        id: "w1",
-        producer: "Domaine Fictif",
-        name: "Cuvée Exemple",
-        type: "red",
-        countryCode: null,
-        region: null,
-      },
-      year: 2019,
-      replayed: true,
-      replayedDifferent: true,
-    });
-    expect(savedWine(first)).toBe("Domaine Fictif · Cuvée Exemple · 2019");
-    expect(savedWine({ ...first, year: null })).toBe("Domaine Fictif · Cuvée Exemple · NV");
-  });
-
-  it("words every reason a label was not read", () => {
-    for (const reason of ["ai-off", "ai-down", "limit", "budget", "not-a-label", null] as const)
-      expect(unreadMessage(reason)).toMatch(/\.$/);
-  });
-});
-
-describe("the scanner's way out", () => {
-  const draft = { busy: null, saved: null, attempts: 0 } as const;
-  it("never says Cancel while a save is under way: it goes on, and the scan is kept", () => {
-    expect(leaveLabel({ ...draft, busy: "saving", attempts: 1 })).toBe("Leave (saving continues)");
-    expect(leaveLabel({ ...draft, attempts: 1 })).toBe("Leave (the scan is kept)");
-  });
-  it("is Cancel before any save, and Done once saved", () => {
-    expect(leaveLabel(null)).toBe("Cancel");
-    expect(leaveLabel({ ...draft, busy: "reading" })).toBe("Cancel");
-    expect(
-      leaveLabel({ ...draft, attempts: 1, saved: {} as NonNullable<ScanDraft["saved"]> }),
-    ).toBe("Done");
-  });
-});
 
 describe("the sign-in screen's wording", () => {
   it("says a sign-out is still clearing the device, and that trying again works", () => {
