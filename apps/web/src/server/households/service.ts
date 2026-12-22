@@ -1,5 +1,7 @@
 import "server-only";
 import {
+  AI_CONSENT_VERSION,
+  aiConsentView,
   avatarUrl,
   DomainError,
   formatInviteCode,
@@ -20,6 +22,11 @@ export interface HouseholdServiceDeps {
   now?: () => Date;
   /** After a household is deleted: clean up files its rows pointed to. */
   afterDelete?: () => Promise<void>;
+  /**
+   * Records my AI consent (the text version I agreed to) or, with null, its withdrawal. Written by the server only
+   * (20270101000082); false before that database step.
+   */
+  recordAiConsent?: (version: string | null) => Promise<boolean>;
 }
 
 /** Joins households with their members into the caller-centric read model. Pure; unit-tested. */
@@ -69,7 +76,11 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
 
   return {
     async me(): Promise<Me> {
-      const [profile, households] = await Promise.all([repo.getProfile(userId), summaries()]);
+      const [profile, households, consent] = await Promise.all([
+        repo.getProfile(userId),
+        summaries(),
+        repo.getAiConsent(userId),
+      ]);
       const active = profile?.activeHouseholdId ?? null;
       return {
         userId,
@@ -79,14 +90,31 @@ export function createHouseholdService(repo: HouseholdRepository, deps: Househol
         locale: profile?.locale ?? "en",
         activeHouseholdId: active && households.some((h) => h.id === active) ? active : null,
         households,
+        aiConsent: aiConsentView(consent),
       };
     },
 
     async updateProfile(patch: UpdateProfile): Promise<Me> {
+      // A consent names the text the person was shown. An older text (a client that has not caught up) is not
+      // recorded as agreement to the current one: the client must show the new text and ask again.
+      if (patch.aiConsent === true && patch.aiConsentVersion !== AI_CONSENT_VERSION)
+        throw new DomainError(
+          "CONFLICT",
+          "The text about sending label photos to the AI has changed. Show it again and ask.",
+        );
+      if (patch.aiConsent !== undefined) {
+        if (!deps.recordAiConsent) throw new DomainError("INTERNAL");
+        // first, so that a request whose consent cannot be kept changes nothing else either
+        const recorded = await deps.recordAiConsent(patch.aiConsent ? AI_CONSENT_VERSION : null);
+        // before its database step nothing can be kept: say so rather than pretend it was
+        if (!recorded)
+          throw new DomainError("CONFLICT", "Your choice about the AI can't be saved yet.");
+      }
       const update: { displayName?: string; locale?: string } = {};
       if (patch.displayName !== undefined) update.displayName = patch.displayName;
       if (patch.locale !== undefined) update.locale = patch.locale;
-      if (!(await repo.updateProfile(userId, update))) throw new DomainError("NOT_FOUND");
+      if (Object.keys(update).length > 0 && !(await repo.updateProfile(userId, update)))
+        throw new DomainError("NOT_FOUND");
       return this.me();
     },
 

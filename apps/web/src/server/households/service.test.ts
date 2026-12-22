@@ -1,12 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { DomainError } from "@cellr/domain";
+import { describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_VERSION, DomainError, type AiConsentRecord } from "@cellr/domain";
 import { assembleSummaries, createHouseholdService } from "./service";
 import type { HouseholdRepository, HouseholdRow, MemberRow, ProfileRow } from "./types";
 
 /** In-memory repository that behaves like RLS for one signed-in user. */
 function fakeRepo(
   me: string,
-  seed: { households?: HouseholdRow[]; members?: MemberRow[]; profiles?: ProfileRow[] } = {},
+  seed: {
+    households?: HouseholdRow[];
+    members?: MemberRow[];
+    profiles?: ProfileRow[];
+    consent?: AiConsentRecord;
+  } = {},
 ) {
   const state = {
     households: [...(seed.households ?? [])],
@@ -15,6 +20,7 @@ function fakeRepo(
       ...(seed.profiles ?? [{ id: me, displayName: null, locale: "en", activeHouseholdId: null }]),
     ],
     invites: new Map<string, string>(),
+    consent: seed.consent ?? null,
     calls: [] as string[],
   };
   const myIds = () => state.members.filter((m) => m.userId === me).map((m) => m.householdId);
@@ -29,6 +35,9 @@ function fakeRepo(
       if (!p) return null;
       Object.assign(p, patch);
       return p;
+    },
+    async getAiConsent(id) {
+      return id === me ? state.consent : null;
     },
     async listHouseholds() {
       return state.households.filter((h) => myIds().includes(h.id));
@@ -299,5 +308,94 @@ describe("household service", () => {
     const { repo, state } = fakeRepo("me");
     await createHouseholdService(repo, deps()).updateProfile({ displayName: "Joost" });
     expect(state.profiles[0]).toMatchObject({ displayName: "Joost", locale: "en" });
+  });
+});
+
+describe("AI consent", () => {
+  const given: AiConsentRecord = {
+    version: AI_CONSENT_VERSION,
+    givenAt: "2026-12-22T10:00:00.000Z",
+    withdrawnAt: null,
+  };
+  function setup(consent?: AiConsentRecord, recorded = true) {
+    const { repo, state } = fakeRepo("me", consent ? { consent } : {});
+    const record = vi.fn(async () => recorded);
+    const svc = createHouseholdService(repo, {
+      userId: "me",
+      email: null,
+      recordAiConsent: record,
+    });
+    return { svc, state, record };
+  }
+
+  it("me() says when I was never asked", async () => {
+    expect((await setup().svc.me()).aiConsent).toMatchObject({
+      current: false,
+      status: "none",
+      requiredVersion: AI_CONSENT_VERSION,
+    });
+  });
+
+  it("me() reports my consent to the current text", async () => {
+    expect((await setup(given).svc.me()).aiConsent).toMatchObject({
+      current: true,
+      status: "given",
+      givenAt: given.givenAt,
+    });
+  });
+
+  it("me() asks again after a withdrawal or for an older text", async () => {
+    const withdrawn = { ...given, withdrawnAt: "2026-12-23T10:00:00.000Z" };
+    expect((await setup(withdrawn).svc.me()).aiConsent).toMatchObject({
+      current: false,
+      status: "withdrawn",
+    });
+    expect((await setup({ ...given, version: "2026-01-01" }).svc.me()).aiConsent).toMatchObject({
+      current: false,
+      status: "outdated",
+    });
+  });
+
+  it("giving consent records the current text, for me only, and nothing else", async () => {
+    const { svc, state, record } = setup();
+    await svc.updateProfile({ aiConsent: true, aiConsentVersion: AI_CONSENT_VERSION });
+    expect(record).toHaveBeenCalledExactlyOnceWith(AI_CONSENT_VERSION);
+    expect(state.calls).not.toContain("updateProfile");
+  });
+
+  it("withdrawing records the withdrawal", async () => {
+    const { svc, record } = setup(given);
+    await svc.updateProfile({ aiConsent: false });
+    expect(record).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it("an older text is not taken as consent to the current one", async () => {
+    const { svc, state, record } = setup();
+    await expect(
+      svc.updateProfile({ aiConsent: true, aiConsentVersion: "2020-01-01", displayName: "J" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(record).not.toHaveBeenCalled();
+    expect(state.calls).not.toContain("updateProfile"); // nothing of the request was applied
+  });
+
+  it("goes with the other profile fields", async () => {
+    const { svc, state, record } = setup();
+    await svc.updateProfile({ locale: "nl", aiConsent: false });
+    expect(state.profiles[0]).toMatchObject({ locale: "nl" });
+    expect(record).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it("before its database step, says it could not be saved", async () => {
+    const { svc, state } = setup(undefined, false);
+    await expect(svc.updateProfile({ aiConsent: false, locale: "nl" })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(state.calls).not.toContain("updateProfile"); // and changed nothing else
+  });
+
+  it("without a writer, refuses rather than pretending", async () => {
+    const { repo } = fakeRepo("me");
+    const svc = createHouseholdService(repo, { userId: "me", email: null });
+    await expect(svc.updateProfile({ aiConsent: false })).rejects.toBeInstanceOf(DomainError);
   });
 });

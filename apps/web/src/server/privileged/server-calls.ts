@@ -201,3 +201,35 @@ export function profileWrites(userId: string) {
   };
 }
 export type ProfileWrites = ReturnType<typeof profileWrites>;
+
+/**
+ * A person's consent to send label data to the AI provider (20270101000082): recorded by the server only, for this
+ * request's person, never for anyone else. `version` is the consent text the person agreed to; null withdraws.
+ * Withdrawing keeps the record with the moment of withdrawal; consenting again starts it over. False before the
+ * database step, so nothing is recorded that could not be kept.
+ */
+export function aiConsentWrites(userId: string) {
+  return {
+    async record(version: string | null, now: Date = new Date()): Promise<boolean> {
+      const db = writer();
+      const at = now.toISOString();
+      const { error } =
+        version === null
+          ? await db
+              .from("ai_consents")
+              .update({ withdrawn_at: at })
+              .eq("user_id", userId)
+              .is("withdrawn_at", null)
+          : await db
+              .from("ai_consents")
+              .upsert(
+                { user_id: userId, text_version: version, given_at: at, withdrawn_at: null },
+                { onConflict: "user_id" },
+              );
+      if (error && isMissingTable(error)) return false;
+      if (error) throw mapDbError(error);
+      return true;
+    },
+  };
+}
+export type AiConsentWrites = ReturnType<typeof aiConsentWrites>;

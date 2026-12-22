@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toHousehold, toMember, toProfile } from "./repository";
+import { toAiConsent, toHousehold, toMember, toProfile } from "./repository";
 
 describe("row mappers", () => {
   it("map a household row", () => {
@@ -34,5 +34,14 @@ describe("row mappers", () => {
       activeHouseholdId: null,
       avatarPath: null,
     });
+  });
+  it("map an AI consent row", () => {
+    expect(
+      toAiConsent({
+        text_version: "2026-12-22",
+        given_at: "2026-12-22T10:00:00Z",
+        withdrawn_at: null,
+      }),
+    ).toEqual({ version: "2026-12-22", givenAt: "2026-12-22T10:00:00Z", withdrawnAt: null });
   });
 });

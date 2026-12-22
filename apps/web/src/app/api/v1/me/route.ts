@@ -2,10 +2,14 @@ import { DeleteAccountSchema, UpdateProfileSchema } from "@cellr/domain";
 import { authed, readJson, verifiedBearer } from "@/server/http";
 import { getAuthService, servicesFor } from "@/server/services";
 
-/** GET → who am I, my households and which one is active. */
+/** GET → who am I, my households, which one is active, and my AI consent (`aiConsent`, mine alone). */
 export const GET = authed(async ({ ctx }) => servicesFor(ctx).households.me());
 
-/** PATCH { displayName?, locale? } → update my profile. */
+/**
+ * PATCH { displayName?, locale?, aiConsent?, aiConsentVersion? } → update my profile. `aiConsent: true` with the
+ * version of the consent text I was shown records my consent to send label data to the AI provider (409 when that
+ * text is no longer the current one); `aiConsent: false` withdraws it.
+ */
 export const PATCH = authed(async ({ request, ctx }) => {
   const patch = await readJson(request, UpdateProfileSchema);
   return servicesFor(ctx).households.updateProfile(patch);

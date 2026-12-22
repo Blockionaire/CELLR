@@ -1,5 +1,5 @@
 import "server-only";
-import type { HouseholdRole } from "@cellr/domain";
+import type { AiConsentRecord, HouseholdRole } from "@cellr/domain";
 
 export interface HouseholdRow {
   id: string;
@@ -36,6 +36,8 @@ export interface ProfilePatch {
 export interface HouseholdRepository {
   getProfile(userId: string): Promise<ProfileRow | null>;
   updateProfile(userId: string, patch: ProfilePatch): Promise<ProfileRow | null>;
+  /** My AI consent (RLS: my own row only), or null when never asked or before its database step. */
+  getAiConsent(userId: string): Promise<AiConsentRecord | null>;
   /** The caller's households (RLS filters to memberships). */
   listHouseholds(): Promise<HouseholdRow[]>;
   /** Members of the given households (RLS: only households the caller belongs to). */

@@ -88,6 +88,28 @@ export type Database = {
         };
         Relationships: [];
       };
+      ai_consents: {
+        Row: {
+          given_at: string;
+          text_version: string;
+          user_id: string;
+          withdrawn_at: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          given_at?: string;
+          text_version: string;
+          user_id: string;
+          withdrawn_at?: string | null;
+        };
+        Update: {
+          given_at?: string;
+          text_version?: string;
+          user_id?: string;
+          withdrawn_at?: string | null;
+        };
+        Relationships: [];
+      };
       ai_usage: {
         Row: {
           at: string;

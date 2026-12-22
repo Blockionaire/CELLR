@@ -3,6 +3,7 @@
     { "name": "account_pins", "references": [] },
     { "name": "account_points", "references": ["bottle_photo_submissions"] },
     { "name": "ai_budget_holds", "references": [] },
+    { "name": "ai_consents", "references": [] },
     { "name": "ai_usage", "references": ["households"] },
     { "name": "analytics_events", "references": ["households"] },
     { "name": "beta_feedback", "references": [] },
@@ -264,7 +265,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 68, "latest": "20261229000079_sec3_review_fixes.sql" },
+  "migrations": { "count": 69, "latest": "20270101000082_ai_consent.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
@@ -595,6 +596,7 @@
     { "area": "server/friends/", "table": "sharing_picks" },
     { "area": "server/friends/", "table": "sharing_settings" },
     { "area": "server/friends/", "table": "wine_recommendations" },
+    { "area": "server/households/", "table": "ai_consents" },
     { "area": "server/households/", "table": "household_members" },
     { "area": "server/households/", "table": "households" },
     { "area": "server/households/", "table": "profiles" },
@@ -604,6 +606,7 @@
     { "area": "server/insights/", "table": "vintage_valuations" },
     { "area": "server/privileged/", "table": "account_pins" },
     { "area": "server/privileged/", "table": "ai_budget_holds" },
+    { "area": "server/privileged/", "table": "ai_consents" },
     { "area": "server/privileged/", "table": "ai_usage" },
     { "area": "server/privileged/", "table": "analytics_events" },
     { "area": "server/privileged/", "table": "beta_feedback" },

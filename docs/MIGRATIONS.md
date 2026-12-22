@@ -455,6 +455,49 @@ quieter moment. Otherwise read the error, fix the cause, rerun (the dry run list
 **Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
 `20261229000079`.
 
+## 2d. Migration 0082 (WP3, AI consent): expand only, before or after the app
+
+One pull request ("feat/ai-consent") with `20270101000082_ai_consent.sql`, its test, the types and the app code that
+reads and writes it. 0080 and 0081 are reserved for other work; 0082 does not depend on them, and `db push` applies
+whatever is pending in version order, so check the dry run lists exactly what the release intends (§2).
+
+What 0082 changes: one new table, `public.ai_consents`, one row per person (the consent text version, when it was
+given, when it was withdrawn). Nothing existing is altered, and it follows the rules of §2a–§2c:
+
+- the person reads their own row only; nobody else, household members included, reads it (it is not a column of
+  `profiles`, which members read);
+- sessions cannot insert, update or delete it: the server records a consent or a withdrawal with the service role,
+  for the verified person only, and only for the current consent text;
+- it goes with the account (`on delete cascade`), and creating it waits at most 5 seconds for its lock.
+
+**Order: either way is safe; the migration first is the usual order (§2).**
+
+- **Migration first, app later.** The app that is live never touches the table. Nothing changes for anyone.
+- **App first, migration later.** `GET /me` reports `aiConsent.status = "none"` while the table is missing, and
+  `PATCH /me` with `aiConsent` answers 409 ("can't be saved yet") and records nothing. Nothing else changes: no
+  scan is refused for a missing consent in this release.
+
+**Steps,** each with the owner's go, staging first, then production. From a fresh checkout of `main` at the merge:
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote as expected (0079, or 0080/0081 if shipped)
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0082 (plus 0080/0081 only if they ship with it)
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push: `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check`. Check on the target that a person can give and withdraw consent in the app once a client asks
+for it, and that the table is not readable for another member (the permission suite proves this in CI:
+`99_ai_consent.test.sql`).
+
+**Rolling back.** The app can be rolled back at any time; the table is inert without it. Removing the table would be a
+new migration and a separate decision (§1).
+
+**If the step aborts.** `canceling statement due to lock timeout`: `auth.users` was busy; nothing of 0082 was applied.
+Rerun at a quieter moment.
+
 ## 3. Production inventory (verified read-only, 2026-11-02; re-verified 2026-11-17 and 2026-11-18)
 
 Production (the project listed as protected in `scripts/storage-backup/src/config.ts`) was built up to 0036 by pasting every migration into the

@@ -1023,7 +1023,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079); and a person's AI consent and its withdrawal (WP3, migration 0082).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1150,13 +1150,20 @@ const components = [
     name: "Identity & households",
     layer: "data",
     status: "implemented",
-    summary: "Profiles, households, members, invites, PINs",
+    summary: "Profiles, households, members, invites, PINs, AI consent",
     responsibility:
-      "Who someone is and which household they belong to: the base of every RLS policy.",
+      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send label data to the AI provider (WP3, migration 0082), which only they read and only the server writes.",
     inputs: [],
     outputs: [],
-    sources: [M + "20261010000002_identity_households.sql"],
-    tables: ["account_pins", "household_invites", "household_members", "households", "profiles"],
+    sources: [M + "20261010000002_identity_households.sql", M + "20270101000082_ai_consent.sql"],
+    tables: [
+      "account_pins",
+      "ai_consents",
+      "household_invites",
+      "household_members",
+      "households",
+      "profiles",
+    ],
   },
   {
     id: "data-catalog",
@@ -2224,6 +2231,13 @@ const edges: SystemEdge[] = [
   ),
   edge(
     "svc-households",
+    "data-identity",
+    "data-read",
+    "the person's own AI consent (RLS: their row only)",
+    web("server/households/repository.ts", '.from("ai_consents")'),
+  ),
+  edge(
+    "svc-households",
     "supabase-storage",
     "data-write",
     "read and remove user-avatars",
@@ -2920,8 +2934,9 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-write",
-    "account PINs",
+    "account PINs; a person's AI consent and its withdrawal, for the verified person only (0082)",
     web("server/privileged/pin.ts", '.from("account_pins")'),
+    web("server/privileged/server-calls.ts", '.from("ai_consents")'),
   ),
   edge(
     "privileged-ops",
@@ -3156,11 +3171,13 @@ const edges: SystemEdge[] = [
       "insights: (householdId, vintageIds) => tasteRepo.listInsights(householdId, vintageIds)",
     ),
   ),
-  wired(
+  edge(
     "svc-households",
     "privileged-ops",
-    "purge bottle art after a household is deleted",
-    "afterDelete: purgeBottleArtFiles",
+    "request",
+    "purge bottle art after a household is deleted; record the person's AI consent or its withdrawal",
+    web(SERVICES, "afterDelete: purgeBottleArtFiles"),
+    web(SERVICES, "recordAiConsent: (version) => aiConsentWrites(ctx.userId).record(version)"),
   ),
   edge(
     "svc-friends",
@@ -3636,8 +3653,8 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.31.0",
-  reviewedOn: "2026-12-21",
+  version: "1.32.0",
+  reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,
   edges,
