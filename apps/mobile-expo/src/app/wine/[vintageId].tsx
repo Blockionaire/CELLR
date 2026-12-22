@@ -1,13 +1,9 @@
-import { useTranslations } from "use-intl";
-import { ComingSoon } from "../../ui/coming-soon";
-import { Screen } from "../../ui/screen";
+import { useLocalSearchParams } from "expo-router";
+import { WineScreen } from "../../features/cellar/wine-screen";
 
-/** One wine (WP4): `GET /cellar/:vintageId`, its bottles, drink window, tasting notes and actions. */
-export default function WineScreen() {
-  const t = useTranslations("mobile.cellar.wineComingSoon");
-  return (
-    <Screen edges={["bottom"]}>
-      <ComingSoon body={t("body")} icon="wineglass" title={t("title")} />
-    </Screen>
-  );
+/** One wine (WP4), over the tabs: features/cellar/wine-screen.tsx. */
+export default function WineRoute() {
+  const { vintageId } = useLocalSearchParams<{ vintageId: string }>();
+  if (typeof vintageId !== "string" || vintageId === "") return null;
+  return <WineScreen vintageId={vintageId} />;
 }

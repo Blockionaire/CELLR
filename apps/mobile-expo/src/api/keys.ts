@@ -71,6 +71,12 @@ export const cellarKey = (userId: string, householdId: string, filter?: string) 
 /** `GET /cellar/:vintageId`: one wine and its bottles (WP4). */
 export const wineKey = (userId: string, householdId: string, vintageId: string) =>
   ["wine", userId, householdId, vintageId] as const;
+/**
+ * `GET /cellar/:vintageId/insight`: the stored profile and value of one wine, read only, never an AI call (WP4). Of
+ * the `wine` kind, under the wine's own key, so it goes and comes back with the wine.
+ */
+export const wineInsightKey = (userId: string, householdId: string, vintageId: string) =>
+  ["wine", userId, householdId, vintageId, "insight"] as const;
 /** `GET /cellar/history` (WP4). */
 export const historyKey = (userId: string, householdId: string) =>
   ["history", userId, householdId] as const;
