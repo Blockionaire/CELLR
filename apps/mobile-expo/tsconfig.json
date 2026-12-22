@@ -11,6 +11,6 @@
     "verbatimModuleSyntax": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "*.config.js", "*.config.mts", "expo-env.d.ts"],
+  "include": ["src", "*.config.js", "*.config.mts"],
   "exclude": ["node_modules", "dist", ".expo"]
 }
