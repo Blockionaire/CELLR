@@ -36,6 +36,12 @@ export const FEATURES = [
    * Sommelier part on, changes no prompt and makes no model call.
    */
   "sommelier_interactive",
+  /**
+   * Sommelier Premium: the general chat keeps a history of conversations (migration 0081) instead of one that is
+   * replaced: titles, pins, search, resuming. Needs nothing else, changes no prompt and makes no model call. Off:
+   * the one conversation of migration 0046, alive 7 days, exactly as before.
+   */
+  "sommelier_conversations",
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export type FeatureFlags = Readonly<Record<Feature, boolean>>;
@@ -53,6 +59,7 @@ export const NAMED_ONLY: ReadonlySet<Feature> = new Set<Feature>([
   "catalog_ratings",
   "community_reviews",
   "sommelier_interactive",
+  "sommelier_conversations",
 ]);
 /** Switches that do nothing without another one. */
 const REQUIRES: Partial<Record<Feature, Feature>> = {

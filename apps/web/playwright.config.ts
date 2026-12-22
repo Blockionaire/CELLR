@@ -9,7 +9,7 @@ import {
   PUSH_DIR,
 } from "../../scripts/local-stack/push-receiver.mjs";
 import { resolveProfile } from "./e2e/profiles/production-profile";
-import { INTERACTIVE_ENV, MILESTONE1_ENV } from "./e2e/profiles/servers";
+import { CONVERSATIONS_ENV, INTERACTIVE_ENV, MILESTONE1_ENV } from "./e2e/profiles/servers";
 
 const PORT = 3100;
 // A second copy of the same build with every Wine Intelligence feature switched on (CELLR_FEATURES=all). The default
@@ -41,6 +41,11 @@ const INTERACTIVE_PORT = 3104;
 // switches that are on together and proves every other module off. Started for the core suite (and the whole suite)
 // when a valid profile is configured; without one the spec fails in CI (and skips locally when none is set).
 const PRODUCTION_PORT = 3105;
+// A seventh copy with the Sommelier's history switched on (feature `sommelier_conversations`, migration 0081) over
+// what 3104 runs. No other server gets the switch: every existing sommelier spec keeps proving the one conversation
+// of migration 0046, and the production-equivalent server keeps testing production's own switches
+// (e2e/sommelier-history*.spec.ts point here).
+const CONVERSATIONS_PORT = 3106;
 const STACK_URL = "http://localhost:54321";
 // The sandbox ships Chromium at a fixed path; CI lets Playwright find its own browser. That is not the same browser:
 // without a path Playwright runs its "headless shell", and a path to the full Chrome runs that instead. They differ
@@ -227,6 +232,14 @@ export default defineConfig({
       timeout: 60_000,
       // e2e/profiles/servers.ts; the profile's drift check holds these to the approved profile
       env: { ...APP_ENV, ...INTERACTIVE_ENV },
+    },
+    {
+      command: `pnpm exec next start -p ${CONVERSATIONS_PORT}`,
+      url: `http://localhost:${CONVERSATIONS_PORT}/manifest.webmanifest`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      // e2e/profiles/servers.ts; deliberately outside the profile's drift check (production has no such switch)
+      env: { ...APP_ENV, ...CONVERSATIONS_ENV },
     },
     ...(PRODUCTION?.ok
       ? [

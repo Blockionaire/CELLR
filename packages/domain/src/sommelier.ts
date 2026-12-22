@@ -61,6 +61,11 @@ export const AskSommelierSchema = z
      */
     questionId: z.uuid().optional(),
     /**
+     * The history (switch `sommelier_conversations`): the conversation this question continues. Left out, the
+     * question begins a new conversation. Ignored while the switch is off.
+     */
+    conversationId: z.uuid().optional(),
+    /**
      * What the conversation has established so far, as the last answer's plan returned it (Sommelier 3.0). The
      * screen sends it back untouched; the server validates it and treats it as a hint, never as a fact.
      */

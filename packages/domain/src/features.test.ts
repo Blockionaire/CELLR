@@ -68,6 +68,20 @@ describe("feature switches", () => {
     });
   });
 
+  it("the sommelier's history is off unless named, needs nothing else and switches nothing else on", () => {
+    for (const raw of [undefined, "", "all", "sommelier_interactive", "sommelier"])
+      expect(parseFeatures(raw).sommelier_conversations, String(raw)).toBe(false);
+    expect(NAMED_ONLY.has("sommelier_conversations")).toBe(true);
+    expect(parseFeatures("sommelier_conversations")).toEqual({
+      ...NO_FEATURES,
+      sommelier_conversations: true,
+    });
+    expect(parseFeatures("all,sommelier_conversations")).toEqual({
+      ...parseFeatures("all"),
+      sommelier_conversations: true,
+    });
+  });
+
   it("external records answering a scan without the model: only when named, and only with the resolver", () => {
     for (const raw of [
       "all",
