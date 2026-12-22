@@ -1,7 +1,16 @@
 import type { AddBottlesResult } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
+import { SignInError } from "../auth/auth-errors";
+import { WipeStillRunningError } from "../auth/session";
 import type { ScanDraft } from "../scan/store";
-import { leaveLabel, savedMessage, savedWine, unreadMessage } from "./copy";
+import {
+  leaveLabel,
+  savedMessage,
+  savedWine,
+  signInMessage,
+  unreadMessage,
+  WIPE_STILL_RUNNING_MESSAGE,
+} from "./copy";
 
 const saved = (extra: Partial<AddBottlesResult> = {}) =>
   ({ bottleIds: ["b"], placed: 0, unplaced: 1, ...extra }) as AddBottlesResult;
@@ -51,5 +60,19 @@ describe("the scanner's way out", () => {
     expect(
       leaveLabel({ ...draft, attempts: 1, saved: {} as NonNullable<ScanDraft["saved"]> }),
     ).toBe("Done");
+  });
+});
+
+describe("the sign-in screen's wording", () => {
+  it("says a sign-out is still clearing the device, and that trying again works", () => {
+    expect(signInMessage(new WipeStillRunningError())).toBe(WIPE_STILL_RUNNING_MESSAGE);
+    expect(WIPE_STILL_RUNNING_MESSAGE).toMatch(/Try again/);
+  });
+
+  it("keeps the mapped sentences for everything else", () => {
+    expect(signInMessage(new SignInError("NETWORK"))).toMatch(/offline/);
+    expect(signInMessage(new Error("anything else"))).toBe(
+      signInMessage(new SignInError("INTERNAL")),
+    );
   });
 });

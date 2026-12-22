@@ -22,9 +22,13 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  *   screen, which offers to try again (`finishWipe`), and the install marker is taken away, so the next launch
  *   deletes every Keychain item before it reads one (install-marker.ts). A cleaner that failed is reported the same
  *   way. The marker comes back once the Keychain holds nothing old: a later delete or a sign-in's write worked. A
+ *   sign-in counts as stored only once the marker is back: when it cannot be written, the write is undone and the
+ *   sign-in fails (otherwise the next launch would delete that session without a word). A
  *   launch whose fresh-install wipe failed reads nothing and reports it the same way, and runs that wipe again
  *   before any new session is written: otherwise the next launch would delete the new session. Concurrent retries
  *   (`finishWipe`) share one run, and none clears anything once a sign-in is under way.
+ * - A sign-in waits for every wipe in progress, but not forever: after `wipeWaitMs` it fails with
+ *   WipeStillRunningError and stores nothing, and the wipe that is late can still not clear a later session.
  * - A session's generation (`epoch()`) goes up whenever it changes hands. A request belongs to the generation it
  *   started in: a 401 for a token of an ended generation is never answered with the next person's token, and the API
  *   client neither retries nor resolves a request whose generation has ended (api/client.ts).
@@ -58,6 +62,21 @@ export class WipeIncompleteError extends Error {
     this.failures = failures;
   }
 }
+
+/**
+ * A sign-in gave up waiting for the last sign-out to finish clearing this device (a cleaner that does not return).
+ * Nothing was stored, and the cleaner can never clear a session that was not let in. Retryable: once that wipe has
+ * finished, the next sign-in goes through; restarting the app ends it for certain.
+ */
+export class WipeStillRunningError extends Error {
+  constructor() {
+    super("The last sign-out has not finished clearing this device.");
+    this.name = "WipeStillRunningError";
+  }
+}
+
+/** How long a sign-in waits for wipes in progress before it fails with WipeStillRunningError. */
+export const WIPE_WAIT_MS = 15_000;
 
 export interface SessionManager {
   getSnapshot(): SessionSnapshot;
@@ -109,8 +128,17 @@ export function createSessionManager(options: {
   cleaners?: readonly Cleaner[];
   /** Seconds since the epoch. */
   now?: () => number;
+  /** How long a sign-in waits for wipes in progress (default WIPE_WAIT_MS). */
+  wipeWaitMs?: number;
 }): SessionManager {
-  const { store, refresh, beforeFirstRead, installMarker, cleaners = [] } = options;
+  const {
+    store,
+    refresh,
+    beforeFirstRead,
+    installMarker,
+    cleaners = [],
+    wipeWaitMs = WIPE_WAIT_MS,
+  } = options;
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
 
   let tokens: TokenSet | null = null;
@@ -158,14 +186,18 @@ export function createSessionManager(options: {
     keychain = run.catch(() => {});
     return run;
   };
-  /** The Keychain holds nothing old any more: the next launch may read it again without deleting first. */
-  const giveMarkerBack = async () => {
-    if (!markerTaken || !installMarker) return;
+  /**
+   * The Keychain holds nothing old any more: the next launch may read it again without deleting first. Answers the
+   * failure when the marker could not be written (it is then still missing, and `markerTaken` stays set).
+   */
+  const giveMarkerBack = async (): Promise<unknown[]> => {
+    if (!markerTaken || !installMarker) return [];
     try {
       await installMarker.write();
       markerTaken = false;
-    } catch {
-      // Still missing: the next launch deletes before it reads, which costs a sign-in at most.
+      return [];
+    } catch (error) {
+      return [error];
     }
   };
   /** Inside the queue: deletes the session item; when that fails, the next launch is made to delete it first. */
@@ -173,6 +205,8 @@ export function createSessionManager(options: {
     try {
       await store.clear();
       reporting(() => (unremoved = false));
+      // A marker that will not come back is harmless here: the Keychain is empty, so the next launch's delete removes
+      // nothing. The next sign-in writes it again before its session counts as kept (`saveFor`).
       await giveMarkerBack();
       return [];
     } catch (error) {
@@ -214,17 +248,34 @@ export function createSessionManager(options: {
     }
     return failures;
   };
-  /** Writes this generation's pair; skipped (false) when the generation ended before the write's turn came. */
+  /**
+   * Writes this generation's pair; skipped (false) when the generation ended before the write's turn came, also
+   * while the fresh-install wipe was being finished. A pair counts as kept only with the install marker in place: a
+   * missing marker makes the next launch delete it. So when the marker was taken away (a wipe could not delete the
+   * old session) and cannot be written back, the write is undone and the save fails: the person sees the sign-in
+   * fail now and can try again, instead of being signed out by the next launch.
+   */
   const saveFor = (owner: number, next: TokenSet): Promise<boolean> =>
     inOrder(async () => {
       if (owner !== generation) return false;
       // Never a session the next launch's fresh-install wipe would delete: that wipe is finished first.
       const unsettled = await settleFreshWipe();
       if (unsettled.length > 0) throw new WipeIncompleteError(unsettled);
+      if (owner !== generation) return false; // ended while that wipe ran: this pair is nobody's now
       await store.save(next);
-      unremoved = false; // the item now holds this session, not the old one
-      await giveMarkerBack();
-      return true;
+      reporting(() => (unremoved = false)); // the item now holds this session, not the old one
+      const unprotected = await giveMarkerBack();
+      if (unprotected.length === 0) return true;
+      // Still inside the queue: nothing asked after this write has run yet, so this delete can only hit this pair.
+      try {
+        await store.clear();
+      } catch (error) {
+        // A pair nobody holds is left behind; the missing marker has the next launch delete it, and the signed-out
+        // screen offers to try again now.
+        reporting(() => (unremoved = true));
+        unprotected.push(error);
+      }
+      throw new WipeIncompleteError(unprotected);
     });
 
   const publish = (next: SessionSnapshot) => {
@@ -258,6 +309,30 @@ export function createSessionManager(options: {
     tracked.catch(() => {});
     wiping = tracked;
     return tracked;
+  };
+
+  /**
+   * A sign-in's wait for the wipes in progress: its own first (whose failure is the sign-in's), then every other one,
+   * those begun meanwhile included, all within one `wipeWaitMs`. Past that it throws WipeStillRunningError and the
+   * sign-in stores nothing. The wipe that is late keeps running; since `wiping` is cleared only when the last wipe
+   * has finished, every later sign-in waits for it too, so its cleaners can never clear a session let in after them.
+   */
+  const waitForWipes = async (own: Promise<void> | null): Promise<void> => {
+    if (!own && !wiping) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), wipeWaitMs);
+    });
+    const done = () => "done" as const;
+    try {
+      if (own && (await Promise.race([own.then(done), late])) === "late")
+        throw new WipeStillRunningError();
+      for (let pending = wiping; pending; pending = wiping)
+        if ((await Promise.race([pending.then(done, done), late])) === "late")
+          throw new WipeStillRunningError();
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   /** For the paths where the session ended by itself: the caller hears SessionEndedError, not the wipe's details. */
@@ -363,10 +438,9 @@ export function createSessionManager(options: {
       // wins, also when it was queued behind an earlier wipe this sign-in was still waiting for.
       const ownWipe = tokens ? wipe() : null; // bumps the generation at once
       const asked = generation;
-      if (ownWipe) await ownWipe;
       // Every wipe in progress finishes first, a `finishWipe` begun while this one waited included: none of their
-      // cleaners may run once this session is in.
-      for (let pending = wiping; pending; pending = wiping) await pending.catch(() => {});
+      // cleaners may run once this session is in. A wipe that hangs fails the sign-in instead of blocking it forever.
+      await waitForWipes(ownWipe);
       if (generation !== asked) throw new SignedOutError();
       generation += 1;
       const started = generation;

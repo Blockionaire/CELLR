@@ -137,8 +137,8 @@ repository is public and so is the bundle.
 Expo Go is a development aid: it runs the JavaScript from your computer inside Expo's own app. The App Store version
 is free and needs no Apple Developer membership, no EAS build and no `eas` command
 ([Expo's own account of free and paid](https://expo.dev/blog/apple-developer-program-explained-free-vs-paid)). It is
-**not** the packaged build the device comparison measures (protocol §7.1). These steps have not been run on a device
-yet.
+**not** the packaged build the device comparison measures (protocol §7.1). These steps were run on a physical iPhone on
+2026-12-21 (see "Device test" below).
 
 1. On the iPhone, install **Expo Go** from the App Store and sign in to it with your Expo account.
 2. On the computer, in `apps/mobile-expo`, run `npx expo login` once and sign in with the **same** Expo account.
@@ -153,8 +153,8 @@ yet.
 6. Start the development server: `pnpm --filter @cellr/mobile-expo start`. Allow Node through the Windows firewall
    for private networks when Windows asks.
 7. Scan the QR code in the terminal with the iPhone's Camera app, or pick the project from the list in Expo Go. The
-   app loads over the local network. Leave `--tunnel` alone: it serves the app from a public URL through a third
-   party.
+   app loads over the local network. Prefer that to `--tunnel`, which serves the app from a public URL through a
+   third party; when the local network does not work, see "Troubleshooting" under the device test below.
 8. Sign in with an e-mail address that is on the environment's list, type the code from the e-mail, and the active
    household's cellar appears. Pull down to refresh; **Scan** opens the scanner; **Sign out** returns to the
    sign-in screen. The whole Phase 0 run, step by step, is under "Device test (Phase 0, step 2)" below.
@@ -342,3 +342,16 @@ label photo in the iPhone's Photos, or print it.
 
 Write down per step: worked or not, the time it took, and anything unexpected. Expo Go cannot show T12 (reinstall)
 or measure T1, and the camera's original and copies sit in Expo Go's own cache folder for this project.
+
+**Run on 2026-12-21:** a physical iPhone, Expo Go, the staging environment. All 8 steps passed
+(`docs/ultra-sprint/PHASE-0.md`, "Progress").
+
+### Troubleshooting
+
+- **Expo Go cannot reach the development server over Wi-Fi** (the project does not load, or times out). On that run,
+  Windows had classified the Wi-Fi as a **Public** network, and the firewall rule for Node that Windows offers covers
+  private networks only. Either mark that network as Private in Windows' network settings (only on a network you
+  trust), or use Expo's tunnel: sign in once with `npx expo login`, then start with `npx expo start --tunnel` in
+  `apps/mobile-expo`. The tunnel worked on that run. It serves the development bundle from a public address through
+  Expo's tunnel service for as long as it runs, so stop it when you are done and keep using a non-production
+  environment.

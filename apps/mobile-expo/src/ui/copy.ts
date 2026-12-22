@@ -6,6 +6,7 @@ import {
 } from "@cellr/domain";
 import { ApiError } from "../api/client";
 import { SignInError, type SignInFailure } from "../auth/auth-errors";
+import { WipeStillRunningError } from "../auth/session";
 import type { ScanDraft } from "../scan/store";
 
 /**
@@ -24,7 +25,12 @@ const SIGN_IN_MESSAGES: Record<SignInFailure, string> = {
   INTERNAL: ERROR_MESSAGES.INTERNAL,
 };
 
+/** A sign-in that gave up waiting for the last sign-out to finish (auth/session.ts): nothing was stored. */
+export const WIPE_STILL_RUNNING_MESSAGE =
+  "The last sign-out is still clearing this device. Try again in a moment, or restart the app.";
+
 export function signInMessage(error: unknown): string {
+  if (error instanceof WipeStillRunningError) return WIPE_STILL_RUNNING_MESSAGE;
   return SIGN_IN_MESSAGES[error instanceof SignInError ? error.failure : "INTERNAL"];
 }
 
