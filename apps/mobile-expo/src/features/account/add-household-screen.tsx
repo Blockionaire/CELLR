@@ -22,7 +22,8 @@ type Mode = "create" | "join";
  *
  * Neither write may happen twice by accident. After an attempt that may have gone through (no answer), "Try again"
  * first reads my households: one that was not there when this screen opened (and, for a new one, has its name) is
- * that attempt's, and it is opened instead of sending again (model.ts `appeared`).
+ * that attempt's, and it is opened instead of sending again (model.ts `appeared`). One that was certainly made or
+ * joined but could not be made active yet (whatever the reason) is remembered, and "Try again" only opens it.
  */
 export function AddHouseholdScreen() {
   const scope = useAccountScope();
@@ -37,6 +38,8 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const [before] = useState(() => new Set(me.households.map((h) => h.id)));
   /** Per way in: an attempt may have gone through, so the next one looks before it sends. */
   const maybe = useRef<Record<Mode, boolean>>({ create: false, join: false });
+  /** Per way in: made or joined, but not active yet. */
+  const pending = useRef<Record<Mode, HouseholdSummary | null>>({ create: null, join: null });
   const [mode, setMode] = useState<Mode>("create");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -49,8 +52,8 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
     if (!checked.ok) return setProblem(problemText(t, checked.problem));
     const earlierMayHaveHappened = maybe.current[mode];
     const result = await write.run(async () => {
-      let made: HouseholdSummary | null = null;
-      if (earlierMayHaveHappened) {
+      let made = pending.current[mode];
+      if (!made && earlierMayHaveHappened) {
         const now = await fetchMe(scope.api);
         made = appeared(before, now.households, mode === "create" ? checked.value : undefined);
       }
@@ -58,6 +61,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
         mode === "create"
           ? await createHousehold(scope.api, checked.value)
           : await joinHousehold(scope.api, checked.value);
+      pending.current[mode] = made;
       const next = await setActiveHousehold(scope.api, made.id);
       AccessibilityInfo.announceForAccessibility(
         t("mobile.profile.households.switched", { household: made.name }),
