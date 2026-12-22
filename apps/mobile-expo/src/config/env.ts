@@ -36,9 +36,13 @@ export interface ProductionHosts {
   api: string;
   supabase: string;
 }
+const PRODUCTION_HOSTS = [
+  "42c2ce15b74f80d74f464d6e81717459b31357ad544491a6b0479175a293c385", // production API host
+  "0b3a7e92d8c69f50c067ee3e94df970477a34cb9eab67160b15c9c324723ea95", // production Supabase project host
+] as const;
 export const PRODUCTION_HOST_SHA256: ProductionHosts = {
-  api: "42c2ce15b74f80d74f464d6e81717459b31357ad544491a6b0479175a293c385",
-  supabase: "0b3a7e92d8c69f50c067ee3e94df970477a34cb9eab67160b15c9c324723ea95",
+  api: PRODUCTION_HOSTS[0],
+  supabase: PRODUCTION_HOSTS[1],
 };
 export type Environment = (typeof ENVIRONMENTS)[number];
 
