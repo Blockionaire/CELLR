@@ -10,6 +10,7 @@ import {
   existingWineOrigins,
   formatVintage,
   RESOLVE_REASONS,
+  suggestedType,
   suggestWine,
   vintageOrigin,
   WINE_FIELDS,
@@ -144,6 +145,7 @@ export function ScanReview({
   const t = useTranslations("scan");
   const tAdd = useTranslations("addBottle");
   const tWish = useTranslations("wishlist");
+  const tTypes = useTranslations("wineTypes");
   const te = useTranslations();
   const locale = useLocale();
   const owned = useOwnedCounts();
@@ -169,17 +171,30 @@ export function ScanReview({
   // A wrong guess is corrected by finding the right wine among your own, not by typing it in again (a duplicate).
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState(facts?.producer ?? facts?.name ?? "");
+  // No kind on the label, but a grape that settles it: the new wine starts with that kind, marked as a suggestion.
+  const [hintedType] = useState(() => (facts ? suggestedType(facts) : null));
+  const [read] = useState(() => {
+    const wine = facts ? suggestWine(facts) : undefined;
+    return fieldsOfDraft(wine && { ...wine, type: wine.type ?? hintedType });
+  });
   // What the person has in the new-wine fields: kept while another wine is tried, so nothing typed is lost.
-  const [fields, setFields] = useState<WineFieldsValue>(() =>
-    fieldsOfDraft(facts ? suggestWine(facts) : undefined),
-  );
+  const [fields, setFields] = useState<WineFieldsValue>(read);
   // What the fields were started from (the label's reading, or a record): a field still as started says so.
-  const [start, setStart] = useState<{ value: WineFieldsValue; from: "label" | "record" | "none" }>(
-    () => ({
-      value: fieldsOfDraft(facts ? suggestWine(facts) : undefined),
-      from: facts && outcome !== "unread" ? "label" : "none",
-    }),
-  );
+  const [start, setStart] = useState<{
+    value: WineFieldsValue;
+    from: "label" | "catalog" | "remembered" | "record" | "none";
+  }>(() => ({
+    value: read,
+    // A remembered photo was not read again, and a wine named by the phone's text is the catalogue's.
+    from:
+      !facts || outcome === "unread"
+        ? "none"
+        : result.remembered
+          ? "remembered"
+          : result.fromText
+            ? "catalog"
+            : "label",
+  }));
   // A record of an external source chosen to start the fields: named above them, and sent along (R-27 provenance).
   const [fromRecord, setFromRecord] = useState<{
     recordId: string | null;
@@ -537,8 +552,12 @@ export function ScanReview({
                   </p>
                 )}
                 {fromRecord?.credit && <RecordCredit source={fromRecord.credit} />}
-                {facts && facts.type === null && !fromRecord && (
-                  <p className="text-small text-ink">{t("typeUnclear")}</p>
+                {facts && facts.type === null && start.from !== "record" && (
+                  <p className="text-small text-ink" data-testid="scan-type-note">
+                    {hintedType
+                      ? t("typeSuggested", { type: tTypes(hintedType) })
+                      : t("typeUnclear")}
+                  </p>
                 )}
                 <WineFields
                   value={fields}
@@ -548,7 +567,14 @@ export function ScanReview({
                   }}
                   producers={producers}
                   preview={false}
-                  sources={draftSources(draftOrigins(fields, start.value, start.from))}
+                  sources={draftSources(
+                    draftOrigins(
+                      fields,
+                      start.value,
+                      start.from,
+                      hintedType && start.from === "label" ? ["type"] : [],
+                    ),
+                  )}
                 />
               </div>
             )}

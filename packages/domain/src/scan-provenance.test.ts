@@ -153,6 +153,19 @@ describe("a new wine's fields", () => {
     expect(changed.name).toEqual({ source: "typed" });
     expect(changed.type).toEqual({ source: "typed" });
   });
+  it("a kind worked out from the grape is a suggestion, until the person changes it", () => {
+    const hinted = { ...start, type: "white" as const };
+    expect(draftOrigins(hinted, hinted, "label", ["type"])).toMatchObject({
+      producer: { source: "label" },
+      type: { source: "suggested" },
+    });
+    expect(draftOrigins({ ...hinted, type: "red" }, hinted, "label", ["type"]).type).toEqual({
+      source: "typed",
+    });
+  });
+  it("from an earlier confirmation of this photo: said as such, not as read off the label", () => {
+    expect(draftOrigins(start, start, "remembered").producer).toEqual({ source: "remembered" });
+  });
   it("from an external record: a suggestion to check, never verified", () => {
     expect(draftOrigins(start, start, "record").producer).toEqual({ source: "record" });
   });
