@@ -62,7 +62,10 @@ export interface ApiClient {
   /** A JSON body. */
   post<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
   patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
-  /** A JSON body that replaces what was there (a tasting note, a favourite): sending it twice changes nothing. */
+  /**
+   * A JSON body that replaces what was there (a tasting note, a favourite, the active household): sending it twice
+   * changes nothing.
+   */
   put<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
   /** No body: `DELETE /storage/:id` (api/places.ts), `DELETE /bottles/:id/tasting` (api/tastings.ts). */
   delete<T>(path: string, options?: RequestOptions): Promise<T>;
