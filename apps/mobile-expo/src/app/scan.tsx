@@ -1,4 +1,4 @@
-import type { RackUnit, ScanResult } from "@cellr/domain";
+import type { ScanResult } from "@cellr/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -14,10 +14,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { bottleAt, fetchRacks, type Spot } from "../api/bottles";
+import { fetchRacks } from "../api/bottles";
+import { fetchMe } from "../api/cellar";
 import { ApiError } from "../api/client";
-import { fetchMe, meKey, racksKey } from "../api/cellar";
+import { meKey, racksKey } from "../api/keys";
 import type { WriteFaults } from "../api/faults";
+import { PlacePicker } from "../features/places/place-picker";
 import { getRuntime, type Runtime } from "../runtime";
 import {
   leaveWhenGone,
@@ -35,7 +37,8 @@ import {
   savedWine,
   unreadMessage,
 } from "../ui/copy";
-import { colors, shared } from "../ui/theme";
+import { makeStyles, useTheme } from "../ui/theme";
+import { MIN_TOUCH, radii, space, spacing } from "../ui/tokens";
 import { useSession } from "../ui/use-session";
 
 /**
@@ -50,6 +53,8 @@ export default function ScanScreen() {
 }
 
 function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
+  const { shared } = useTheme();
+  const styles = useStyles();
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
   const stored = useSyncExternalStore(runtime.scans.subscribe, runtime.scans.get);
@@ -81,7 +86,12 @@ function Scan({ runtime, userId }: { runtime: Runtime; userId: string }) {
     <SafeAreaView style={shared.screen}>
       <View style={styles.header}>
         <Text style={shared.title}>Scan a label</Text>
-        <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void done()}>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={12}
+          onPress={() => void done()}
+          style={styles.headerButton}
+        >
           <Text style={shared.link}>{leaveLabel(draft)}</Text>
         </Pressable>
       </View>
@@ -112,6 +122,8 @@ function startNotice(result: StartResult): string | null {
 }
 
 function Start({ onStart }: { onStart: (source: PhotoSource) => void }) {
+  const { shared } = useTheme();
+  const styles = useStyles();
   return (
     <View style={styles.section}>
       <Text style={shared.muted}>
@@ -153,6 +165,8 @@ function Draft(props: {
   householdId: string | null;
   onAnother: () => void;
 }) {
+  const { shared } = useTheme();
+  const styles = useStyles();
   const { draft, runtime } = props;
   const { result } = draft;
   return (
@@ -237,6 +251,8 @@ function Recognised({
   result: ScanResult;
   runtime: Runtime;
 }) {
+  const { shared } = useTheme();
+  const styles = useStyles();
   const locked = draft.saved !== null || draft.busy !== null;
   const proposal = proposalOf(result.facts);
   const year = draft.year === null ? "Non-vintage or no year read" : String(draft.year);
@@ -311,6 +327,8 @@ function Placement(props: {
   userId: string;
   householdId: string | null;
 }) {
+  const { shared } = useTheme();
+  const styles = useStyles();
   const { draft, runtime } = props;
   const racks = useQuery({
     queryKey: racksKey(props.userId, props.householdId ?? "none"),
@@ -343,14 +361,11 @@ function Placement(props: {
           without a place.
         </Text>
       ) : null}
-      {units.map((unit) => (
-        <Rack
-          disabled={draft.busy !== null}
-          key={unit.id}
-          onPlace={(spot) => void runtime.scan.place(spot, unit.label)}
-          unit={unit}
-        />
-      ))}
+      <PlacePicker
+        disabled={draft.busy !== null}
+        onPick={(spot, label) => void runtime.scan.place(spot, label)}
+        units={units}
+      />
       {draft.busy === "placing" ? <Busy label="Placing…" /> : null}
       {draft.error && draft.busy === null ? (
         <>
@@ -372,54 +387,13 @@ function Placement(props: {
   );
 }
 
-function Rack({
-  unit,
-  disabled,
-  onPlace,
-}: {
-  unit: RackUnit;
-  disabled: boolean;
-  onPlace: (spot: Spot) => void;
-}) {
-  const rows = Array.from({ length: unit.rows }, (_, i) => i + 1);
-  const cols = Array.from({ length: unit.cols }, (_, i) => i + 1);
-  return (
-    <View style={styles.rack}>
-      <Text style={shared.body}>
-        {unit.label} <Text style={shared.muted}>({unit.free} free)</Text>
-      </Text>
-      <ScrollView horizontal>
-        <View style={styles.grid}>
-          {rows.map((row) => (
-            <View key={row} style={styles.gridRow}>
-              {cols.map((col) => {
-                const taken = bottleAt(unit, row, col) !== null;
-                return (
-                  <Pressable
-                    accessibilityLabel={`Shelf ${row}, spot ${col}${taken ? ", taken" : ", free"}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: disabled || taken }}
-                    disabled={disabled || taken}
-                    hitSlop={2}
-                    key={col}
-                    onPress={() => onPlace({ locationId: unit.id, row, col })}
-                    style={[styles.spot, taken ? styles.spotTaken : null]}
-                  />
-                );
-              })}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
-    </View>
-  );
-}
-
 const DEBUG_TITLE = "Drop the next write's answer";
 const DEBUG_NOTE =
   'Debug (development builds only): the server does the next save or move, the phone hears "offline".';
 
 function DebugSwitch({ faults }: { faults: WriteFaults }) {
+  const { shared } = useTheme();
+  const styles = useStyles();
   const armed = useSyncExternalStore(faults.subscribe, faults.isArmed);
   return (
     <View style={styles.debug}>
@@ -439,9 +413,11 @@ function DebugSwitch({ faults }: { faults: WriteFaults }) {
 }
 
 function Busy({ label }: { label: string }) {
+  const { colors, shared } = useTheme();
+  const styles = useStyles();
   return (
-    <View style={styles.busy}>
-      <ActivityIndicator color={colors.accent} />
+    <View accessibilityLiveRegion="polite" style={styles.busy}>
+      <ActivityIndicator color={colors.accentFg} />
       <Text style={shared.muted}>{label}</Text>
     </View>
   );
@@ -454,6 +430,8 @@ function Button(props: {
   busy?: boolean;
   secondary?: boolean;
 }) {
+  const { colors, shared } = useTheme();
+  const styles = useStyles();
   const disabled = Boolean(props.disabled || props.busy);
   return (
     <Pressable
@@ -467,7 +445,7 @@ function Button(props: {
       ]}
     >
       {props.busy ? (
-        <ActivityIndicator color={colors.background} />
+        <ActivityIndicator color={props.secondary ? colors.accentFg : colors.accentInk} />
       ) : (
         <Text style={props.secondary ? shared.link : shared.buttonText}>{props.label}</Text>
       )}
@@ -475,57 +453,49 @@ function Button(props: {
   );
 }
 
-const SPOT = 28;
-
-const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: space.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.hairline,
   },
-  content: { padding: 20, gap: 16 },
-  section: { gap: 12 },
-  photo: { width: "100%", height: 240, borderRadius: 10, backgroundColor: colors.surface },
+  headerButton: { minHeight: MIN_TOUCH, justifyContent: "center" },
+  content: { padding: spacing.gutter, gap: space.lg },
+  section: { gap: space.md },
+  photo: { width: "100%", height: 240, borderRadius: radii.tile, backgroundColor: colors.surface },
   busy: { flexDirection: "row", alignItems: "center", gap: 10 },
   option: {
+    minHeight: MIN_TOUCH,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: 12,
-    gap: 2,
+    borderColor: colors.hairline,
+    borderRadius: radii.control,
+    backgroundColor: colors.surface,
+    padding: space.md,
+    gap: space.xxs,
   },
-  optionSelected: { borderColor: colors.accent, backgroundColor: colors.surface },
+  optionSelected: { borderColor: colors.accentFg, borderWidth: 1.5 },
   secondary: {
+    minHeight: MIN_TOUCH + 6,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingVertical: 14,
+    borderColor: colors.accentFg,
+    borderRadius: radii.pill,
+    paddingVertical: space.md,
     alignItems: "center",
+    justifyContent: "center",
   },
-  rack: { gap: 8 },
-  grid: { gap: 4 },
-  gridRow: { flexDirection: "row", gap: 4 },
-  spot: {
-    width: SPOT,
-    height: SPOT,
-    borderRadius: SPOT / 2,
-    borderWidth: 1,
-    borderColor: colors.accent,
-  },
-  spotTaken: { backgroundColor: colors.border, borderColor: colors.border },
   debug: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 10,
+    gap: space.md,
+    padding: space.md,
+    borderRadius: radii.control,
     borderWidth: 1,
     borderStyle: "dashed",
     borderColor: colors.danger,
   },
-  debugText: { flex: 1, gap: 2 },
-});
+  debugText: { flex: 1, gap: space.xxs },
+}));

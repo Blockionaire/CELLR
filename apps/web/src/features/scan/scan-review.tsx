@@ -4,10 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  countryName,
   draftOrigins,
   ERROR_MESSAGES,
   existingWineOrigins,
   formatVintage,
+  placeLine,
   RESOLVE_REASONS,
   suggestedType,
   suggestWine,
@@ -35,7 +37,6 @@ import {
   type WineFieldsValue,
 } from "@/features/cellar/new-wine-form";
 import { useOwnedCounts, WineChoice } from "@/features/cellar/wine-stage";
-import { countryName, placeLine } from "@/features/cellar/wine-visuals";
 import { useAddWish } from "@/features/wishlist/hooks";
 import { track } from "@/lib/analytics";
 import { api, errorMessage } from "@/lib/api";

@@ -1,5 +1,4 @@
-import type { ErrorCode } from "@cellr/domain";
-import { knownMessage, type KnownKey } from "./known-messages";
+import { knownMessage, type ErrorCode, type KnownKey } from "@cellr/domain";
 
 /** The error keys a screen's translator must know: one per code, plus the known server sentences. */
 export type ErrorKey = `errors.${ErrorCode | "network"}` | `errors.known.${KnownKey}`;

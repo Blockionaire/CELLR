@@ -24,6 +24,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "splash": "node scripts/generate-splash.mjs",
     "offline-page": "node scripts/generate-offline.mjs",
+    "mobile:messages": "node scripts/mobile-messages.mjs",
     "e2e": "pnpm --filter @cellr/web e2e",
     "scan:eval": "pnpm --filter @cellr/scan-eval start",
     "scan:bench": "pnpm --filter @cellr/scan-eval bench",

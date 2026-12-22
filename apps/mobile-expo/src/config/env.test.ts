@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { FORBIDDEN_HOST_SHA256, parseConfig, type RawEnv } from "./env";
+import { PRODUCTION_HOST_SHA256, parseConfig, type RawEnv } from "./env";
 import { sha256Hex } from "./sha256";
 
 const LOCAL: RawEnv = {
@@ -67,9 +67,9 @@ describe("build-time configuration", () => {
     ]);
   });
 
-  it("knows no production environment", () => {
-    expect(problems({ ...STAGING, EXPO_PUBLIC_CELLR_ENV: "production" })).toEqual([
-      "EXPO_PUBLIC_CELLR_ENV must be one of: local, staging.",
+  it("knows three environments, and nothing else", () => {
+    expect(problems({ ...STAGING, EXPO_PUBLIC_CELLR_ENV: "prod" })).toEqual([
+      "EXPO_PUBLIC_CELLR_ENV must be one of: local, staging, production.",
     ]);
   });
 
@@ -125,10 +125,96 @@ describe("build-time configuration", () => {
   });
 });
 
-describe("the forbidden-host guard", () => {
-  // A made-up host standing in for production's: the real list holds hashes only, never a production host.
+describe("the production-host guard", () => {
+  // Made-up hosts standing in for production's: the real list holds hashes only, never a production host.
   const hashOf = (host: string) => createHash("sha256").update(host).digest("hex");
-  const forbidden = [hashOf("api.forbidden.test"), hashOf("auth.forbidden.test")];
+  const forbidden = { api: hashOf("api.forbidden.test"), supabase: hashOf("auth.forbidden.test") };
+  const PRODUCTION: RawEnv = {
+    EXPO_PUBLIC_CELLR_ENV: "production",
+    EXPO_PUBLIC_API_BASE_URL: "https://api.forbidden.test",
+    EXPO_PUBLIC_SUPABASE_URL: "https://auth.forbidden.test",
+    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_production_0000000000",
+  };
+
+  it("accepts a production build that names production's own hosts, and binds the session to it", () => {
+    expect(parseConfig(PRODUCTION, { production: forbidden })).toEqual({
+      ok: true,
+      config: {
+        environment: "production",
+        apiBaseUrl: "https://api.forbidden.test",
+        supabaseUrl: "https://auth.forbidden.test",
+        supabasePublishableKey: "sb_publishable_production_0000000000",
+        binding: "production|https://api.forbidden.test|https://auth.forbidden.test",
+      },
+    });
+  });
+
+  it("refuses a production build that names any other host, for either URL", () => {
+    expect(
+      problems2({ ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "https://api.staging.test" }, forbidden),
+    ).toEqual(["EXPO_PUBLIC_API_BASE_URL must name production's own host in a production build."]);
+    expect(
+      problems2(
+        { ...PRODUCTION, EXPO_PUBLIC_SUPABASE_URL: "https://auth.staging.test" },
+        forbidden,
+      ),
+    ).toEqual(["EXPO_PUBLIC_SUPABASE_URL must name production's own host in a production build."]);
+    // a subdomain of production's host is another host
+    expect(
+      problems2(
+        { ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "https://x.api.forbidden.test" },
+        forbidden,
+      ),
+    ).toEqual(["EXPO_PUBLIC_API_BASE_URL must name production's own host in a production build."]);
+  });
+
+  it("refuses a production build whose two hosts are swapped", () => {
+    expect(
+      problems2(
+        {
+          ...PRODUCTION,
+          EXPO_PUBLIC_API_BASE_URL: "https://auth.forbidden.test",
+          EXPO_PUBLIC_SUPABASE_URL: "https://api.forbidden.test",
+        },
+        forbidden,
+      ),
+    ).toEqual([
+      "EXPO_PUBLIC_API_BASE_URL must name production's own host in a production build.",
+      "EXPO_PUBLIC_SUPABASE_URL must name production's own host in a production build.",
+    ]);
+  });
+
+  it("refuses a production build over plain http", () => {
+    expect(
+      problems2(
+        { ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "http://api.forbidden.test" },
+        forbidden,
+      ),
+    ).toEqual([
+      "EXPO_PUBLIC_API_BASE_URL must use https (plain http is accepted for the local environment only).",
+    ]);
+  });
+
+  it("refuses a production build in a development bundle, and accepts it in a release bundle", () => {
+    expect(parseConfig(PRODUCTION, { production: forbidden, development: true })).toEqual({
+      ok: false,
+      problems: [
+        "EXPO_PUBLIC_CELLR_ENV is production, but this is a development bundle. Production is for release builds only.",
+      ],
+    });
+    expect(parseConfig(PRODUCTION, { production: forbidden, development: false }).ok).toBe(true);
+    // a development bundle may still talk to staging and the local stack
+    expect(parseConfig(STAGING, { production: forbidden, development: true }).ok).toBe(true);
+    expect(parseConfig(LOCAL, { production: forbidden, development: true }).ok).toBe(true);
+  });
+
+  it.each(["local", "staging"])("refuses production's hosts in a %s build", (environment) => {
+    const raw = { ...PRODUCTION, EXPO_PUBLIC_CELLR_ENV: environment };
+    expect(problems2(raw, forbidden)).toEqual([
+      "EXPO_PUBLIC_API_BASE_URL points at a host this client must never use (production).",
+      "EXPO_PUBLIC_SUPABASE_URL points at a host this client must never use (production).",
+    ]);
+  });
 
   it("refuses a listed host for the API and for Supabase, whatever the environment is called", () => {
     expect(
@@ -203,12 +289,18 @@ describe("the forbidden-host guard", () => {
   });
 
   it("is filled: production's API host and Supabase project host (two hashes, no host name)", () => {
-    expect(FORBIDDEN_HOST_SHA256).toHaveLength(2);
-    expect(new Set(FORBIDDEN_HOST_SHA256).size).toBe(2);
+    const hashes = [PRODUCTION_HOST_SHA256.api, PRODUCTION_HOST_SHA256.supabase];
+    expect(new Set(hashes).size).toBe(2);
+    for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("holds only well-formed SHA-256 hashes", () => {
-    for (const hash of FORBIDDEN_HOST_SHA256) expect(hash).toMatch(/^[0-9a-f]{64}$/);
+  it("guards the real build the same way: production's hashes are what the default checks against", () => {
+    // Without made-up hashes, a production build pointing at a test host is refused, and a staging build is not.
+    expect(problems({ ...PRODUCTION })).toEqual([
+      "EXPO_PUBLIC_API_BASE_URL must name production's own host in a production build.",
+      "EXPO_PUBLIC_SUPABASE_URL must name production's own host in a production build.",
+    ]);
+    expect(problems(STAGING)).toEqual([]);
   });
 
   it.each([
@@ -224,7 +316,7 @@ describe("the forbidden-host guard", () => {
   });
 });
 
-function problems2(raw: RawEnv, forbiddenHosts: readonly string[]): string[] {
-  const result = parseConfig(raw, forbiddenHosts);
+function problems2(raw: RawEnv, production: { api: string; supabase: string }): string[] {
+  const result = parseConfig(raw, { production });
   return result.ok ? [] : result.problems;
 }

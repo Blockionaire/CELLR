@@ -5,12 +5,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 import {
   formatVintage,
+  placeLine,
   wineLabel,
   type InteractiveWine,
   type SommelierBottle,
 } from "@cellr/domain";
 import { ReservedNote } from "@/features/cellar/reserved-note";
-import { placeLine } from "@/features/cellar/wine-visuals";
 import { WinePicture } from "@/features/cellar/wine-picture";
 import { PhasePill } from "@/features/tonight/pick-bits";
 import { buttonStyles } from "@/ui/button";

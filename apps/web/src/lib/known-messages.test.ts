@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { StorageConfigSchema, defaultStorageConfig } from "@cellr/domain";
+import { KNOWN_KEYS, StorageConfigSchema, defaultStorageConfig, knownMessage } from "@cellr/domain";
 import en from "../../messages/en.json";
 import nl from "../../messages/nl.json";
-import { KNOWN_KEYS, knownMessage } from "./known-messages";
 
 /** Every .ts file under a folder, tests left out. */
 function sources(dir: string): string[] {
@@ -49,7 +48,12 @@ describe("known messages", () => {
 
   it("knows every sentence of the shared checks", () => {
     const found = text("packages/domain/src")
-      .filter((code) => !code.includes("export const ERROR_MESSAGES"))
+      // The list itself now lives in the domain too; finding its own sentences would prove nothing.
+      .filter(
+        (code) =>
+          !code.includes("export const ERROR_MESSAGES") &&
+          !code.includes("export const KNOWN_MESSAGES"),
+      )
       .flatMap((code) =>
         [...code.matchAll(/(?:,\s*|message:\s*)"([A-Z][^"]{6,}[.?])"/g)].map((m) => m[1]!),
       );
