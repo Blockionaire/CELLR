@@ -144,6 +144,8 @@ Agree allowances and margin before exposing paid limits.
 
 Verify delivery probes, alert receipt, support ownership and rollback.
 
+Added 2026-12-22: the design for `H15/PRD-NLPG-024` is [PostHog EU Cloud: product analytics, privacy and rollout design](POSTHOG-PROPOSAL.md). It is a planning proposal and permits no implementation.
+
 `H02/BAK-108`, `H02/BAK-109`, `H03/BAK-002-I`, `H05/SC3-AC-13`, `H06/SCN-001i`, `H07/WIN-114`, `H09/SVX-005`, `H09/SVX-007`, `H09/SVX-019`, `H10/SOI-V1C-17`, `H11/SOP-020`, `H13/CST-SI-001`, `H13/CST-SI-002`, `H13/CST-SI-003`, `H13/CST-SI-004`, `H13/CST-SI-005`, `H13/CST-SI-006`, `H13/CST-SI-007`, `H13/CST-SI-016`, `H14/APP-001.27`, `H14/APP-001.28`, `H15/PRD-NLPG-024`, `H16/CST-002-D`, `H16/CST-002-E`, `H16/CST-002-F`, `H16/CST-002-G`, `H16/CST-002-I`, `H16/CST-002-J`, `H16/CST-002-K`, `H17/SOP-022`, `H18/SC3-CHAT-030`, `H19/SCN-021`, `H20/WIN-114`, `H20/RAT-104`, `H20/RAT-105`.
 
 ### CST-002 / registry (P1)

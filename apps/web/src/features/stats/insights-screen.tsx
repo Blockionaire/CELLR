@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
+  countryName,
   formatVintage,
+  placeLine,
   type CellarItem,
   type DrinkPhase,
   type StatsView,
@@ -9,7 +11,6 @@ import {
 } from "@cellr/domain";
 
 import { PHASE_COLOUR } from "@/features/cellar/phase-colour";
-import { countryName, placeLine } from "@/features/cellar/wine-visuals";
 import { buttonStyles } from "@/ui/button";
 import { ChevronRightIcon } from "@/ui/icons";
 import { EmptyState } from "@/ui/empty-state";

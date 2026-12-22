@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { deferred, settle } from "../test/fakes";
-import { cellarKey, meKey, racksKey } from "./cellar";
+import { cellarKey, meKey, racksKey } from "./keys";
 import {
   createQueryCacheCleaner,
   dropOtherHouseholds,

@@ -3,8 +3,10 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import {
+  countryName,
   CreateWineSchema,
   ERROR_MESSAGES,
+  placeLine,
   WINE_COUNTRIES,
   WINE_TYPES,
   type CatalogRecordPage,
@@ -23,7 +25,7 @@ import { CheckIcon } from "@/ui/icons";
 import { useCreateWine } from "./hooks";
 import { STAGE } from "./wine-card";
 import { WineStage } from "./wine-stage";
-import { countryName, placeLine, shapeFor } from "./wine-visuals";
+import { shapeFor } from "./wine-visuals";
 
 /** What a scan read off the label, to start the form with. A null type means "not clear: choose". */
 export interface NewWineDraft {
