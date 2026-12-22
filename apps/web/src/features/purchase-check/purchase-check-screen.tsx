@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import {
+  countryName,
   ERROR_MESSAGES,
   formatVintage,
   parseMoneyToCents,
+  placeLine,
   PurchaseWineSchema,
   WINE_COUNTRIES,
   WINE_TYPES,
@@ -23,7 +25,6 @@ import {
   type WineType,
 } from "@cellr/domain";
 import { useWines } from "@/features/cellar/hooks";
-import { countryName, placeLine } from "@/features/cellar/wine-visuals";
 import {
   creditOfHit,
   RecordCredit,

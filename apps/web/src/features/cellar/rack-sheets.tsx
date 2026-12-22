@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import {
   ERROR_MESSAGES,
   formatVintage,
+  placeLine,
   UpdateStorageSchema,
   type PlacedBottle,
   type RackUnit,
@@ -23,7 +24,7 @@ import { useDeleteStorage, useUpdateStorage } from "./hooks";
 import { BottlePortrait, nameSize, SlotMap } from "./bottle-portrait";
 import { KindPicker, StepRow } from "./new-place-sheet";
 import { STAGE } from "./wine-card";
-import { placeLine, shapeFor } from "./wine-visuals";
+import { shapeFor } from "./wine-visuals";
 
 const wineLine = (b: PlacedBottle) => `${b.producer} · ${b.wineName} ${formatVintage(b.year)}`;
 

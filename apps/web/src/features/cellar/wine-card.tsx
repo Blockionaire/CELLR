@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { formatVintage, placeSummary, type CellarItem } from "@cellr/domain";
+import { formatVintage, placeLine, placeSummary, type CellarItem } from "@cellr/domain";
 import { BottleGlyph } from "@/ui/bottle-glyph";
 import { FavoriteButton } from "./favorite-button";
 import { imageUrl } from "./label-image";
@@ -8,7 +8,7 @@ import { DrinkLabel } from "./drink-bits";
 import { WinePicture } from "./wine-picture";
 import { RatingBadge } from "./tasting-bits";
 import { SwipeFavorite } from "./swipe-favorite";
-import { labelMark, placeLine, shapeFor } from "./wine-visuals";
+import { labelMark, shapeFor } from "./wine-visuals";
 
 interface ItemProps {
   item: CellarItem;

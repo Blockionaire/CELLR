@@ -59,12 +59,18 @@ export function createServerSignOut(options: { baseUrl: string; fetch?: Fetch })
 }
 
 export async function signOut(options: {
-  session: Pick<SessionManager, "accessToken" | "renew" | "wipe" | "epoch" | "finishWipe">;
+  session: Pick<
+    SessionManager,
+    "accessToken" | "renew" | "wipe" | "epoch" | "finishWipe" | "markEnding"
+  >;
   endServerSession: EndServerSession;
   timeoutMs?: number;
 }): Promise<SignOutResult> {
   const { session, endServerSession } = options;
   const started = session.epoch(); // the session this sign-out is for
+  // Before anything that can take time: if the app is killed while the server is asked, the next launch deletes this
+  // session instead of opening it. The tokens stay in memory, to end the session on the server.
+  session.markEnding();
   const { signal, done } = deadline(options.timeoutMs ?? SIGN_OUT_TIMEOUT_MS);
   let serverSessionEnded = false;
   try {

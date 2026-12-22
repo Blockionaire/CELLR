@@ -1,0 +1,11 @@
+{
+  "history": "History",
+  "wineComingSoon": {
+    "title": "This wine",
+    "body": "The wine's own page, with its drink window, your bottles and your tasting notes, is coming to the app."
+  },
+  "historyComingSoon": {
+    "title": "What you opened",
+    "body": "Every bottle you opened, newest first, with the notes you made, is coming to the app."
+  }
+}

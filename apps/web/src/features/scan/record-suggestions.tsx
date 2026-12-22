@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import {
+  countryName,
   noEndorsement,
   RECORD_REASONS,
   safeHttpUrl,
@@ -10,7 +11,6 @@ import {
 } from "@cellr/domain";
 import Link from "next/link";
 import { Button } from "@/ui/button";
-import { countryName } from "@/features/cellar/wine-visuals";
 
 /**
  * "MOGELIJK DEZE WIJN" (Sprint 004C): records of external sources that may be the wine on the label, when no CELLR

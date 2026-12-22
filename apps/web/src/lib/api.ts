@@ -1,5 +1,10 @@
-import { parseRateLimitInfo, type ErrorCode, type RateLimitInfo } from "@cellr/domain";
-import { knownMessage, type KnownKey } from "./known-messages";
+import {
+  knownMessage,
+  parseRateLimitInfo,
+  type ErrorCode,
+  type KnownKey,
+  type RateLimitInfo,
+} from "@cellr/domain";
 
 /** The error keys a screen's translator must know: one per code, plus the known server sentences. */
 export type ErrorKey =

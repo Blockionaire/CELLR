@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatVintage, type WishlistItem, type WishlistView } from "@cellr/domain";
+import { formatVintage, placeLine, type WishlistItem, type WishlistView } from "@cellr/domain";
 import { useMoney } from "@/features/cellar/bottle-bits";
-import { placeLine } from "@/features/cellar/wine-visuals";
 import { Button, buttonStyles } from "@/ui/button";
 import { EmptyState } from "@/ui/empty-state";
 import { PlusIcon } from "@/ui/icons";

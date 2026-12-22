@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import type { BottleView } from "@cellr/domain";
+import { formatDay, formatMoney, type BottleView } from "@cellr/domain";
 
 /** "Wine fridge · Shelf 2 · Position 3", or "Not placed yet". */
 export function BottleSpot({
@@ -22,26 +22,11 @@ export function BottleSpot({
 /** Money in the household's currency, in the viewer's number format ("€ 24,50"). */
 export function useMoney(currency: string | null) {
   const locale = useLocale();
-  return (cents: number): string => {
-    try {
-      return new Intl.NumberFormat(locale, {
-        style: "currency",
-        currency: currency ?? "EUR",
-      }).format(cents / 100);
-    } catch {
-      return (cents / 100).toFixed(2);
-    }
-  };
+  return (cents: number): string => formatMoney(cents, currency, locale);
 }
 
 /** "12 Oct 2026" from a calendar day or timestamp, without shifting across time zones. */
 export function useDay() {
   const locale = useLocale();
-  return (iso: string): string =>
-    new Intl.DateTimeFormat(locale, {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso));
+  return (iso: string): string => formatDay(iso, locale);
 }
