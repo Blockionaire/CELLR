@@ -6,7 +6,11 @@
 #   * the 7 days still hold for them, and an expired conversation was not brought back;
 #   * the shipped retention of the history is 7 days;
 #   * no signed-in session can call the history's functions: only the app's server, as the person;
-#   * a live conversation joins the history only once the history is read, an expired one never.
+#   * a live conversation joins the history only once the history is read, an expired one never;
+#   * a question asked before the migration is still answered once: its id, sent again through the history, gives
+#     back what was kept (no second answer after the switch).
+# The migration is applied as Supabase applies it: in ONE transaction, so its `set local lock_timeout` holds and a
+# failure leaves nothing half done.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-sommelier-conversations-upgrade.sh
 set -euo pipefail
@@ -49,12 +53,14 @@ snapshot() {
 }
 BEFORE=$(snapshot)
 
-echo "• applying 0081"
-"${PSQL[@]}" -X -v ON_ERROR_STOP=1 -q -f "$MIGRATION" >/dev/null 2>&1 || fail "0081 did not apply on a database with conversations"
+echo "• applying 0081, in one transaction"
+"${PSQL[@]}" -X -v ON_ERROR_STOP=1 -q --single-transaction -f "$MIGRATION" >"$CLUSTER/migration.out" 2>&1 || fail "0081 did not apply on a database with conversations: $(cat "$CLUSTER/migration.out")"
+grep -qi 'warning' "$CLUSTER/migration.out" && fail "0081 warned (a statement outside its transaction?): $(cat "$CLUSTER/migration.out")"
 
 [ "$(snapshot)" = "$BEFORE" ] || fail "a conversation, message or rating changed"
 [ "$(su "select count(*) from public.sommelier_conversations where kind <> 'single' or title is not null or pinned_at is not null")" = 0 ] || fail "an existing conversation is not a plain 'single' one"
 [ "$(su "select inactive_days from private.sommelier_retention where tier = 'default'")" = 7 ] || fail "the shipped retention is not 7 days"
+[ "$(su "select count(*) from public.sommelier_messages where client_key is not null")" = 0 ] || fail "an existing message was given a key"
 echo "✓ nothing changed: 3 conversations, 8 messages and 1 rating are as they were, all 'single'; retention 7 days"
 
 [ "$(as 1 "select count(*) from public.sommelier_conversations")" = 1 ] || fail "person 1 does not see their conversation"
@@ -84,4 +90,9 @@ su "update public.sommelier_conversations set last_activity_at = now() - interva
 [ "$(srv "select jsonb_array_length(public.sommelier_get_conversation_as_user(test.uid(1), '$H', (select (public.sommelier_list_conversations_as_user(test.uid(1), '$H') -> 'conversations' -> 0 ->> 'id')::uuid)) -> 'messages')")" = 3 ] || fail "the adopted conversation lost an exchange"
 [ "$(su "select count(*) from public.sommelier_feedback where message_id = '$A' and rating = 'negative'")" = 1 ] || fail "the rating did not come along"
 echo "✓ read through the history: the live conversation joins it with its 3 exchanges and its rating; the expired one is deleted"
+
+Q=$(su "select id from public.sommelier_messages where user_id = test.uid(1) and role = 'user' and content = 'What goes with lamb?'")
+[ "$(srv "select public.sommelier_begin_exchange_as_user(test.uid(1), '$H', null, '$Q') ->> 'state'")" = replay ] || fail "a question of before, sent again, would be answered twice"
+[ "$(srv "select public.sommelier_begin_exchange_as_user(test.uid(1), '$H', null, '$Q') ->> 'messageId'")" = "$A" ] || fail "a question of before was not answered with what was kept"
+echo "✓ a question of before, sent again through the history, gets back what was kept"
 echo "✓ upgrade rehearsal passed"
