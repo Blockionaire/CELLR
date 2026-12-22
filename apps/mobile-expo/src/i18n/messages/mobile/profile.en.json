@@ -4,6 +4,6 @@
   "labelReading": "Label reading",
   "comingSoon": {
     "title": "Your account",
-    "body": "Your name, households, language, and deleting your account are coming to the app. Until then, CELLR on the web has them."
+    "body": "Your name, households, language, and deleting your account are coming to the app. Until then, {app} on the web has them."
   }
 }

@@ -10,10 +10,7 @@ export default function ProfileLayout() {
   return (
     <Stack screenOptions={large}>
       <Stack.Screen name="index" options={{ title: t("profile.title") }} />
-      <Stack.Screen
-        name="security"
-        options={{ ...header, title: t("security.title") }}
-      />
+      <Stack.Screen name="security" options={{ ...header, title: t("security.title") }} />
     </Stack>
   );
 }

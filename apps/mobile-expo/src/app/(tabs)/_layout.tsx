@@ -44,10 +44,7 @@ export default function TabsLayout() {
         </>
       )}
     >
-      <Tabs.Screen
-        name="index"
-        options={{ title: nav("home"), ...icon("house", "house.fill") }}
-      />
+      <Tabs.Screen name="index" options={{ title: nav("home"), ...icon("house", "house.fill") }} />
       <Tabs.Screen
         name="cellar"
         options={{ title: nav("cellar"), ...icon("wineglass", "wineglass.fill") }}

@@ -25,8 +25,8 @@ export const ErrorBoundary = AppErrorBoundary;
 void SplashScreen.preventAutoHideAsync();
 
 /**
- * THE ROOT: one stack whose screens are guarded by who is signed in (Expo Router's protected routes,
- * https://docs.expo.dev/router/advanced/protected/):
+ * THE ROOT: one stack whose screens are guarded by who is signed in (Expo Router's protected routes, see the
+ * README, "Monorepo setup"):
  * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem;
  * - signed in without a household yet: only onboarding;
  * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
@@ -110,7 +110,9 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
     <ThemeProvider value={navigationTheme(theme)}>
       <StatusBar style={theme.scheme === "dark" ? "light" : "dark"} />
       <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+        <Stack
+          screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}
+        >
           <Stack.Protected guard={signedIn && !needsHousehold}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="scan" options={{ presentation: "modal" }} />

@@ -38,7 +38,11 @@ function Onboarding({ runtime }: { runtime: Runtime }) {
       <Icon name="house" size={34} />
       <Text variant="display">{t("onboarding.title")}</Text>
       <Text tone="ink2">{t("onboarding.body")}</Text>
-      <Button busy={checking} label={t("onboarding.checkAgain")} onPress={() => void checkAgain()} />
+      <Button
+        busy={checking}
+        label={t("onboarding.checkAgain")}
+        onPress={() => void checkAgain()}
+      />
       <Button
         busy={signingOut}
         kind="quiet"

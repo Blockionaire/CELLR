@@ -25,7 +25,7 @@ export const ENVIRONMENTS = ["local", "staging", "production"] as const;
  * one:
  *   node -e "console.log(require('crypto').createHash('sha256').update(process.argv[1]).digest('hex'))" <host>
  *
- * The guard works in both directions (README, "Environments"):
+ * The guard works in both directions (README, "Configuration"):
  * - a build that is not `production` refuses both hosts, for either URL;
  * - a `production` build accepts exactly these: production's API host for the API and production's Supabase project
  *   host for Supabase. Every other host is refused, and so is a development bundle (it carries the debug switch).

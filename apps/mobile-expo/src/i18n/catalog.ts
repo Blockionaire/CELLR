@@ -18,6 +18,7 @@ import shellEn from "./messages/mobile/shell.en.json";
 import shellNl from "./messages/mobile/shell.nl.json";
 import webEn from "./messages/web.en.json";
 import webNl from "./messages/web.nl.json";
+import { APP_NAME } from "../config/app-name";
 import type { Locale } from "./locale";
 
 /**
@@ -32,11 +33,20 @@ import type { Locale } from "./locale";
  *   profile     Profile and account (WP8)       security  PIN sign-in and security (WP1)
  *   consent     AI consent (WP3)
  *
- * Both languages of an area hold the same keys (catalog.test.ts).
+ * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
+ * which is APP_NAME here, before any message is read.
  */
+function withAppName<T>(tree: T): T {
+  if (typeof tree === "string") return tree.replaceAll("{app}", APP_NAME) as T;
+  if (tree === null || typeof tree !== "object") return tree;
+  return Object.fromEntries(
+    Object.entries(tree).map(([key, value]) => [key, withAppName(value)]),
+  ) as T;
+}
+
 const en = {
   ...webEn,
-  mobile: {
+  mobile: withAppName({
     shell: shellEn,
     home: homeEn,
     onboarding: onboardingEn,
@@ -46,14 +56,14 @@ const en = {
     profile: profileEn,
     security: securityEn,
     consent: consentEn,
-  },
+  }),
 };
 
 export type Messages = typeof en;
 
 const nl: Messages = {
   ...webNl,
-  mobile: {
+  mobile: withAppName({
     shell: shellNl,
     home: homeNl,
     onboarding: onboardingNl,
@@ -63,7 +73,7 @@ const nl: Messages = {
     profile: profileNl,
     security: securityNl,
     consent: consentNl,
-  },
+  }),
 };
 
 export const catalog: Record<Locale, Messages> = { en, nl };

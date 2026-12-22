@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import { APP_NAME } from "../config/app-name";
 import { getRuntime, type Runtime } from "../runtime";
 import { signInMessage } from "../ui/copy";
 import { useTheme } from "../ui/theme";
@@ -102,7 +103,7 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     <SafeAreaView style={shared.screen}>
       <KeyboardAvoidingView behavior="padding" style={styles.fill}>
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-          <Text style={shared.title}>CELLR</Text>
+          <Text style={shared.title}>{APP_NAME}</Text>
           {runtime.config.environment === "production" ? null : (
             <Text style={shared.muted}>
               {t("testEnvironment")} · {runtime.config.environment}

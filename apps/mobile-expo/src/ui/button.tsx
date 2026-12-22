@@ -63,7 +63,10 @@ export function Button({
           weight="medium"
         />
       ) : null}
-      <Text style={[{ color: ink, textAlign: "center" }, busy ? styles.hidden : null]} weight="semibold">
+      <Text
+        style={[{ color: ink, textAlign: "center" }, busy ? styles.hidden : null]}
+        weight="semibold"
+      >
         {label}
       </Text>
       {busy ? (

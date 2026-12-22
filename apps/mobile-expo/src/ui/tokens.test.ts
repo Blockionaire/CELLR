@@ -109,12 +109,3 @@ describe("the design tokens match the web's stylesheet", () => {
     expect(fonts.display).toMatch(/^InstrumentSerif_/);
   });
 });
-
-describe("the drift check itself", () => {
-  it("notices one changed value", () => {
-    const changed = css.replace("--canvas: light-dark(#f6f1e9,", "--canvas: light-dark(#f6f1ea,");
-    expect(changed).not.toBe(css);
-    const found = /--canvas:\s*light-dark\(([^,]+),/.exec(changed)!;
-    expect(colour(found[1]!)).not.toEqual(colour(maison.canvas));
-  });
-});

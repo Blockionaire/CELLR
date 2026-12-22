@@ -2,7 +2,7 @@
   "name": "@cellr/mobile-expo",
   "version": "0.0.0",
   "private": true,
-  "description": "Expo (React Native) proof client: proves the native auth contract and the /api/v1 data path. Not a product build.",
+  "description": "CELLR for iPhone (Expo, React Native): the native client of /api/v1.",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",

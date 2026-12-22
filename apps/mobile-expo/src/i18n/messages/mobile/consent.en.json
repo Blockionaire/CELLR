@@ -1,7 +1,7 @@
 {
   "title": "Label reading",
   "comingSoon": {
-    "title": "How CELLR reads a label",
-    "body": "Here you will see what is sent when CELLR reads a label photo, and who reads it, and you can switch it off."
+    "title": "How {app} reads a label",
+    "body": "Here you will see what is sent when {app} reads a label photo, and who reads it, and you can switch it off."
   }
 }

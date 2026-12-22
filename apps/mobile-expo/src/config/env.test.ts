@@ -154,11 +154,17 @@ describe("the production-host guard", () => {
       problems2({ ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "https://api.staging.test" }, forbidden),
     ).toEqual(["EXPO_PUBLIC_API_BASE_URL must name production's own host in a production build."]);
     expect(
-      problems2({ ...PRODUCTION, EXPO_PUBLIC_SUPABASE_URL: "https://auth.staging.test" }, forbidden),
+      problems2(
+        { ...PRODUCTION, EXPO_PUBLIC_SUPABASE_URL: "https://auth.staging.test" },
+        forbidden,
+      ),
     ).toEqual(["EXPO_PUBLIC_SUPABASE_URL must name production's own host in a production build."]);
     // a subdomain of production's host is another host
     expect(
-      problems2({ ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "https://x.api.forbidden.test" }, forbidden),
+      problems2(
+        { ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "https://x.api.forbidden.test" },
+        forbidden,
+      ),
     ).toEqual(["EXPO_PUBLIC_API_BASE_URL must name production's own host in a production build."]);
   });
 
@@ -180,7 +186,10 @@ describe("the production-host guard", () => {
 
   it("refuses a production build over plain http", () => {
     expect(
-      problems2({ ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "http://api.forbidden.test" }, forbidden),
+      problems2(
+        { ...PRODUCTION, EXPO_PUBLIC_API_BASE_URL: "http://api.forbidden.test" },
+        forbidden,
+      ),
     ).toEqual([
       "EXPO_PUBLIC_API_BASE_URL must use https (plain http is accepted for the local environment only).",
     ]);

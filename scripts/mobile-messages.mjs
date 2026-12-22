@@ -27,7 +27,8 @@ for (const locale of LOCALES) {
   const web = JSON.parse(readFileSync(join(WEB, `${locale}.json`), "utf8"));
   const picked = {};
   for (const name of [...namespaces].sort()) {
-    if (!(name in web)) throw new Error(`apps/web/messages/${locale}.json has no namespace "${name}"`);
+    if (!(name in web))
+      throw new Error(`apps/web/messages/${locale}.json has no namespace "${name}"`);
     picked[name] = web[name];
   }
   // The same layout Prettier gives a JSON file, so the copy passes format:check as it is written.

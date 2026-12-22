@@ -185,7 +185,13 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   centered: { flex: 1, alignItems: "center", justifyContent: "center" },
   list: { flexGrow: 1, paddingHorizontal: spacing.gutter, paddingBottom: space.xl },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.sm, padding: space.xl },
+  empty: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space.sm,
+    padding: space.xl,
+  },
   row: {
     minHeight: MIN_TOUCH + 16,
     flexDirection: "row",

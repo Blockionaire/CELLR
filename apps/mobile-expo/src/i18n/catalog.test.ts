@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTranslator, IntlErrorCode, type IntlError } from "use-intl/core";
 import { describe, expect, it } from "vitest";
+import { APP_NAME } from "../config/app-name";
 import { AREAS, catalog } from "./catalog";
 import { LOCALES, pickLocale } from "./locale";
 import namespaces from "./web-namespaces.json";
@@ -31,7 +32,10 @@ describe("the app's messages", () => {
       messages: catalog[locale],
       onError: (error: IntlError) => {
         // A message that needs values cannot be formatted without them; that is fine here. A syntax error is not.
-        if (error.code === IntlErrorCode.INVALID_MESSAGE || error.code === IntlErrorCode.MISSING_MESSAGE)
+        if (
+          error.code === IntlErrorCode.INVALID_MESSAGE ||
+          error.code === IntlErrorCode.MISSING_MESSAGE
+        )
           broken.push(error.message);
       },
     });
@@ -46,14 +50,33 @@ describe("the app's messages", () => {
       const nl = catalog.nl.mobile[area] as Tree;
       const same = leaves(en).filter((key) => {
         const get = (tree: Tree) =>
-          key.split(".").reduce<string | Tree | undefined>(
-            (node, part) => (typeof node === "object" ? node[part] : undefined),
-            tree,
-          );
+          key
+            .split(".")
+            .reduce<string | Tree | undefined>(
+              (node, part) => (typeof node === "object" ? node[part] : undefined),
+              tree,
+            );
         return get(en) === get(nl) && get(en) !== "Home";
       });
       expect(same, area).toEqual([]);
     }
+  });
+});
+
+describe("the app's name", () => {
+  const MOBILE = join(__dirname, "messages", "mobile");
+
+  it("is written as {app} in the app's own files, so a rename is APP_NAME alone", () => {
+    for (const file of readdirSync(MOBILE)) {
+      expect(readFileSync(join(MOBILE, file), "utf8"), file).not.toContain(APP_NAME);
+    }
+  });
+
+  it("is APP_NAME in every message read from them", () => {
+    expect(catalog.en.mobile.onboarding.title).toBe(`Welcome to ${APP_NAME}`);
+    expect(catalog.nl.mobile.onboarding.title).toBe(`Welkom bij ${APP_NAME}`);
+    expect(JSON.stringify(catalog.en.mobile)).not.toContain("{app}");
+    expect(JSON.stringify(catalog.nl.mobile)).not.toContain("{app}");
   });
 });
 

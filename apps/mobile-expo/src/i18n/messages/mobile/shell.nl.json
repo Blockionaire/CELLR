@@ -7,6 +7,6 @@
   "signingOut": "Bezig met uitloggen…",
   "signOutIncomplete": {
     "title": "Uitloggen is niet afgerond",
-    "body": "CELLR kon de sessie niet van deze iPhone verwijderen. Verwijder de app om zeker te weten dat ze weg is."
+    "body": "{app} kon de sessie niet van deze iPhone verwijderen. Verwijder de app om zeker te weten dat ze weg is."
   }
 }

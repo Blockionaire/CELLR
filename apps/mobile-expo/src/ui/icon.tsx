@@ -3,7 +3,7 @@ import { useTheme } from "./theme";
 import type { Palette } from "./tokens";
 
 export interface IconProps {
-  /** An SF Symbol (https://developer.apple.com/sf-symbols/). */
+  /** An SF Symbol, by the name Apple's SF Symbols app shows. */
   name: SFSymbol;
   size?: number;
   /** A colour of the palette; the accent by default. */

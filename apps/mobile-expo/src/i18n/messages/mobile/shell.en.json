@@ -7,6 +7,6 @@
   "signingOut": "Signing out…",
   "signOutIncomplete": {
     "title": "Sign-out is not complete",
-    "body": "CELLR could not remove the session from this iPhone. Delete the app to be sure it is gone."
+    "body": "{app} could not remove the session from this iPhone. Delete the app to be sure it is gone."
   }
 }

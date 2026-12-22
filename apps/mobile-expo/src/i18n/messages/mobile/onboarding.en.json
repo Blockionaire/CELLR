@@ -1,5 +1,5 @@
 {
-  "title": "Welcome to CELLR",
-  "body": "Your cellar lives in a household, which you can share with the people you live with. You do not have one yet: create one, or join one with an invite code, in CELLR on the web. Then come back here.",
+  "title": "Welcome to {app}",
+  "body": "Your cellar lives in a household, which you can share with the people you live with. You do not have one yet: create one, or join one with an invite code, in {app} on the web. Then come back here.",
   "checkAgain": "Check again"
 }
