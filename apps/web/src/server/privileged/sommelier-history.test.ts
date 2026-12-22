@@ -220,9 +220,16 @@ describe("the history's repository", () => {
     });
     expect(fresh.rpc.mock.calls[0]![1]).toMatchObject({ p_conversation_id: null });
     expect(
-      await createSommelierHistoryRepository(dbWith({ data: { state: "busy" } }).db).begin(H, C, Q),
-    ).toEqual({ state: "busy" });
-    for (const data of [null, {}, { state: "replay", conversationId: C, messageId: A, answer: {} }])
+      await createSommelierHistoryRepository(
+        dbWith({ data: { state: "busy", ticket: "w-1" } }).db,
+      ).begin(H, C, Q),
+    ).toEqual({ state: "busy", ticket: "w-1" });
+    for (const data of [
+      null,
+      {},
+      { state: "busy" },
+      { state: "replay", conversationId: C, messageId: A, answer: {} },
+    ])
       await expect(
         createSommelierHistoryRepository(dbWith({ data }).db).begin(H, C, Q),
       ).rejects.toMatchObject({ code: "INTERNAL" });
@@ -237,6 +244,43 @@ describe("the history's repository", () => {
     await expect(createSommelierHistoryRepository(gone.db).begin(H, C, Q)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+  });
+
+  it("a waiting request only looks, by the ticket: replay, busy or gone; anything else is not trusted", async () => {
+    const kept = dbWith({
+      data: { state: "replay", conversationId: C, messageId: A, answer, conversation },
+    });
+    expect(await createSommelierHistoryRepository(kept.db).watch(H, null, Q, "w-1")).toEqual({
+      state: "replay",
+      conversationId: C,
+      messageId: A,
+      answer,
+      conversation,
+    });
+    expect(kept.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_await_exchange_as_user", {
+      p_household_id: H,
+      p_conversation_id: null,
+      p_client_key: Q,
+      p_ticket: "w-1",
+      p_actor: U,
+    });
+    for (const state of ["busy", "gone"] as const)
+      expect(
+        await createSommelierHistoryRepository(dbWith({ data: { state } }).db).watch(
+          H,
+          C,
+          Q,
+          "w-1",
+        ),
+      ).toEqual({ state });
+    for (const data of [null, {}, { state: "reserved", token: "t-1" }])
+      await expect(
+        createSommelierHistoryRepository(dbWith({ data }).db).watch(H, C, Q, "w-1"),
+      ).rejects.toMatchObject({ code: "INTERNAL" });
+    const conflict = dbWith({ error: { code: "23505", message: "key_conflict" } });
+    await expect(
+      createSommelierHistoryRepository(conflict.db).watch(H, C, Q, "w-1"),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
   it("gives a reservation back by its key and token", async () => {

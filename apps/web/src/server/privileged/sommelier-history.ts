@@ -15,6 +15,8 @@ import { mapDbError } from "@/server/db/errors";
 import type {
   HistoryBegin,
   HistoryCursor,
+  HistoryReplay,
+  HistoryWatch,
   SommelierHistoryRepository,
 } from "@/server/sommelier/types";
 import { createServiceClient } from "./client";
@@ -25,6 +27,7 @@ type HistoryFn =
   | "sommelier_get_conversation_as_user"
   | "sommelier_search_conversations_as_user"
   | "sommelier_begin_exchange_as_user"
+  | "sommelier_await_exchange_as_user"
   | "sommelier_release_exchange_as_user"
   | "sommelier_rename_conversation_as_user"
   | "sommelier_pin_conversation_as_user"
@@ -52,6 +55,29 @@ const mapError = (error: { code?: string | undefined; message?: string | undefin
       : error.message === "too_many_pinned"
         ? new DomainError("VALIDATION", "At most 50 conversations can be pinned. Unpin one first.")
         : mapDbError(error);
+
+/**
+ * A kept answer as begin and watch return it ({state: 'replay', ...}), or null when it is not one. The kept answer is
+ * the answer to a retry, also when its `interactive` part is no longer sound: it comes back without that part, and
+ * the question is never asked (or paid for) a second time because of it.
+ */
+function replayOf(out: Row): HistoryReplay | null {
+  const { conversationId, messageId, answer, conversation } = out;
+  if (
+    out.state !== "replay" ||
+    typeof conversationId !== "string" ||
+    typeof messageId !== "string" ||
+    !isStoredAnswer(answer)
+  )
+    return null;
+  return {
+    state: "replay",
+    conversationId,
+    messageId,
+    answer: withoutInvalidInteractive(answer),
+    conversation: isConversationSummary(conversation) ? summary(conversation) : null,
+  };
+}
 
 /** What the database returned is the conversation, or the read failed: a half-read conversation is never shown. */
 function summary(value: unknown): SommelierConversationSummary {
@@ -172,26 +198,28 @@ export function createSommelierHistoryRepository(userId: string): SommelierHisto
       });
       if (error) throw mapError(error);
       const out = isRow(data) ? data : {};
-      if (out.state === "busy") return { state: "busy" };
+      if (out.state === "busy" && typeof out.ticket === "string")
+        return { state: "busy", ticket: out.ticket };
       if (out.state === "reserved" && typeof out.token === "string")
         return { state: "reserved", token: out.token };
-      const { conversationId: kept, messageId, answer, conversation } = out;
-      if (
-        out.state === "replay" &&
-        typeof kept === "string" &&
-        typeof messageId === "string" &&
-        isStoredAnswer(answer)
-      )
-        // The kept answer is the answer to a retry, also when its `interactive` part is no longer sound: it comes
-        // back without that part, and the question is never asked (or paid for) a second time because of it.
-        return {
-          state: "replay",
-          conversationId: kept,
-          messageId,
-          answer: withoutInvalidInteractive(answer),
-          conversation: isConversationSummary(conversation) ? summary(conversation) : null,
-        };
+      const replay = replayOf(out);
+      if (replay) return replay;
       // Anything else: nothing is asked (a replay that cannot be drawn is not answered again either).
+      throw new DomainError("INTERNAL", undefined, { retryable: true });
+    },
+
+    async watch(householdId, conversationId, key, ticket): Promise<HistoryWatch> {
+      const { data, error } = await rpc("sommelier_await_exchange_as_user", {
+        p_household_id: householdId,
+        p_conversation_id: conversationId as string,
+        p_client_key: key,
+        p_ticket: ticket,
+      });
+      if (error) throw mapError(error);
+      const out = isRow(data) ? data : {};
+      if (out.state === "busy" || out.state === "gone") return { state: out.state };
+      const replay = replayOf(out);
+      if (replay) return replay;
       throw new DomainError("INTERNAL", undefined, { retryable: true });
     },
 

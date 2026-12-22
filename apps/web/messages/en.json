@@ -1076,6 +1076,7 @@
       "exportVersionUnavailable": "That export version isn't available.",
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "sommelierStillAnswering": "That question is still being answered. Try again in a moment.",
+      "sommelierNotAnswered": "That question was not answered. Ask it again.",
       "sommelierHouseholdChanged": "You switched household since. Look at the list again before you delete.",
       "sommelierTooManyPinned": "At most 50 conversations can be pinned. Unpin one first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",

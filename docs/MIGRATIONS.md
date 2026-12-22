@@ -584,6 +584,28 @@ After the push, check `migration list` (every version on both sides), `compare.s
 clean-up job `sommelier-conversations-purge` still exists and is active. Repeat step 1's checks. The app of before
 keeps working against 0084, so a rollback of the app stays safe.
 
+**Lock-time rehearsal: on staging, at production's table sizes, before production.** 0084 holds locks while it
+works: it adds columns and a check to `sommelier_conversations` (briefly exclusive; the check reads every row) and
+builds four indexes on it and one unique index on `sommelier_messages` (each blocks writes to its table, not reads,
+until it is built). On today's tables that is well under a second, but it grows with the tables, and a question kept
+while an index is built waits for it. So, before the production push:
+
+1. Read production's sizes, read-only: `select count(*) from public.sommelier_conversations` and the same for
+   `public.sommelier_messages`. Write them in the release log, never in the repository (no production
+   observations in a public repository).
+2. Make staging at least that large, if it is not already, and only for the rehearsal: insert synthetic
+   conversations and messages for a rehearsal account (a `generate_series` over that account, each conversation
+   with one question and its answer, as 0046 writes them). Do this before staging's own push, so the rehearsal is that
+   push.
+3. Time staging's push (`time pnpm exec supabase db push --linked --skip-vault`), with the app answering questions
+   on staging meanwhile (one request a second is enough), and note the time in the release log.
+4. **Pass:** the push succeeds without `canceling statement due to lock timeout`, takes at most 5 seconds in all,
+   and no question asked meanwhile fails (one may wait). **Otherwise stop:** production is not pushed, and the owner
+   decides between a quieter moment (if the time was spent waiting for a lock) and building the indexes concurrently
+   ahead of 0084 (if the time was spent building them; a migration of its own).
+5. Delete the rehearsal account (its conversations and messages go with it), and check that staging's counts are
+   back where step 2 found them.
+
 **If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0084 is applied.
 It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
 quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0084 again).

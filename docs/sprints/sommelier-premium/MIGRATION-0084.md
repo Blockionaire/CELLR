@@ -123,3 +123,24 @@ Changed in this migration before anything applied it (per finding of the review 
 - **Bounds.** At most 50 pinned per person and household; the 1,000 conversations count the pinned too (the least
   recently used unpinned goes); a page of a conversation starts at most 100 exchanges back; two new budgets,
   `sommelier_read` and `sommelier_keep`, beside `sommelier_search` and `sommelier_history`.
+
+## 8. After the second review of the foundation (2026-12-22)
+
+Changed in this migration before anything applied it:
+
+- **A waiting duplicate never undoes a delete.** `sommelier_begin_exchange` answers `busy` with a ticket (never the
+  token), and a new `sommelier_await_exchange` (reads only) tells the waiting request whether that same reservation
+  still holds, the question was answered meanwhile, or the reservation is gone. Gone: the waiting request ends
+  without asking (the server's 409, `API.md`). Before, it reserved again after "delete all" and kept its answer in
+  a new conversation.
+- **One rule for where an answer may be replayed from** (`private.sommelier_kept`), for reserving, waiting and
+  storing alike: only the conversation named (none named: the conversation that question began). Storing an answer
+  whose key the writer of before kept in another conversation meanwhile is `key_conflict`, nothing is stored, and the
+  server gives the reservation back.
+- **Today's writer and the key.** It refuses a key the person already used for a question kept elsewhere
+  (`key_conflict`): never a second question under one key. It still keeps the key as the question's id where nobody
+  has that id, for the app live before 0084; the app of this release looks questions up by the key.
+- **The conversation of before joins the history only in the household asked in**, and within the 1,000 (the same
+  eviction as a new conversation, `private.sommelier_evict`).
+- **Release:** a rehearsal of the migration's lock time at production's table sizes, on staging, before production
+  (`docs/MIGRATIONS.md` §2e).

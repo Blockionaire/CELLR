@@ -16,6 +16,7 @@ import {
 } from "./conversation";
 import type {
   HistoryBegin,
+  HistoryWatch,
   HistoryExchangeEntry,
   RecordedHistoryExchange,
   SommelierConversationRepository,
@@ -96,6 +97,8 @@ function setup(
     conversations?: Record<string, SavedSommelierMessage[]>;
     /** What sommelier_begin_exchange says, call by call; past the list: reserved (or NOT_FOUND, as the database). */
     begins?: Array<HistoryBegin | DomainError>;
+    /** What sommelier_await_exchange says, look by look; past the list: busy. */
+    watches?: Array<HistoryWatch | DomainError>;
     record?: RecordedHistoryExchange | null | "fails";
     /** The sommelier fails. */
     askFails?: boolean;
@@ -116,6 +119,7 @@ function setup(
   };
   const conversations = options.conversations ?? {};
   const begins = [...(options.begins ?? [])];
+  const watches = [...(options.watches ?? [])];
   const notFound = () => new DomainError("NOT_FOUND");
   const repo: SommelierHistoryRepository = {
     list: async (householdId, page) => {
@@ -144,6 +148,12 @@ function setup(
       if (next) return next;
       if (conversationId && !conversations[conversationId]) throw notFound();
       return { state: "reserved", token: "t1" };
+    },
+    watch: async (householdId, conversationId, key, ticket) => {
+      state.calls.push(`watch:${householdId}:${conversationId}:${key}:${ticket}`);
+      const next = watches.shift();
+      if (next instanceof DomainError) throw next;
+      return next ?? { state: "busy" };
     },
     release: async (key, token) => void state.calls.push(`release:${key}:${token}`),
     rename: async (householdId, id, title) => {
@@ -362,25 +372,62 @@ describe("asking in the history", () => {
 
   it("the same question being answered by another request is waited for, and its answer is this one's", async () => {
     const { service, state } = setup({
-      begins: [{ state: "busy" }, { state: "busy" }, replayOf(C2, "Answered once.")],
+      begins: [{ state: "busy", ticket: "w1" }],
+      watches: [{ state: "busy" }, replayOf(C2, "Answered once.") as HistoryWatch],
     });
     const reply = await service.ask(chat("What goes with lamb?"));
     expect(reply).toMatchObject({ text: "Answered once.", saved: { conversationId: C2 } });
     expect(state.slept).toBe(2);
     expect(state.asked).toEqual([]);
     expect(state.recorded).toEqual([]);
+    // It only looked, by the ticket begin gave: it never tried to reserve the question again.
+    expect(state.calls).toEqual([
+      "spend:keep",
+      `begin:h1:null:${QID}`,
+      `watch:h1:null:${QID}:w1`,
+      `watch:h1:null:${QID}:w1`,
+    ]);
   });
 
   it("still being answered after the wait: CONFLICT (try again), never a second answer", async () => {
+    const { service, state } = setup({ begins: [{ state: "busy", ticket: "w1" }] });
+    await expect(service.ask(chat("What goes with lamb?"))).rejects.toMatchObject({
+      code: "CONFLICT",
+      retryable: true,
+      message: "That question is still being answered. Try again in a moment.",
+    });
+    expect(state.slept).toBe(15);
+    expect(state.asked).toEqual([]);
+    expect(state.calls.filter((c) => c.startsWith("begin:"))).toHaveLength(1);
+  });
+
+  // Second review of #271, finding 2: the three requests of the race. One answers the question, one waits for it,
+  // and "delete all" (or a delete of its conversation) takes the reservation of the first in between. The waiting one
+  // must end: were it to reserve again, it would ask the sommelier and begin the deleted history anew.
+  it("the request it waited for lost its reservation (a delete meanwhile): it ends, asks nothing and keeps nothing", async () => {
     const { service, state } = setup({
-      begins: Array.from({ length: 30 }, () => ({ state: "busy" }) as const),
+      begins: [{ state: "busy", ticket: "w1" }],
+      watches: [{ state: "busy" }, { state: "gone" }],
     });
     await expect(service.ask(chat("What goes with lamb?"))).rejects.toMatchObject({
       code: "CONFLICT",
       retryable: true,
+      message: "That question was not answered. Ask it again.",
     });
-    expect(state.slept).toBe(15);
     expect(state.asked).toEqual([]);
+    expect(state.recorded).toEqual([]);
+    expect(state.calls.filter((c) => c.startsWith("begin:"))).toHaveLength(1);
+    expect(state.calls.some((c) => c.startsWith("release:"))).toBe(false);
+  });
+
+  it("the household the wait looks in is the request's own, and its conversation the one named", async () => {
+    const { service, state } = setup({
+      conversations: { [C1]: [] },
+      begins: [{ state: "busy", ticket: "w1" }],
+      watches: [replayOf(C1, "Answered once.") as HistoryWatch],
+    });
+    await service.ask(chat("And with it?", { conversationId: C1 }));
+    expect(state.calls).toContain(`watch:h1:${C1}:${QID}:w1`);
   });
 
   it("a sommelier that fails gives the reservation back, so a retry need not wait", async () => {
@@ -414,13 +461,21 @@ describe("asking in the history", () => {
     }
   });
 
-  it("a keep that fails gives the reservation back too, so a retry is not held up", async () => {
-    const { service, state } = setup({ record: "fails" });
+  // Second review of #271, finding 4: the keeper returns null for every refusal it does not throw (the
+  // conversation deleted meanwhile, the reservation gone, a key kept elsewhere, the database step missing).
+  it("an answer not kept gives the reservation back, whether keeping failed or was refused (null)", async () => {
+    for (const record of ["fails", null] as const) {
+      const { service, state } = setup({ record });
+      const reply = await service.ask(chat("What goes with lamb?"));
+      expect(reply).toMatchObject({ saved: null });
+      expect(state.calls.at(-1)).toBe(`release:${QID}:t1`);
+    }
+  });
+
+  it("an answer kept gives nothing back: the reservation went with it", async () => {
+    const { service, state } = setup();
     await service.ask(chat("What goes with lamb?"));
-    expect(state.calls.at(-1)).toBe(`release:${QID}:t1`);
-    const kept = setup({ record: null });
-    await kept.service.ask(chat("What goes with lamb?"));
-    expect(kept.state.calls.some((c) => c.startsWith("release:"))).toBe(false);
+    expect(state.calls.some((c) => c.startsWith("release:"))).toBe(false);
   });
 
   it("Tonight, and a question without an id, keep nothing, read nothing and spend nothing", async () => {

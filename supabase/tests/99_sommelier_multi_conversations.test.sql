@@ -10,6 +10,7 @@ grant execute on function
   public.sommelier_get_conversation(uuid, uuid, integer, integer),
   public.sommelier_search_conversations(uuid, text, integer),
   public.sommelier_begin_exchange(uuid, uuid, uuid),
+  public.sommelier_await_exchange(uuid, uuid, uuid, uuid),
   public.sommelier_release_exchange(uuid, uuid),
   public.sommelier_rename_conversation(uuid, uuid, text),
   public.sommelier_pin_conversation(uuid, uuid, boolean),
@@ -59,7 +60,7 @@ declare
   q1 uuid := gen_random_uuid(); q2 uuid := gen_random_uuid();
   answer jsonb := '{"source":"ai","text":"Open the Barolo with the lamb.","bottles":[]}';
   i int; pages int := 0; n int; page jsonb; nxt jsonb; seen uuid[] := '{}';
-  k uuid; tok uuid; tok2 uuid; b jsonb; cx uuid; cy uuid;
+  k uuid; tok uuid; tok2 uuid; b jsonb; cx uuid; cy uuid; tk uuid; k2 uuid;
 begin
   perform test.mk_users(4);
   -- Users 1 and 2 share a household; 3 has their own. 4 joins the first one near the end, to delete their account.
@@ -79,7 +80,9 @@ begin
   perform test.rec('the retention setting and the helpers are not theirs to read or call',
     test.denied('select 1 from private.sommelier_retention')
     and test.denied(format('select private.sommelier_retention_days(%L)', test.uid(1)))
-    and test.denied(format('select private.sommelier_adopt_single(%L)', test.uid(1)))
+    and test.denied(format('select private.sommelier_adopt_single(%L, %L)', test.uid(1), h1))
+    and test.denied(format('select private.sommelier_evict(%L, %L)', test.uid(1), h1))
+    and test.denied(format('select private.sommelier_kept(%L, %L, null, %L)', test.uid(1), h1, gen_random_uuid()))
     and test.denied(format('select private.sommelier_multi_alive(%L, %L, now())', h1, test.uid(1)))
     and test.denied('select 1 from private.sommelier_reservations')
     and test.denied(format('select private.sommelier_take_reservation(%L, %L, %L, %L, null)', test.uid(1), gen_random_uuid(), gen_random_uuid(), h1)));
@@ -112,6 +115,7 @@ begin
         'public.sommelier_get_conversation(uuid, uuid, integer, integer)',
         'public.sommelier_search_conversations(uuid, text, integer)',
         'public.sommelier_begin_exchange(uuid, uuid, uuid)',
+        'public.sommelier_await_exchange(uuid, uuid, uuid, uuid)',
         'public.sommelier_release_exchange(uuid, uuid)',
         'public.sommelier_rename_conversation(uuid, uuid, text)',
         'public.sommelier_pin_conversation(uuid, uuid, boolean)',
@@ -125,6 +129,7 @@ begin
         'public.sommelier_get_conversation_as_user(uuid, uuid, uuid, integer, integer)',
         'public.sommelier_search_conversations_as_user(uuid, uuid, text, integer)',
         'public.sommelier_begin_exchange_as_user(uuid, uuid, uuid, uuid)',
+        'public.sommelier_await_exchange_as_user(uuid, uuid, uuid, uuid, uuid)',
         'public.sommelier_release_exchange_as_user(uuid, uuid, uuid)',
         'public.sommelier_rename_conversation_as_user(uuid, uuid, uuid, text)',
         'public.sommelier_pin_conversation_as_user(uuid, uuid, uuid, boolean)',
@@ -227,7 +232,7 @@ begin
   k := gen_random_uuid();
   tok := test.reserve(test.uid(1), h1, c1, k);
   perform test.rec('while a question is being answered, the same key for the same conversation is busy',
-    public.sommelier_begin_exchange_as_user(test.uid(1), h1, c1, k) = '{"state": "busy"}'::jsonb);
+    public.sommelier_begin_exchange_as_user(test.uid(1), h1, c1, k) ->> 'state' = 'busy');
   perform test.rec('and for another conversation, or a new one, a conflict',
     test.error_of(format('select public.sommelier_begin_exchange_as_user(%L, %L, %L, %L)', test.uid(1), h1, c2, k)) like '23505:%'
     and test.error_of(format('select public.sommelier_begin_exchange_as_user(%L, %L, null, %L)', test.uid(1), h1, k)) like '23505:%');
@@ -260,6 +265,46 @@ begin
     and test.raw(format('select 1 from private.sommelier_reservations where user_id = %L', test.uid(1))) = 0);
   perform test.rec('a key that is no key is refused',
     test.denied(format('select public.sommelier_begin_exchange_as_user(%L, %L, null, null)', test.uid(1), h1)));
+
+  -- waiting: a request for a question another one holds only looks (sommelier_await_exchange), never reserves
+  k := gen_random_uuid();
+  tok := test.reserve(test.uid(1), h1, null, k);
+  b := public.sommelier_begin_exchange_as_user(test.uid(1), h1, null, k);
+  tk := (b ->> 'ticket')::uuid;
+  perform test.rec('busy names a ticket to wait with, never the token that keeps the answer',
+    b ->> 'state' = 'busy' and tk is not null and tk <> tok and b -> 'token' is null);
+  perform test.rec('waiting with it: busy while that reservation holds; gone for another ticket, conversation or person',
+    public.sommelier_await_exchange_as_user(test.uid(1), h1, null, k, tk) ->> 'state' = 'busy'
+    and public.sommelier_await_exchange_as_user(test.uid(1), h1, null, k, gen_random_uuid()) ->> 'state' = 'gone'
+    and public.sommelier_await_exchange_as_user(test.uid(1), h1, c1, k, tk) ->> 'state' = 'gone'
+    and public.sommelier_await_exchange_as_user(test.uid(2), h1, null, k, tk) ->> 'state' = 'gone');
+  r := public.sommelier_record_exchange_v2(test.uid(1), h1, null, k, tok, 'Waited for', answer, null, 'general');
+  cx := (r ->> 'conversationId')::uuid;
+  b := public.sommelier_await_exchange_as_user(test.uid(1), h1, null, k, tk);
+  perform test.rec('answered meanwhile: the wait ends with the kept answer; nothing is reserved or kept twice',
+    b ->> 'state' = 'replay' and (b ->> 'conversationId')::uuid = cx and b ->> 'messageId' = r ->> 'messageId'
+    and (select count(*) from public.sommelier_messages where conversation_id = cx) = 2
+    and test.raw(format('select 1 from private.sommelier_reservations where user_id = %L', test.uid(1))) = 0);
+  k := gen_random_uuid();
+  tok := test.reserve(test.uid(1), h1, cx, k);
+  tk := (public.sommelier_begin_exchange_as_user(test.uid(1), h1, cx, k) ->> 'ticket')::uuid;
+  perform public.sommelier_delete_conversation_as_user(test.uid(1), h1, cx);
+  perform test.rec('its conversation deleted meanwhile: the wait ends (gone), reserves nothing, and nothing is kept',
+    public.sommelier_await_exchange_as_user(test.uid(1), h1, cx, k, tk) ->> 'state' = 'gone'
+    and test.raw(format('select 1 from private.sommelier_reservations where user_id = %L', test.uid(1))) = 0
+    and test.error_of(format('select public.sommelier_record_exchange_v2(%L, %L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(1), h1, cx, k, tok, answer)) like 'P0002:%'
+    and test.raw(format('select 1 from public.sommelier_conversations where id = %L', cx)) = 0);
+  k := gen_random_uuid();
+  tok := test.reserve(test.uid(1), h1, c1, k);
+  tk := (public.sommelier_begin_exchange_as_user(test.uid(1), h1, c1, k) ->> 'ticket')::uuid;
+  perform test.su();
+  update private.sommelier_reservations set expires_at = now() - interval '1 second' where client_key = k;
+  perform test.as_service();
+  perform test.rec('expired (the request it waited for died): gone, so the waiting one ends instead of asking',
+    public.sommelier_await_exchange_as_user(test.uid(1), h1, c1, k, tk) ->> 'state' = 'gone');
+  perform public.sommelier_release_exchange_as_user(test.uid(1), k, tok);
+  perform test.rec('a ticket that is no ticket is refused',
+    test.denied(format('select public.sommelier_await_exchange_as_user(%L, %L, null, %L, null)', test.uid(1), h1, k)));
   perform test.rec('a conversation that is not theirs, not there or in another household is refused, all alike',
     test.error_of(format('select test.keep(%L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(2), h1, c1, gen_random_uuid(), answer)) like 'P0002:%'
     and test.error_of(format('select test.keep(%L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(1), h1, gen_random_uuid(), gen_random_uuid(), answer)) like 'P0002:%');
@@ -692,9 +737,9 @@ begin
     (r ->> 'replayed')::boolean and (r ->> 'conversationId')::uuid = cs and (r ->> 'messageId')::uuid = a1);
   perform test.rec('and the same id for another conversation is a conflict, as for any key',
     test.error_of(format('select public.sommelier_begin_exchange_as_user(%L, %L, %L, %L)', test.uid(2), h1, gen_random_uuid(), q1)) like '23505:%');
-  r := public.sommelier_record_exchange(test.uid(2), h1, q1, 'Someone else''s id again', answer, null, 'general');
-  perform test.rec('today''s writer never takes an id that is already a message''s: it makes its own',
-    exists (select 1 from public.sommelier_messages where user_id = test.uid(2) and client_key = q1 and id <> q1));
+  perform test.rec('today''s writer (an app put back) refuses a key the person used for a question of the history',
+    test.error_of(format('select public.sommelier_record_exchange(%L, %L, %L, ''The same id again'', %L::jsonb, null, null)', test.uid(2), h1, q1, answer)) like '23505:%key_conflict%'
+    and not exists (select 1 from public.sommelier_conversations where user_id = test.uid(2) and kind = 'single'));
   -- an expired one is never brought back
   r := public.sommelier_record_exchange(test.uid(2), h1, gen_random_uuid(), 'Too old', answer, null, 'general');
   update public.sommelier_conversations set last_activity_at = now() - interval '7 days 1 minute' where id = (r ->> 'conversationId')::uuid;
@@ -741,6 +786,8 @@ begin
   r := public.sommelier_record_exchange(test.uid(1), h1, gen_random_uuid(), 'One more the old way', answer, null, 'general');
   k := gen_random_uuid();
   tok := test.reserve(test.uid(1), h1, null, k);
+  -- the three requests of the race: one answering (tok), one waiting for the same question (tk), then "delete all"
+  tk := (public.sommelier_begin_exchange_as_user(test.uid(1), h1, null, k) ->> 'ticket')::uuid;
   perform test.as_api_caller(1);
   perform test.rec('"delete all" takes my whole history in this household, and the conversation of before it',
     public.sommelier_delete_all_conversations(h1) = 65
@@ -750,6 +797,10 @@ begin
   perform test.as_service();
   perform test.rec('an answer still being prepared when "delete all" ran is not kept afterwards',
     test.error_of(format('select public.sommelier_record_exchange_v2(%L, %L, null, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(1), h1, k, tok, answer)) like 'P0002:%'
+    and not exists (select 1 from public.sommelier_conversations where user_id = test.uid(1)));
+  perform test.rec('and the request waiting for it ends (gone): it begins nothing, so "delete all" stays done',
+    public.sommelier_await_exchange_as_user(test.uid(1), h1, null, k, tk) ->> 'state' = 'gone'
+    and test.raw(format('select 1 from private.sommelier_reservations where user_id = %L', test.uid(1))) = 0
     and not exists (select 1 from public.sommelier_conversations where user_id = test.uid(1)));
   perform test.as_api_caller(1);
   perform test.rec('again: nothing left to delete', public.sommelier_delete_all_conversations(h1) = 0);
@@ -772,6 +823,81 @@ begin
     and exists (select 1 from public.sommelier_conversations where id = (r ->> 'conversationId')::uuid));
   perform test.as_api_caller(1);
   perform test.rec('and "delete all" takes them all', public.sommelier_delete_all_conversations(h1) = 1000);
+
+  -- ---- one key, the writer of before and the history's; an id somebody else has; taking in at capacity ---------
+  perform test.as_service();
+  k := gen_random_uuid();
+  r := test.keep(test.uid(1), h1, null, k, 'Asked the new way', answer, null, 'general');
+  cx := (r ->> 'conversationId')::uuid;
+  perform test.rec('a key kept in the history, then sent to today''s writer: key_conflict, nothing kept',
+    test.error_of(format('select public.sommelier_record_exchange(%L, %L, %L, ''Again, the old way'', %L::jsonb, null, null)', test.uid(1), h1, k, answer)) like '23505:%key_conflict%'
+    and (select count(*) from public.sommelier_conversations where user_id = test.uid(1)) = 1
+    and (select count(*) from public.sommelier_messages where user_id = test.uid(1)) = 2);
+  k := gen_random_uuid();
+  tok := test.reserve(test.uid(1), h1, cx, k);
+  r2 := public.sommelier_record_exchange(test.uid(1), h1, k, 'The old way, meanwhile', answer, null, 'general');
+  perform test.rec('reserved for a conversation, and kept meanwhile by today''s writer: storing it there is key_conflict',
+    test.error_of(format('select public.sommelier_record_exchange_v2(%L, %L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(1), h1, cx, k, tok, answer)) like '23505:%key_conflict%'
+    and (select count(*) from public.sommelier_messages where conversation_id = cx) = 2
+    and (select count(*) from public.sommelier_messages where user_id = test.uid(1) and role = 'user' and client_key = k) = 1
+    and (select kind from public.sommelier_conversations where id = (r2 ->> 'conversationId')::uuid) = 'single');
+  perform test.rec('and the reservation is still there, for the server to give back',
+    test.raw(format('select 1 from private.sommelier_reservations where user_id = %L and client_key = %L', test.uid(1), k)) = 1);
+  perform public.sommelier_release_exchange_as_user(test.uid(1), k, tok);
+  perform test.as_user(1);
+  perform test.affected('delete from public.sommelier_conversations where true');
+  perform test.as_service();
+  k := gen_random_uuid();
+  tok := test.reserve(test.uid(1), h1, null, k);
+  r2 := public.sommelier_record_exchange(test.uid(1), h1, k, 'Begun the old way', answer, null, 'general');
+  r := public.sommelier_record_exchange_v2(test.uid(1), h1, null, k, tok, 'Begun the old way', answer, null, 'general');
+  perform test.rec('a new conversation reserved, and today''s writer began one with that question meanwhile: that one, once',
+    (r ->> 'replayed')::boolean and r ->> 'conversationId' = r2 ->> 'conversationId' and r ->> 'messageId' = r2 ->> 'messageId'
+    and (select kind from public.sommelier_conversations where id = (r2 ->> 'conversationId')::uuid) = 'multi'
+    and (select count(*) from public.sommelier_messages where conversation_id = (r2 ->> 'conversationId')::uuid) = 2
+    and test.raw(format('select 1 from private.sommelier_reservations where user_id = %L', test.uid(1))) = 0);
+  -- an id another person's message has: today's writer gives the question an id of its own, keeps the key beside it,
+  -- and a retry is answered by the key; nothing tells the person that the id was taken
+  k := (select m.id from public.sommelier_messages m where m.user_id = test.uid(3) and m.role = 'user' limit 1);
+  r := public.sommelier_record_exchange(test.uid(1), h1, k, 'An id that is taken', answer, null, 'general');
+  r2 := public.sommelier_record_exchange(test.uid(1), h1, k, 'An id that is taken', answer, null, 'general');
+  perform test.rec('an id another person''s message has: kept under the key, and a retry by the key is that answer',
+    k is not null and not (r ->> 'replayed')::boolean and (r2 ->> 'replayed')::boolean
+    and r2 ->> 'messageId' = r ->> 'messageId'
+    and (select count(*) from public.sommelier_messages where user_id = test.uid(1) and client_key = k and id <> k) = 1);
+  perform test.as_user(1);
+  perform test.rec('the person finds that question by its key (as the application looks it up), never by the id',
+    test.count_of(format('select 1 from public.sommelier_messages where client_key = %L and role = ''user''', k)) = 1
+    and test.count_of(format('select 1 from public.sommelier_messages where id = %L', k)) = 0);
+  -- taking the conversation of before in: only in the household asked in, and within the 1,000 (two of the history
+  -- and 998 more, then that one: one too many)
+  perform test.su();
+  insert into public.household_members (household_id, user_id, role) values (h3, test.uid(1), 'member');
+  perform test.as_api_caller(1);
+  l := public.sommelier_list_conversations(h3);
+  perform test.as_service();
+  k2 := gen_random_uuid();
+  tok := test.reserve(test.uid(1), h3, null, k2);
+  perform public.sommelier_release_exchange_as_user(test.uid(1), k2, tok);
+  perform test.rec('the history used in another household leaves the conversation of before in this one as it is',
+    (l ->> 'total')::int = 0
+    and (select kind from public.sommelier_conversations where id = (r ->> 'conversationId')::uuid) = 'single'
+    and not exists (select 1 from public.sommelier_conversations where user_id = test.uid(1) and household_id = h3));
+  perform test.su();
+  delete from public.household_members where household_id = h3 and user_id = test.uid(1);
+  insert into public.sommelier_conversations (user_id, household_id, kind, title, title_source, last_activity_at, pinned_at)
+  select test.uid(1), h1, 'multi', 'Full ' || series.num, 'auto', now() - make_interval(mins => 2000 - series.num),
+         case when series.num <= 50 then now() - interval '1 day' end
+    from generate_series(1, 998) as series(num);
+  perform test.as_api_caller(1);
+  l := public.sommelier_list_conversations(h1);
+  perform test.rec('taken into a full history, it stays within 1,000: the least recently used unpinned one goes',
+    (l ->> 'total')::int = 1000
+    and test.raw(format('select 1 from public.sommelier_conversations where id = %L and kind = ''multi''', r ->> 'conversationId')) = 1
+    and test.raw(format('select 1 from public.sommelier_conversations where user_id = %L and title = ''Full 51''', test.uid(1))) = 0
+    and test.raw(format('select 1 from public.sommelier_conversations where user_id = %L and title = ''Full 52''', test.uid(1))) = 1
+    and test.raw(format('select 1 from public.sommelier_conversations where user_id = %L and pinned_at is not null', test.uid(1))) = 50);
+  perform test.rec('and "delete all" clears it again', public.sommelier_delete_all_conversations(h1) = 1000);
 
   -- ---- the account goes, the household goes: everything with it -------------------------------------------------
   -- A member deletes their account while the household stays: their history, its messages and their ratings go with

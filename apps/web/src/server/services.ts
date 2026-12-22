@@ -114,8 +114,10 @@ export function servicesFor(ctx: RequestContext) {
   const calls = serverCalls(ctx.userId);
   // One request, one household. The active household is looked up once, and every service of this request reads,
   // asks and keeps in that one: a switch on another device while a request runs (a sommelier answer being written,
-  // say) cannot make one request read one household and keep in another. Only a household found is kept, and a
-  // change of household made through this request forgets it.
+  // say) cannot make one request read one household and keep in another. The first outcome is the request's, whatever
+  // it is: a household, none, or a failed lookup (the request then fails, or goes on without a household, as a whole;
+  // a later step never finds one the first step did not). Only a change of household made through this request
+  // forgets it.
   const cellarRepo = createCellarRepository(ctx.db, calls);
   let active: Promise<ActiveHousehold | null> | null = null;
   const forgetActive = () => {
@@ -123,16 +125,7 @@ export function servicesFor(ctx: RequestContext) {
   };
   const activeHousehold = (userId: string): Promise<ActiveHousehold | null> => {
     if (userId !== ctx.userId) return cellarRepo.getActiveHousehold(userId);
-    active ??= cellarRepo.getActiveHousehold(userId).then(
-      (found) => {
-        if (!found) forgetActive();
-        return found;
-      },
-      (error: unknown) => {
-        forgetActive();
-        throw error;
-      },
-    );
+    active ??= cellarRepo.getActiveHousehold(userId);
     return active;
   };
   const cellars = {

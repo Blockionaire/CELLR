@@ -4112,6 +4112,25 @@ export type Database = {
           output: Json;
         }[];
       };
+      sommelier_await_exchange: {
+        Args: {
+          p_client_key: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_ticket: string;
+        };
+        Returns: Json;
+      };
+      sommelier_await_exchange_as_user: {
+        Args: {
+          p_actor: string;
+          p_client_key: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_ticket: string;
+        };
+        Returns: Json;
+      };
       sommelier_begin_exchange: {
         Args: { p_client_key: string; p_conversation_id: string; p_household_id: string };
         Returns: Json;

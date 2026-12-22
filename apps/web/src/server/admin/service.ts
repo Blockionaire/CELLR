@@ -41,6 +41,7 @@ import {
   getAdminAllowlist,
   getAiBudgetEnv,
   getCronSecret,
+  getFeatures,
   getHealthEnv,
   getScanGate,
 } from "@/server/env";
@@ -255,7 +256,11 @@ const LIMIT_USAGE_SECONDS = 3600;
 export async function adminRateLimits(session: AdminSession) {
   assertAdmin(session);
   const usage = await readRateLimitUsage(session, LIMIT_USAGE_SECONDS).catch(() => null);
-  const settings = rateLimitSettings({ scanAllowances: getScanGate().allowances });
+  const settings = rateLimitSettings({
+    scanAllowances: getScanGate().allowances,
+    // The history's four budgets only where its switch is on (nothing spends them elsewhere).
+    history: getFeatures().sommelier_conversations,
+  });
   return {
     windowSeconds: LIMIT_USAGE_SECONDS,
     rows: summarizeRateLimits(
