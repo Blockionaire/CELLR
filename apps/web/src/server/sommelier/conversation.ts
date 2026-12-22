@@ -318,11 +318,13 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
     }): Promise<SommelierConversationList> {
       const h = historyOn();
       await h.spendRead();
-      const page = await h.repo.list(await deps.householdId(), {
+      const householdId = await deps.householdId();
+      const page = await h.repo.list(householdId, {
         limit: query.limit,
         after: query.cursor ? decodeHistoryCursor(query.cursor) : undefined,
       });
       return {
+        householdId,
         conversations: page.conversations,
         next: page.next ? encodeHistoryCursor(page.next) : null,
         total: page.total,

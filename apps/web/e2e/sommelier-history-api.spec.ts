@@ -105,7 +105,12 @@ test("several conversations: new, resumed, listed, opened, searched, renamed, pi
   expect(list.status).toBe(200);
   const rows = list.body.conversations as Summary[];
   expect(rows.map((r) => r.id)).toEqual([c1, c2]);
-  expect(list.body).toMatchObject({ total: 2, next: null, retentionDays: 7 });
+  expect(list.body).toMatchObject({
+    householdId: a.householdId,
+    total: 2,
+    next: null,
+    retentionDays: 7,
+  });
   expect(JSON.stringify(list.body)).not.toContain("Barolo");
 
   // Opening it: both exchanges in order, with the time of each answer. No model call for any of this.

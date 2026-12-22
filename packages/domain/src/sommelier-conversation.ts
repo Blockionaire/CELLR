@@ -117,6 +117,11 @@ export interface SommelierConversationSummary {
 
 /** GET /sommelier/conversations: a page of the history, pinned first, then newest first. */
 export interface SommelierConversationList {
+  /**
+   * The household this page was read in (the person's active one at that moment). A delete from this screen sends it
+   * back, so it acts on what the person saw: after a switch of household the server refuses it (409).
+   */
+  householdId: string;
   conversations: SommelierConversationSummary[];
   /** The cursor of the next page; null at the end. Opaque: send it back as it is. */
   next: string | null;
