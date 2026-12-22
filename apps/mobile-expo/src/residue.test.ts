@@ -1,9 +1,19 @@
-import type { CellarView, RackView, WineSummary } from "@cellr/domain";
+import type { CellarView, HomeView, Me, RackView, WineSummary } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
-import { cellarKey, historyKey, meKey, racksKey, wineInsightKey, wineKey } from "./api/keys";
+import { fetchHome, fetchReminders } from "./api/home";
+import {
+  cellarKey,
+  historyKey,
+  homeKey,
+  meKey,
+  racksKey,
+  remindersKey,
+  wineInsightKey,
+  wineKey,
+} from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
@@ -15,6 +25,7 @@ import { createTokenStore } from "./auth/token-store";
 import { RenewalError, type TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
 import { createCellarWrites } from "./features/cellar/actions";
+import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
 import { createScanFlow, type Camera } from "./scan/flow";
@@ -692,6 +703,135 @@ describe("the cellar and the wine's page (WP4): nothing of A is left", () => {
     await settle();
     expect(everything(app)).not.toContain("bottle-a");
     expect(everything(app)).not.toContain("Cuvée Alpha");
+  });
+});
+
+describe("home and onboarding (WP7): nothing of A's Home or household after a sign-out, a switch or a late write", () => {
+  /** What Home loads, into the query cache, for the person's active household. */
+  async function openHome(app: ReturnType<typeof launch>, userId: string) {
+    const me = await app.queryClient.fetchQuery({
+      queryKey: meKey(userId),
+      queryFn: () => fetchMe(app.api),
+      staleTime: 0,
+    });
+    const householdId = me.activeHouseholdId!;
+    const home = await app.queryClient.fetchQuery<HomeView>({
+      queryKey: homeKey(userId, householdId),
+      queryFn: () => fetchHome(app.api),
+    });
+    await app.queryClient.fetchQuery({
+      queryKey: remindersKey(userId, householdId),
+      queryFn: () => fetchReminders(app.api),
+    });
+    return { me, home };
+  }
+
+  async function aWithHome() {
+    const w = world();
+    w.a.reminders.push({
+      bottleId: "bottle-kept",
+      vintageId: "vintage-kept",
+      producer: "Domaine Fictif A",
+      wineName: "Cuvée Alpha",
+      year: 2015,
+      title: "Anniversaire A",
+      on: "2026-12-25",
+      daysUntil: 3,
+    });
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    await app.openCellar("user-a"); // the scanner asks GET /me first: a scan needs the active household
+    await app.scan.start("user-a", "camera");
+    await app.scan.save();
+    const { home } = await openHome(app, "user-a");
+    expect(home).toMatchObject({ bottleCount: 1, unplaced: 1 });
+    expect(everything(app)).toMatch(/Anniversaire A/);
+    return { ...w, app };
+  }
+
+  it("a sign-out leaves nothing of A's Home or reminders, and B's Home is B's", async () => {
+    const { app, a } = await aWithHome();
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const { home } = await openHome(app, "user-b");
+    expect(home.bottleCount).toBe(0);
+    const held = everything(app);
+    for (const trace of ["Anniversaire A", "Cuvée Alpha", "Household A", a.id, "user-a"])
+      expect(held).not.toContain(trace);
+  });
+
+  it("another household: A's Home and reminders of the first one go before the new one is shown", async () => {
+    const { app, server, a } = await aWithHome();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    const { me } = await openHome(app, "user-a");
+    expect(me.activeHouseholdId).toBe(second.id);
+    dropOtherHouseholds(app.queryClient, "user-a", second.id); // what the root layout does
+
+    expect(app.queryClient.getQueryData(homeKey("user-a", a.id))).toBeUndefined();
+    expect(app.queryClient.getQueryData(remindersKey("user-a", a.id))).toBeUndefined();
+    const answers = JSON.stringify(
+      app.queryClient
+        .getQueryCache()
+        .getAll()
+        .filter((q) => q.queryKey[0] !== "me")
+        .map((q) => q.state.data),
+    );
+    expect(answers).not.toContain("Anniversaire A");
+    expect(answers).not.toContain("Cuvée Alpha");
+  });
+
+  it("a bottle saved refreshes Home and the reminders (AFTER_BOTTLE_CHANGE)", async () => {
+    const { app, a } = await aWithHome();
+    await refreshAfterChange(app.queryClient, "user-a");
+    expect(app.queryClient.getQueryState(homeKey("user-a", a.id))?.isInvalidated).toBe(true);
+    expect(app.queryClient.getQueryState(remindersKey("user-a", a.id))?.isInvalidated).toBe(true);
+  });
+
+  it("a household made by N whose answer comes after N signed out and B signed in shows and stores nothing", async () => {
+    const w = world();
+    w.server.person("user-n", "access-n");
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(3, { accessToken: "access-n", userId: "user-n" }));
+    const before = await fetchMe(app.api);
+    expect(before.activeHouseholdId).toBeNull();
+    const chooser = createHouseholdChooser(
+      {
+        api: app.api,
+        reloadMe: () =>
+          app.queryClient.fetchQuery({
+            queryKey: meKey("user-n"),
+            queryFn: () => fetchMe(app.api),
+            staleTime: 0,
+          }),
+        showMe: (me: Me) => app.queryClient.setQueryData(meKey("user-n"), me),
+        current: () => app.session.getSnapshot().userId === "user-n",
+      },
+      before.households,
+    );
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await w.server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const making = chooser.create({ name: "Huis N", currency: "EUR" });
+    await settle();
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await openHome(app, "user-b");
+    late.resolve();
+    expect(await making).toEqual({ status: "dropped" });
+    expect(app.queryClient.getQueryData(meKey("user-n"))).toBeUndefined();
+    const held = everything(app);
+    for (const trace of ["Huis N", "user-n"]) expect(held).not.toContain(trace);
+    // The household was made on the server (the answer was lost to N, not the write): N finds it next time.
+    expect(w.server.householdsNamed("Huis N")).toHaveLength(1);
   });
 });
 

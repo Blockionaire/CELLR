@@ -1,5 +1,24 @@
 {
   "title": "Welcome to {app}",
-  "body": "Your cellar lives in a household, which you can share with the people you live with. You do not have one yet: create one, or join one with an invite code, in {app} on the web. Then come back here.",
-  "checkAgain": "Check again"
+  "loading": "Checking your account…",
+  "checkAgain": "Check again",
+  "checkAgainHint": "Made or joined a household elsewhere? This looks again.",
+  "age": {
+    "title": "First, one question",
+    "body": "{app} is about wine, so it is only for people who are 18 or older.",
+    "confirm": "I am 18 or older",
+    "required": "Confirm that you are 18 or older to go on.",
+    "notKept": "{app} doesn't keep this answer yet, so you may be asked again later.",
+    "under": "Under 18? Then {app} isn't for you yet. You can sign out below."
+  },
+  "household": {
+    "existingTitle": "Your households",
+    "existingBody": "You already belong to these. Open one, or start or join another below.",
+    "open": "Open {name}",
+    "createUncertain": "We couldn't hear back from {app}, so your household may have been made. Trying again checks that first, and can't make a second one.",
+    "joinUncertain": "We couldn't hear back from {app}, so you may have joined already. Trying again checks that first.",
+    "codeInvalid": "That code doesn't work. It may be mistyped, it may have expired, or it may have been used as often as allowed. Check it, or ask whoever invited you for a new one.",
+    "alreadyMember": "You already belong to {name}, so the code wasn't used.",
+    "notOpened": "{name} is there, but {app} couldn't open it yet."
+  }
 }
