@@ -15,7 +15,7 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 
 | Version   | Actual filename observed                                                          | Source            | Repository state                                  |
 | --------- | --------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------- |
-| 0064      | `20261214000064_rate_limit_visibility.sql`                                        | #198              | Open branch; renumber above 0075 before it ships  |
+| 0064      | `20261214000064_rate_limit_visibility.sql`                                        | #198              | Renumbered to 0080 (below); #198 is replaced      |
 | 0065      | `20261215000065_smart_cellar_layout_cas.sql`                                      | #130              | On main; ships with 0070 (§2a step 2)             |
 | 0066      | `20261216000066_shared_racks.sql`                                                 | #131 / #143 stack | Draft branch; renumber above 0075 before it ships |
 | 0067      | `20261217000067_privacy_recovery_ledger.sql`                                      | #208              | Draft branch; renumber above 0075 before it ships |
@@ -25,6 +25,7 @@ Each step needs the owner's go. Once 0070 is applied, `db push` refuses any vers
 | 0071–0075 | `20261221000071_…` to `20261225000075_…`                                          | #250              | Draft PR; §2a step 4                              |
 | 0076–0077 | `20261226000076_rls_in_place_fixes.sql`, `20261227000077_server_calls_expand.sql` | SEC-2 (a)         | Draft PR; §2b step 2                              |
 | 0078      | `20261228000078_server_calls_close.sql`                                           | SEC-2 (b)         | Draft PR; §2b step 4                              |
+| 0080      | `20261230000080_rate_limit_visibility.sql`                                        | replaces #198     | Open PR; `../MIGRATIONS.md` §2d, before its app   |
 
 SEC-2 (`../MIGRATIONS.md` §2b, 2026-12-20) takes 0076–0078 next. Once any of them is applied, 0064 and 0066–0069 must
 take versions above the newest one applied.

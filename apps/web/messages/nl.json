@@ -162,6 +162,7 @@
     "newBody": "Dit lazen we van het etiket. Controleer het en pas aan wat niet klopt.",
     "hardToRead": "Delen van dit etiket waren moeilijk te lezen. Controleer de gegevens.",
     "typeUnclear": "We konden aan het etiket niet zien wat voor wijn het is. Kies het hieronder.",
+    "typeSuggested": "Op het etiket staat niet wat voor wijn het is. Vanwege de druif stellen we voor: {type}. Controleer het hieronder.",
     "tryAnother": "Probeer een andere foto",
     "tryAgain": "Probeer opnieuw",
     "another": "Scan nog een",
@@ -209,7 +210,8 @@
       "full": "Een batch heeft maximaal 20 foto’s. {count, plural, one {# foto is} other {# foto’s zijn}} niet toegevoegd.",
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
-      "skipPhoto": "Deze foto overslaan"
+      "skipPhoto": "Deze foto overslaan",
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -275,6 +277,7 @@
       "cellar": "Je eigen wijn",
       "remembered": "Eerder door jou bevestigd",
       "record": "Externe bron, controleer",
+      "suggested": "Voorgesteld op basis van de druif, controleer",
       "typed": "Door jou ingevuld",
       "unknown": "Onbekend",
       "group": "{source}: {fields}",
@@ -408,7 +411,8 @@
       "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat.",
       "confirmSpot": "De eerste fles komt op {spot}; de andere krijgen de eerstvolgende vrije plekken."
     },
-    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
+    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd.",
+    "unreadLimitHint": "Of vul de wijn hieronder in."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -1073,6 +1077,21 @@
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
       "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
+    },
+    "limit": {
+      "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
+      "later": "Je hebt het maximum van {max} {what} per uur bereikt. Binnen een uur kun je verder. Wat je al deed, blijft bewaard.",
+      "what": {
+        "scans": "etiketherkenningen",
+        "uploads": "foto’s",
+        "insights": "wijnprofielen",
+        "other": "verzoeken"
+      },
+      "short": {
+        "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
+      }
     }
   },
   "offline": {
