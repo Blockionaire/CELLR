@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import {
   activeFilterCount,
+  countryName,
   DRINK_FILTERS,
   facetsOf,
   NO_FILTERS,
@@ -21,7 +22,6 @@ import { Chip } from "@/ui/chip";
 import { cn } from "@/ui/cn";
 import { CloseIcon, HeartIcon, SlidersIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/sheet";
-import { countryName } from "./wine-visuals";
 
 /** The Filter button next to the search field: a badge says how many choices are narrowing the list. */
 export function FilterButton({

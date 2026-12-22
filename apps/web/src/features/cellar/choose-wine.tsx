@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { matchesSearch, type CatalogSearchHit, type WineSummary } from "@cellr/domain";
+import { matchesSearch, placeLine, type CatalogSearchHit, type WineSummary } from "@cellr/domain";
 import dynamic from "next/dynamic";
 import { Field } from "@/ui/field";
 import { ChevronRightIcon, PlusIcon, ScanIcon, SearchIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { useOwnedCounts, WineChoice } from "./wine-stage";
-import { placeLine } from "./wine-visuals";
 
 const MAX_RESULTS = 8;
 

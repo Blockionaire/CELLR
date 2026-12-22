@@ -6,12 +6,12 @@ import {
   CATALOG_SEARCH,
   matchesSearch,
   needsConfirmation,
+  placeLine,
   type CatalogSearchHit,
   type WineSummary,
 } from "@cellr/domain";
 import { OwnedPill, WineStage } from "@/features/cellar/wine-stage";
 import { creditsOfHits, RecordCredit } from "./record-credit";
-import { placeLine } from "@/features/cellar/wine-visuals";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { CheckIcon, ChevronRightIcon, SearchIcon } from "@/ui/icons";
