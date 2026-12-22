@@ -53,7 +53,10 @@ export type ChooseResult =
 export interface HouseholdChooser {
   create(input: { name: string; currency: string }): Promise<ChooseResult>;
   join(code: string): Promise<ChooseResult>;
-  /** Make one of the person's households the active one (one they already had, or `pending`). */
+  /**
+   * Make one of the person's households the active one (one they already had, or `pending`). One they already had
+   * never becomes `pending`: when opening it fails, a later `create` or `join` still does what it says.
+   */
   open(household: HouseholdSummary): Promise<ChooseResult>;
   busy(): boolean;
   /** The last attempt may have gone through: the next one checks `GET /me` first. */
@@ -93,7 +96,6 @@ export function createHouseholdChooser(
     foundAfterLostAnswer: boolean,
     known?: Me,
   ): Promise<ChooseResult> {
-    pending = household;
     const me = known ?? (await deps.reloadMe());
     if (!deps.current()) return { status: "dropped" };
     if (me.activeHouseholdId === null) {
@@ -115,6 +117,7 @@ export function createHouseholdChooser(
       return null;
     }
     uncertain = false;
+    pending = fresh;
     return activate(fresh, true, me);
   }
 
@@ -133,6 +136,7 @@ export function createHouseholdChooser(
       throw error;
     }
     if (kind === "join" && before.has(household.id)) return { status: "alreadyMember", household };
+    pending = household;
     return activate(household, false);
   }
 

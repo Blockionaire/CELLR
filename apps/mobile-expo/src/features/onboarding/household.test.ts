@@ -218,6 +218,27 @@ describe("a household that is there but not active", () => {
     expect(s.cachedMe()?.activeHouseholdId).toBe(mine.id);
   });
 
+  it("opening one they already had failed: starting a new one after that still makes the new one", async () => {
+    const s = setup();
+    const old = s.server.household("Oud huis");
+    s.server.belongTo("user-n", old);
+    const chooser = await s.chooser();
+    s.net.failNextMe = true;
+    const first = await chooser.open({
+      id: old.id,
+      name: old.name,
+      currency: "EUR",
+      role: "owner",
+      memberCount: 1,
+    });
+    expect(first).toMatchObject({ status: "failed", pending: null });
+
+    const second = await chooser.create({ name: "Nieuw huis", currency: "EUR" });
+    expect(second).toMatchObject({ status: "done", household: { name: "Nieuw huis" } });
+    expect(s.server.householdsNamed("Nieuw huis")).toHaveLength(1);
+    expect(s.writes()).toEqual(["POST /households"]);
+  });
+
   it("made, but its opening failed: kept as pending, and the next tap opens it instead of making another", async () => {
     const s = setup();
     const chooser = await s.chooser();
