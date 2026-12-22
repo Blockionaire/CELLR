@@ -67,7 +67,7 @@ export async function startMockSupabase({
   const base = `http://localhost:${port}`;
   const db = new pg.Pool({ connectionString: pgUrl, max: 4 });
   const codes = new Map(); // email → { code, expires }
-  const refresh = new Map(); // refresh token → user id
+  const refresh = new Map(); // refresh token → { userId, sessionId, signedInAt }
   const links = new Map(); // hashed token (from an admin-made sign-in link) → email
   const b64 = (v) =>
     Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
@@ -97,18 +97,22 @@ export async function startMockSupabase({
     return rows[0] ?? null;
   }
 
-  function sessionFor(user) {
+  // As GoTrue: a code and a magic-link token both sign in as "otp" (amr); a refresh keeps the session id and that time.
+  function sessionFor(user, kept = null) {
     const now = Math.floor(Date.now() / 1000);
+    const sessionId = kept?.sessionId ?? crypto.randomUUID();
+    const signedInAt = kept?.signedInAt ?? now;
     const access = sign({
       sub: user.id,
       email: user.email,
       role: "authenticated",
-      session_id: crypto.randomUUID(),
+      session_id: sessionId,
+      amr: [{ method: "otp", timestamp: signedInAt }],
       aal: "aal1",
       is_anonymous: false,
     });
     const refreshToken = crypto.randomBytes(12).toString("base64url");
-    refresh.set(refreshToken, user.id);
+    refresh.set(refreshToken, { userId: user.id, sessionId, signedInAt });
     return {
       access_token: access,
       token_type: "bearer",
@@ -198,11 +202,13 @@ export async function startMockSupabase({
 
     if (req.method === "POST" && path === "/token") {
       const body = await readJson(req);
-      const userId = refresh.get(body.refresh_token);
-      if (!userId) return goTrueError(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
+      const kept = refresh.get(body.refresh_token);
+      if (!kept) return goTrueError(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
       refresh.delete(body.refresh_token);
-      const { rows } = await db.query("select id, email from auth.users where id = $1", [userId]);
-      return json(res, 200, sessionFor(rows[0]));
+      const { rows } = await db.query("select id, email from auth.users where id = $1", [
+        kept.userId,
+      ]);
+      return json(res, 200, sessionFor(rows[0], kept));
     }
 
     // Making a sign-in link without sending it: an admin act, like GoTrue's /admin/generate_link.

@@ -106,6 +106,36 @@ test.describe("sign-in PIN", () => {
     ).toHaveLength(0);
   });
 
+  test("after a PIN sign-in, changing the PIN needs an emailed code first", async ({ page }) => {
+    test.setTimeout(90_000);
+    const email = uniqueEmail("pinstep");
+    await emailAndCode(page, email);
+    await page.getByTestId("pin-offer").getByRole("button", { name: "Set a PIN" }).click();
+    await tapPin(page, PIN);
+    await tapPin(page, PIN);
+    await onboardCreate(page, "Step House", "Sam");
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await tapPin(page, PIN);
+    await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+
+    // A PIN sign-in looks like a fresh code sign-in to Supabase Auth ("otp"); the server knows it is not.
+    await page.goto("/profile");
+    const section = page.getByTestId("pin");
+    await section.getByRole("button", { name: "Change PIN" }).click();
+    const stepUp = page.getByTestId("pin-step-up");
+    await expect(stepUp.getByRole("heading", { name: "First confirm it's you" })).toBeVisible();
+    await expect(page.getByTestId("pin-setup")).toHaveCount(0);
+    await stepUp.getByRole("button", { name: "Email me a code" }).click();
+    await expect(stepUp.getByText("We sent a code to", { exact: false })).toBeVisible();
+    await stepUp.getByLabel("Code from the email").fill(await codeFor(email));
+    await expect(page.getByTestId("pin-setup")).toBeVisible();
+    await tapPin(page, "582916");
+    await tapPin(page, "582916");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(section).toContainText("On: you sign in with your 6-digit PIN");
+  });
+
   test("Profile: change it or switch it off", async ({ page }) => {
     const email = uniqueEmail("pinprofile");
     await emailAndCode(page, email);

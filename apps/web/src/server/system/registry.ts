@@ -260,7 +260,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. Since 1.35.0 it also carries how the session began, from the verified claims: its session_id and the time of its latest otp sign-in (amr), for the PIN's e-mail-code check; malformed values read as unknown.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [W + "server/context.ts", W + "server/me.ts", W + "server/db/"],
@@ -2337,7 +2337,7 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "supabase-auth",
     "external-call",
-    "OTP, magic link, PIN token exchange (cookie, or a stateless client for a native caller), sign-out (cookie, or a native token's session)",
+    "OTP, magic link, PIN token exchange (cookie, or a stateless client for a native caller), the e-mail code before a PIN change (stateless client), sign-out (cookie, or a native token's session)",
     web("server/auth/gateway.ts", "auth.signInWithOtp"),
     web("server/auth/gateway.ts", "createClient(supabaseUrl, supabasePublishableKey"),
   ),
@@ -2345,7 +2345,7 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "privileged-ops",
     "request",
-    "PIN and signup allowlist",
+    "PIN, its step-up budget and proofs, and signup allowlist",
     web("server/auth/service.ts", "@/server/privileged/pin"),
   ),
 
