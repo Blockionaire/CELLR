@@ -38,10 +38,29 @@ describe("row mappers", () => {
   it("map an AI consent row", () => {
     expect(
       toAiConsent({
-        text_version: "2026-12-22",
+        purpose: "wine",
+        text_version: "wine-2026-12-22",
         given_at: "2026-12-22T10:00:00Z",
         withdrawn_at: null,
+        revision: 3,
       }),
-    ).toEqual({ version: "2026-12-22", givenAt: "2026-12-22T10:00:00Z", withdrawnAt: null });
+    ).toEqual({
+      purpose: "wine",
+      version: "wine-2026-12-22",
+      givenAt: "2026-12-22T10:00:00Z",
+      withdrawnAt: null,
+      revision: 3,
+    });
+  });
+  it("leave out a consent for a purpose this code does not know", () => {
+    expect(
+      toAiConsent({
+        purpose: "marketing",
+        text_version: null,
+        given_at: null,
+        withdrawn_at: "2026-12-22T10:00:00Z",
+        revision: 1,
+      }),
+    ).toBeNull();
   });
 });

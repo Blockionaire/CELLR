@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AI_CONSENT_VERSION_PATTERN, type AiConsentView } from "./ai-consent";
+import { AiConsentChangeSchema, type AiConsents } from "./ai-consent";
 
 export const HOUSEHOLD_ROLES = ["owner", "member"] as const;
 export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
@@ -44,25 +44,21 @@ export const JoinHouseholdSchema = z.object({ code: InviteCodeSchema });
 export const SetActiveHouseholdSchema = z.object({ householdId: z.uuid() });
 
 /**
- * `aiConsent: true` with the `aiConsentVersion` of the text the person was shown gives consent to send label data to
- * the AI provider; `aiConsent: false` withdraws it (./ai-consent).
+ * `aiConsent` gives or withdraws the person's consent for one purpose (./ai-consent, AiConsentChangeSchema). It goes on
+ * its own: a request that also changes the name or language is refused, so that one part cannot be kept while the
+ * other fails.
  */
 export const UpdateProfileSchema = z
   .object({
     displayName: z.string().trim().min(1, "Give yourself a name.").max(40),
     locale: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
-    aiConsent: z.boolean(),
-    aiConsentVersion: z.string().regex(AI_CONSENT_VERSION_PATTERN),
+    aiConsent: AiConsentChangeSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update.")
-  .refine((v) => v.aiConsent !== true || v.aiConsentVersion !== undefined, {
-    message: "Say which version of the consent text was shown.",
-    path: ["aiConsentVersion"],
-  })
-  .refine((v) => v.aiConsentVersion === undefined || v.aiConsent === true, {
-    message: "A consent text version goes only with aiConsent: true.",
-    path: ["aiConsentVersion"],
+  .refine((v) => v.aiConsent === undefined || Object.keys(v).length === 1, {
+    message: "Change your choice about the AI on its own.",
+    path: ["aiConsent"],
   });
 
 /** To delete your account you type your own email address: no stray tap can do it. */
@@ -117,10 +113,10 @@ export interface Me {
   activeHouseholdId: string | null;
   households: HouseholdSummary[];
   /**
-   * My consent to send label photos to the AI provider. Only I see it. The server always sends it
+   * My consent to send data to the AI provider, per purpose (./ai-consent). Only I see it. The server always sends it
    * (since WP3); optional only so that clients built before it still compile. Treat a missing value as no consent.
    */
-  aiConsent?: AiConsentView;
+  aiConsent?: AiConsents;
 }
 
 /** First-run routing: where should this person land? */

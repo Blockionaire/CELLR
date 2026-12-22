@@ -1,85 +1,141 @@
 import { describe, expect, it } from "vitest";
 import {
-  AI_CONSENT_VERSION,
+  AI_CONSENT_PURPOSES,
   AI_CONSENT_VERSION_PATTERN,
+  AI_CONSENT_VERSIONS,
+  AiConsentChangeSchema,
   aiConsentView,
+  aiConsentViews,
   hasCurrentAiConsent,
+  type AiConsentRecord,
 } from "./ai-consent";
 import { UpdateProfileSchema } from "./households";
 
-const given = { version: AI_CONSENT_VERSION, givenAt: "2026-12-22T10:00:00Z", withdrawnAt: null };
+const given: AiConsentRecord = {
+  purpose: "wine",
+  version: AI_CONSENT_VERSIONS.wine,
+  givenAt: "2026-12-22T10:00:00Z",
+  withdrawnAt: null,
+  revision: 1,
+};
 
 describe("AI consent", () => {
-  it("the current version is one the database accepts", () => {
-    expect(AI_CONSENT_VERSION).toMatch(AI_CONSENT_VERSION_PATTERN);
+  it("every purpose has a version the database accepts, each its own", () => {
+    for (const purpose of AI_CONSENT_PURPOSES)
+      expect(AI_CONSENT_VERSIONS[purpose]).toMatch(AI_CONSENT_VERSION_PATTERN);
+    expect(new Set(Object.values(AI_CONSENT_VERSIONS)).size).toBe(AI_CONSENT_PURPOSES.length);
     for (const bad of ["", "V1", "-1", "x".repeat(33), "1 0", "1/0"]) {
       expect(AI_CONSENT_VERSION_PATTERN.test(bad)).toBe(false);
     }
   });
 
-  it("never asked: no consent", () => {
-    expect(aiConsentView(null)).toEqual({
+  it("never asked: no consent, revision 0", () => {
+    expect(aiConsentView("wine", null)).toEqual({
+      purpose: "wine",
       current: false,
       status: "none",
       version: null,
       givenAt: null,
       withdrawnAt: null,
-      requiredVersion: AI_CONSENT_VERSION,
+      requiredVersion: AI_CONSENT_VERSIONS.wine,
+      revision: 0,
     });
-    expect(hasCurrentAiConsent(null)).toBe(false);
+    expect(hasCurrentAiConsent("wine", null)).toBe(false);
   });
 
-  it("agreed to the current text: consent", () => {
-    expect(aiConsentView(given)).toMatchObject({ current: true, status: "given" });
-    expect(hasCurrentAiConsent(given)).toBe(true);
+  it("agreed to the current text: current, with the record's revision", () => {
+    expect(aiConsentView("wine", given)).toMatchObject({
+      current: true,
+      status: "given",
+      version: AI_CONSENT_VERSIONS.wine,
+      givenAt: given.givenAt,
+      withdrawnAt: null,
+      revision: 1,
+    });
+    expect(hasCurrentAiConsent("wine", given)).toBe(true);
   });
 
-  it("withdrawn: no consent, and the record says so", () => {
-    const view = aiConsentView({ ...given, withdrawnAt: "2026-12-23T10:00:00Z" });
+  it("withdrawn: no consent, and what was withdrawn stays visible", () => {
+    const view = aiConsentView("wine", {
+      ...given,
+      withdrawnAt: "2026-12-23T10:00:00Z",
+      revision: 2,
+    });
     expect(view).toMatchObject({
       current: false,
       status: "withdrawn",
-      version: AI_CONSENT_VERSION,
+      version: given.version,
+      revision: 2,
     });
   });
 
-  it("agreed to an older text: asked again", () => {
-    expect(aiConsentView(given, "2027-06-01")).toMatchObject({
+  it("withdrawn before ever agreeing", () => {
+    expect(
+      aiConsentView("sommelier", {
+        purpose: "sommelier",
+        version: null,
+        givenAt: null,
+        withdrawnAt: "2026-12-23T10:00:00Z",
+        revision: 1,
+      }),
+    ).toMatchObject({ current: false, status: "withdrawn", version: null, revision: 1 });
+  });
+
+  it("agreed to an older text: outdated, so asked again", () => {
+    expect(aiConsentView("wine", { ...given, version: "wine-2020-01-01" })).toMatchObject({
       current: false,
       status: "outdated",
-      version: AI_CONSENT_VERSION,
-      requiredVersion: "2027-06-01",
     });
-  });
-});
-
-describe("PATCH /me consent fields", () => {
-  it("giving consent names the text version that was shown", () => {
-    expect(
-      UpdateProfileSchema.safeParse({ aiConsent: true, aiConsentVersion: AI_CONSENT_VERSION })
-        .success,
-    ).toBe(true);
-    expect(UpdateProfileSchema.safeParse({ aiConsent: true }).success).toBe(false);
-    expect(
-      UpdateProfileSchema.safeParse({ aiConsent: true, aiConsentVersion: "V 1" }).success,
-    ).toBe(false);
+    expect(aiConsentView("wine", given, "wine-2027-01-01").current).toBe(false);
   });
 
-  it("withdrawing needs no version, and a version alone is refused", () => {
-    expect(UpdateProfileSchema.safeParse({ aiConsent: false }).success).toBe(true);
-    expect(
-      UpdateProfileSchema.safeParse({ aiConsent: false, aiConsentVersion: AI_CONSENT_VERSION })
-        .success,
-    ).toBe(false);
-    expect(UpdateProfileSchema.safeParse({ aiConsentVersion: AI_CONSENT_VERSION }).success).toBe(
-      false,
+  it("one purpose's consent is not another's", () => {
+    const views = aiConsentViews([given]);
+    expect(views.wine.current).toBe(true);
+    expect(views.sommelier).toMatchObject({
+      purpose: "sommelier",
+      current: false,
+      status: "none",
+      requiredVersion: AI_CONSENT_VERSIONS.sommelier,
+    });
+    expect(aiConsentView("sommelier", { ...given, purpose: "sommelier" }).status).toBe("outdated");
+  });
+
+  it("a consent names a purpose, the version shown and the revision seen", () => {
+    const ok = { purpose: "wine", given: true, version: AI_CONSENT_VERSIONS.wine, revision: 0 };
+    expect(AiConsentChangeSchema.safeParse(ok).success).toBe(true);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, revision: undefined }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, version: undefined }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, revision: -1 }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, revision: 1.5 }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, version: "Version 1" }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, purpose: "marketing" }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ ...ok, extra: 1 }).success).toBe(false);
+  });
+
+  it("a withdrawal names only the purpose", () => {
+    expect(AiConsentChangeSchema.safeParse({ purpose: "sommelier", given: false }).success).toBe(
+      true,
     );
+    expect(
+      AiConsentChangeSchema.safeParse({
+        purpose: "sommelier",
+        given: false,
+        version: AI_CONSENT_VERSIONS.sommelier,
+      }).success,
+    ).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ purpose: "wine" }).success).toBe(false);
+    expect(AiConsentChangeSchema.safeParse({ given: false }).success).toBe(false);
   });
 
-  it("goes with the other profile fields", () => {
-    expect(UpdateProfileSchema.parse({ locale: "nl", aiConsent: false })).toEqual({
-      locale: "nl",
-      aiConsent: false,
-    });
+  it("PATCH /me takes a consent only on its own", () => {
+    const change = { purpose: "wine", given: false } as const;
+    expect(UpdateProfileSchema.safeParse({ aiConsent: change }).success).toBe(true);
+    const mixed = UpdateProfileSchema.safeParse({ aiConsent: change, displayName: "Sam" });
+    expect(mixed.success).toBe(false);
+    expect(mixed.error?.issues[0]?.message).toBe("Change your choice about the AI on its own.");
+    expect(UpdateProfileSchema.safeParse({ aiConsent: change, locale: "nl" }).success).toBe(false);
+    expect(UpdateProfileSchema.safeParse({ displayName: "Sam", locale: "nl" }).success).toBe(true);
+    expect(UpdateProfileSchema.safeParse({ aiConsent: true }).success).toBe(false);
   });
 });

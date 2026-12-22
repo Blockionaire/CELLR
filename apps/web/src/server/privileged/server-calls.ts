@@ -1,5 +1,5 @@
 import "server-only";
-import { DomainError } from "@cellr/domain";
+import { type AiConsentPurpose, DomainError } from "@cellr/domain";
 import type { RequestContext } from "@/server/context";
 import type { Database, Json } from "@/server/db/database.types";
 import { isMissingTable, mapDbError } from "@/server/db/errors";
@@ -202,34 +202,43 @@ export function profileWrites(userId: string) {
 }
 export type ProfileWrites = ReturnType<typeof profileWrites>;
 
+/** What a consent write did: whether it was kept, and the revision the record is at now (0: none). */
+export interface AiConsentWriteResult {
+  applied: boolean;
+  revision: number;
+}
+
 /**
- * A person's consent to send label data to the AI provider (20270101000082): recorded by the server only, for this
- * request's person, never for anyone else. `version` is the consent text the person agreed to; null withdraws.
- * Withdrawing keeps the record with the moment of withdrawal; consenting again starts it over. False before the
- * database step, so nothing is recorded that could not be kept.
+ * A person's consent to send data to the AI provider, per purpose (20270101000082): recorded by the server only, for
+ * this request's person, never for anyone else, and only through public.set_ai_consent, which dates it in the
+ * database. `give` keeps a consent only while the record is still at the revision the person saw (0: none yet), so a
+ * consent that arrives late or twice cannot undo a withdrawal; `withdraw` is always kept. Null before the database
+ * step, so nothing is recorded that could not be kept.
  */
 export function aiConsentWrites(userId: string) {
+  async function call(
+    purpose: AiConsentPurpose,
+    version: string | null,
+    expectedRevision: number | null,
+  ): Promise<AiConsentWriteResult | null> {
+    const { data, error } = await writer().rpc("set_ai_consent", {
+      p_user_id: userId,
+      p_purpose: purpose,
+      // a withdrawal names no version and no revision (the function ignores the revision then)
+      p_version: version as string,
+      p_expected_revision: expectedRevision as number,
+    });
+    if (error && (isMissingTable(error) || error.code === "PGRST202" || error.code === "42883"))
+      return null;
+    if (error) throw mapDbError(error);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new DomainError("INTERNAL");
+    return { applied: row.applied === true, revision: Number(row.revision) };
+  }
   return {
-    async record(version: string | null, now: Date = new Date()): Promise<boolean> {
-      const db = writer();
-      const at = now.toISOString();
-      const { error } =
-        version === null
-          ? await db
-              .from("ai_consents")
-              .update({ withdrawn_at: at })
-              .eq("user_id", userId)
-              .is("withdrawn_at", null)
-          : await db
-              .from("ai_consents")
-              .upsert(
-                { user_id: userId, text_version: version, given_at: at, withdrawn_at: null },
-                { onConflict: "user_id" },
-              );
-      if (error && isMissingTable(error)) return false;
-      if (error) throw mapDbError(error);
-      return true;
-    },
+    give: (purpose: AiConsentPurpose, version: string, seenRevision: number) =>
+      call(purpose, version, seenRevision),
+    withdraw: (purpose: AiConsentPurpose) => call(purpose, null, null),
   };
 }
 export type AiConsentWrites = ReturnType<typeof aiConsentWrites>;

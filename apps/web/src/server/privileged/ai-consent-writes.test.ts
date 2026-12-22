@@ -1,76 +1,95 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { aiConsentWrites } from "./server-calls";
 
-/** A service-role client that records every call on ai_consents; each query answers `answer.error`. */
+/** A service-role client that records every rpc; each answers `answer`. */
 const { calls, answer, service } = vi.hoisted(() => {
-  const calls: Array<{ table: string; op: string; args: unknown[] }> = [];
-  const answer = { error: null as { code: string; message?: string } | null };
-  const from = (table: string) => {
-    const chain: Record<string, unknown> = {
-      then: (resolve: (v: unknown) => unknown) => resolve({ error: answer.error }),
-    };
-    for (const op of ["update", "upsert", "eq", "is"])
-      chain[op] = (...args: unknown[]) => {
-        calls.push({ table, op, args });
-        return chain;
-      };
-    return chain;
+  const calls: Array<{ fn: string; args: unknown }> = [];
+  const answer = {
+    data: [{ applied: true, revision: 1 }] as unknown,
+    error: null as { code: string; message?: string } | null,
   };
-  return { calls, answer, service: vi.fn(() => ({ from })) };
+  const rpc = async (fn: string, args: unknown) => {
+    calls.push({ fn, args });
+    return { data: answer.data, error: answer.error };
+  };
+  return { calls, answer, service: vi.fn(() => ({ rpc })) };
 });
 vi.mock("./client", () => ({ createServiceClient: service }));
 
 const me = "aaaaaaaa-0000-4000-8000-000000000001";
-const at = new Date("2026-12-22T10:00:00.000Z");
 
 beforeEach(() => {
   calls.length = 0;
+  answer.data = [{ applied: true, revision: 1 }];
   answer.error = null;
   service.mockClear();
 });
 
 describe("AI consent, written by the server for the verified person", () => {
-  it("records the version the person agreed to, now, on their own row", async () => {
-    expect(await aiConsentWrites(me).record("2026-12-22", at)).toBe(true);
+  it("a consent names the person, the purpose, the text and the revision they saw (no moment: the database dates it)", async () => {
+    expect(await aiConsentWrites(me).give("wine", "wine-2026-12-22", 0)).toEqual({
+      applied: true,
+      revision: 1,
+    });
     expect(calls).toEqual([
       {
-        table: "ai_consents",
-        op: "upsert",
-        args: [
-          {
-            user_id: me,
-            text_version: "2026-12-22",
-            given_at: at.toISOString(),
-            withdrawn_at: null,
-          },
-          { onConflict: "user_id" },
-        ],
+        fn: "set_ai_consent",
+        args: {
+          p_user_id: me,
+          p_purpose: "wine",
+          p_version: "wine-2026-12-22",
+          p_expected_revision: 0,
+        },
       },
     ]);
   });
 
-  it("a withdrawal marks only the person's own open consent", async () => {
-    expect(await aiConsentWrites(me).record(null, at)).toBe(true);
+  it("a withdrawal names no text and no revision", async () => {
+    answer.data = [{ applied: true, revision: 4 }];
+    expect(await aiConsentWrites(me).withdraw("sommelier")).toEqual({ applied: true, revision: 4 });
     expect(calls).toEqual([
-      { table: "ai_consents", op: "update", args: [{ withdrawn_at: at.toISOString() }] },
-      { table: "ai_consents", op: "eq", args: ["user_id", me] },
-      { table: "ai_consents", op: "is", args: ["withdrawn_at", null] },
+      {
+        fn: "set_ai_consent",
+        args: {
+          p_user_id: me,
+          p_purpose: "sommelier",
+          p_version: null,
+          p_expected_revision: null,
+        },
+      },
     ]);
   });
 
-  it("before the database step: false, nothing kept", async () => {
-    answer.error = { code: "PGRST205" };
-    expect(await aiConsentWrites(me).record("2026-12-22", at)).toBe(false);
+  it("passes on a consent the database did not keep (the record moved on)", async () => {
+    answer.data = [{ applied: false, revision: "2" }];
+    expect(await aiConsentWrites(me).give("wine", "wine-2026-12-22", 1)).toEqual({
+      applied: false,
+      revision: 2,
+    });
+  });
+
+  it("before the database step: null, nothing kept", async () => {
+    for (const code of ["PGRST202", "42883", "PGRST205", "42P01"]) {
+      answer.error = { code };
+      expect(await aiConsentWrites(me).withdraw("wine")).toBeNull();
+    }
   });
 
   it("any other database error is an error", async () => {
     answer.error = { code: "42501", message: "permission denied" };
-    await expect(aiConsentWrites(me).record(null, at)).rejects.toBeTruthy();
+    await expect(aiConsentWrites(me).withdraw("wine")).rejects.toBeTruthy();
+  });
+
+  it("an empty answer is an error, never taken as kept", async () => {
+    answer.data = [];
+    await expect(aiConsentWrites(me).give("wine", "wine-2026-12-22", 0)).rejects.toMatchObject({
+      code: "INTERNAL",
+    });
   });
 
   it("without the service role, refuses", async () => {
     service.mockReturnValueOnce(null as never);
-    await expect(aiConsentWrites(me).record(null, at)).rejects.toMatchObject({
+    await expect(aiConsentWrites(me).withdraw("wine")).rejects.toMatchObject({
       code: "INTERNAL",
     });
   });

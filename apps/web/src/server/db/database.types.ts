@@ -90,21 +90,30 @@ export type Database = {
       };
       ai_consents: {
         Row: {
-          given_at: string;
-          text_version: string;
+          given_at: string | null;
+          purpose: string;
+          revision: number;
+          text_version: string | null;
+          updated_at: string;
           user_id: string;
           withdrawn_at: string | null;
         };
         ComputedFields: never;
         Insert: {
-          given_at?: string;
-          text_version: string;
+          given_at?: string | null;
+          purpose: string;
+          revision?: number;
+          text_version?: string | null;
+          updated_at?: string;
           user_id: string;
           withdrawn_at?: string | null;
         };
         Update: {
-          given_at?: string;
-          text_version?: string;
+          given_at?: string | null;
+          purpose?: string;
+          revision?: number;
+          text_version?: string | null;
+          updated_at?: string;
           user_id?: string;
           withdrawn_at?: string | null;
         };
@@ -4097,6 +4106,15 @@ export type Database = {
       scan_sessions_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       send_friend_request: { Args: { p_user: string }; Returns: string };
       send_friend_request_as_user: { Args: { p_actor: string; p_user: string }; Returns: string };
+      set_ai_consent: {
+        Args: {
+          p_expected_revision: number;
+          p_purpose: string;
+          p_user_id: string;
+          p_version: string;
+        };
+        Returns: { applied: boolean; revision: number }[];
+      };
       shared_wine_profile: {
         Args: { p_language: string; p_vintage_id: string };
         Returns: {

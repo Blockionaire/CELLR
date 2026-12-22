@@ -30,13 +30,13 @@ export const KNOWN_MESSAGES = {
   "The zones must cover every shelf once, from top to bottom.": "zonesCoverShelves",
   "That colour does not come in this material.": "colourNotInMaterial",
   "This kind of place does not come like that.": "lookNotOffered",
-  "Say which version of the consent text was shown.": "aiConsentVersionMissing",
-  "A consent text version goes only with aiConsent: true.": "aiConsentVersionAlone",
+  "Change your choice about the AI on its own.": "aiConsentAlone",
   // Answers from the server.
   "These bottles were already added, and they are no longer in the cellar.": "addedAndGone",
   "This setting is not available yet.": "settingNotYet",
-  "The text about sending label photos to the AI has changed. Show it again and ask.":
-    "aiConsentChanged",
+  "The text about the AI has changed. Read it again and choose.": "aiConsentChanged",
+  "Your choice about the AI changed in the meantime. Look at it again and choose.":
+    "aiConsentMoved",
   "Your choice about the AI can't be saved yet.": "aiConsentNotYet",
   "Ratings go in tenths of a star.": "ratingTenths",
   "Links, web or e-mail addresses are not allowed, and a review is at most 1500 characters. If you meant an abbreviation, put a space after the full stop.":

@@ -487,7 +487,8 @@ Storage backup brings the bytes.
    had (uploaded after it, or deleted before it): list them for the owner.
 
 5. **Switch the app** to the new project (Vercel environment variables, Auth settings) only after step 4 is VERIFIED.
-6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost.
+6. **Afterwards:** a fresh backup of the new production (§9), and a note of what was lost. Before the app is switched
+   on, deal with the AI consents (§7.6).
 
 **A partial restore** (stopped, network, quota) is resumed by running the same command again. A restore that fails on
 an object repeatedly leaves the others intact; fix the cause (bucket size limit, MIME type, quota) and run again.
@@ -498,6 +499,30 @@ Not automated, on purpose: the tool refuses the production ref, and a test canno
 production (for example a few photos deleted by mistake, with the rest of production healthy) is an owner decision with
 its own reviewed change: a separate pull request that adds a production-recovery path with an explicit key list,
 dry run, no overwrite, and review. Until then the safe route is §7 into a new project.
+
+### 7.6 AI consent after a restore
+
+`public.ai_consents` (migration 0082) holds each person's consent to send data to the AI provider, per purpose. A
+restore brings back the rows as they were at the backup point. **A person who withdrew their consent after that point
+gets it back**, without knowing, and the server would send their data to the AI again: the withdrawal is lost with
+everything else after the backup point. (A consent given after it is lost too; that only means they are asked again.)
+
+So, in the restored database and **before the app is switched to it** (§7 step 5), withdraw every consent that is
+still given. Everyone is then asked again at their next use of an AI feature, which is the honest outcome: nobody's
+data goes to the AI on a choice the database may have forgotten they changed. As the database owner (SQL editor or
+`psql`), on the restored project only:
+
+```sql
+select count(*) from public.ai_consents where withdrawn_at is null;            -- how many are still given
+select public.set_ai_consent(user_id, purpose, null, null)
+  from public.ai_consents where withdrawn_at is null;
+select count(*) from public.ai_consents where withdrawn_at is null;            -- must be 0
+```
+
+`set_ai_consent` with no version withdraws, dated by the database, and moves each row's revision on, so a consent a
+device was still about to send is not kept either. Write the count in the note of what was lost (§7 step 6). Skip this
+only when the backup point is later than the newest `updated_at` in the table of the database that failed (no
+consent changed after it), which can rarely be shown after an incident.
 
 ## 8. Tests
 

@@ -150,7 +150,7 @@ export function servicesFor(ctx: RequestContext) {
     email: ctx.email,
     afterDelete: purgeBottleArtFiles,
     // the person's AI consent is written by the server for them alone (20270101000082)
-    recordAiConsent: (version) => aiConsentWrites(ctx.userId).record(version),
+    aiConsent: aiConsentWrites(ctx.userId),
   });
   // profiles and valuations are written by the server for this person (0079); the rest is read as them
   const insightsRepo = createInsightsRepository(ctx.db, profileWrites(ctx.userId));

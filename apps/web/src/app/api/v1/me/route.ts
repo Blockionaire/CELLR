@@ -2,13 +2,17 @@ import { DeleteAccountSchema, UpdateProfileSchema } from "@cellr/domain";
 import { authed, readJson, verifiedBearer } from "@/server/http";
 import { getAuthService, servicesFor } from "@/server/services";
 
-/** GET → who am I, my households, which one is active, and my AI consent (`aiConsent`, mine alone). */
+/**
+ * GET → who am I, my households, which one is active, and my AI consent per purpose (`aiConsent.wine`,
+ * `aiConsent.sommelier`: mine alone, each with its `revision`).
+ */
 export const GET = authed(async ({ ctx }) => servicesFor(ctx).households.me());
 
 /**
- * PATCH { displayName?, locale?, aiConsent?, aiConsentVersion? } → update my profile. `aiConsent: true` with the
- * version of the consent text I was shown records my consent to send label data to the AI provider (409 when that
- * text is no longer the current one); `aiConsent: false` withdraws it.
+ * PATCH { displayName?, locale? } → update my profile. Or, on its own, PATCH { aiConsent } (packages/domain
+ * ai-consent.ts): `{ purpose, given: true, version, revision }` records my consent to the text of `version` as I was
+ * shown it at `revision` (409 when that text is no longer current or the record moved on since);
+ * `{ purpose, given: false }` withdraws it, always.
  */
 export const PATCH = authed(async ({ request, ctx }) => {
   const patch = await readJson(request, UpdateProfileSchema);

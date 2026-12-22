@@ -1163,7 +1163,7 @@ const components = [
     status: "implemented",
     summary: "Profiles, households, members, invites, PINs, AI consent",
     responsibility:
-      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send label data to the AI provider (WP3, migration 0082), which only they read and only the server writes.",
+      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent: a consent is kept only while the record is at the revision the person saw, a withdrawal always (WP3, migration 0082).",
     inputs: [],
     outputs: [],
     sources: [M + "20261010000002_identity_households.sql", M + "20270101000082_ai_consent.sql"],
@@ -2953,7 +2953,7 @@ const edges: SystemEdge[] = [
     "data-write",
     "account PINs; a person's AI consent and its withdrawal, for the verified person only (0082)",
     web("server/privileged/pin.ts", '.from("account_pins")'),
-    web("server/privileged/server-calls.ts", '.from("ai_consents")'),
+    web("server/privileged/server-calls.ts", 'rpc("set_ai_consent"'),
   ),
   edge(
     "privileged-ops",
@@ -3194,7 +3194,7 @@ const edges: SystemEdge[] = [
     "request",
     "purge bottle art after a household is deleted; record the person's AI consent or its withdrawal",
     web(SERVICES, "afterDelete: purgeBottleArtFiles"),
-    web(SERVICES, "recordAiConsent: (version) => aiConsentWrites(ctx.userId).record(version)"),
+    web(SERVICES, "aiConsent: aiConsentWrites(ctx.userId)"),
   ),
   edge(
     "svc-friends",
@@ -3670,7 +3670,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.35.0",
+  version: "1.36.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,
