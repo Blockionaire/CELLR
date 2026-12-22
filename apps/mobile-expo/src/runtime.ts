@@ -13,8 +13,10 @@ import { imageCache } from "./device/image-cache";
 import { installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
+import { aiConsentGate } from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
+import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
 import { wipeCleaners } from "./wipe";
 
@@ -71,8 +73,25 @@ export function createRuntime(config: AppConfig): Runtime {
     files: photoFiles,
     newKey: randomUUID,
     currentUser: () => session.getSnapshot().userId,
+    // A scan belongs to the household active when it began (scan/scope.ts): never saved in another one.
+    currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    // The one gate before a label photo is sent to be read (WP3 switches consent on there).
+    consent: aiConsentGate,
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
     changed: (userId) => void refreshAfterChange(queryClient, userId),
+  });
+  // Another person or household: the scan of the one before is dropped, also while a step of it is on its way.
+  bindScanToScope({
+    flow: scan,
+    scope: () => scopeOf(session.getSnapshot().userId, queryClient),
+    subscribe: (listener) => {
+      const offSession = session.subscribe(listener);
+      const offAnswers = queryClient.getQueryCache().subscribe(listener);
+      return () => {
+        offSession();
+        offAnswers();
+      };
+    },
   });
   return {
     config,
