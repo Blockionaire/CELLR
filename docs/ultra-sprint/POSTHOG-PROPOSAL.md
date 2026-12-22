@@ -1,8 +1,8 @@
 # PostHog EU Cloud: product analytics, privacy and rollout design
 
 **Status: P1 proposal, planning only.** Recorded 2026-12-22 under `H15/PRD-NLPG-024`, package CST-002 / ops, with APP
-and INF. It is meant to be decided before the wider external beta. The request reached the coordinator through another
-agent session; the owner still has to confirm it (OD-020). **Nothing here is approved to build:** no code, SDK, external
+and INF. It is meant to be decided before the wider external beta. The owner confirmed on 2026-12-22 that
+it belongs in the planning; whether to build it is still open (OD-020). **Nothing here is approved to build:** no code, SDK, external
 tracking, account, spend, configuration, migration, activation or release.
 
 ## The question to decide
@@ -56,9 +56,8 @@ dictionary.
   withdrawal remove the person's data in both.
 - Before any use: processing agreement, EU hosting and sub-processors checked, the privacy policy updated, and the App
   Store privacy label and privacy manifest reviewed.
-- **Conflict to resolve:** the [iPhone plan](../mobile/NATIVE-APP-PLAN.md) sends no analytics events in version 1, to
-  keep the privacy label small. This proposal asks for iPhone analytics. Recommendation: keep version 1 without it and
-  decide for 1.1.
+- **iPhone: not in version 1** (owner, 2026-12-22). The [iPhone plan](../mobile/NATIVE-APP-PLAN.md) sends no analytics
+  events in version 1, which keeps the privacy label small. iPhone analytics is considered for version 1.1.
 
 ## Cost, safety and rollout
 

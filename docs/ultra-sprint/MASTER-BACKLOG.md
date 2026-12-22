@@ -35,9 +35,9 @@ Use the [70 work packages](WORK-PACKAGES.md) for scheduling and the [integration
 
 ## Added after intake
 
-| Source record      | Work item                                                                              | Priority                                    | Package                         | Status                                                                                       |
-| ------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------- |
-| `H15/PRD-NLPG-024` | [PostHog EU Cloud: product analytics, privacy and rollout design](POSTHOG-PROPOSAL.md) | P1 proposal, before the wider external beta | CST-002 / ops, with APP and INF | Planning only, added 2026-12-22. Awaits the owner's decision (OD-020); no build is approved. |
+| Source record      | Work item                                                                              | Priority                                    | Package                         | Status                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `H15/PRD-NLPG-024` | [PostHog EU Cloud: product analytics, privacy and rollout design](POSTHOG-PROPOSAL.md) | P1 proposal, before the wider external beta | CST-002 / ops, with APP and INF | Planning only, confirmed by the owner 2026-12-22. iPhone not before version 1.1. Building it needs a separate decision (OD-020). |
 
 ## Source of truth and reconciliation
 
