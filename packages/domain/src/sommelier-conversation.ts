@@ -134,7 +134,7 @@ export interface SommelierConversationPage {
   nextBefore: number | null;
 }
 
-/** GET /sommelier/conversations?q=: where the words were found. */
+/** POST /sommelier/conversations/search: where the words were found. */
 export interface SommelierSearchResult {
   conversation: SommelierConversationSummary;
   matchedIn: "title" | "question" | "answer";
@@ -151,11 +151,16 @@ const intParam = (min: number, max: number) =>
 export const ListSommelierConversationsSchema = z.object({
   cursor: z.string().min(1).max(400).optional(),
   limit: intParam(1, 50),
-  /** Search text: with it the answer is the search results, not a page of the list. */
-  q: z.string().trim().min(SOMMELIER_SEARCH_MIN).max(SOMMELIER_SEARCH_MAX).optional(),
 });
+/** POST /sommelier/conversations/search: the words in the body, never in an address that is logged. */
+export const SearchSommelierConversationsSchema = z.object({
+  q: z.string().trim().min(SOMMELIER_SEARCH_MIN).max(SOMMELIER_SEARCH_MAX),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+/** A conversation holds at most 100 exchanges, so a page never starts further back than that. */
+export const SOMMELIER_PAGE_BEFORE_MAX = 100;
 export const SommelierConversationPageSchema = z.object({
-  before: z.coerce.number().int().positive().optional(),
+  before: z.coerce.number().int().positive().max(SOMMELIER_PAGE_BEFORE_MAX).optional(),
   limit: intParam(1, 50),
 });
 /** PATCH /sommelier/conversations/[id]: a new title, pinned or not, or both. */
@@ -166,8 +171,19 @@ export const UpdateSommelierConversationSchema = z
   })
   .refine((v) => v.title !== undefined || v.pinned !== undefined);
 export type UpdateSommelierConversation = z.infer<typeof UpdateSommelierConversationSchema>;
-/** DELETE /sommelier/conversations: every conversation goes, so the request has to say so in words. */
-export const DeleteAllSommelierConversationsSchema = z.object({ confirm: z.literal("delete-all") });
+/**
+ * DELETE /sommelier/conversations/[id]: the household the screen showed it in. The server deletes it there only if
+ * that is the active household (or one the person has left); one they belong to but switched away from is refused.
+ */
+export const DeleteSommelierConversationSchema = z.object({ householdId: z.uuid() });
+/**
+ * DELETE /sommelier/conversations: every conversation in the household the screen showed goes, so the request has to
+ * say so in words, and name that household (checked as for one conversation).
+ */
+export const DeleteAllSommelierConversationsSchema = z.object({
+  confirm: z.literal("delete-all"),
+  householdId: z.uuid(),
+});
 
 const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 

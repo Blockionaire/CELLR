@@ -12,7 +12,11 @@ import {
 } from "@cellr/domain";
 import type { Database } from "@/server/db/database.types";
 import { mapDbError } from "@/server/db/errors";
-import type { HistoryCursor, SommelierHistoryRepository } from "@/server/sommelier/types";
+import type {
+  HistoryBegin,
+  HistoryCursor,
+  SommelierHistoryRepository,
+} from "@/server/sommelier/types";
 import { createServiceClient } from "./client";
 
 type Fns = Database["public"]["Functions"];
@@ -20,7 +24,8 @@ type HistoryFn =
   | "sommelier_list_conversations_as_user"
   | "sommelier_get_conversation_as_user"
   | "sommelier_search_conversations_as_user"
-  | "sommelier_find_exchange_as_user"
+  | "sommelier_begin_exchange_as_user"
+  | "sommelier_release_exchange_as_user"
   | "sommelier_rename_conversation_as_user"
   | "sommelier_pin_conversation_as_user"
   | "sommelier_delete_conversation_as_user"
@@ -36,10 +41,17 @@ const text = (value: unknown) => (typeof value === "string" ? value : undefined)
 
 /**
  * P0002 is what every history function raises for a conversation that is not the person's own live one in this
- * household ('not_found', 'conversation_not_found'): one answer, whatever the reason.
+ * household ('not_found', 'conversation_not_found'): one answer, whatever the reason. A question's key already used
+ * for another conversation is 'key_conflict'; more than 50 pinned is 'too_many_pinned'.
  */
 const mapError = (error: { code?: string | undefined; message?: string | undefined }) =>
-  error.code === "P0002" ? new DomainError("NOT_FOUND") : mapDbError(error);
+  error.code === "P0002"
+    ? new DomainError("NOT_FOUND")
+    : error.message === "key_conflict"
+      ? new DomainError("CONFLICT")
+      : error.message === "too_many_pinned"
+        ? new DomainError("VALIDATION", "At most 50 conversations can be pinned. Unpin one first.")
+        : mapDbError(error);
 
 /** What the database returned is the conversation, or the read failed: a half-read conversation is never shown. */
 function summary(value: unknown): SommelierConversationSummary {
@@ -152,24 +164,43 @@ export function createSommelierHistoryRepository(userId: string): SommelierHisto
       return out;
     },
 
-    async findExchange(householdId, questionId) {
-      const { data, error } = await rpc("sommelier_find_exchange_as_user", {
+    async begin(householdId, conversationId, key): Promise<HistoryBegin> {
+      const { data, error } = await rpc("sommelier_begin_exchange_as_user", {
         p_household_id: householdId,
-        p_question_id: questionId,
+        p_conversation_id: conversationId as string,
+        p_client_key: key,
       });
       if (error) throw mapError(error);
-      if (!isRow(data)) return null;
-      const { conversationId, messageId, answer, conversation } = data;
-      if (typeof conversationId !== "string" || typeof messageId !== "string") return null;
-      if (!isStoredAnswer(answer)) return null;
-      // The kept answer is the answer to a retry, also when its `interactive` part is no longer sound: it comes back
-      // without that part, and the question is never asked (or paid for) a second time because of it.
-      return {
-        conversationId,
-        messageId,
-        answer: withoutInvalidInteractive(answer),
-        conversation: isConversationSummary(conversation) ? summary(conversation) : null,
-      };
+      const out = isRow(data) ? data : {};
+      if (out.state === "busy") return { state: "busy" };
+      if (out.state === "reserved" && typeof out.token === "string")
+        return { state: "reserved", token: out.token };
+      const { conversationId: kept, messageId, answer, conversation } = out;
+      if (
+        out.state === "replay" &&
+        typeof kept === "string" &&
+        typeof messageId === "string" &&
+        isStoredAnswer(answer)
+      )
+        // The kept answer is the answer to a retry, also when its `interactive` part is no longer sound: it comes
+        // back without that part, and the question is never asked (or paid for) a second time because of it.
+        return {
+          state: "replay",
+          conversationId: kept,
+          messageId,
+          answer: withoutInvalidInteractive(answer),
+          conversation: isConversationSummary(conversation) ? summary(conversation) : null,
+        };
+      // Anything else: nothing is asked (a replay that cannot be drawn is not answered again either).
+      throw new DomainError("INTERNAL", undefined, { retryable: true });
+    },
+
+    async release(key, token) {
+      const { error } = await rpc("sommelier_release_exchange_as_user", {
+        p_client_key: key,
+        p_token: token,
+      });
+      if (error) throw mapError(error);
     },
 
     async rename(householdId, conversationId, title) {
@@ -192,8 +223,9 @@ export function createSommelierHistoryRepository(userId: string): SommelierHisto
       return summary(data);
     },
 
-    async remove(conversationId) {
+    async remove(householdId, conversationId) {
       const { error } = await rpc("sommelier_delete_conversation_as_user", {
+        p_household_id: householdId,
         p_conversation_id: conversationId,
       });
       if (error) throw mapError(error);

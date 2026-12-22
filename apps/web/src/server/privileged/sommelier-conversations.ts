@@ -78,13 +78,15 @@ export async function recordSommelierHistoryExchange(
       p_household_id: entry.householdId,
       p_conversation_id: entry.conversationId as string,
       p_question_id: entry.questionId,
+      p_reservation: entry.reservation,
       p_question: entry.question,
       p_answer: entry.answer as never,
       p_model: entry.model as string,
       p_question_kind: entry.questionKind,
     });
     if (error) {
-      // P0002: the conversation was deleted (or expired) while the answer was being written. Not an error to log.
+      // P0002: the conversation was deleted (or expired) while the answer was being written, or "delete all" took
+      // its reservation. Not an error to log.
       if (error.code !== "PGRST202" && error.code !== "42883" && error.code !== "P0002")
         logError("sommelier_exchange_not_kept", error, { code: error.code ?? null });
       return null;

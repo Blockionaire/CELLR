@@ -196,24 +196,65 @@ describe("the history's repository", () => {
     ]);
   });
 
-  it("finds a question already answered, or nothing", async () => {
-    const found = dbWith({
-      data: { conversationId: C, messageId: A, answer, conversation },
+  it("before the sommelier is asked: the kept answer, busy, or a reservation; anything else is no answer", async () => {
+    const kept = dbWith({
+      data: { state: "replay", conversationId: C, messageId: A, answer, conversation },
     });
-    expect(await createSommelierHistoryRepository(found.db).findExchange(H, Q)).toEqual({
+    expect(await createSommelierHistoryRepository(kept.db).begin(H, C, Q)).toEqual({
+      state: "replay",
       conversationId: C,
       messageId: A,
       answer,
       conversation,
     });
-    expect(found.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_find_exchange_as_user", {
+    expect(kept.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_begin_exchange_as_user", {
       p_household_id: H,
-      p_question_id: Q,
+      p_conversation_id: C,
+      p_client_key: Q,
       p_actor: U,
     });
-    expect(await createSommelierHistoryRepository(dbWith({}).db).findExchange(H, Q)).toBeNull();
-    const broken = dbWith({ data: { conversationId: C, messageId: A, answer: {} } });
-    expect(await createSommelierHistoryRepository(broken.db).findExchange(H, Q)).toBeNull();
+    const fresh = dbWith({ data: { state: "reserved", token: "t-1" } });
+    expect(await createSommelierHistoryRepository(fresh.db).begin(H, null, Q)).toEqual({
+      state: "reserved",
+      token: "t-1",
+    });
+    expect(fresh.rpc.mock.calls[0]![1]).toMatchObject({ p_conversation_id: null });
+    expect(
+      await createSommelierHistoryRepository(dbWith({ data: { state: "busy" } }).db).begin(H, C, Q),
+    ).toEqual({ state: "busy" });
+    for (const data of [null, {}, { state: "replay", conversationId: C, messageId: A, answer: {} }])
+      await expect(
+        createSommelierHistoryRepository(dbWith({ data }).db).begin(H, C, Q),
+      ).rejects.toMatchObject({ code: "INTERNAL" });
+  });
+
+  it("a key used for another conversation is CONFLICT; a conversation not the person's own NOT_FOUND", async () => {
+    const used = dbWith({ error: { code: "23505", message: "key_conflict" } });
+    await expect(createSommelierHistoryRepository(used.db).begin(H, C, Q)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    const gone = dbWith({ error: { code: "P0002", message: "not_found" } });
+    await expect(createSommelierHistoryRepository(gone.db).begin(H, C, Q)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("gives a reservation back by its key and token", async () => {
+    const released = dbWith({});
+    await createSommelierHistoryRepository(released.db).release(Q, "t-1");
+    expect(released.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_release_exchange_as_user", {
+      p_client_key: Q,
+      p_token: "t-1",
+      p_actor: U,
+    });
+  });
+
+  it("more than 50 pinned is a validation error that says why", async () => {
+    const full = dbWith({ error: { code: "22023", message: "too_many_pinned" } });
+    await expect(createSommelierHistoryRepository(full.db).pin(H, C, true)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringContaining("50"),
+    });
   });
 
   it("the person is always this request's: an argument can never name someone else", async () => {
@@ -254,8 +295,11 @@ describe("the history's repository", () => {
       p_actor: U,
     });
     const removed = dbWith({});
-    await expect(createSommelierHistoryRepository(removed.db).remove(C)).resolves.toBeUndefined();
+    await expect(
+      createSommelierHistoryRepository(removed.db).remove(H, C),
+    ).resolves.toBeUndefined();
     expect(removed.rpc).toHaveBeenCalledExactlyOnceWith("sommelier_delete_conversation_as_user", {
+      p_household_id: H,
       p_conversation_id: C,
       p_actor: U,
     });
@@ -274,6 +318,7 @@ describe("keeping a question and its answer in the history (service role)", () =
     householdId: H,
     conversationId: C,
     questionId: Q,
+    reservation: "t-1",
     question: "What goes with lamb?",
     answer: answer as never,
     model: "gpt-test",
@@ -297,6 +342,7 @@ describe("keeping a question and its answer in the history (service role)", () =
       p_household_id: H,
       p_conversation_id: C,
       p_question_id: Q,
+      p_reservation: "t-1",
       p_question: entry.question,
       p_answer: answer,
       p_model: "gpt-test",
@@ -306,12 +352,11 @@ describe("keeping a question and its answer in the history (service role)", () =
     expect(service.rpc.mock.calls[1]![1]).toMatchObject({ p_conversation_id: null });
   });
 
-  it("a conversation deleted meanwhile is not kept and not an error in the log", async () => {
-    service.rpc.mockResolvedValue({
-      data: null,
-      error: { code: "P0002", message: "conversation_not_found" },
-    });
-    expect(await recordSommelierHistoryExchange(entry)).toBeNull();
+  it("a conversation deleted meanwhile, or a reservation gone, is not kept and not an error in the log", async () => {
+    for (const message of ["conversation_not_found", "reservation_gone"]) {
+      service.rpc.mockResolvedValue({ data: null, error: { code: "P0002", message } });
+      expect(await recordSommelierHistoryExchange(entry)).toBeNull();
+    }
     expect(logError).not.toHaveBeenCalled();
   });
 

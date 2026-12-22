@@ -14,10 +14,10 @@ begin
     and (select budget from private.app_rate_limits() where bucket = 'insights') = 40
     and (select bool_and(window_seconds = 3600) from private.app_rate_limits()
           where bucket in ('uploads', 'scans', 'insights')));
-  -- 0081 (the sommelier's history) adds two buckets of its own after these; its test checks the whole list.
+  -- 0081 (the sommelier's history) adds four buckets of its own after these; its test checks the whole list.
   perform test.rec('every other budget is unchanged',
     (select count(*) from private.app_rate_limits()
-      where bucket not in ('sommelier_search', 'sommelier_history')) = 12
+      where bucket not in ('sommelier_read', 'sommelier_search', 'sommelier_keep', 'sommelier_history')) = 12
     and (select budget from private.app_rate_limits() where bucket = 'events') = 120
     and (select window_seconds from private.app_rate_limits() where bucket = 'events') = 60
     and (select budget from private.app_rate_limits() where bucket = 'import') = 6);

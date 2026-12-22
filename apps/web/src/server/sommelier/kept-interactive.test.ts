@@ -267,6 +267,13 @@ describe("the same question twice at once: the one kept first is the answer", ()
     });
 });
 
+/** The later changes to sommelier_messages, statement by statement: the question's own key (0081), nothing else. */
+const ALLOWED_MESSAGE_CHANGES: Record<string, string[]> = {
+  "20261231000081_sommelier_multi_conversations.sql": [
+    "alter table public.sommelier_messages add column client_key uuid;",
+  ],
+};
+
 describe("the limit the part is held to is the one the kept conversation's write enforces", () => {
   const migrations = path.resolve(import.meta.dirname, "../../../../../supabase/migrations");
   const answerCheck = /octet_length\(answer::text\)\s*<=\s*(\d+)/g;
@@ -287,7 +294,9 @@ describe("the limit the part is held to is the one the kept conversation's write
     for (const file of later) {
       const sql = fs.readFileSync(path.join(migrations, file), "utf8");
       expect(sql.match(answerCheck), file).toBeNull();
-      expect(/alter\s+table\s+(public\.)?sommelier_messages/i.test(sql), file).toBe(false);
+      // Every later change to the table is named here, one by one: none may touch the answer or its check.
+      const changes = sql.match(/alter\s+table\s+(public\.)?sommelier_messages[^;]*;/gi) ?? [];
+      expect(changes, file).toEqual(ALLOWED_MESSAGE_CHANGES[file] ?? []);
     }
   });
 });

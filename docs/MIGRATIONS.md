@@ -540,8 +540,13 @@ then production. A third step, switching the history on, is not part of the rele
   service role (their `*_as_user` calls, the pattern of 0077). So applying it opens nothing to the Data API, and
   nothing is adopted into a history while the switch is off.
 - **Budgets:** it redefines `private.app_rate_limits()` as 0080 leaves it (uploads 500, scans 200 an hour, the rest
-  as 0070) plus the history's two, `sommelier_search` and `sommelier_history`. The app of before never names those.
-- It waits at most 5 seconds for a table lock (`set local lock_timeout`).
+  as 0070) plus the history's four, `sommelier_read`, `sommelier_search`, `sommelier_keep` and `sommelier_history`.
+  The app of before never names those, and the new app spends them only with the switch on.
+- **Keys:** `sommelier_messages` gets a nullable column, `client_key`, and a unique index on it per person (no
+  rewrite; every existing row keeps `null`), and there is a new private table of reservations, empty. The app of
+  before keeps working on both: its writer keeps the question's id as before and the key beside it.
+- It waits at most 5 seconds for a table lock (`set local lock_timeout`), inside the one transaction `db push`
+  applies it in.
 
 **0080 first, always.** 0081 is written on top of 0080: it repeats 0080's budgets, so applied without 0080 it would
 raise the upload and scan budgets ahead of 0080's release, and `db push` would then refuse 0080 (older than the newest

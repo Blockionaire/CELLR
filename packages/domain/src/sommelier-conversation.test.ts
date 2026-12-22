@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { AskSommelierSchema } from "./sommelier";
 import {
   DeleteAllSommelierConversationsSchema,
+  DeleteSommelierConversationSchema,
   isConversationSummary,
   ListSommelierConversationsSchema,
+  SearchSommelierConversationsSchema,
   SommelierConversationPageSchema,
   UpdateSommelierConversationSchema,
   isStoredAnswer,
@@ -68,7 +70,7 @@ describe("the kept conversation's contracts", () => {
 });
 
 describe("the history's requests (switch sommelier_conversations)", () => {
-  it("a list page: a cursor as it was given, a limit within bounds, a search text of 2 to 100 characters", () => {
+  it("a list page: a cursor as it was given, a limit within bounds", () => {
     expect(ListSommelierConversationsSchema.parse({})).toEqual({});
     expect(ListSommelierConversationsSchema.parse({ cursor: "abc", limit: "30" })).toEqual({
       cursor: "abc",
@@ -77,17 +79,27 @@ describe("the history's requests (switch sommelier_conversations)", () => {
     // A limit that is not one is left out (the default applies), never an error for a list.
     for (const limit of ["0", "51", "x", "1.5"])
       expect(ListSommelierConversationsSchema.parse({ limit }).limit, limit).toBeUndefined();
-    expect(ListSommelierConversationsSchema.parse({ q: "  lamb " }).q).toBe("lamb");
-    expect(ListSommelierConversationsSchema.safeParse({ q: " a " }).success).toBe(false);
-    expect(ListSommelierConversationsSchema.safeParse({ q: "a".repeat(101) }).success).toBe(false);
     expect(ListSommelierConversationsSchema.safeParse({ cursor: "a".repeat(401) }).success).toBe(
       false,
     );
+    // Search text is not part of an address any more (POST .../search): a q here is dropped, never searched.
+    expect(ListSommelierConversationsSchema.parse({ q: "lamb" })).toEqual({});
   });
 
-  it("a page of messages: before a positive whole number", () => {
+  it("a search: in the body, a text of 2 to 100 characters, a limit within bounds", () => {
+    expect(SearchSommelierConversationsSchema.parse({ q: "  lamb " })).toEqual({ q: "lamb" });
+    expect(SearchSommelierConversationsSchema.parse({ q: "lamb", limit: 5 })).toEqual({
+      q: "lamb",
+      limit: 5,
+    });
+    for (const body of [{}, { q: " a " }, { q: "a".repeat(101) }, { q: "lamb", limit: 51 }])
+      expect(SearchSommelierConversationsSchema.safeParse(body).success).toBe(false);
+  });
+
+  it("a page of messages: before a positive whole number, at most 100", () => {
     expect(SommelierConversationPageSchema.parse({ before: "42" })).toEqual({ before: 42 });
-    for (const before of ["0", "-1", "x", "1.5"])
+    expect(SommelierConversationPageSchema.parse({ before: "100" })).toEqual({ before: 100 });
+    for (const before of ["0", "-1", "x", "1.5", "101", "2147483647", "99999999999"])
       expect(SommelierConversationPageSchema.safeParse({ before }).success, before).toBe(false);
   });
 
@@ -104,12 +116,25 @@ describe("the history's requests (switch sommelier_conversations)", () => {
     expect(UpdateSommelierConversationSchema.safeParse({ pinned: "yes" }).success).toBe(false);
   });
 
-  it("deleting everything has to be said in words", () => {
-    expect(DeleteAllSommelierConversationsSchema.safeParse({ confirm: "delete-all" }).success).toBe(
-      true,
-    );
-    for (const body of [{}, { confirm: true }, { confirm: "yes" }])
+  it("deleting everything has to be said in words, and name the household it was confirmed in", () => {
+    expect(
+      DeleteAllSommelierConversationsSchema.safeParse({ confirm: "delete-all", householdId: ID })
+        .success,
+    ).toBe(true);
+    for (const body of [
+      {},
+      { confirm: "delete-all" },
+      { confirm: true, householdId: ID },
+      { confirm: "yes", householdId: ID },
+      { confirm: "delete-all", householdId: "h1" },
+    ])
       expect(DeleteAllSommelierConversationsSchema.safeParse(body).success).toBe(false);
+  });
+
+  it("deleting one names the household it was confirmed in", () => {
+    expect(DeleteSommelierConversationSchema.safeParse({ householdId: ID }).success).toBe(true);
+    for (const body of [{}, { householdId: null }, { householdId: "h1" }])
+      expect(DeleteSommelierConversationSchema.safeParse(body).success).toBe(false);
   });
 
   it("only a whole conversation row is a conversation", () => {

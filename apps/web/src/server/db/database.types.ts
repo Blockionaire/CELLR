@@ -2485,6 +2485,7 @@ export type Database = {
       sommelier_messages: {
         Row: {
           answer: Json | null;
+          client_key: string | null;
           content: string | null;
           conversation_id: string;
           created_at: string;
@@ -2499,6 +2500,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           answer?: Json | null;
+          client_key?: string | null;
           content?: string | null;
           conversation_id: string;
           created_at?: string;
@@ -2512,6 +2514,7 @@ export type Database = {
         };
         Update: {
           answer?: Json | null;
+          client_key?: string | null;
           content?: string | null;
           conversation_id?: string;
           created_at?: string;
@@ -4109,23 +4112,31 @@ export type Database = {
           output: Json;
         }[];
       };
+      sommelier_begin_exchange: {
+        Args: { p_client_key: string; p_conversation_id: string; p_household_id: string };
+        Returns: Json;
+      };
+      sommelier_begin_exchange_as_user: {
+        Args: {
+          p_actor: string;
+          p_client_key: string;
+          p_conversation_id: string;
+          p_household_id: string;
+        };
+        Returns: Json;
+      };
       sommelier_delete_all_conversations: { Args: { p_household_id: string }; Returns: number };
       sommelier_delete_all_conversations_as_user: {
         Args: { p_actor: string; p_household_id: string };
         Returns: number;
       };
-      sommelier_delete_conversation: { Args: { p_conversation_id: string }; Returns: undefined };
-      sommelier_delete_conversation_as_user: {
-        Args: { p_actor: string; p_conversation_id: string };
+      sommelier_delete_conversation: {
+        Args: { p_conversation_id: string; p_household_id: string };
         Returns: undefined;
       };
-      sommelier_find_exchange: {
-        Args: { p_household_id: string; p_question_id: string };
-        Returns: Json;
-      };
-      sommelier_find_exchange_as_user: {
-        Args: { p_actor: string; p_household_id: string; p_question_id: string };
-        Returns: Json;
+      sommelier_delete_conversation_as_user: {
+        Args: { p_actor: string; p_conversation_id: string; p_household_id: string };
+        Returns: undefined;
       };
       sommelier_get_conversation: {
         Args: {
@@ -4202,9 +4213,18 @@ export type Database = {
           p_question: string;
           p_question_id: string;
           p_question_kind: string;
+          p_reservation: string;
           p_user_id: string;
         };
         Returns: Json;
+      };
+      sommelier_release_exchange: {
+        Args: { p_client_key: string; p_token: string };
+        Returns: undefined;
+      };
+      sommelier_release_exchange_as_user: {
+        Args: { p_actor: string; p_client_key: string; p_token: string };
+        Returns: undefined;
       };
       sommelier_rename_conversation: {
         Args: { p_conversation_id: string; p_household_id: string; p_title: string };

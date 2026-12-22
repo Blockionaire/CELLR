@@ -7,29 +7,34 @@ only. **Not applied to staging or production**; that needs the owner's separate 
 
 ## 1. What it does
 
-| Object                                               | Change                                                                                                                                                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `public.sommelier_conversations`                     | New columns `kind` (default `single`), `title`, `title_source`, `pinned_at`; a shape check; `unique (user_id)` replaced by a unique index on `single` rows; an index for the history's list |
-| Policies `sommelier_conversations_select`, `_delete` | Narrowed to `kind = 'single'` (`alter policy`). The messages' policy follows, because it reads through the first                                                                            |
-| `private.sommelier_retention`                        | New. One row, `default`, 7 days                                                                                                                                                             |
-| `public.sommelier_record_exchange` (0046)            | Replaced, same signature: only ever finds and replaces `single` rows                                                                                                                        |
-| `public.sommelier_set_feedback` (0046)               | Replaced, same signature: `single` as before, and answers in a live `multi` conversation                                                                                                    |
-| `public.sommelier_purge_expired` (0046)              | Replaced, same signature: `single` as before, `multi` by its retention. The pg_cron job is not touched                                                                                      |
-| Nine new public functions, eight private ones        | The history: `MASTER_PLAN.md` §4.2. None of the person's eight is granted to a client role                                                                                                  |
-| Eight `*_as_user` calls                              | The server's way to the person's eight, as the verified person (`private.act_as`, 0077). Service role only                                                                                  |
-| `private.app_rate_limits` (0070, 0080)               | Replaced, same signature: 0080's budgets unchanged (uploads 500, scans 200), plus `sommelier_search` and `sommelier_history` (`LIMITS` in `server/ratelimit/service.ts`)                    |
+| Object                                               | Change                                                                                                                                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `public.sommelier_conversations`                     | New columns `kind` (default `single`), `title`, `title_source`, `pinned_at`; a shape check; `unique (user_id)` replaced by a unique index on `single` rows; an index for the history's list                  |
+| Policies `sommelier_conversations_select`, `_delete` | Narrowed to `kind = 'single'` (`alter policy`). The messages' policy follows, because it reads through the first                                                                                             |
+| `public.sommelier_messages`                          | New nullable column `client_key` (the app's key of a question) and a unique index on `(user_id, client_key)`. Existing rows keep `null`: their id is their key. No rewrite                                   |
+| `private.sommelier_reservations`                     | New, empty. A question of the history being answered (key, household, conversation, token, two-minute expiry). No role has rights on it; only the history's functions use it                                 |
+| `private.sommelier_retention`                        | New. One row, `default`, 7 days                                                                                                                                                                              |
+| `public.sommelier_record_exchange` (0046)            | Replaced, same signature: only ever finds and replaces `single` rows; keeps the key beside the question, and the key as the question's id where that id is free (as before)                                  |
+| `public.sommelier_set_feedback` (0046)               | Replaced, same signature: `single` as before, and answers in a live `multi` conversation                                                                                                                     |
+| `public.sommelier_purge_expired` (0046)              | Replaced, same signature: `single` as before, `multi` by its retention, and reservations expired over an hour ago. The pg_cron job is not touched                                                            |
+| Ten new public functions, nine private ones          | The history: `MASTER_PLAN.md` §4.2 and `API.md` (a question step by step). None of the person's nine is granted to a client role; the writer, `sommelier_record_exchange_v2`, to the service role only       |
+| Nine `*_as_user` calls                               | The server's way to the person's nine, as the verified person (`private.act_as`, 0077). Service role only                                                                                                    |
+| `private.app_rate_limits` (0070, 0080)               | Replaced, same signature: 0080's budgets unchanged (uploads 500, scans 200), plus `sommelier_read`, `sommelier_search`, `sommelier_keep` and `sommelier_history` (`LIMITS` in `server/ratelimit/service.ts`) |
 
 No row is changed by the migration. The existing rows get `kind = 'single'` through the column's default, which
-Postgres stores without rewriting the table.
+Postgres stores without rewriting the table, and `client_key = null`. It is applied in one transaction (as
+Supabase applies a migration; `scripts/db-sommelier-conversations-upgrade.sh` applies it so too) and waits at most
+5 seconds for a table lock.
 
 ## 2. Compatibility, in both directions
 
-| Situation                                                                    | What happens                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Migration applied, application of today (or the new one with the switch off) | Exactly today's behaviour. The application's direct reads see one `single` conversation; its writer and its "new conversation" touch `single` rows only                                                                                          |
-| New application, migration not applied yet                                   | With the switch off: today's behaviour (nothing new is called). With the switch on: the history's functions are missing, the history shows its error state and answers are given but not kept. So: migrate first, then switch on                 |
-| Switch on, later off again, or the application rolled back                   | History conversations stay in the database, invisible and untouched by the old code path, and are there again when the switch returns. They keep expiring by the configured retention. The person starts a fresh `single` conversation meanwhile |
-| A live `single` conversation when the switch goes on                         | It joins the history the first time the history is listed or written for that person: same id, same messages, same ratings, titled from its first question. An expired one is deleted, never adopted                                             |
+| Situation                                                                    | What happens                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Migration applied, application of today (or the new one with the switch off) | Exactly today's behaviour. The application's direct reads see one `single` conversation; its writer and its "new conversation" touch `single` rows only                                                                                                                        |
+| New application, migration not applied yet                                   | With the switch off: today's behaviour (nothing new is called). With the switch on: the history's functions are missing, the history shows its error state and answers are given but not kept. So: migrate first, then switch on                                               |
+| Switch on, later off again, or the application rolled back                   | History conversations stay in the database, invisible and untouched by the old code path, and are there again when the switch returns. They keep expiring by the configured retention. The person starts a fresh `single` conversation meanwhile                               |
+| A live `single` conversation when the switch goes on                         | It joins the history the first time the history is listed or written for that person: same id, same messages, same ratings, titled from its first question. An expired one is deleted, never adopted. A question of it sent again is answered from it (by its id), never twice |
+| Switch off after it was on: rating                                           | `PUT /sommelier/feedback` does not know the switch: a person can still rate an answer of their own kept in the history (an id only a screen that showed it has). A rating changes no conversation and makes nothing readable (`API.md`, after a rollback)                      |
 
 Proof: `supabase/tests/99_sommelier_multi_conversations.test.sql` ("today's conversation next to a history") and
 `scripts/db-sommelier-conversations-upgrade.sh`, which applies 0081 to a database that already holds conversations
@@ -67,7 +72,9 @@ select kind, count(*) from public.sommelier_conversations group by kind;        
 select tier, inactive_days from private.sommelier_retention;                          -- default | 7
 select polname, pg_get_expr(polqual, polrelid) from pg_policy
  where polrelid = 'public.sommelier_conversations'::regclass;                         -- both name kind = 'single'
-select has_function_privilege('authenticated', 'public.sommelier_record_exchange_v2(uuid,uuid,uuid,uuid,text,jsonb,text,text)', 'execute'); -- false
+select has_function_privilege('authenticated', 'public.sommelier_record_exchange_v2(uuid,uuid,uuid,uuid,uuid,text,jsonb,text,text)', 'execute'); -- false
+select has_table_privilege('service_role', 'private.sommelier_reservations', 'select'); -- false
+select count(*) from public.sommelier_messages where client_key is not null;          -- 0 before the switch, unless the app of after asked
 select has_function_privilege('authenticated', 'public.sommelier_list_conversations(uuid,integer,boolean,timestamptz,uuid)', 'execute'); -- false
 select has_function_privilege('authenticated', 'public.sommelier_list_conversations_as_user(uuid,uuid,integer,boolean,timestamptz,uuid)', 'execute'); -- false
 ```
@@ -90,10 +97,26 @@ Known and accepted, for the owner's attention (none changes what another person 
   direct-client hardening (0070–0079) such functions are the server's: none of the person's eight is granted to a
   client role, and the server runs them as the person through their `*_as_user` calls (service role only).
   `sommelier_set_feedback` (0046) stays callable by sessions, as on `main`.
-- Pinned conversations do not count towards the 1,000 per person and household.
 - Search reads the person's own messages without an index. At 7 days that is a few rows; before retention is
   raised it needs a stored text column or a time limit on the function (`PERFORMANCE-AND-COST.md`).
 - A person who leaves a household and returns before the hourly clean-up has their history there back, as the one
   conversation of 0046 does.
-- A first question that is still with the model when "delete all" runs is kept afterwards as a new conversation
-  (the screen does not offer "delete all" while a question is on its way; another device could).
+
+## 7. After the security review of the foundation (2026-12-22)
+
+Changed in this migration before anything applied it (per finding of the review of pull request #271):
+
+- **Destructive scope.** `sommelier_delete_conversation` takes the household as well and deletes only there; the
+  server checks the household the screen sent (`API.md`).
+- **Keys.** A question's key is no longer the primary key everybody shares: the history's questions get one of the
+  database's own, with the key beside it, unique per person. Two people with the same key are kept apart; a refusal
+  says nothing about anybody else's questions. Old rows (no key) are found by their id, the person's own only.
+- **Replay and retries.** `sommelier_find_exchange` is replaced by `sommelier_begin_exchange`: the key is reserved
+  atomically before the model is asked (two minutes, given back by `sommelier_release_exchange` on failure, cleaned
+  up hourly), the writer keeps the answer only with the reservation's token, and a key used for another conversation
+  is refused. Concurrent first submissions are answered once.
+- **"Delete all" racing an answer.** Settled: "delete all" (and a delete of the conversation) takes the reservations
+  with it, so an answer still with the model is given but not kept afterwards.
+- **Bounds.** At most 50 pinned per person and household; the 1,000 conversations count the pinned too (the least
+  recently used unpinned goes); a page of a conversation starts at most 100 exchanges back; two new budgets,
+  `sommelier_read` and `sommelier_keep`, beside `sommelier_search` and `sommelier_history`.

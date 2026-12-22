@@ -32,7 +32,7 @@ async function person(request: APIRequestContext, label: string) {
   await furnish((await apiClient(request, email)).call);
   const at = (base: string) => {
     const call = async (
-      method: "get" | "patch" | "delete",
+      method: "get" | "post" | "patch" | "delete",
       path: string,
       data?: unknown,
     ): Promise<{ status: number; body: Record<string, unknown> }> => {
@@ -44,8 +44,17 @@ async function person(request: APIRequestContext, label: string) {
     };
     return call;
   };
-  return { email, token, householdId, call: at(CONVERSATIONS_URL), off: at(DEFAULT_URL) };
+  const call = at(CONVERSATIONS_URL);
+  /** Search is a POST: the words never sit in a URL (logs, history). */
+  const search = (q: string) => call("post", "/sommelier/conversations/search", { q });
+  return { email, token, householdId, call, search, off: at(DEFAULT_URL) };
 }
+/** A raw question to the history's server, for the status of a refusal. */
+const post = (request: APIRequestContext, token: string, data: Record<string, unknown>) =>
+  request.post(`${CONVERSATIONS_URL}/api/v1/sommelier`, {
+    headers: { authorization: `Bearer ${token}` },
+    data,
+  });
 
 /** A question whose answer the fake model gives; the marker makes it findable among the model's calls. */
 async function programmed(text: string) {
@@ -114,15 +123,23 @@ test("several conversations: new, resumed, listed, opened, searched, renamed, pi
   expect(messages[3]!.answer!.text).toBe("A Comté, or a mature Gouda.");
   expect(Date.parse(messages[3]!.createdAt!)).toBeGreaterThan(Date.now() - 60_000);
 
-  // Search: a title, a question, an answer's words; literal text.
-  const byAnswer = await a.call("get", "/sommelier/conversations?q=comt%C3%A9");
+  // Search (a POST with the words in its body): a title, a question, an answer's words; literal text.
+  const byAnswer = await a.search("comté");
   expect(byAnswer.body.results).toMatchObject([
     { conversation: { id: c1 }, matchedIn: "answer", snippet: "A Comté, or a mature Gouda." },
   ]);
-  const byTitle = await a.call("get", "/sommelier/conversations?q=APERITIF");
+  const byTitle = await a.search("APERITIF");
   expect(byTitle.body.results).toMatchObject([{ conversation: { id: c2 }, matchedIn: "title" }]);
-  expect((await a.call("get", "/sommelier/conversations?q=%25%25")).body.results).toEqual([]);
-  expect((await a.call("get", "/sommelier/conversations?q=x")).status).toBe(422);
+  expect((await a.search("%%")).body.results).toEqual([]);
+  expect((await a.search("x")).status).toBe(422);
+  expect((await a.call("post", "/sommelier/conversations/search", {})).status).toBe(422);
+  // The words in a URL are no search: the list ignores them.
+  expect(
+    ((await a.call("get", "/sommelier/conversations?q=APERITIF")).body.conversations as Summary[])
+      .length,
+  ).toBe(2);
+  // A page beyond what a conversation holds is refused, not computed.
+  expect((await a.call("get", `/sommelier/conversations/${c1}?before=101`)).status).toBe(422);
 
   // Rename and pin; a later question does not take the title back.
   const renamed = await a.call("patch", `/sommelier/conversations/${c2}`, {
@@ -148,28 +165,34 @@ test("several conversations: new, resumed, listed, opened, searched, renamed, pi
   expect(await asked(m1)).toBe(before);
   expect(before).toBe(1);
 
-  // Delete one: gone, with its messages; deleting it again is not an error; asking in it is refused unpaid.
-  expect((await a.call("delete", `/sommelier/conversations/${c1}`)).status).toBe(204);
-  expect((await a.call("delete", `/sommelier/conversations/${c1}`)).status).toBe(204);
+  // Delete one, naming the household the screen showed: gone, with its messages; deleting it again is not an
+  // error; asking in it is refused unpaid. Without the household it is refused.
+  const inHouse = { householdId: a.householdId };
+  expect((await a.call("delete", `/sommelier/conversations/${c1}`, {})).status).toBe(422);
+  expect((await a.call("delete", `/sommelier/conversations/${c1}`, inHouse)).status).toBe(204);
+  expect((await a.call("delete", `/sommelier/conversations/${c1}`, inHouse)).status).toBe(204);
   expect((await a.call("get", `/sommelier/conversations/${c1}`)).status).toBe(404);
   expect(
     await sql("select 1 from public.sommelier_messages where conversation_id = $1", [c1]),
   ).toEqual([]);
   const m5 = await programmed("Never asked.");
-  const refused = await request.post(`${CONVERSATIONS_URL}/api/v1/sommelier`, {
-    headers: { authorization: `Bearer ${a.token}` },
-    data: {
-      messages: [{ role: "user", text: `Into the deleted one ${m5}` }],
-      questionId: NEW_ID(),
-      conversationId: c1,
-    },
+  const refused = await post(request, a.token, {
+    messages: [{ role: "user", text: `Into the deleted one ${m5}` }],
+    questionId: NEW_ID(),
+    conversationId: c1,
   });
   expect(refused.status()).toBe(404);
   expect(await asked(m5)).toBe(0);
 
-  // Delete all: only with the words; then the history is empty.
+  // Delete all: only with the words and the household; then the history is empty.
   expect((await a.call("delete", "/sommelier/conversations", {})).status).toBe(422);
-  const all = await a.call("delete", "/sommelier/conversations", { confirm: "delete-all" });
+  expect(
+    (await a.call("delete", "/sommelier/conversations", { confirm: "delete-all" })).status,
+  ).toBe(422);
+  const all = await a.call("delete", "/sommelier/conversations", {
+    confirm: "delete-all",
+    ...inHouse,
+  });
   expect(all).toMatchObject({ status: 200, body: { deleted: 1 } });
   expect((await a.call("get", "/sommelier/conversations")).body).toMatchObject({
     conversations: [],
@@ -198,6 +221,59 @@ test("a question sent twice is answered once, and lands where it was first kept"
   }
   expect(await asked(m)).toBe(1);
   expect((await a.call("get", "/sommelier/conversations")).body.total).toBe(1);
+
+  // The same id for another conversation is no retry: refused (409), never moved, never asked.
+  const m2 = await programmed("Another topic, another answer.");
+  const other = await ask(request, a.token, `Another topic ${m2}`);
+  const moved = await post(request, a.token, {
+    messages: [{ role: "user", text: `What tonight? ${m}` }],
+    questionId,
+    conversationId: other.saved!.conversationId,
+  });
+  expect(moved.status()).toBe(409);
+  expect(await asked(m)).toBe(1);
+});
+
+test("the very first send, three times at once (a double tap and a retry): one answer, one conversation", async ({
+  request,
+}) => {
+  const a = await person(request, "hist-first");
+  const m = await programmed("The Riesling.");
+  const questionId = NEW_ID();
+  // None of the three finds a kept answer: one asks, the others wait for it and get the same.
+  const replies = await Promise.all(
+    [1, 2, 3].map(() => ask(request, a.token, `Something for the fish? ${m}`, { questionId })),
+  );
+  const ids = new Set(replies.map((r) => `${r.saved?.conversationId}/${r.saved?.messageId}`));
+  expect(ids.size).toBe(1);
+  for (const reply of replies) expect(reply.text).toBe("The Riesling.");
+  expect(await asked(m)).toBe(1);
+  expect((await a.call("get", "/sommelier/conversations")).body.total).toBe(1);
+});
+
+test("two people sending the very same question id: each is answered and kept apart", async ({
+  request,
+}) => {
+  const a = await person(request, "hist-key-a");
+  const b = await person(request, "hist-key-b");
+  const questionId = NEW_ID();
+  const ma = await programmed("For a: the Barolo.");
+  const mine = await ask(request, a.token, `Mine ${ma}`, { questionId });
+  const mb = await programmed("For b: the Rioja.");
+  // b's id is a's: b learns nothing of a (no conflict, no answer of a's), and is answered normally.
+  const theirs = await ask(request, b.token, `Theirs ${mb}`, { questionId });
+  expect(theirs.text).toBe("For b: the Rioja.");
+  expect(theirs.saved!.conversationId).not.toBe(mine.saved!.conversationId);
+  expect(await asked(mb)).toBe(1);
+  // And at the same moment, both again: each gets their own answer back, nothing is asked.
+  const [againA, againB] = await Promise.all([
+    ask(request, a.token, `Mine ${ma}`, { questionId }),
+    ask(request, b.token, `Theirs ${mb}`, { questionId }),
+  ]);
+  expect(againA.text).toBe("For a: the Barolo.");
+  expect(againB.text).toBe("For b: the Rioja.");
+  expect(await asked(ma)).toBe(1);
+  expect(await asked(mb)).toBe(1);
 });
 
 test("nobody reaches another person's conversations: not in the same household, not by id, search, rating or delete", async ({
@@ -217,7 +293,8 @@ test("nobody reaches another person's conversations: not in the same household, 
   ]);
 
   const m = await programmed("The Pauillac, for Anna's birthday.");
-  const mine = await ask(request, a.token, `A secret dinner plan ${m}`);
+  const aQuestion = NEW_ID();
+  const mine = await ask(request, a.token, `A secret dinner plan ${m}`, { questionId: aQuestion });
   const c = mine.saved!.conversationId;
 
   expect((await b.call("get", "/sommelier/conversations")).body).toMatchObject({
@@ -232,12 +309,22 @@ test("nobody reaches another person's conversations: not in the same household, 
     404,
   );
   for (const q of ["secret", "Pauillac", "Anna"])
-    expect((await b.call("get", `/sommelier/conversations?q=${q}`)).body.results, q).toEqual([]);
+    expect((await b.search(q)).body.results, q).toEqual([]);
   // A delete says nothing and does nothing; "delete all" takes only their own (none).
-  expect((await b.call("delete", `/sommelier/conversations/${c}`)).status).toBe(204);
+  const shared = { householdId: a.householdId };
+  expect((await b.call("delete", `/sommelier/conversations/${c}`, shared)).status).toBe(204);
   expect(
-    (await b.call("delete", "/sommelier/conversations", { confirm: "delete-all" })).body,
+    (await b.call("delete", "/sommelier/conversations", { confirm: "delete-all", ...shared })).body,
   ).toEqual({ deleted: 0 });
+  // Naming another household of theirs than the one they are in (a screen left open before switching): refused.
+  expect(
+    (
+      await b.call("delete", "/sommelier/conversations", {
+        confirm: "delete-all",
+        householdId: b.householdId,
+      })
+    ).status,
+  ).toBe(409);
   // Rating a's answer, asking into a's conversation, replaying a's question id: all refused.
   const rate = await request.put(`${CONVERSATIONS_URL}/api/v1/sommelier/feedback`, {
     headers: { authorization: `Bearer ${b.token}` },
@@ -245,15 +332,19 @@ test("nobody reaches another person's conversations: not in the same household, 
   });
   expect(rate.status()).toBe(404);
   const m2 = await programmed("Never asked.");
-  const into = await request.post(`${CONVERSATIONS_URL}/api/v1/sommelier`, {
-    headers: { authorization: `Bearer ${b.token}` },
-    data: {
-      messages: [{ role: "user", text: `Let me in ${m2}` }],
-      questionId: NEW_ID(),
-      conversationId: c,
-    },
+  const into = await post(request, b.token, {
+    messages: [{ role: "user", text: `Let me in ${m2}` }],
+    questionId: NEW_ID(),
+    conversationId: c,
   });
   expect(into.status()).toBe(404);
+  // a's question id, sent by b into a's conversation: the same refusal, nothing of a's answer.
+  const replay = await post(request, b.token, {
+    messages: [{ role: "user", text: `Let me in ${m2}` }],
+    questionId: aQuestion,
+    conversationId: c,
+  });
+  expect(replay.status()).toBe(404);
   expect(await asked(m2)).toBe(0);
 
   // a's conversation is as it was.
@@ -272,13 +363,22 @@ test("with the switch off there is no history, and a question keeps the one conv
   expect(
     (await a.off("delete", "/sommelier/conversations", { confirm: "delete-all" })).status,
   ).toBe(404);
+  expect((await a.off("post", "/sommelier/conversations/search", { q: "anything" })).status).toBe(
+    404,
+  );
 
-  // Two questions on the default server, the second even naming a conversation: one 'single' conversation.
+  // Three questions on the default server, each naming a conversation: one 'single' conversation.
   const m = await programmed("The Chablis.");
-  for (const n of [1, 2])
+  // A conversation id is ignored there, as before the history, whatever it is: an id, nonsense or null.
+  const ignored: Array<[number, string | null]> = [
+    [1, NEW_ID()],
+    [2, "not-an-id"],
+    [3, null],
+  ];
+  for (const [n, conversationId] of ignored)
     await askAt(request, DEFAULT_URL, a.token, `Question ${n} ${m}`, {
       questionId: NEW_ID(),
-      conversationId: NEW_ID(),
+      conversationId,
     });
   const userId = await userIdOf(a.email);
   expect(
@@ -293,7 +393,7 @@ test("with the switch off there is no history, and a question keeps the one conv
   const adopted = (list.body.conversations as Summary[])[0]!;
   expect(adopted.title).toBe(`Question 1 ${m}`);
   const open = await a.call("get", `/sommelier/conversations/${adopted.id}`);
-  expect((open.body.messages as unknown[]).length).toBe(4);
+  expect((open.body.messages as unknown[]).length).toBe(6);
   // And off again (a rollback): the application of before sees no conversation and starts a fresh one; the history
   // is untouched by it.
   const old = await request.get(`${DEFAULT_URL}/api/v1/sommelier/conversation`, {

@@ -1179,6 +1179,9 @@
       "sameCompartment": "Twee flessen in één vak kunnen niet van plaats wisselen: een vak heeft geen volgorde.",
       "exportVersionUnavailable": "Die exportversie is niet beschikbaar.",
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
+      "sommelierStillAnswering": "Die vraag wordt nog beantwoord. Probeer het zo opnieuw.",
+      "sommelierHouseholdChanged": "Je bent sindsdien van huishouden gewisseld. Bekijk de lijst opnieuw voordat je iets verwijdert.",
+      "sommelierTooManyPinned": "Er kunnen hooguit 50 gesprekken vastgezet worden. Maak er eerst een los.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
       "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
     },
