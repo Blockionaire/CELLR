@@ -56,20 +56,29 @@ export interface HistoryExchangeEntry extends ExchangeEntry {
   reservation: string;
 }
 
+/** A question already answered and kept in the conversation named: that answer, nothing asked. */
+export interface HistoryReplay {
+  state: "replay";
+  conversationId: string;
+  messageId: string;
+  answer: SommelierAnswer;
+  conversation: SommelierConversationSummary | null;
+}
+
 /**
  * What the database says before the sommelier is asked (sommelier_begin_exchange): the kept answer of a question
- * sent again; "busy" while another request answers the same question; or a reservation to ask and keep with.
+ * sent again; "busy" while another request answers the same question (wait with its ticket, never by reserving
+ * again); or a reservation to ask and keep with.
  */
 export type HistoryBegin =
-  | {
-      state: "replay";
-      conversationId: string;
-      messageId: string;
-      answer: SommelierAnswer;
-      conversation: SommelierConversationSummary | null;
-    }
-  | { state: "busy" }
-  | { state: "reserved"; token: string };
+  HistoryReplay | { state: "busy"; ticket: string } | { state: "reserved"; token: string };
+
+/**
+ * A look at a question another request holds (sommelier_await_exchange, reads only): answered meanwhile; still
+ * being answered by that same request; or gone (given back, deleted with its conversation or by "delete all",
+ * expired): the waiting request ends without asking.
+ */
+export type HistoryWatch = HistoryReplay | { state: "busy" } | { state: "gone" };
 
 export interface RecordedHistoryExchange extends RecordedExchange {
   /** The conversation as it now stands (its title, its last use). */
@@ -109,6 +118,13 @@ export interface SommelierHistoryRepository {
    * alive here is NOT_FOUND; a key already used for another conversation is CONFLICT.
    */
   begin(householdId: string, conversationId: string | null, key: string): Promise<HistoryBegin>;
+  /** Looks at a question another request holds (begin said busy), by its ticket. Never reserves. */
+  watch(
+    householdId: string,
+    conversationId: string | null,
+    key: string,
+    ticket: string,
+  ): Promise<HistoryWatch>;
   /** Gives a reservation back (the sommelier could not answer), so a retry need not wait for it. */
   release(key: string, token: string): Promise<void>;
   rename(

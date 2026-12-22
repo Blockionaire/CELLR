@@ -118,6 +118,7 @@ export const KNOWN_MESSAGES = {
     "pushDeviceLimit",
   // The sommelier's history (switch sommelier_conversations).
   "That question is still being answered. Try again in a moment.": "sommelierStillAnswering",
+  "That question was not answered. Ask it again.": "sommelierNotAnswered",
   "You switched household since. Look at the list again before you delete.":
     "sommelierHouseholdChanged",
   "At most 50 conversations can be pinned. Unpin one first.": "sommelierTooManyPinned",

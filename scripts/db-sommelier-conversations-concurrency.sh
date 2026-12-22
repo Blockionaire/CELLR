@@ -2,8 +2,9 @@
 # The sommelier's history, migration 0084, under real concurrency: separate database sessions at the same moment,
 # committing for real. Each question is one request of the app's server (service role), as the route runs it: it
 # reserves the question's key (sommelier_begin_exchange_as_user), asks the sommelier (here: nothing), then keeps the
-# answer with the reservation's token (sommelier_record_exchange_v2); a key that is busy is tried again, as the server
-# does. Every request's outcome is checked, and its conversation: only the errors a round names are allowed.
+# answer with the reservation's token (sommelier_record_exchange_v2); a key that is busy is waited for as the server
+# waits: by looking only (sommelier_await_exchange, with the ticket begin gave), never by reserving again. Every
+# request's outcome is checked, and its conversation: only the errors a round names are allowed.
 #
 #   1. The same first question sent 8 times at once: exactly one request keeps it, the other seven get that very
 #      answer back (replay): one conversation, one question, one answer. 40 rounds.
@@ -18,6 +19,9 @@
 #   7. Two people sending the very same question key at once: both kept, each in a conversation of their own. 40 rounds.
 #   8. One key sent for two different conversations at once: one is kept, the other is 'key_conflict'; never two
 #      answers, never one moved. 40 rounds.
+#   9. One request answering a question, one waiting for the same question, and "delete all" between them: the
+#      waiting one ends ('gone') and asks nothing, the answering one keeps nothing, and the history stays deleted.
+#      20 rounds.
 # Uses a throwaway Postgres like scripts/db-test.sh; never point it anywhere else.
 #   bash scripts/db-sommelier-conversations-concurrency.sh
 set -euo pipefail
@@ -50,20 +54,34 @@ err() { sed -n 's/.*ERROR:  //p' <<<"$1" | head -1; }
 #   kept <conversation>     it reserved the key and kept the answer
 #   replay <conversation>   the key was answered already: that answer, nothing asked
 #   busy                    the key stayed reserved by another request for 10 s (the route's 409)
+#   gone                    the request it waited for ended without keeping it (the route's 409: ask again)
 #   error <message>         the database refused it
 ask() {
+  local out b
+  out=$(q "select concat_ws(' ', b ->> 'state', coalesce(b ->> 'conversationId', b ->> 'token', b ->> 'ticket')) from (select public.sommelier_begin_exchange_as_user('$1', '$H', $2, '$3') b) s")
+  if grep -q 'ERROR:' <<<"$out"; then echo "error $(err "$out")"; return; fi
+  b=$(last "$out")
+  case "$b" in
+    "replay "*) echo "$b" ;;
+    "reserved "*)
+      out=$(q "select concat_ws(' ', case when (r ->> 'replayed')::boolean then 'replay' else 'kept' end, r ->> 'conversationId') from (select public.sommelier_record_exchange_v2('$1', '$H', $2, '$3', '${b#reserved }', '$4', '$ANSWER'::jsonb, null, 'general') r) s")
+      if grep -q 'ERROR:' <<<"$out"; then echo "error $(err "$out")"; else last "$out"; fi ;;
+    "busy "*) waitfor "$1" "$2" "$3" "${b#busy }" ;;
+    *) echo "error unexpected answer: $b" ;;
+  esac
+}
+# waitfor USER CONVERSATION KEY TICKET: the server's wait for a question another request holds. Looks only, as often
+# as the server does here (every 50 ms, 10 s at most); prints replay <conversation>, gone, busy or error <message>.
+waitfor() {
   local out b i
   for i in $(seq 1 200); do
-    out=$(q "select concat_ws(' ', b ->> 'state', coalesce(b ->> 'conversationId', b ->> 'token')) from (select public.sommelier_begin_exchange_as_user('$1', '$H', $2, '$3') b) s")
+    sleep 0.05
+    out=$(q "select concat_ws(' ', b ->> 'state', b ->> 'conversationId') from (select public.sommelier_await_exchange_as_user('$1', '$H', $2, '$3', '$4') b) s")
     if grep -q 'ERROR:' <<<"$out"; then echo "error $(err "$out")"; return; fi
     b=$(last "$out")
     case "$b" in
-      "replay "*) echo "$b"; return ;;
-      "reserved "*)
-        out=$(q "select concat_ws(' ', case when (r ->> 'replayed')::boolean then 'replay' else 'kept' end, r ->> 'conversationId') from (select public.sommelier_record_exchange_v2('$1', '$H', $2, '$3', '${b#reserved }', '$4', '$ANSWER'::jsonb, null, 'general') r) s")
-        if grep -q 'ERROR:' <<<"$out"; then echo "error $(err "$out")"; else last "$out"; fi
-        return ;;
-      busy) sleep 0.05 ;;
+      "replay "* | gone) echo "$b"; return ;;
+      busy) ;;
       *) echo "error unexpected answer: $b"; return ;;
     esac
   done
@@ -228,6 +246,22 @@ for round in $(seq 1 40); do
   esac
   [ "$(su "select count(*) from public.sommelier_messages where client_key = '$K'")" = 1 ] || fail "round $round: the key was kept other than once"
   sound "8/$round"
+done
+
+echo "9. one request answering, one waiting for the same question, and \"delete all\" between them"
+for round in $(seq 1 20); do
+  reset; Q=$(uuid)
+  T=$(must "select public.sommelier_begin_exchange_as_user('$U', '$H', null, '$Q') ->> 'token'" "9/$round: the first request")
+  W=$(must "select public.sommelier_begin_exchange_as_user('$U', '$H', null, '$Q') ->> 'ticket'" "9/$round: the second request")
+  [ -n "$T" ] && [ -n "$W" ] || fail "round $round: not one request answering and one told to wait: $T; $W"
+  waitfor "$U" null "$Q" "$W" >"$CLUSTER/out1" & a=$!
+  must "select public.sommelier_delete_all_conversations_as_user('$U', '$H')" "9/$round: delete all" >/dev/null
+  wait $a
+  [ "$(cat "$CLUSTER/out1")" = gone ] || fail "round $round: the waiting request did not end: $(cat "$CLUSTER/out1")"
+  out=$(q "select public.sommelier_record_exchange_v2('$U', '$H', null, '$Q', '$T', 'Same', '$ANSWER'::jsonb, null, 'general')")
+  [ "$(err "$out")" = reservation_gone ] || fail "round $round: the answering request kept it after delete all: $out"
+  [ "$(su "select count(*) from public.sommelier_conversations")" = 0 ] || fail "round $round: delete all was undone"
+  sound "9/$round"
 done
 
 echo "✓ the sommelier's history holds under concurrency"

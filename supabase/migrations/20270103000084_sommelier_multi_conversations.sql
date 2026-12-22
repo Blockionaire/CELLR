@@ -48,6 +48,11 @@
 --    a primary key another person's question could collide with (1); a question of the history is answered once,
 --    reserved before the sommelier is asked (1, 7); both deletes name their household (7); a conversation is read at
 --    most 100 exchanges back (7); at most 50 pinned and 1,000 conversations in all per person per household (6, 7).
+-- 9. From its second review: a request waiting for the same question only looks, never reserves, so what was
+--    deleted meanwhile is not asked again (7, sommelier_await_exchange); a kept answer is handed out only for the
+--    conversation it was kept in, also when it is stored (4b, 6); today's writer refuses a key the person already used
+--    elsewhere (5); taking the conversation of before into the history touches only the household asked in, and
+--    stays within the 1,000 (4).
 set local lock_timeout = '5s';
 
 -- ---- 1. The table: kinds, titles, pins ----------------------------------------------------------------------------
@@ -98,6 +103,9 @@ create table private.sommelier_reservations (
   household_id    uuid not null references public.households on delete cascade,
   conversation_id uuid references public.sommelier_conversations on delete cascade,
   token           uuid not null default gen_random_uuid(),
+  -- What a request waiting for the same question watches (sommelier_await_exchange): never the token, which keeps the
+  -- answer, so watching gives no way to keep one.
+  ticket          uuid not null default gen_random_uuid(),
   expires_at      timestamptz not null,
   primary key (user_id, client_key)
 );
@@ -197,10 +205,28 @@ revoke all on function private.sommelier_conversation_json(public.sommelier_conv
 grant execute on function private.sommelier_conversation_json(public.sommelier_conversations) to service_role;
 
 -- ---- 4. A person's 'single' conversation joins their history --------------------------------------------------------
--- Alive (0046's rule): it becomes a 'multi' conversation, titled from its first question; its messages, their ids and
--- so its ratings stay as they are. Dead: deleted, as 0046 would on the person's next question; never brought back.
+-- 1,000 conversations in all per person per household, the pinned (at most 50) included: the least recently used
+-- that are not pinned go. After every conversation the history gains: one begun (6) and one taken in (below).
+create function private.sommelier_evict(p_user uuid, p_household uuid) returns void
+  language sql volatile security definer set search_path = '' as $$
+  delete from public.sommelier_conversations k
+   where k.id in (select x.id from public.sommelier_conversations x
+                   where x.user_id = p_user and x.household_id = p_household and x.kind = 'multi'
+                     and x.pinned_at is null
+                   order by x.last_activity_at desc, x.id desc
+                  offset greatest(1000 - (select count(*) from public.sommelier_conversations y
+                                           where y.user_id = p_user and y.household_id = p_household
+                                             and y.kind = 'multi' and y.pinned_at is not null), 1))
+$$;
+revoke all on function private.sommelier_evict(uuid, uuid) from public, anon, authenticated;
+grant execute on function private.sommelier_evict(uuid, uuid) to service_role;
+
+-- Only in the household asked in: a request reads, keeps and changes one household, never another (a conversation of
+-- before in another household joins that household's history when the person uses it there). Alive (0046's rule): it
+-- becomes a 'multi' conversation, titled from its first question, within the 1,000; its messages, their ids and so
+-- its ratings stay as they are. Dead: deleted, as 0046 would on the person's next question; never brought back.
 -- The caller holds the person's advisory lock, so today's writer cannot be half-way through the same row.
-create function private.sommelier_adopt_single(p_user uuid) returns void
+create function private.sommelier_adopt_single(p_user uuid, p_household uuid) returns void
   language plpgsql volatile security definer set search_path = '' as $$
 declare
   c record;
@@ -208,7 +234,7 @@ declare
 begin
   select s.id, s.household_id, s.last_activity_at into c
     from public.sommelier_conversations s
-   where s.user_id = p_user and s.kind = 'single'
+   where s.user_id = p_user and s.household_id = p_household and s.kind = 'single'
    for update;
   if not found then
     return;
@@ -224,9 +250,45 @@ begin
   update public.sommelier_conversations s
      set kind = 'multi', title = private.sommelier_auto_title(v_first), title_source = 'auto'
    where s.id = c.id;
+  perform private.sommelier_evict(p_user, p_household);
 end $$;
-revoke all on function private.sommelier_adopt_single(uuid) from public, anon, authenticated;
-grant execute on function private.sommelier_adopt_single(uuid) to service_role;
+revoke all on function private.sommelier_adopt_single(uuid, uuid) from public, anon, authenticated;
+grant execute on function private.sommelier_adopt_single(uuid, uuid) to service_role;
+
+-- A question's key (1) already answered, and where it may be answered from. Null: never answered (or gone with its
+-- conversation). {state: 'replay', conversationId, messageId, answer, conversation} when it was kept in the
+-- conversation named (p_conversation null: the conversation that question began), the person's own, alive, in this
+-- household. Kept anywhere else, of either kind: 'key_conflict' (23505), so a retry never lands somewhere else and an
+-- answer is never handed out as another conversation's. The one rule for reserving (7), waiting (7) and storing (6).
+create function private.sommelier_kept(p_user uuid, p_household uuid, p_conversation uuid, p_key uuid)
+  returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_kept record;
+  c public.sommelier_conversations;
+begin
+  select q.conversation_id, q.seq, a.id as answer_id, a.answer into v_kept
+    from public.sommelier_messages q
+    join public.sommelier_messages a on a.reply_to = q.id
+   where q.user_id = p_user and q.role = 'user'
+     and (q.client_key = p_key or (q.client_key is null and q.id = p_key));
+  if not found then
+    return null;
+  end if;
+  select k.* into c
+    from public.sommelier_conversations k
+   where k.id = v_kept.conversation_id and k.user_id = p_user and k.household_id = p_household
+     and k.kind = 'multi' and private.sommelier_multi_alive(k.household_id, k.user_id, k.last_activity_at);
+  if found and (c.id = p_conversation
+                or (p_conversation is null and not exists (
+                      select 1 from public.sommelier_messages m
+                       where m.conversation_id = c.id and m.role = 'user' and m.seq < v_kept.seq))) then
+    return jsonb_build_object('state', 'replay', 'conversationId', c.id, 'messageId', v_kept.answer_id,
+                              'answer', v_kept.answer, 'conversation', private.sommelier_conversation_json(c));
+  end if;
+  raise exception 'key_conflict' using errcode = '23505';
+end $$;
+revoke all on function private.sommelier_kept(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function private.sommelier_kept(uuid, uuid, uuid, uuid) to service_role;
 
 -- ---- 5. Today's writer, unchanged in meaning: it only ever touches 'single' rows -------------------------------------
 -- Identical to 0046 but for `kind = 'single'` where it looks for, and replaces, the person's conversation (next to a
@@ -275,7 +337,17 @@ begin
       values (p_user_id, p_household_id) returning id into v_conversation;
   end if;
 
-  -- The key as the question's id, as 0046 did, unless somebody already has that id (see 1): then one of its own.
+  -- A key the person already used for a question kept elsewhere (in their history, or as the id of one of before):
+  -- never a second question under it. 'key_conflict' (23505) and nothing is kept; the answer is still given. Only an
+  -- application put back next to a history meets this: the app of today never sends a key twice but as a retry.
+  if exists (select 1 from public.sommelier_messages x
+              where x.user_id = p_user_id and x.role = 'user'
+                and (x.client_key = p_question_id or (x.client_key is null and x.id = p_question_id))) then
+    raise exception 'key_conflict' using errcode = '23505';
+  end if;
+  -- The key as the question's id, as 0046 did, so the app of before finds its kept answers by it; unless somebody
+  -- already has that id (see 1): then one of its own. The key is kept beside it either way, and this application
+  -- looks questions up by the key (apps/web/src/server/sommelier/repository.ts), so the id says nothing.
   insert into public.sommelier_messages (id, conversation_id, user_id, role, content, client_key)
     values (case when exists (select 1 from public.sommelier_messages x where x.id = p_question_id)
                  then gen_random_uuid() else p_question_id end,
@@ -300,7 +372,10 @@ end $$;
 -- deleted, or a retry that took the key since). p_conversation_id null: a new conversation begins, titled from the
 -- question. Otherwise the person's own live conversation in this household, or 'conversation_not_found' (the same for
 -- a missing id, someone else's, another household's and an expired one). The same key again, in any of the person's
--- live conversations in this household, gives back what was stored the first time and stores nothing (replay).
+-- live conversations in this household, gives back what was stored the first time and stores nothing (replay), by
+-- private.sommelier_kept: only for the conversation it was kept in; kept in another one meanwhile (by today's writer
+-- next to a history, after an application rollback), it is 'key_conflict' (23505), nothing is stored and the
+-- reservation stays for the server to give back.
 -- At most 200 messages per conversation (the oldest go first) and 1,000 conversations in all per person per
 -- household, the pinned included (the least recently used that is not pinned goes first; at most 50 are pinned):
 -- technical guards against unbounded growth, not a plan limit.
@@ -326,7 +401,7 @@ declare
   c public.sommelier_conversations;
   v_question uuid;
   v_answer uuid;
-  v_found record;
+  v_replay jsonb;
 begin
   if p_user_id is null or p_household_id is null or p_question_id is null or p_reservation is null
      or p_answer is null then
@@ -339,25 +414,17 @@ begin
                   where m.household_id = p_household_id and m.user_id = p_user_id) then
     raise exception 'not_a_member' using errcode = '42501';
   end if;
-  perform private.sommelier_adopt_single(p_user_id);
+  perform private.sommelier_adopt_single(p_user_id, p_household_id);
   if not private.sommelier_take_reservation(p_user_id, p_question_id, p_reservation, p_household_id,
                                             p_conversation_id) then
     raise exception 'reservation_gone' using errcode = 'P0002';
   end if;
 
-  -- The same question again: answered from what was kept, only from a live conversation of theirs in this household.
-  select q.conversation_id, a.id as answer_id, a.answer into v_found
-    from public.sommelier_messages q
-    join public.sommelier_messages a on a.reply_to = q.id
-    join public.sommelier_conversations k on k.id = q.conversation_id
-   where q.user_id = p_user_id and q.role = 'user'
-     and (q.client_key = p_question_id or (q.client_key is null and q.id = p_question_id))
-     and k.user_id = p_user_id and k.household_id = p_household_id and k.kind = 'multi'
-     and private.sommelier_multi_alive(k.household_id, k.user_id, k.last_activity_at);
-  if found then
-    select k.* into c from public.sommelier_conversations k where k.id = v_found.conversation_id;
-    return jsonb_build_object('conversationId', c.id, 'messageId', v_found.answer_id, 'replayed', true,
-                              'answer', v_found.answer, 'conversation', private.sommelier_conversation_json(c));
+  -- The same question again: answered from what was kept, for the conversation named only (the reservation's own
+  -- destination, which take_reservation just checked); kept in another conversation, key_conflict.
+  v_replay := private.sommelier_kept(p_user_id, p_household_id, p_conversation_id, p_question_id);
+  if v_replay is not null then
+    return (v_replay - 'state') || jsonb_build_object('replayed', true);
   end if;
 
   if p_conversation_id is not null then
@@ -376,15 +443,7 @@ begin
     insert into public.sommelier_conversations (user_id, household_id, kind, title, title_source)
       values (p_user_id, p_household_id, 'multi', private.sommelier_auto_title(p_question), 'auto')
       returning * into c;
-    -- 1,000 in all, the pinned (at most 50) included: the least recently used that are not pinned go.
-    delete from public.sommelier_conversations k
-     where k.id in (select x.id from public.sommelier_conversations x
-                     where x.user_id = p_user_id and x.household_id = p_household_id and x.kind = 'multi'
-                       and x.pinned_at is null
-                     order by x.last_activity_at desc, x.id desc
-                    offset greatest(1000 - (select count(*) from public.sommelier_conversations y
-                                             where y.user_id = p_user_id and y.household_id = p_household_id
-                                               and y.kind = 'multi' and y.pinned_at is not null), 1));
+    perform private.sommelier_evict(p_user_id, p_household_id);
   end if;
 
   -- A primary key of the database's own; the key is kept beside it (1).
@@ -450,11 +509,11 @@ begin
   if not v_first and (p_after_pinned is null or p_after_activity is null) then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
-  -- The conversation of before the history joins it (only when there is one: no lock otherwise).
+  -- The conversation of before, in this household, joins the history (only when there is one: no lock otherwise).
   if v_first and exists (select 1 from public.sommelier_conversations s
-                          where s.user_id = v_user and s.kind = 'single') then
+                          where s.user_id = v_user and s.household_id = p_household_id and s.kind = 'single') then
     perform pg_advisory_xact_lock(hashtextextended('sommelier:' || v_user::text, 0));
-    perform private.sommelier_adopt_single(v_user);
+    perform private.sommelier_adopt_single(v_user, p_household_id);
   end if;
 
   with page as (
@@ -543,45 +602,30 @@ end $$;
 -- Before the sommelier is asked: a question's key (1) is answered once. Returns
 --   {state: 'replay', conversationId, messageId, answer, conversation}: answered and kept in the conversation named
 --     (p_conversation_id null: the conversation that question began), so that is the answer and nothing is asked;
---   {state: 'busy'}: the same question for the same conversation is being answered by another request right now;
+--   {state: 'busy', ticket}: the same question for the same conversation is being answered by another request right
+--     now; wait with sommelier_await_exchange and that ticket, never by reserving again;
 --   {state: 'reserved', token}: ask, and keep the answer with this token (sommelier_record_exchange_v2).
 -- A key answered or being answered for another conversation or household is 'key_conflict' (23505): a retry never
 -- lands somewhere else. A conversation named that is not the person's own live one here is 'not_found' (P0002),
--- before anything is reserved. The person's conversation of before joins the history first, so a question asked
--- there before the switch is found too.
+-- before anything is reserved. The person's conversation of before in this household joins the history first, so a
+-- question asked there before the switch is found too.
 create function public.sommelier_begin_exchange(p_household_id uuid, p_conversation_id uuid, p_client_key uuid)
   returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
   v_user uuid := private.sommelier_member(p_household_id);
-  v_kept record;
+  v_replay jsonb;
   r private.sommelier_reservations;
-  c public.sommelier_conversations;
   v_token uuid;
 begin
   if p_client_key is null then
     raise exception 'invalid_arguments' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('sommelier:' || v_user::text, 0));
-  perform private.sommelier_adopt_single(v_user);
+  perform private.sommelier_adopt_single(v_user, p_household_id);
 
-  select q.conversation_id, q.seq, a.id as answer_id, a.answer into v_kept
-    from public.sommelier_messages q
-    join public.sommelier_messages a on a.reply_to = q.id
-   where q.user_id = v_user and q.role = 'user'
-     and (q.client_key = p_client_key or (q.client_key is null and q.id = p_client_key));
-  if found then
-    select k.* into c
-      from public.sommelier_conversations k
-     where k.id = v_kept.conversation_id and k.user_id = v_user and k.household_id = p_household_id
-       and k.kind = 'multi' and private.sommelier_multi_alive(k.household_id, k.user_id, k.last_activity_at);
-    if found and (c.id = p_conversation_id
-                  or (p_conversation_id is null and not exists (
-                        select 1 from public.sommelier_messages m
-                         where m.conversation_id = c.id and m.role = 'user' and m.seq < v_kept.seq))) then
-      return jsonb_build_object('state', 'replay', 'conversationId', c.id, 'messageId', v_kept.answer_id,
-                                'answer', v_kept.answer, 'conversation', private.sommelier_conversation_json(c));
-    end if;
-    raise exception 'key_conflict' using errcode = '23505';
+  v_replay := private.sommelier_kept(v_user, p_household_id, p_conversation_id, p_client_key);
+  if v_replay is not null then
+    return v_replay;
   end if;
 
   select x.* into r from private.sommelier_reservations x
@@ -589,7 +633,7 @@ begin
    for update;
   if found and r.expires_at > now() then
     if r.household_id = p_household_id and r.conversation_id is not distinct from p_conversation_id then
-      return jsonb_build_object('state', 'busy');
+      return jsonb_build_object('state', 'busy', 'ticket', r.ticket);
     end if;
     raise exception 'key_conflict' using errcode = '23505';
   end if;
@@ -607,6 +651,35 @@ begin
     values (v_user, p_client_key, p_household_id, p_conversation_id, now() + interval '2 minutes')
     returning token into v_token;
   return jsonb_build_object('state', 'reserved', 'token', v_token);
+end $$;
+
+-- A request waiting for a question another one holds (sommelier_begin_exchange said 'busy'): it only looks and never
+-- reserves, so a question whose reservation went meanwhile ("delete all", its conversation deleted) is not asked, nor
+-- its conversation begun again, by the one waiting for it. Returns {state: 'replay', ...} (answered meanwhile, by
+-- private.sommelier_kept), {state: 'busy'} (that same reservation, by its ticket, still holds it) or {state: 'gone'}
+-- (given back, deleted, expired, or taken by another retry since): the waiting request then ends, and the person may
+-- ask again. Reads only.
+create function public.sommelier_await_exchange(
+  p_household_id uuid, p_conversation_id uuid, p_client_key uuid, p_ticket uuid
+) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_user uuid := private.sommelier_member(p_household_id);
+  v_replay jsonb;
+begin
+  if p_client_key is null or p_ticket is null then
+    raise exception 'invalid_arguments' using errcode = '22023';
+  end if;
+  v_replay := private.sommelier_kept(v_user, p_household_id, p_conversation_id, p_client_key);
+  if v_replay is not null then
+    return v_replay;
+  end if;
+  if exists (select 1 from private.sommelier_reservations x
+              where x.user_id = v_user and x.client_key = p_client_key and x.ticket = p_ticket
+                and x.household_id = p_household_id and x.conversation_id is not distinct from p_conversation_id
+                and x.expires_at > now()) then
+    return jsonb_build_object('state', 'busy');
+  end if;
+  return jsonb_build_object('state', 'gone');
 end $$;
 
 -- A reservation given back (the sommelier could not answer): a retry need not wait for it to expire.
@@ -775,6 +848,7 @@ revoke all on function
   public.sommelier_get_conversation(uuid, uuid, integer, integer),
   public.sommelier_search_conversations(uuid, text, integer),
   public.sommelier_begin_exchange(uuid, uuid, uuid),
+  public.sommelier_await_exchange(uuid, uuid, uuid, uuid),
   public.sommelier_release_exchange(uuid, uuid),
   public.sommelier_rename_conversation(uuid, uuid, text),
   public.sommelier_pin_conversation(uuid, uuid, boolean),
@@ -816,6 +890,14 @@ create function public.sommelier_begin_exchange_as_user(
 begin
   perform private.act_as(p_actor);
   return public.sommelier_begin_exchange(p_household_id, p_conversation_id, p_client_key);
+end $$;
+
+create function public.sommelier_await_exchange_as_user(
+  p_actor uuid, p_household_id uuid, p_conversation_id uuid, p_client_key uuid, p_ticket uuid
+) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+begin
+  perform private.act_as(p_actor);
+  return public.sommelier_await_exchange(p_household_id, p_conversation_id, p_client_key, p_ticket);
 end $$;
 
 create function public.sommelier_release_exchange_as_user(p_actor uuid, p_client_key uuid, p_token uuid)
@@ -861,6 +943,7 @@ revoke all on function
   public.sommelier_get_conversation_as_user(uuid, uuid, uuid, integer, integer),
   public.sommelier_search_conversations_as_user(uuid, uuid, text, integer),
   public.sommelier_begin_exchange_as_user(uuid, uuid, uuid, uuid),
+  public.sommelier_await_exchange_as_user(uuid, uuid, uuid, uuid, uuid),
   public.sommelier_release_exchange_as_user(uuid, uuid, uuid),
   public.sommelier_rename_conversation_as_user(uuid, uuid, uuid, text),
   public.sommelier_pin_conversation_as_user(uuid, uuid, uuid, boolean),
@@ -872,6 +955,7 @@ grant execute on function
   public.sommelier_get_conversation_as_user(uuid, uuid, uuid, integer, integer),
   public.sommelier_search_conversations_as_user(uuid, uuid, text, integer),
   public.sommelier_begin_exchange_as_user(uuid, uuid, uuid, uuid),
+  public.sommelier_await_exchange_as_user(uuid, uuid, uuid, uuid, uuid),
   public.sommelier_release_exchange_as_user(uuid, uuid, uuid),
   public.sommelier_rename_conversation_as_user(uuid, uuid, uuid, text),
   public.sommelier_pin_conversation_as_user(uuid, uuid, uuid, boolean),

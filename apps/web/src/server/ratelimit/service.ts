@@ -115,15 +115,27 @@ export function createRateLimiter(repo: RateLimitRepository) {
 
 export type RateLimiter = ReturnType<typeof createRateLimiter>;
 
+/** The Sommelier history's budgets (switch `sommelier_conversations`): never spent while the switch is off. */
+export const HISTORY_BUCKETS: readonly string[] = [
+  LIMITS.sommelierRead.bucket,
+  LIMITS.sommelierSearch.bucket,
+  LIMITS.sommelierKeep.bucket,
+  LIMITS.sommelierHistory.bucket,
+];
+
 /**
  * Every per-person limit as this deployment enforces it, for the admin pages: the fixed ones and the scan allowance
- * per plan. Names the environment variable that set a number, never its value.
+ * per plan. Names the environment variable that set a number, never its value. The history's four only where its
+ * switch is on: elsewhere nothing spends them, and a row for them would say otherwise.
  */
 export function rateLimitSettings(config: {
   scanAllowances: ScanAllowanceOverrides;
+  /** The switch `sommelier_conversations`. */
+  history: boolean;
 }): RateLimitSetting[] {
   const fixed = Object.values(LIMITS)
     .filter((l) => l.bucket !== LIMITS.scans.bucket && l.bucket !== LIMITS.uploads.bucket)
+    .filter((l) => config.history || !HISTORY_BUCKETS.includes(l.bucket))
     .map((l) => ({ ...l, source: "code" }));
   const scans = (["free", "premium"] as const).map((plan) => ({
     ...scanLimitOf(scanAllowanceOf(plan, config.scanAllowances)),

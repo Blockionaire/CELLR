@@ -20,6 +20,8 @@ import type {
   ExchangeEntry,
   HistoryCursor,
   HistoryExchangeEntry,
+  HistoryReplay,
+  HistoryWatch,
   RecordedExchange,
   RecordedHistoryExchange,
   SommelierConversationRepository,
@@ -46,7 +48,10 @@ export interface SommelierHistoryDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** A question being answered by another request: looked at again this often, this many times, then CONFLICT. */
+/**
+ * A question being answered by another request: looked at (never reserved again) this often, this many times, then
+ * CONFLICT.
+ */
 const BUSY_WAIT_MS = 1000;
 const BUSY_WAITS = 15;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -130,10 +135,13 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
    * A question in the history. Before anything is read or asked: one of the person's budget for keeping questions,
    * then the database takes the question's key (sommelier_begin_exchange). A question already answered in the
    * conversation named is that answer, with nothing asked; one being answered by another request right now is
-   * waited for; a conversation that is not the person's own live one in this household is NOT_FOUND, and a key used
-   * for another conversation CONFLICT, both before the sommelier is asked. What the model hears is unchanged (the
-   * recent turns the screen sends, from that conversation only); the server's own look-back reads the conversation
-   * named, never another. If the sommelier fails, the reservation is given back, so a retry need not wait.
+   * waited for by looking only (sommelier_await_exchange): if that request's reservation goes meanwhile (it failed,
+   * or its conversation or the whole history was deleted) the waiting one ends without asking, so a delete is never
+   * undone by a question that was waiting. A conversation that is not the person's own live one in this household is
+   * NOT_FOUND, and a key used for another conversation CONFLICT, both before the sommelier is asked. What the model
+   * hears is unchanged (the recent turns the screen sends, from that conversation only); the server's own look-back
+   * reads the conversation named, never another. Whenever the answer is not kept (the sommelier failed, or keeping it
+   * was refused or failed), the reservation is given back, so a retry need not wait.
    */
   async function askInHistory(
     h: SommelierHistoryDeps,
@@ -143,29 +151,27 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
   ): Promise<SommelierReply> {
     const conversationId = conversationIdOf(request.conversationId);
     await h.spendKeep();
-    let begun = await h.repo.begin(householdId, conversationId, questionId);
-    for (let i = 0; begun.state === "busy" && i < BUSY_WAITS; i++) {
-      await (h.sleep ?? wait)(BUSY_WAIT_MS);
-      begun = await h.repo.begin(householdId, conversationId, questionId);
-    }
-    if (begun.state === "busy")
-      throw new DomainError(
-        "CONFLICT",
-        "That question is still being answered. Try again in a moment.",
-        {
+    const begun = await h.repo.begin(householdId, conversationId, questionId);
+    if (begun.state === "busy") {
+      let seen: HistoryWatch = { state: "busy" };
+      for (let i = 0; seen.state === "busy" && i < BUSY_WAITS; i++) {
+        await (h.sleep ?? wait)(BUSY_WAIT_MS);
+        seen = await h.repo.watch(householdId, conversationId, questionId, begun.ticket);
+      }
+      if (seen.state === "busy")
+        throw new DomainError(
+          "CONFLICT",
+          "That question is still being answered. Try again in a moment.",
+          { retryable: true },
+        );
+      if (seen.state === "gone")
+        throw new DomainError("CONFLICT", "That question was not answered. Ask it again.", {
           retryable: true,
-        },
-      );
+        });
+      return replyOf(seen);
+    }
     // Already answered (a retry of a question that did reach us): the kept answer, no second call.
-    if (begun.state === "replay")
-      return {
-        ...begun.answer,
-        saved: {
-          conversationId: begun.conversationId,
-          messageId: begun.messageId,
-          ...(begun.conversation ? { conversation: begun.conversation } : {}),
-        },
-      };
+    if (begun.state === "replay") return replyOf(begun);
     const reservation = begun.token;
 
     let model: string | null = null;
@@ -203,14 +209,14 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
         model: answer.source === "ai" ? model : null,
         questionKind: sommelierQuestionKind(question),
       })
-      .catch(async () => {
-        // Not kept: give the key back, so a retry is not held up for the reservation's two minutes. (When the
-        // answer was kept after all, the reservation is gone with it and this changes nothing.)
-        await h.repo.release(questionId, reservation).catch(() => {});
-        return null;
-      });
-    // Not kept (the conversation was deleted meanwhile, or the database step is missing): the answer is still given.
-    if (!saved) return { ...answer, saved: null };
+      .catch(() => null);
+    if (!saved) {
+      // Not kept (refused, the conversation deleted meanwhile, the database step missing, or the call failed): the
+      // answer is still given, and the key is given back, so a retry is not held up for the reservation's two
+      // minutes. (When the answer was kept after all, the reservation went with it and this changes nothing.)
+      await h.repo.release(questionId, reservation).catch(() => {});
+      return { ...answer, saved: null };
+    }
     const ref = {
       conversationId: saved.conversationId,
       messageId: saved.messageId,
@@ -219,6 +225,18 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
     if (saved.replayed && saved.answer)
       return { ...withoutInvalidInteractive(saved.answer), saved: ref };
     return { ...answer, saved: ref };
+  }
+
+  /** A kept answer as the reply: nothing asked, nothing paid. */
+  function replyOf(kept: HistoryReplay): SommelierReply {
+    return {
+      ...kept.answer,
+      saved: {
+        conversationId: kept.conversationId,
+        messageId: kept.messageId,
+        ...(kept.conversation ? { conversation: kept.conversation } : {}),
+      },
+    };
   }
 
   /**

@@ -7,13 +7,63 @@ import {
   type SommelierRating,
 } from "@cellr/domain";
 import type { Db } from "@/server/db/clients";
-import { isMissingTable, mapDbError } from "@/server/db/errors";
+import { isMissingTable, mapDbError, missingColumn } from "@/server/db/errors";
 import type { SommelierConversationRepository } from "./types";
 
 const isRating = (value: unknown): value is SommelierRating =>
   (SOMMELIER_RATINGS as readonly unknown[]).includes(value);
 
 export function createSommelierConversationRepository(db: Db): SommelierConversationRepository {
+  /**
+   * The conversation's messages in order, each question with its key (migration 0084: `client_key`, the id the app
+   * chose for it). Before 0084 there is no such column: a question's id is its key.
+   */
+  async function messagesOf(conversationId: string) {
+    const withKey = await db
+      .from("sommelier_messages")
+      .select("id, role, content, answer, reply_to, client_key")
+      .eq("conversation_id", conversationId)
+      .order("seq");
+    if (!withKey.error) return withKey.data;
+    if (!missingColumn(withKey.error)) throw mapDbError(withKey.error);
+    const before = await db
+      .from("sommelier_messages")
+      .select("id, role, content, answer, reply_to")
+      .eq("conversation_id", conversationId)
+      .order("seq");
+    if (before.error) throw mapDbError(before.error);
+    return before.data.map((m) => ({ ...m, client_key: null }));
+  }
+
+  /**
+   * A question of this conversation by its key: `client_key` (0084), or, for a question kept before 0084 (no key),
+   * its id. Never by the id alone: the database gives a question an id of its own where somebody else's message
+   * already has the key as its id, and then only the key finds it. Before 0084 there is no key column and the id is
+   * the key. The question's own id, or null.
+   */
+  async function questionByKey(conversationId: string, key: string): Promise<string | null> {
+    const byKey = await db
+      .from("sommelier_messages")
+      .select("id")
+      .eq("conversation_id", conversationId)
+      .eq("role", "user")
+      .eq("client_key", key)
+      .maybeSingle();
+    if (byKey.error && missingColumn(byKey.error)) return key;
+    if (byKey.error) throw mapDbError(byKey.error);
+    if (byKey.data) return byKey.data.id;
+    const byId = await db
+      .from("sommelier_messages")
+      .select("id")
+      .eq("conversation_id", conversationId)
+      .eq("role", "user")
+      .eq("id", key)
+      .is("client_key", null)
+      .maybeSingle();
+    if (byId.error) throw mapDbError(byId.error);
+    return byId.data?.id ?? null;
+  }
+
   return {
     async current(householdId) {
       // Row-level security: only the person's own, still alive, in a household they belong to.
@@ -27,32 +77,28 @@ export function createSommelierConversationRepository(db: Db): SommelierConversa
       if (!conversation) return null;
 
       const [messages, ratings] = await Promise.all([
-        db
-          .from("sommelier_messages")
-          .select("id, role, content, answer, reply_to")
-          .eq("conversation_id", conversation.id)
-          .order("seq"),
+        messagesOf(conversation.id),
         db
           .from("sommelier_feedback")
           .select("message_id, rating")
           .eq("conversation_id", conversation.id),
       ]);
-      if (messages.error) throw mapDbError(messages.error);
       if (ratings.error) throw mapDbError(ratings.error);
       const rated = new Map(ratings.data.map((r) => [r.message_id, r.rating]));
 
       // Each question with its answer, in order. A question whose answer cannot be drawn is left out with it. An
       // `interactive` part that is no longer sound is taken off its answer; the answer (and the turn) stays.
       const answers = new Map(
-        messages.data.filter((m) => m.role === "assistant").map((m) => [m.reply_to, m]),
+        messages.filter((m) => m.role === "assistant").map((m) => [m.reply_to, m]),
       );
       const out: SavedSommelierMessage[] = [];
-      for (const q of messages.data) {
+      for (const q of messages) {
         if (q.role !== "user" || q.content === null) continue;
         const a = answers.get(q.id);
         if (!a || !isStoredAnswer(a.answer)) continue;
         const rating = rated.get(a.id);
-        out.push({ id: q.id, role: "user", text: q.content });
+        // Shown under its key, the id the app chose for it: never an id the database had to give it instead.
+        out.push({ id: q.client_key ?? q.id, role: "user", text: q.content });
         out.push({
           id: a.id,
           role: "assistant",
@@ -74,11 +120,13 @@ export function createSommelierConversationRepository(db: Db): SommelierConversa
       if (error && isMissingTable(error)) return null;
       if (error) throw mapDbError(error);
       if (!conversation) return null;
+      const question = await questionByKey(conversation.id, questionId);
+      if (!question) return null;
       const { data, error: readError } = await db
         .from("sommelier_messages")
         .select("id, answer")
         .eq("conversation_id", conversation.id)
-        .eq("reply_to", questionId)
+        .eq("reply_to", question)
         .maybeSingle();
       if (readError) throw mapDbError(readError);
       if (!data || !isStoredAnswer(data.answer)) return null;

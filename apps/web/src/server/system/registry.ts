@@ -2977,10 +2977,11 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-sommelier",
     "data-write",
-    "record the exchange; the history, as the person (*_as_user, migration 0084): reserve a question's key, keep its answer with the token, read, change and delete",
+    "record the exchange; the history, as the person (*_as_user, migration 0084): reserve a question's key, wait for one another request holds (looking only), keep its answer with the token, read, change and delete",
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange"'),
     web("server/privileged/sommelier-conversations.ts", '.rpc("sommelier_record_exchange_v2"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_begin_exchange_as_user"'),
+    web("server/privileged/sommelier-history.ts", 'rpc("sommelier_await_exchange_as_user"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_release_exchange_as_user"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_list_conversations_as_user"'),
     web("server/privileged/sommelier-history.ts", 'rpc("sommelier_get_conversation_as_user"'),
@@ -3725,7 +3726,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.41.0",
+  version: "1.43.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,

@@ -18,12 +18,18 @@ const world = vi.hoisted(() => ({
   seen: [] as string[],
   /** The household a question and its answer were kept under. */
   kept: [] as string[],
+  /** The lookup's answers, in order (the last one repeats): a household, none (null), or a failure ("fail"). */
+  answers: [] as ({ id: string; currency: string } | null | "fail")[],
 }));
 
 vi.mock("@/server/cellar/repository", () => ({
   createBottleAddOnce: () => null,
   createCellarRepository: () => ({
-    getActiveHousehold: async () => (world.lookups++ === 0 ? A : B),
+    getActiveHousehold: async () => {
+      const answer = world.answers[Math.min(world.lookups++, world.answers.length - 1)];
+      if (answer === "fail") throw new Error("lookup failed");
+      return answer ?? null;
+    },
   }),
 }));
 vi.mock("@/server/cellar/service", () => ({
@@ -103,6 +109,7 @@ beforeEach(() => {
   world.lookups = 0;
   world.seen.length = 0;
   world.kept.length = 0;
+  world.answers = [A, B];
   vi.stubEnv("CELLR_SOMMELIER", undefined);
   vi.stubEnv("CELLR_FEATURES", undefined);
 });
@@ -137,6 +144,41 @@ describe("servicesFor: one household for the whole request", () => {
     await services.cellar.inventory();
     expect(world.seen).toEqual([`cellar:${A.id}`, `cellar:${B.id}`]);
     expect(world.lookups).toBe(2);
+  });
+
+  // Finding 7 of the second review: an outcome without a household is the request's too, never tried again in it.
+  it("no household at first: every later step of the request has none too, and nothing is kept anywhere", async () => {
+    world.answers = [null, A];
+    const services = servicesFor(ctx);
+    await expect(services.cellar.inventory()).rejects.toThrow();
+    // The sommelier may fail without a household; whatever it does, nothing is kept and nothing is looked up again.
+    await services.sommelierChat
+      .ask({
+        messages: [{ role: "user", text: "What goes with roast lamb?" }],
+        questionId: "0a000000-0000-4000-8000-000000000002",
+      })
+      .catch(() => null);
+    await expect(services.taste.profile()).rejects.toThrow();
+    expect(world.kept).toEqual([]);
+    expect(world.seen).toEqual([]);
+    expect(world.lookups).toBe(1);
+  });
+
+  it("a failed lookup fails the rest of the request, instead of finding a household on a second try", async () => {
+    world.answers = ["fail", A];
+    const services = servicesFor(ctx);
+    await expect(services.cellar.inventory()).rejects.toThrow("lookup failed");
+    await expect(services.taste.profile()).rejects.toThrow("lookup failed");
+    // The sommelier may fail without a household; whatever it does, nothing is kept and nothing is looked up again.
+    await services.sommelierChat
+      .ask({
+        messages: [{ role: "user", text: "What goes with roast lamb?" }],
+        questionId: "0a000000-0000-4000-8000-000000000003",
+      })
+      .catch(() => null);
+    expect(world.kept).toEqual([]);
+    expect(world.seen).toEqual([]);
+    expect(world.lookups).toBe(1);
   });
 
   it("each request looks it up afresh", async () => {

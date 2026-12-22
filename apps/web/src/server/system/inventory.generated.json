@@ -251,6 +251,8 @@
     "send_friend_request",
     "send_friend_request_as_user",
     "shared_wine_profile",
+    "sommelier_await_exchange",
+    "sommelier_await_exchange_as_user",
     "sommelier_begin_exchange",
     "sommelier_begin_exchange_as_user",
     "sommelier_delete_all_conversations",
