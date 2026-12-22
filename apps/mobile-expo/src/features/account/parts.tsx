@@ -55,7 +55,7 @@ export function Field({
   problem?: string | null;
   hint?: string;
   disabled?: boolean;
-} & Omit<TextInputProps, "value" | "onChangeText" | "editable">) {
+} & Omit<TextInputProps, "value" | "onChange" | "onChangeText" | "editable">) {
   const { colors, shared } = useTheme();
   const styles = useStyles();
   return (

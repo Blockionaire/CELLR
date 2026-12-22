@@ -61,7 +61,7 @@ function Households({ scope, me }: { scope: AccountScope; me: Me }) {
                   }
                   subtitle={`${role} · ${t("profile.memberCount", { count: h.memberCount })}`}
                   title={h.name}
-                  value={current ? t("profile.current") : undefined}
+                  {...(current ? { value: t("profile.current") } : {})}
                 />
               </View>
               {current ? null : (

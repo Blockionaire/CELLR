@@ -5,6 +5,8 @@ import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchMe } from "./api/cellar";
 import { cellarKey, meKey, racksKey } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
+import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/households";
+import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
@@ -12,8 +14,12 @@ import type { LocalPhoto } from "./api/scan";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
-import type { TokenSet } from "./auth/tokens";
+import { RenewalError, type TokenSet } from "./auth/tokens";
 import { ENVIRONMENTS } from "./config/env";
+import { afterSwitch, settleActive } from "./features/account/cache";
+import { deletionMessage } from "./features/account/copy";
+import { createAccountDeletion } from "./features/account/delete-account";
+import { deletionPlan } from "./features/account/model";
 import { createWriteRunner } from "./features/places/writes";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
@@ -539,5 +545,144 @@ describe("places (WP6): nothing of A's places after a sign-out, a household swit
     });
     server.role("user-a", "owner");
     expect((await writes.run(() => deletePlace(app.api, emptyId))).status).toBe("done");
+  });
+});
+
+describe("profile (WP8): another household, and deleting the account, leave nothing behind", () => {
+  /** A signed in, in Household A (cached, with a scan in progress), and in a second household of theirs. */
+  async function aWithTwoHouseholds() {
+    const w = world();
+    const second = w.server.household("Household A2", [WINE_B]);
+    second.units.push({ id: "rack-a2", label: "Second rack", kind: "rack", rows: 1, cols: 2 });
+    w.server.join("user-a", second);
+    w.server.email("user-a", "ann@example.org");
+    const keychain = fakeStorage();
+    const app = launch(w.server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    await app.openCellar("user-a");
+    return { ...w, second, keychain, app };
+  }
+
+  /** The answers in the cache, as text. */
+  const answers = (app: ReturnType<typeof launch>) =>
+    JSON.stringify(
+      app.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => ({ key: q.queryKey, data: q.state.data })),
+    );
+
+  it("switching drops every answer of the household before, and the next reads are the new one's", async () => {
+    const { app, a, second } = await aWithTwoHouseholds();
+    expect(answers(app)).toContain("Rack A");
+
+    afterSwitch(app.queryClient, "user-a", await setActiveHousehold(app.api, second.id));
+    expect(app.queryClient.getQueryData(cellarKey("user-a", a.id))).toBeUndefined();
+    expect(app.queryClient.getQueryData(racksKey("user-a", a.id))).toBeUndefined();
+    for (const trace of ["Rack A", "rack-a\"", "Cuvée Alpha"]) expect(answers(app)).not.toContain(trace);
+
+    const { me, cellar } = await app.openCellar("user-a");
+    expect(me.activeHouseholdId).toBe(second.id);
+    expect(cellar.bottleCount).toBe(0);
+    expect(answers(app)).toContain("Second rack");
+  });
+
+  it("deleting the active household makes another of mine active, and nothing of the deleted one stays", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    await deleteHousehold(app.api, a.id);
+    expect(await settleActive({ api: app.api, client: app.queryClient, userId: "user-a" })).toBe(
+      "switched",
+    );
+    expect(server.exists(a)).toBe(false);
+    expect(app.queryClient.getQueryData<{ activeHouseholdId: string }>(meKey("user-a"))?.activeHouseholdId).toBe(second.id);
+    for (const trace of ["Rack A", "Cuvée Alpha", a.id]) expect(answers(app)).not.toContain(trace);
+  });
+
+  it("deleted: the Keychain, the answers, the scan and the image caches are empty, and B sees nothing of A", async () => {
+    const { app, server, a, keychain } = await aWithTwoHouseholds();
+    await app.scan.start("user-a", "camera");
+    const deletion = createAccountDeletion({
+      send: (email) => deleteAccount(app.api, email),
+      session: app.session,
+    });
+    expect(await deletion.delete("Ann@Example.org")).toEqual({
+      step: "deleted",
+      wipeIncomplete: false,
+    });
+    expect(server.deleted("user-a")).toBe(true);
+    expect(server.exists(a)).toBe(false); // only A was in it
+    expect(keychain.items.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(app.scans.get()).toBeNull();
+    expect(app.imageCache.cleared).toBe(1);
+    expect(app.session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+    // Nothing was sent after the deletion: not a sign-out, not a read with the deleted account's token.
+    expect(server.requests.at(-1)).toMatchObject({ method: "DELETE", path: "/me" });
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await app.openCellar("user-b");
+    const held = everything(app);
+    for (const trace of ["Household A", "Rack A", "Cuvée Alpha", "ann@example.org"])
+      expect(held).not.toContain(trace);
+  });
+
+  it("a lost answer after the server deleted it: never resent; the check finds the sign-in gone and wipes", async () => {
+    const { app, server, keychain } = await aWithTwoHouseholds();
+    app.refresh.mockImplementation(async () => {
+      if (server.deleted("user-a")) throw new RenewalError("refused");
+      return tokens(2);
+    });
+    app.faults.dropNextWriteResponse();
+    const deletion = createAccountDeletion({
+      send: (email) => deleteAccount(app.api, email),
+      session: app.session,
+    });
+    expect((await deletion.delete("ann@example.org")).step).toBe("ended");
+    expect(server.requests.filter((r) => r.method === "DELETE" && r.path === "/me")).toHaveLength(1);
+    expect(server.deleted("user-a")).toBe(true);
+    expect(keychain.items.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(app.session.getSnapshot().status).toBe("signedOut");
+  });
+
+  it("a lost answer when the request never reached the server: the account is still there, still signed in", async () => {
+    const { app, server, keychain } = await aWithTwoHouseholds();
+    app.network.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const deletion = createAccountDeletion({
+      send: (email) => deleteAccount(app.api, email),
+      session: app.session,
+    });
+    expect(await deletion.delete("ann@example.org")).toEqual({ step: "stillThere" });
+    expect(server.deleted("user-a")).toBe(false);
+    expect(app.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    expect(keychain.items.size).toBe(1);
+  });
+
+  it("refused while A is the only owner of a household C is still in: nothing is deleted, and the household is named", async () => {
+    const { app, server, a } = await aWithTwoHouseholds();
+    server.member("user-c", a, "access-c");
+    server.role("user-c", "member", a);
+    const deletion = createAccountDeletion({
+      send: (email) => deleteAccount(app.api, email),
+      session: app.session,
+    });
+    const outcome = await deletion.delete("ann@example.org");
+    expect(outcome.step).toBe("refused");
+    expect(server.deleted("user-a")).toBe(false);
+    expect(app.session.getSnapshot().status).toBe("signedIn");
+
+    const me = await fetchMe(app.api);
+    const details = new Map(
+      await Promise.all(
+        me.households.map(async (h) => [h.id, await fetchHousehold(app.api, h.id)] as const),
+      ),
+    );
+    const plan = deletionPlan("user-a", me.households, (id) => details.get(id));
+    expect(plan.blocking.map((h) => h.name)).toEqual(["Household A"]);
+    expect(plan.deleted.map((h) => h.name)).toEqual(["Household A2"]);
+    const t = ((key: string, values?: Record<string, string>) =>
+      key === "mobile.profile.deleteAccount.blockedBy" ? `blocked by ${values?.households}` : key) as never;
+    expect(deletionMessage(t, outcome, plan.blocking)).toBe("blocked by Household A");
   });
 });
