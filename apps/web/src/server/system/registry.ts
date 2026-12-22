@@ -222,7 +222,7 @@ const components = [
     status: "implemented",
     summary: "Session refresh, sign-in redirects, admin 404, CSP nonce",
     responsibility:
-      "Runs before every page request: refreshes the Supabase session cookie, redirects signed-out visitors, answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
+      "Runs before every page request: refreshes the Supabase session cookie (HttpOnly, and once written again with the same value for a browser whose cookies were written before they were HttpOnly), redirects signed-out visitors, answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
     inputs: ["Every page request", "Session cookie"],
     outputs: ["Refreshed cookies", "CSP header", "Redirect or 404"],
     sources: [W + "proxy.ts", W + "lib/csp.ts", W + "lib/routes.ts"],
@@ -260,10 +260,15 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
-    sources: [W + "server/context.ts", W + "server/me.ts", W + "server/db/"],
+    sources: [
+      W + "server/context.ts",
+      W + "server/me.ts",
+      W + "server/db/",
+      W + "lib/session-cookies.ts",
+    ],
     env: ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"],
     packages: ["@supabase/supabase-js", "@supabase/ssr"],
     foundation: true,
@@ -1980,6 +1985,13 @@ const edges: SystemEdge[] = [
     "control",
     "validates and refreshes the session",
     web("proxy.ts", "getClaims"),
+  ),
+  edge(
+    "proxy",
+    "request-context",
+    "control",
+    "the same HttpOnly session cookie options",
+    web("proxy.ts", 'from "@/lib/session-cookies"'),
   ),
   edge(
     "admin-portal",
@@ -3708,7 +3720,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.38.1",
+  version: "1.38.2",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,

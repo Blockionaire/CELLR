@@ -3,11 +3,18 @@ import { NextResponse, type NextRequest } from "next/server";
 import { buildCsp } from "@/lib/csp";
 import { getPublicEnv, isDevelopment } from "@/lib/public-env";
 import { ADMIN_NOT_FOUND_PATH, classifyPath, refuseAdmin } from "@/lib/routes";
+import {
+  SESSION_COOKIE_MAX_AGE,
+  SESSION_COOKIE_OPTIONS,
+  UPGRADED_MARKER,
+  sessionCookiesToUpgrade,
+} from "@/lib/session-cookies";
 import { getAdminAllowlist } from "@/server/env";
 
 /**
  * Runs before every page request:
- *  1. refreshes the Supabase session cookie when it is about to expire,
+ *  1. refreshes the Supabase session cookie when it is about to expire (HttpOnly, and once written again if it was
+ *     written before it was: lib/session-cookies.ts),
  *  2. sends signed-out visitors to /sign-in (and signed-in ones away from it),
  *  3. answers /admin with a real 404 for a signed-in person who is not on the admin allowlist,
  *  4. attaches a fresh nonce-based Content-Security-Policy.
@@ -23,11 +30,16 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("Content-Security-Policy", csp);
 
   let response = NextResponse.next({ request: { headers: requestHeaders } });
+  // what the browser sent, before a refresh below replaces values in request.cookies
+  const sent = request.cookies.getAll().map(({ name, value }) => ({ name, value }));
+  let refreshed = false;
 
   const supabase = createServerClient(env.supabaseUrl, env.supabasePublishableKey, {
+    cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (cookiesToSet, headers) => {
+        refreshed = true;
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
         response = NextResponse.next({ request: { headers: requestHeaders } });
         for (const { name, value, options } of cookiesToSet)
@@ -41,12 +53,28 @@ export async function proxy(request: NextRequest) {
   // It can throw on a corrupt cookie; that must read as "signed out", never take the whole site down.
   let signedIn = false;
   let userId: string | null = null;
+  let expiresAt: number | null = null;
   try {
     const { data } = await supabase.auth.getClaims();
     signedIn = Boolean(data?.claims?.sub) && data?.claims?.role === "authenticated";
     userId = signedIn ? String(data!.claims.sub) : null;
+    expiresAt = signedIn && typeof data?.claims?.exp === "number" ? data.claims.exp : null;
   } catch {
     signedIn = false;
+  }
+
+  // Session cookies written before they were HttpOnly: written again once, same value, now HttpOnly.
+  const upgrade = sessionCookiesToUpgrade({
+    sent,
+    written: new Set(response.cookies.getAll().map((cookie) => cookie.name)),
+    refreshed,
+    expiresAt,
+    nowSeconds: Math.floor(Date.now() / 1000),
+  });
+  if (upgrade?.mark) {
+    const options = { ...SESSION_COOKIE_OPTIONS, maxAge: SESSION_COOKIE_MAX_AGE };
+    for (const { name, value } of upgrade.rewrite) response.cookies.set(name, value, options);
+    response.cookies.set(UPGRADED_MARKER, "1", options);
   }
 
   const { pathname, search } = request.nextUrl;
