@@ -244,9 +244,13 @@ Three things in the repository root exist because of this app:
     Expo in the workspace, that gave `@react-three/fiber` in the web app `expo` and `react-native`, gave `next`
     the React Compiler plugin and gave `vite` `terser`. None of them is used there. If the web app ever needs one
     of these (the React Compiler, for example), remove its line.
-  - One security pin: `cross-spawn` on its patched 7.x release. The Expo CLI brings it in as a production
+  - A security pin: `cross-spawn` on its patched 7.x release. The Expo CLI brings it in as a production
     dependency, where the dependency audit in CI blocks the advisories against the older 7.0 line. Remove the pin
     once Expo's own packages ask for a fixed version.
+  - A second one: `plist` 5.0.1, only where `simple-plist` (under Expo's config tools) asks for it, for
+    GHSA-rwwr-mcmf-whxp. The version it replaces has no binary parser, so it was never exposed, but the advisory covers
+    it. 5.x is an ES module: `simple-plist` loads it through `require`, which needs Node 22.12 or newer. Remove the pin
+    once `simple-plist` asks for a fixed version.
   - Keep the lockfile's other entries as they are when you change these: resolve from the existing `pnpm-lock.yaml`
     and check that only this app's part of it moved.
 - `.expo/` and `expo-env.d.ts` in the root `.gitignore`, because Prettier reads only that file.
