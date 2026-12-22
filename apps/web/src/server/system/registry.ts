@@ -974,9 +974,9 @@ const components = [
     name: "AI gateway",
     layer: "core",
     status: "implemented",
-    summary: "Model per task, strict JSON, budget, fallback, pricing",
+    summary: "Model per task, strict JSON, consent, budget, fallback, pricing",
     responsibility:
-      "One LLM provider for every task: picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
+      "One LLM provider for every task, bound to the request's verified person: before anything else, and again immediately before every request to the provider (the first attempt, the one repair, the research call), it checks that person's current consent for the task's purpose (wine or sommelier, server/ai/consent.ts; fail closed: none, withdrawn, outdated or unreadable is no, and nothing is sent, held or recorded). Then it picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
     inputs: ["Task, prompt, schema", "AI settings"],
     outputs: [
       "Structured result + usage",
@@ -993,6 +993,7 @@ const components = [
     ],
     sources: [
       W + "server/ai/index.ts",
+      W + "server/ai/consent.ts",
       W + "server/ai/openai.ts",
       W + "server/ai/budget.ts",
       W + "server/ai/models.ts",
@@ -2266,8 +2267,15 @@ const edges: SystemEdge[] = [
     "svc-households",
     "data-identity",
     "data-read",
-    "the person's own AI consent (RLS: their row only)",
+    "the person's own AI consent (RLS: their row only): for GET /me, and per purpose before every AI attempt",
     web("server/households/repository.ts", '.from("ai_consents")'),
+  ),
+  edge(
+    "ai-gateway",
+    "svc-households",
+    "request",
+    "the consent check of the request's own person, per purpose, before every AI attempt (fail closed)",
+    web(SERVICES, "getLlmProvider(aiConsentCheck(ctx.db, ctx.userId))"),
   ),
   edge(
     "svc-households",
@@ -3686,7 +3694,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.36.0",
+  version: "1.37.0",
   reviewedOn: "2026-12-22",
   repository: "Blockionaire/CELLR",
   components,

@@ -169,9 +169,13 @@ export interface QueueDeps {
   key?: () => string;
 }
 
-/** The scan said "stop paying": the household's scan limit, or the platform's AI budget. */
+/**
+ * The scan said "stop sending": the household's scan limit, the platform's AI budget, or the person has not allowed
+ * the AI to read labels (nothing was sent; the photos that wait are kept, paused, until they resume).
+ */
 export const stopsPaidReading = (r: ScanResult) =>
-  r.outcome === "unread" && (r.reason === "limit" || r.reason === "budget");
+  r.outcome === "unread" &&
+  (r.reason === "limit" || r.reason === "budget" || r.reason === "consent");
 
 /** A read that can be tried again by asking the model once more (a paid reading, so only when asked). */
 export const canReadAgain = (item: QueueItem) =>
@@ -181,7 +185,8 @@ export const canReadAgain = (item: QueueItem) =>
       item.result?.outcome === "unread" &&
       (item.result.reason === "ai-down" ||
         item.result.reason === "limit" ||
-        item.result.reason === "budget")));
+        item.result.reason === "budget" ||
+        item.result.reason === "consent")));
 
 /**
  * The label names another producer, name or kind than the wine it matched. Decided by the same domain function as

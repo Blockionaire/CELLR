@@ -22,7 +22,7 @@ export default async function TonightPage({
   // Not knowing whether there are bottles is an error page with a retry, not "your cellar is empty".
   const home = await servicesFor(ctx).cellar.home();
   return (
-    <ClientMessages namespaces={["reserved", "sommelier", "tonight"]}>
+    <ClientMessages namespaces={["aiConsent.sommelier", "reserved", "sommelier", "tonight"]}>
       <TonightScreen hasBottles={home.bottleCount > 0} ask={question} />
     </ClientMessages>
   );

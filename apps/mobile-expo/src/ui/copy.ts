@@ -63,6 +63,8 @@ const UNREAD_MESSAGES: Record<NonNullable<ScanResult["reason"]>, string> = {
   "ai-down": "The label reader is not answering right now. Try again in a moment.",
   limit: "This household has reached its scan limit for now. Try again later.",
   budget: "Label reading is paused for now. Try again later.",
+  consent:
+    "Reading the label needs your permission to send the photo to the AI. The photo was kept.",
   "not-a-label": "That does not look like a wine label. Try another photo.",
 };
 

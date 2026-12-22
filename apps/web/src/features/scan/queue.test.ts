@@ -196,6 +196,23 @@ describe("the batch queue", () => {
     expect(read).toHaveBeenCalledTimes(4);
   });
 
+  it("no consent to read labels stops sending: the photos wait, kept, until the person resumes", async () => {
+    const { q, read, pending } = queue();
+    await q.add([photo(), photo(), photo()]);
+    pending[0]!.resolve(unread("consent"));
+    pending[1]!.resolve(unread("consent"));
+    await flush();
+    expect(q.paused).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready", "paused"]);
+    // the refused photos are kept for the manual path, and can be read once the person allows it
+    expect(canReadAgain(q.items[0]!)).toBe(true);
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2); // no retry by itself
+    expect(q.resume()).toBe(1);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it("an unread answer for lack of AI can be read again explicitly; a 'not a label' one cannot", async () => {
     const { q, pending } = queue();
     await q.add([photo(), photo()]);

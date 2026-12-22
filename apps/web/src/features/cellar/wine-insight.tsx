@@ -18,6 +18,7 @@ import {
   useSaveMyValue,
   useValuate,
 } from "@/features/insights/hooks";
+import { WineConsentCard } from "@/features/ai-consent/wine";
 import { ValueLine } from "@/features/stats/charts";
 import { ApiError, errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
@@ -63,6 +64,8 @@ export function AboutSection({
   const automatic = useAutomatic(vintageId);
   const busy = generate.isPending || automatic === true;
   const [failure, setFailure] = useState<string | null>(null);
+  // the person has not allowed the AI for wine information: asked here, and the profile is asked again once allowed
+  const [needsConsent, setNeedsConsent] = useState(false);
 
   const view: VintageInsightView | undefined = data;
   const out = view?.insight?.output ?? null;
@@ -71,10 +74,12 @@ export function AboutSection({
 
   async function ask() {
     setFailure(null);
+    setNeedsConsent(false);
     try {
       await generate.mutateAsync();
     } catch (e) {
-      setFailure(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
+      if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") setNeedsConsent(true);
+      else setFailure(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
     }
   }
 
@@ -130,6 +135,14 @@ export function AboutSection({
             <p role="alert" className="text-small text-danger">
               {failure}
             </p>
+          )}
+          {needsConsent && (
+            <WineConsentCard
+              onAnswer={(given) => {
+                setNeedsConsent(false);
+                if (given) void ask();
+              }}
+            />
           )}
         </div>
       )}
@@ -344,6 +357,7 @@ export function WorthSection({
   const [valueText, setValueText] = useState("");
   const [valueError, setValueError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [needsConsent, setNeedsConsent] = useState(false);
 
   if (!data?.ready) return null;
   const view: VintageInsightView = data;
@@ -352,9 +366,11 @@ export function WorthSection({
 
   async function lookup() {
     setLookupError(null);
+    setNeedsConsent(false);
     try {
       await valuate.mutateAsync();
     } catch (e) {
+      if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") return setNeedsConsent(true);
       setLookupError(
         e instanceof ApiError && e.code === "NOT_FOUND" ? t("valueNotFound") : message(e),
       );
@@ -409,6 +425,14 @@ export function WorthSection({
             <p role="alert" className="text-small text-danger">
               {lookupError}
             </p>
+          )}
+          {needsConsent && (
+            <WineConsentCard
+              onAnswer={(given) => {
+                setNeedsConsent(false);
+                if (given) void lookup();
+              }}
+            />
           )}
         </div>
       )}

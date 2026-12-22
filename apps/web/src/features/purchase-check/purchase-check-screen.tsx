@@ -24,6 +24,7 @@ import {
   type WineSummary,
   type WineType,
 } from "@cellr/domain";
+import { WineConsentCard } from "@/features/ai-consent/wine";
 import { useWines } from "@/features/cellar/hooks";
 import {
   creditOfHit,
@@ -489,7 +490,11 @@ function ConfirmStep({
     >
       <StepTitle id="pc-confirm">{t("stepConfirm")}</StepTitle>
       {recognition?.reason ? (
-        <Note tone="warn">{t(`reason.${recognition.reason}`)}</Note>
+        <>
+          <Note tone="warn">{t(`reason.${recognition.reason}`)}</Note>
+          {/* nothing was sent: the person types the wine in, or allows the AI for the next photo */}
+          {recognition.reason === "consent" && <WineConsentCard />}
+        </>
       ) : recognition?.source === "text" ? (
         <Note>{t("fromText")}</Note>
       ) : recognition?.catalog ? (

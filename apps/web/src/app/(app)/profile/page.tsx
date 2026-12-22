@@ -21,6 +21,14 @@ export default async function ProfilePage() {
   return (
     <ClientMessages
       namespaces={[
+        "aiConsent.saved",
+        "aiConsent.sectionBody",
+        "aiConsent.sectionTitle",
+        "aiConsent.sommelier",
+        "aiConsent.statusGiven",
+        "aiConsent.statusNone",
+        "aiConsent.statusWithdrawn",
+        "aiConsent.withdraw",
         "avatar",
         "feedback",
         "onboarding",

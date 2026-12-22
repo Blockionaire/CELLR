@@ -158,8 +158,11 @@ export interface SommelierAnswer {
   } | null;
   /** Wines in the cellar the answer is about, best first; only ever real ones. */
   bottles: SommelierBottle[];
-  /** Why the plain answer was given instead of an AI one. */
-  reason: "ai-off" | "ai-down" | "limit" | null;
+  /**
+   * Why the plain answer was given instead of an AI one. "consent": the person has not agreed to send their question
+   * and cellar to the AI (./ai-consent, purpose `sommelier`); nothing was sent.
+   */
+  reason: "ai-off" | "ai-down" | "limit" | "consent" | null;
   /** The person's own taste really shaped this answer (said so only then; never for a question of fact). */
   personal?: boolean;
   /**

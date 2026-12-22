@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
+import { WineConsentCard } from "@/features/ai-consent/wine";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { addedWines, type EnrichmentEntry, type EnrichmentView } from "./enrichment";
@@ -36,6 +37,7 @@ const HALT = {
   unavailable: "unavailable",
   offline: "offline",
   "ai-off": "aiOff",
+  consent: "consent",
   error: "error",
 } as const;
 
@@ -56,9 +58,11 @@ export function BulkProfilesView({
   const pending = view.entries.filter((e) => e.state === "pending").length;
   const idle = view.phase === null && !view.elsewhere;
   const off = view.halt === "ai-off";
+  // Stopped because the person has not allowed the AI: asked below; allowing it goes on with what waits.
+  const consent = view.halt === "consent";
   // Something stopped or failed: the person can ask once more. Otherwise, what is missing can be asked for.
-  const canRetry = idle && !off && (view.failed > 0 || view.halt !== null);
-  const canWrite = idle && !off && !canRetry && view.missing > 0;
+  const canRetry = idle && !off && !consent && (view.failed > 0 || view.halt !== null);
+  const canWrite = idle && !off && !consent && !canRetry && view.missing > 0;
 
   const status = off
     ? t("halt.aiOff")
@@ -103,6 +107,15 @@ export function BulkProfilesView({
         </ul>
       )}
 
+      {consent && idle && (
+        <WineConsentCard
+          className="shadow-none ring-0 p-0"
+          onAnswer={(given) => {
+            if (given) onRetry();
+          }}
+        />
+      )}
+
       {canWrite && (
         <p className="text-small text-ink-2 text-pretty" data-testid="bulk-profiles-ask">
           {t("ask", { count: view.missing })}
@@ -143,7 +156,10 @@ export function BulkProfilesView({
 
 function Row({ entry }: { entry: EnrichmentEntry }) {
   const t = useTranslations("bulkProfiles");
-  const reason = entry.reason === "ai-off" || entry.reason === null ? "error" : entry.reason;
+  const reason =
+    entry.reason === "ai-off" || entry.reason === "consent" || entry.reason === null
+      ? "error"
+      : entry.reason;
   const label = entry.state === "failed" ? t(`state.failed.${reason}`) : t(`state.${entry.state}`);
   return (
     <li data-testid="bulk-profile-row" data-state={entry.state}>

@@ -24,6 +24,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
+import { sentNothing } from "@/server/ai/consent";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -107,6 +108,8 @@ const STATUS: Record<
   invalid: "invalid_output",
   rate_limited: "rate_limited",
   budget: "budget_exhausted",
+  // only a refusal before the repair is recorded (the first attempt was sent); one that sent nothing is not
+  consent: "error",
 };
 
 /**
@@ -371,6 +374,9 @@ export function createScanService(deps: ScanDeps) {
       });
 
       if (!deps.llm) return unread("ai-off");
+      // No consent to send label photos to the AI: nothing is sent and no allowance spent; the photo is kept and the
+      // person fills the wine in (or agrees, and reads it again). The provider checks again before every attempt.
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("label_extraction"))) return unread("consent");
       try {
         await deps.spendScan();
       } catch (error) {
@@ -394,18 +400,22 @@ export function createScanService(deps: ScanDeps) {
         input.onPath?.("model"); // it was sent, whatever became of it
         throw error;
       });
-      // A call the platform budget stopped was never sent: nothing was paid, so nothing is said.
-      if (result.ok || result.kind !== "budget") input.onPath?.("model");
-      await deps
-        .recordUsage({
-          householdId,
-          task: "label_extraction",
-          status: result.ok ? "ok" : STATUS[result.kind],
-          usage: result.usage,
-        })
-        .catch(() => {});
+      // A call the platform budget or the consent check stopped was never sent: nothing was paid, so nothing is said.
+      if (result.ok || (result.kind !== "budget" && !sentNothing(result))) input.onPath?.("model");
+      if (!sentNothing(result))
+        await deps
+          .recordUsage({
+            householdId,
+            task: "label_extraction",
+            status: result.ok ? "ok" : STATUS[result.kind],
+            usage: result.usage,
+          })
+          .catch(() => {});
 
-      if (!result.ok) return unread(result.kind === "budget" ? "budget" : "ai-down");
+      if (!result.ok)
+        return unread(
+          result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
+        );
       const facts = normalizeExtraction(result.value, now());
       if (!facts) return unread("not-a-label");
       const { outcome, matches, resolution } = await matchReading(householdId, facts);

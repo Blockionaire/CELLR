@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AI_CONSENT_PURPOSES, AI_CONSENT_VERSIONS } from "@cellr/domain";
 import en from "../../messages/en.json";
 import nl from "../../messages/nl.json";
 import { pickLocale } from "./config";
@@ -67,6 +68,17 @@ describe("translations", () => {
   it("nothing is left empty", () => {
     for (const [key] of dutch) expect(key).toBeTruthy();
     expect(JSON.stringify(nl)).not.toContain('""');
+  });
+});
+
+describe("the AI consent texts", () => {
+  // The version a person agrees to is the one of the text shown (`aiConsent.<purpose>.version`); the server accepts
+  // only the current one. A version changed on one side only fails here. (A text changed without a new version is
+  // not caught: change the text, its version here and AI_CONSENT_VERSIONS together.)
+  it("say the version the server requires, in both languages", () => {
+    for (const purpose of AI_CONSENT_PURPOSES)
+      for (const catalogue of [en, nl])
+        expect(catalogue.aiConsent[purpose].version).toBe(AI_CONSENT_VERSIONS[purpose]);
   });
 });
 

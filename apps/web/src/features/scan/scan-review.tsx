@@ -24,6 +24,7 @@ import {
   type ScanResult,
   type WineSummary,
 } from "@cellr/domain";
+import { WineConsentCard } from "@/features/ai-consent/wine";
 import type { PreferredSpot } from "@/features/cellar/add-spot";
 import { BottleDetails } from "@/features/cellar/bottle-details";
 import { ChooseWine } from "@/features/cellar/choose-wine";
@@ -440,6 +441,10 @@ export function ScanReview({
         <div>
           <h2 className="font-display text-headline">{status.title}</h2>
           <p className="mt-1 text-body text-ink-2">{status.body}</p>
+          {/* Nothing was sent: the wine is filled in below, or the person allows the AI for the next photo. */}
+          {outcome === "unread" && result.reason === "consent" && (
+            <WineConsentCard className="mt-3" />
+          )}
           {unsure && outcome !== "unread" && (
             <p className="mt-2 text-small text-ink">{t("hardToRead")}</p>
           )}

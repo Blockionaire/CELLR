@@ -15,6 +15,8 @@ export const ERROR_CODES = [
   "OTP_INVALID",
   "PIN_INVALID",
   "SIGNUP_CLOSED",
+  /** The person has not (or no longer) agreed to send this to the AI provider (./ai-consent). Not retryable. */
+  "CONSENT_REQUIRED",
   "INTERNAL",
 ] as const;
 
@@ -34,6 +36,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   OTP_INVALID: 422,
   PIN_INVALID: 422,
   SIGNUP_CLOSED: 403,
+  CONSENT_REQUIRED: 403,
   INTERNAL: 500,
 };
 
@@ -55,6 +58,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
+  CONSENT_REQUIRED:
+    "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 

@@ -63,6 +63,8 @@ const mock = await startMockSupabase({
   publishableKey,
   serviceKey,
   keys,
+  // the end-to-end suite only (playwright.config.ts): see allowAi in mock-supabase.mjs
+  aiConsentOnSignIn: env.LOCAL_STACK_AI_CONSENT === "given",
 });
 console.log(`[local-stack] ready: ${mock.url}  (publishable key ${publishableKey})`);
 

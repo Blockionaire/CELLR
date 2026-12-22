@@ -27,6 +27,7 @@ import {
   type SommelierConversationView,
   type SommelierRating,
 } from "@cellr/domain";
+import { SommelierConsentCard } from "@/features/ai-consent/sommelier";
 import { errorMessage } from "@/lib/api";
 import { Button, buttonStyles } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -388,6 +389,8 @@ export function SommelierChat({
             {t("newChat")}
           </Button>
         )}
+        {/* Asked at first use, "Not now" as an equal choice: without it every answer comes from the cellar alone. */}
+        <SommelierConsentCard />
         {mode === "chat" && turns.length === 0 && !restoring && <PurchaseCheckEntry />}
         {empty && turns.length === 0 && !restoring && (
           <EmptyState

@@ -15,6 +15,7 @@
 //             (x-cellr-probe: 1) only, so the rest of the suite keeps a working backend; DELETE clears it
 // It is a test fixture, not a security boundary: it binds to localhost and exposes /__test/* helpers.
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import pg from "pg";
 
@@ -63,6 +64,7 @@ export async function startMockSupabase({
   publishableKey,
   serviceKey,
   keys,
+  aiConsentOnSignIn = false,
 }) {
   const base = `http://localhost:${port}`;
   const db = new pg.Pool({ connectionString: pgUrl, max: 4 });
@@ -95,6 +97,34 @@ export async function startMockSupabase({
       [email],
     );
     return rows[0] ?? null;
+  }
+
+  /**
+   * The end-to-end suite (playwright.config.ts) asks for it: everyone it signs in has allowed the AI for both purposes
+   * (migration 0082), as every person could use it before consent was asked, so the specs of AI features keep testing
+   * those features. At a sign-in, and only for a purpose the person has no record of: a spec that withdraws keeps its
+   * answer (a spec that tests the question itself withdraws first, or deletes the row after the sign-in). The versions are the ones of
+   * the texts the app shows (apps/web/messages/en.json, `aiConsent.<purpose>.version`; src/i18n/messages.test.ts
+   * holds them equal to the server's). Off for local development and the demonstration, which ask like production.
+   */
+  const consentVersions = aiConsentOnSignIn
+    ? Object.entries(
+        JSON.parse(
+          fs.readFileSync(new URL("../../apps/web/messages/en.json", import.meta.url), "utf8"),
+        ).aiConsent,
+      ).flatMap(([purpose, text]) =>
+        typeof text === "object" && text?.version ? [[purpose, text.version]] : [],
+      )
+    : [];
+  async function allowAi(user) {
+    if (!user) return;
+    for (const [purpose, version] of consentVersions)
+      await db
+        .query(
+          "insert into public.ai_consents (user_id, purpose, text_version, given_at) values ($1, $2, $3, now()) on conflict do nothing",
+          [user.id, purpose, version],
+        )
+        .catch(() => {}); // a database without 0082: nothing to allow
   }
 
   function sessionFor(user) {
@@ -182,7 +212,9 @@ export async function startMockSupabase({
         if (!email || !["magiclink", "email"].includes(body.type))
           return goTrueError(res, 403, "otp_expired", "Email link is invalid or has expired");
         links.delete(String(body.token_hash)); // single use
-        return json(res, 200, sessionFor(await findUser(email)));
+        const linked = await findUser(email);
+        await allowAi(linked);
+        return json(res, 200, sessionFor(linked));
       }
       const email = String(body.email ?? "")
         .trim()
@@ -193,6 +225,7 @@ export async function startMockSupabase({
       }
       codes.delete(email); // single use
       const user = await findUser(email);
+      await allowAi(user);
       return json(res, 200, sessionFor(user));
     }
 

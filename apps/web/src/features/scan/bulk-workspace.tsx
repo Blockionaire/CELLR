@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { useTranslations } from "next-intl";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatVintage, MAX_BOTTLES_PER_ADD, type StorageUnitView } from "@cellr/domain";
+import { WineConsentCard } from "@/features/ai-consent/wine";
 import { LabelImage } from "@/features/cellar/label-image";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -161,6 +162,10 @@ export function BulkWorkspace({
   const mergeInto = items.find((i) => i.id === merging?.intoId) ?? null;
   const toReview = o.ready + o.attention + o.failed;
   const read = o.total - o.processing - o.paused;
+  // A photo came back unread because the person has not allowed the AI to read labels: the batch stopped there.
+  const askConsent = items.some(
+    (i) => i.result?.outcome === "unread" && i.result.reason === "consent",
+  );
   const reviewedBottles = items
     .filter((i) => groupOf(i) === "reviewed")
     .reduce((sum, i) => sum + bottlesOf(items, i), 0);
@@ -251,6 +256,9 @@ export function BulkWorkspace({
       </div>
 
       {notices}
+
+      {/* Allowed: "Read them now" sends what waits, and "Read again" each photo that came back unread for it. */}
+      {askConsent && !readOnly && <WineConsentCard />}
 
       {paused && unsent > 0 && (
         <div

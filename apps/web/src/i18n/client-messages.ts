@@ -48,6 +48,14 @@ export const FRAME_MESSAGES: readonly string[] = [
 /** What the client components of Home (`app/(app)/page.tsx`) and of a wine (`cellar/[vintageId]/page.tsx`) use. */
 export const SHARED_MESSAGES: readonly string[] = [
   "addBottle",
+  // the card asking consent for wine information (a profile and a value on the page of a wine; also scanning and the
+  // Koopcheck): only its own purpose's text, the Sommelier's and the profile's travel with their pages
+  "aiConsent.allow",
+  "aiConsent.decline",
+  "aiConsent.details",
+  "aiConsent.offNote",
+  "aiConsent.statusOutdated",
+  "aiConsent.wine",
   "bottleExtras",
   "bottlePhoto",
   "bulk",

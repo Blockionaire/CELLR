@@ -27,6 +27,7 @@ import {
   type TasteTasting,
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
+import { sentNothing } from "@/server/ai/consent";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -87,6 +88,8 @@ const STATUS: Record<
   invalid: "invalid_output",
   rate_limited: "rate_limited",
   budget: "budget_exhausted",
+  // only a refusal before the repair is recorded (the first attempt was sent); one that sent nothing is not
+  consent: "error",
 };
 
 const unread = (reason: NonNullable<PurchaseRecognition["reason"]>): PurchaseRecognition => ({
@@ -163,6 +166,8 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
       }
 
       if (!deps.llm) return unread("ai-off");
+      // No consent to send the shop photo to the AI: nothing is sent and no allowance spent; the manual path stays.
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("purchase_check"))) return unread("consent");
       try {
         await deps.spendScan();
       } catch (error) {
@@ -181,15 +186,19 @@ export function createPurchaseCheckService(deps: PurchaseCheckDeps) {
         maxOutputTokens: 800,
         timeoutMs: 40_000,
       });
-      await deps
-        .recordUsage({
-          householdId,
-          task: "purchase_check",
-          status: result.ok ? "ok" : STATUS[result.kind],
-          usage: result.usage,
-        })
-        .catch(() => {});
-      if (!result.ok) return unread(result.kind === "budget" ? "budget" : "ai-down");
+      if (!sentNothing(result))
+        await deps
+          .recordUsage({
+            householdId,
+            task: "purchase_check",
+            status: result.ok ? "ok" : STATUS[result.kind],
+            usage: result.usage,
+          })
+          .catch(() => {});
+      if (!result.ok)
+        return unread(
+          result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
+        );
       const facts = normalizeExtraction(result.value, now());
       const read = facts ? purchaseWineFrom(facts) : null;
       if (!facts || !read) return unread("not-a-label");
