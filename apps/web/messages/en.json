@@ -474,6 +474,7 @@
       "deleteConfirm": "Delete conversation",
       "deleted": "Conversation deleted",
       "deleteFailed": "Deleting did not work. Try again.",
+      "householdChanged": "You switched household since this list was shown. Nothing was deleted: the list is shown again.",
       "deleteAll": "Delete all conversations",
       "deleteAllTitle": "Delete all conversations?",
       "deleteAllBody": "{count, plural, one {Your one conversation is} other {All # of your conversations are}} deleted for good, with every message in them. Your thumbs up and down are kept as ratings, without the words. This cannot be undone.",

@@ -474,7 +474,11 @@ export function SommelierChat({
             role: "error",
             message: errorMessage(e, (k) => te(k), ERROR_MESSAGES),
             retry: asked.text,
-            questionId: asked.id,
+            // A question id the history already holds for another conversation (409, not retryable) would be
+            // refused again: the retry asks afresh. Still being answered (409, retryable): the same id, so it gets
+            // that answer once it is there.
+            questionId:
+              e instanceof ApiError && e.code === "CONFLICT" && !e.retryable ? undefined : asked.id,
           },
         ],
         askedAt,

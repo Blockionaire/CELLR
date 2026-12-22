@@ -48,6 +48,7 @@ const page = (
   conversations: SommelierConversationSummary[],
   extra: Partial<SommelierConversationList> = {},
 ): SommelierConversationList => ({
+  householdId: "h1",
   conversations,
   next: null,
   total: conversations.length,

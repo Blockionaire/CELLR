@@ -47,7 +47,18 @@ race if another device tries: `scripts/db-sommelier-conversations-concurrency.sh
 - `ui/sheet.tsx`: the page's scroll lock is counted, and a sheet ignores the `cancel` and `close` of a sheet
   opened inside it. Both only matter for a sheet opened from a sheet (the confirmation from the phone's history),
   which did not exist before; a single sheet behaves as it did.
-- `lib/api.ts`: `api.delete` can carry a body (`{ "confirm": "delete-all" }`).
+- `lib/api.ts`: `api.delete` can carry a body (`{ "confirm": "delete-all", householdId }`), and `api.post` takes a
+  `signal` (search is a POST, cancelled when a newer one replaces it).
+
+## After the security review of the foundation (#271)
+
+- Search sends its words in the body of `POST /sommelier/conversations/search`, never in an address.
+- A delete (one, or all) sends the household the list on screen was read in (`householdId` of the list's first
+  page). After a switch of household in another tab the server refuses it (409): nothing is deleted, the screen
+  says so, and the list is read again.
+- A question whose id the history already holds for another conversation (409, not retryable) is offered again as a
+  new question; one still being answered elsewhere (409, retryable) is retried with the same id, so it gets that
+  answer.
 - `features/sommelier/hooks.ts`: `updateChat` and `useRateAnswer` take the cache key of the conversation; left
   out, the one kept conversation, as before.
 

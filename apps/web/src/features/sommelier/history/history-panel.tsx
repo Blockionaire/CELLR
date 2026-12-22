@@ -25,6 +25,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { useToast } from "@/ui/toast";
 import {
   useConversationSearch,
+  householdChanged,
   useDeleteAllConversations,
   useDeleteConversation,
   useUpdateConversation,
@@ -342,7 +343,12 @@ export function HistoryPanel({
                   0,
                 );
             },
-            onError: () => toast.show(t("deleteFailed"), { tone: "error" }),
+            onError: (error) => {
+              setDeleting(null);
+              toast.show(t(householdChanged(error) ? "householdChanged" : "deleteFailed"), {
+                tone: "error",
+              });
+            },
           });
         }}
       />
@@ -364,7 +370,12 @@ export function HistoryPanel({
                 0,
               );
             },
-            onError: () => toast.show(t("deleteFailed"), { tone: "error" }),
+            onError: (error) => {
+              if (householdChanged(error)) setDeletingAll(false);
+              toast.show(t(householdChanged(error) ? "householdChanged" : "deleteFailed"), {
+                tone: "error",
+              });
+            },
           })
         }
       />

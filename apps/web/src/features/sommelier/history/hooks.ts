@@ -16,7 +16,7 @@ import {
   type SommelierSearchResults,
   type UpdateSommelierConversation,
 } from "@cellr/domain";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { EMPTY_CHAT } from "../turns";
 import {
   ACTIVE_KEY,
@@ -76,10 +76,9 @@ export function useConversationSearch(text: string) {
   const query = useQuery({
     queryKey: [...SEARCH_KEY, q],
     enabled,
+    // A POST: the words travel in the body, never in an address a server or a proxy logs.
     queryFn: ({ signal }) =>
-      api.get<SommelierSearchResults>(`/sommelier/conversations?q=${encodeURIComponent(q)}`, {
-        signal,
-      }),
+      api.post<SommelierSearchResults>("/sommelier/conversations/search", { q }, { signal }),
     placeholderData: keepPreviousData,
     staleTime: 10_000,
     // Results hold a few words of a conversation: not kept once the search is closed.
@@ -242,12 +241,36 @@ export function useUpdateConversation(onFailed: () => void) {
   });
 }
 
+/**
+ * The household the list on screen was read in. A delete sends it, so it acts on what the person saw; after a switch
+ * of household the server refuses it (409) and the list is read again.
+ */
+function shownHousehold(client: ReturnType<typeof useQueryClient>): string {
+  const householdId = client.getQueryData<ListData>(LIST_KEY)?.pages[0]?.householdId;
+  // No list on screen, no delete: the delete is offered from the list only.
+  if (!householdId) throw new ApiError("CONFLICT", "", false);
+  return householdId;
+}
+/** The household changed under the screen (409): its list is read again, before anything else is deleted. */
+export const householdChanged = (error: unknown) =>
+  error instanceof ApiError && error.code === "CONFLICT";
+const readAgainOnConflict =
+  (client: ReturnType<typeof useQueryClient>) => async (error: unknown) => {
+    if (!householdChanged(error)) return;
+    inResults(client, () => []);
+    client.removeQueries({ queryKey: THREADS_KEY });
+    setActive(client, newDraft());
+    await client.invalidateQueries({ queryKey: LIST_KEY });
+  };
+
 /** Deletes one conversation: on the server first; only then is it gone from the screen. */
 export function useDeleteConversation() {
   const client = useQueryClient();
   return useMutation({
     meta: { refresh: false },
-    mutationFn: (id: string) => api.delete(`/sommelier/conversations/${id}`),
+    mutationFn: (id: string) =>
+      api.delete(`/sommelier/conversations/${id}`, { householdId: shownHousehold(client) }),
+    onError: readAgainOnConflict(client),
     onSuccess: async (_void, id) => {
       // A reading of the list that is on its way still holds the conversation: it is not waited for.
       await client.cancelQueries({ queryKey: LIST_KEY });
@@ -265,7 +288,11 @@ export function useDeleteAllConversations() {
   return useMutation({
     meta: { refresh: false },
     mutationFn: () =>
-      api.delete<{ deleted: number }>("/sommelier/conversations", { confirm: "delete-all" }),
+      api.delete<{ deleted: number }>("/sommelier/conversations", {
+        confirm: "delete-all",
+        householdId: shownHousehold(client),
+      }),
+    onError: readAgainOnConflict(client),
     onSuccess: async () => {
       await client.cancelQueries({ queryKey: LIST_KEY });
       client.setQueryData<ListData>(LIST_KEY, (data) => emptied(data));
