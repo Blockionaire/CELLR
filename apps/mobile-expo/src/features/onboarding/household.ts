@@ -1,6 +1,6 @@
 import type { HouseholdSummary, Me } from "@cellr/domain";
 import type { ApiClient } from "../../api/client";
-import { createHousehold, joinHousehold, setActiveHousehold } from "../../api/onboarding";
+import { createHousehold, joinHousehold, setActiveHousehold } from "../../api/households";
 import { mayHaveHappened, sessionGone } from "../places/writes";
 
 /**

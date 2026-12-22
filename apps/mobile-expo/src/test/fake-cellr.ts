@@ -39,11 +39,17 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   the household's owner (403); a place that is not there is 404;
  * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
- * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person.
- * - households (onboarding): a person may be signed in with none; `POST /households` makes a new one every time it
- *   is called (no key) and makes it active when none is; `POST /households/join` answers a wrong, expired or used-up
- *   code alike (INVITE_INVALID), answers a person who already belongs with that household without spending a use,
- *   and makes the household active when none is; `PUT /households/active` only for a household of theirs.
+ * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
+ * - households: a person may be signed in with none, and then every household route answers 404 "Create or join a
+ *   household first." (server/services.ts); `POST /households` makes a new one every time it is called (no key) and
+ *   makes it active when none is; `POST /households/join` answers a wrong, expired or used-up code alike
+ *   (INVITE_INVALID), answers a person who already belongs with that household without spending a use, and makes the
+ *   household active when none is; `PUT /households/active` only for a household of theirs; `GET /me` lists every
+ *   household the person is in, with their role in each, and an active household only while it is one of them;
+ * - `DELETE /me { email }` wants the account's own address (422), is refused while the person is the only owner of a
+ *   household others are still in (409, the server's sentence), and otherwise deletes the households only they were
+ *   in, leaves the others and ends every session of theirs (server/account/service.ts); `DELETE /households/:id` is
+ *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403).
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
  * the real server keeps these rules is proven by its own tests (server/cellar/service.test.ts,
@@ -148,7 +154,9 @@ export function fakeCellr() {
   const belongs = new Map<string, Set<string>>(); // user id → every household they are in
   const names = new Map<string, string>(); // user id → display name
   const invites = new Map<string, FakeInvite>(); // code → invite
-  const roles = new Map<string, "owner" | "member">(); // user id → role in that household (owner unless set)
+  const roles = new Map<string, "owner" | "member">(); // "user@household", or "user" for all → role (owner unless set)
+  const emails = new Map<string, string>(); // user id → e-mail address
+  const deletedUsers = new Set<string>();
   const requests: SentRequest[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
@@ -329,11 +337,22 @@ export function fakeCellr() {
   const error = (status: number, code: string, message = "", extra: Record<string, unknown> = {}) =>
     jsonResponse(status, { error: { code, message, retryable: status >= 500, ...extra } });
 
-  const join = (userId: string, householdId: string) => {
+  const roleIn = (userId: string, householdId: string) =>
+    roles.get(`${userId}@${householdId}`) ?? roles.get(userId) ?? "owner";
+  const people = (householdId: string) =>
+    [...belongs].filter(([, set]) => set.has(householdId)).map(([user]) => user);
+  /** The active household, while it exists and is one of theirs (the server forgets any other). */
+  const activeOf = (userId: string) => {
+    const active = members.get(userId);
+    return active && households.has(active) && belongs.get(userId)?.has(active) ? active : null;
+  };
+
+  const join = (userId: string, householdId: string, role?: "owner" | "member") => {
     const mine = belongs.get(userId) ?? new Set<string>();
     mine.add(householdId);
     belongs.set(userId, mine);
-    if (!members.has(userId)) members.set(userId, householdId); // `coalesce(active_household_id, …)`
+    if (role) roles.set(`${userId}@${householdId}`, role);
+    if (!activeOf(userId)) members.set(userId, householdId); // `coalesce(active_household_id, …)`
   };
 
   const summary = (userId: string, householdId: string): HouseholdSummary => {
@@ -342,21 +361,29 @@ export function fakeCellr() {
       id: h.id,
       name: h.name,
       currency: "EUR",
-      role: roles.get(userId) ?? "owner",
-      memberCount: [...belongs.values()].filter((set) => set.has(h.id)).length,
+      role: roleIn(userId, householdId),
+      memberCount: people(householdId).length,
     };
   };
 
   const meOf = (userId: string): Me => ({
     userId,
-    email: null,
+    email: emails.get(userId) ?? null,
     displayName: names.get(userId) ?? null,
     avatarUrl: null,
     locale: "en",
-    activeHouseholdId: members.get(userId) ?? null,
-    households: [...(belongs.get(userId) ?? [])].map((id) => summary(userId, id)),
+    activeHouseholdId: activeOf(userId),
+    households: [...(belongs.get(userId) ?? [])]
+      .filter((id) => households.has(id))
+      .map((id) => summary(userId, id)),
   });
 
+  /** A household is gone: nobody is in it, and it is nobody's active one. */
+  const drop = (householdId: string) => {
+    households.delete(householdId);
+    for (const set of belongs.values()) set.delete(householdId);
+    for (const [user, active] of [...members]) if (active === householdId) members.delete(user);
+  };
   const home = (h: FakeHousehold, userId: string): HomeView => {
     const units = racks(h).units;
     const items = cellar(h, userId).items;
@@ -413,8 +440,7 @@ export function fakeCellr() {
     }
     if (method === "POST" && path === "/households") {
       const made = household((body as { name: string }).name.trim());
-      roles.set(userId, "owner");
-      join(userId, made.id);
+      join(userId, made.id, "owner");
       return jsonResponse(201, summary(userId, made.id));
     }
     if (method === "POST" && path === "/households/join") {
@@ -428,9 +454,8 @@ export function fakeCellr() {
         );
       if (!belongs.get(userId)?.has(invite.householdId)) {
         invite.uses += 1;
-        roles.set(userId, "member");
-        join(userId, invite.householdId);
-      } else if (!members.has(userId)) members.set(userId, invite.householdId);
+        join(userId, invite.householdId, "member");
+      } else if (!activeOf(userId)) members.set(userId, invite.householdId);
       return jsonResponse(200, summary(userId, invite.householdId));
     }
     if (method === "PUT" && path === "/households/active") {
@@ -438,6 +463,66 @@ export function fakeCellr() {
       if (!belongs.get(userId)?.has(householdId)) return error(404, "NOT_FOUND");
       members.set(userId, householdId);
       return jsonResponse(200, meOf(userId));
+    }
+    const one = /^\/households\/([^/]+)$/.exec(path);
+    if (method === "GET" && one) {
+      const id = decodeURIComponent(one[1]!);
+      const mine = meOf(userId).households.find((x) => x.id === id);
+      if (!mine) return error(404, "NOT_FOUND");
+      return jsonResponse(200, {
+        ...mine,
+        members: people(id).map((user) => ({
+          userId: user,
+          displayName: null,
+          avatarUrl: null,
+          role: roleIn(user, id),
+          joinedAt: "2026-01-01T00:00:00Z",
+          isYou: user === userId,
+        })),
+      });
+    }
+    if (method === "DELETE" && one) {
+      const id = decodeURIComponent(one[1]!);
+      if (!belongs.get(userId)?.has(id)) return error(404, "NOT_FOUND");
+      if (roleIn(userId, id) !== "owner")
+        return error(403, "FORBIDDEN", "Only the household's owner can do that.");
+      drop(id);
+      return new Response(null, { status: 204 });
+    }
+    const membership = /^\/households\/([^/]+)\/members\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && membership) {
+      // server/households/service.ts `removeMember`: leave one of mine, or remove someone from one I own
+      const id = decodeURIComponent(membership[1]!);
+      const target = decodeURIComponent(membership[2]!);
+      if (!belongs.get(userId)?.has(id) || !households.has(id)) return error(404, "NOT_FOUND");
+      if (target !== userId && roleIn(userId, id) !== "owner")
+        return error(403, "FORBIDDEN", "Only the household's owner can do that.");
+      if (!belongs.get(target)?.delete(id)) return error(404, "NOT_FOUND");
+      return new Response(null, { status: 204 });
+    }
+    if (method === "DELETE" && path === "/me") {
+      const { email } = body as { email: string };
+      const own = emails.get(userId);
+      if (!own || email.trim().toLowerCase() !== own.toLowerCase())
+        return error(422, "VALIDATION", "Type your email address exactly to confirm.");
+      const mine = [...(belongs.get(userId) ?? [])];
+      const stuck = mine.filter((id) => {
+        const others = people(id).filter((user) => user !== userId);
+        const owners = people(id).filter((user) => roleIn(user, id) === "owner");
+        return others.length > 0 && roleIn(userId, id) === "owner" && owners.length === 1;
+      });
+      if (stuck.length > 0)
+        return error(
+          409,
+          "CONFLICT",
+          `You are the only owner of ${stuck.map((id) => households.get(id)!.name).join(", ")}, which still has other people in it. Remove them or delete the household first.`,
+        );
+      for (const id of mine) if (people(id).length === 1) drop(id);
+      belongs.delete(userId);
+      members.delete(userId);
+      for (const [token, owner] of [...tokens]) if (owner === userId) tokens.delete(token);
+      deletedUsers.add(userId);
+      return new Response(null, { status: 204 });
     }
     return null;
   }
@@ -550,7 +635,7 @@ export function fakeCellr() {
       if (method === "DELETE") {
         if (placeView(unit).used > 0)
           return error(409, "CONFLICT", "There are still bottles in it. Move them out first.");
-        if ((roles.get(userId) ?? "owner") !== "owner")
+        if (roleIn(userId, h.id) !== "owner")
           return error(403, "FORBIDDEN", "Only the household's owner can delete a place.");
         h.units.splice(h.units.indexOf(unit), 1);
         return new Response(null, { status: 204 });
@@ -716,8 +801,8 @@ export function fakeCellr() {
     if (!userId) return error(401, "UNAUTHENTICATED");
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;
-    const active = members.get(userId);
-    if (!active) return error(409, "CONFLICT", "Create or join a household first.");
+    const active = activeOf(userId);
+    if (!active) return error(404, "NOT_FOUND", "Create or join a household first.");
     return route(households.get(active)!, userId, method, path, body, url.searchParams);
   };
 
@@ -727,19 +812,20 @@ export function fakeCellr() {
     household,
     /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
-      members.set(userId, h.id);
       join(userId, h.id);
+      members.set(userId, h.id);
       for (const t of accessTokens) tokens.set(t, userId);
     },
     /** A person signed in with these access tokens, in no household yet (onboarding). */
     person(userId: string, ...accessTokens: string[]) {
       for (const t of accessTokens) tokens.set(t, userId);
     },
-    /** Puts a person in a household that is not their active one (none is active when they had none). */
-    belongTo(userId: string, h: FakeHousehold) {
+    /** Puts a person in one more household, with that role there, without making it their active one. */
+    belongTo(userId: string, h: FakeHousehold, role?: "owner" | "member") {
       const mine = belongs.get(userId) ?? new Set<string>();
       mine.add(h.id);
       belongs.set(userId, mine);
+      if (role) roles.set(`${userId}@${h.id}`, role);
     },
     /** An invite code for a household: 12 hex characters, as `create_invite` makes them. */
     invite(h: FakeHousehold, options: { maxUses?: number; uses?: number; expired?: boolean } = {}) {
@@ -754,10 +840,18 @@ export function fakeCellr() {
     },
     /** The households the server holds, by name: to count them. */
     householdsNamed: (name: string) => [...households.values()].filter((h) => h.name === name),
-    /** The person's role in their household: an owner unless set otherwise. */
-    role(userId: string, role: "owner" | "member") {
-      roles.set(userId, role);
+    /** The person's role in their households (or in one): an owner unless set otherwise. */
+    role(userId: string, role: "owner" | "member", h?: FakeHousehold) {
+      roles.set(h ? `${userId}@${h.id}` : userId, role);
     },
+    /** The person's e-mail address, which `DELETE /me` asks for. */
+    email(userId: string, address: string) {
+      emails.set(userId, address);
+    },
+    /** Whether `DELETE /me` deleted this person. */
+    deleted: (userId: string) => deletedUsers.has(userId),
+    /** Whether the household still exists. */
+    exists: (h: FakeHousehold) => households.has(h.id),
     /** The access token is no longer accepted (expired, or its session ended). */
     revoke(accessToken: string) {
       tokens.delete(accessToken);

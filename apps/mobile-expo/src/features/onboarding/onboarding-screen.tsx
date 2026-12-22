@@ -6,7 +6,7 @@ import type { WriteFaults } from "../../api/faults";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchMe } from "../../api/cellar";
 import { meKey } from "../../api/keys";
-import { updateProfile } from "../../api/onboarding";
+import { updateProfile } from "../../api/me";
 import { useSignOut } from "../account/use-sign-out";
 import { getRuntime, type Runtime } from "../../runtime";
 import { Button } from "../../ui/button";
