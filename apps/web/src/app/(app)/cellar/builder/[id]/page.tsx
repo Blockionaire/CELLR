@@ -37,6 +37,7 @@ export default async function PlaceBuilderPage({
         "builder",
         "cellar3d",
         "quickAdd",
+        "racks.unitMeta",
         "showcase",
         "storageLook",
         "storageTemplates",
