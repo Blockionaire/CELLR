@@ -233,7 +233,13 @@ export function createApiClient(options: {
       const retryAfter = response.headers?.get("retry-after") ?? null;
       if (status === 204) return { status, ok, body: undefined, readable: true, retryAfter };
       try {
-        return { status, ok, body: await readJsonWithin(response, signal), readable: true, retryAfter };
+        return {
+          status,
+          ok,
+          body: await readJsonWithin(response, signal),
+          readable: true,
+          retryAfter,
+        };
       } catch (error) {
         if (outer?.aborted) throw error;
         return { status, ok, body: null, readable: false, retryAfter };

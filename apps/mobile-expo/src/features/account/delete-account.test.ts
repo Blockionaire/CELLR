@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { meKey } from "../../api/keys";
+import type { CleanedMarker } from "../../auth/cleanup-record";
 import type { InstallMarker } from "../../auth/install-marker";
 import { createSessionManager } from "../../auth/session";
 import { createTokenStore } from "../../auth/token-store";
@@ -36,16 +37,26 @@ async function signedIn(
     },
     write: async () => void (marker.present = true),
   };
+  const cleanedFile = { present: true };
+  const cleaned: CleanedMarker = {
+    exists: async () => cleanedFile.present,
+    remove: () => {
+      cleanedFile.present = false;
+      return Promise.resolve();
+    },
+    write: async () => void (cleanedFile.present = true),
+  };
   const session = createSessionManager({
     store,
     refresh,
     now: () => 5_000,
     installMarker,
+    cleanedMarker: cleaned,
     cleaners: wipeCleaners(parts),
   });
   await session.adopt(tokens(1));
   queryClient.setQueryData(meKey("user-a"), { userId: "user-a", displayName: "Ann" });
-  return { storage, session, queryClient, imageCache, marker, refresh };
+  return { storage, session, queryClient, imageCache, marker, cleaned, cleanedFile, refresh };
 }
 
 const lost = () => new ApiError("NETWORK", "", true);
@@ -95,6 +106,57 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     expect(app.session.getSnapshot().status).toBe("signedIn");
     expect(app.storage.items.has(KEY)).toBe(true);
     expect(app.refresh).not.toHaveBeenCalled(); // a certain answer needs no check
+    expect(app.marker.present).toBe(true); // put back: the next launch opens this session again
+  });
+
+  it("after a refusal the next launch is still signed in (the install and cleaned markers back)", async () => {
+    const app = await signedIn();
+    const deletion = createAccountDeletion({
+      send: async () => {
+        throw new ApiError("VALIDATION", "That is not your address.", false);
+      },
+      session: app.session,
+    });
+    expect((await deletion.delete("someone@example.org")).step).toBe("refused");
+    // The next launch, over the same Keychain and markers: no fresh-install wipe, no cleaner owed, signed in.
+    const store = createTokenStore({
+      storage: app.storage,
+      environment: "local",
+      environments: ENVIRONMENTS,
+      binding: "local|a|b",
+    });
+    const next = createSessionManager({
+      store,
+      refresh: async () => tokens(3),
+      now: () => 5_000,
+      beforeFirstRead: async () => {
+        if (!app.marker.present) app.storage.items.clear(); // install-marker.ts: no marker, every item deleted
+      },
+      cleanedMarker: app.cleaned,
+    });
+    await next.restore();
+    expect(next.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+  });
+
+  it("a sign-out that came while the refusal was on its way wins: the marker stays away", async () => {
+    const app = await signedIn();
+    const answer = deferred<void>();
+    const deletion = createAccountDeletion({
+      send: async () => {
+        await answer.promise;
+        throw new ApiError("CONFLICT", "Only owner.", false);
+      },
+      session: app.session,
+    });
+    const deleting = deletion.delete("ann@example.org");
+    await settle();
+    app.session.markEnding(); // a sign-out begins (auth/sign-out.ts), before its wipe
+    answer.resolve();
+    expect((await deleting).step).toBe("refused");
+    expect(app.marker.present).toBe(false); // a kill now must not open the session being signed out
+    await app.session.wipe();
+    expect(app.marker.present).toBe(true); // back once the Keychain holds nothing old
+    expect(app.storage.items.has(KEY)).toBe(false);
   });
 
   it('"We couldn\'t finish deleting your account" is certain too: the sign-in is still there', async () => {

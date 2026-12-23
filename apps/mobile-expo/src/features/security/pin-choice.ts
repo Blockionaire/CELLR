@@ -1,4 +1,4 @@
-import { ERROR_CODES, isGuessablePin, PinSchema } from "@cellr/domain";
+import { ERROR_CODES, isGuessablePin, PinSchema, type PinStatus } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 
 /** A PIN is six digits; anything typed is cut to that. */
@@ -19,6 +19,19 @@ export function chosenPinProblem(pin: string): PinProblem | null {
 
 export function confirmedPinProblem(first: string, second: string): PinProblem | null {
   return first === second ? null : "pin.noMatch";
+}
+
+/**
+ * What the status says and what its main button offers, as keys of the catalogue (the web's own, pin-section.tsx). A
+ * PIN switched off after five wrong tries (`locked`) says so: it no longer works, and a new one replaces it.
+ */
+export function pinStatusKeys(status: Pick<PinStatus, "enabled" | "locked">): {
+  text: "pin.sectionOn" | "pin.sectionLocked" | "pin.sectionOff";
+  action: "pin.change" | "pin.setNew" | "pin.offerYes";
+} {
+  if (status.enabled) return { text: "pin.sectionOn", action: "pin.change" };
+  if (status.locked === true) return { text: "pin.sectionLocked", action: "pin.setNew" };
+  return { text: "pin.sectionOff", action: "pin.offerYes" };
 }
 
 /** An API failure on this screen, as a key of the catalogue: the web's own sentence for its code. */

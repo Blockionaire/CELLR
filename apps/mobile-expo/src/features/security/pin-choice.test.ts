@@ -3,7 +3,13 @@ import { createTranslator } from "use-intl/core";
 import { ApiError } from "../../api/client";
 import { catalog } from "../../i18n/catalog";
 import { LOCALES } from "../../i18n/locale";
-import { apiErrorKey, chosenPinProblem, confirmedPinProblem, pinDigits } from "./pin-choice";
+import {
+  apiErrorKey,
+  chosenPinProblem,
+  confirmedPinProblem,
+  pinDigits,
+  pinStatusKeys,
+} from "./pin-choice";
 
 describe("choosing a PIN", () => {
   it("keeps only digits, six at most", () => {
@@ -47,5 +53,30 @@ describe("choosing a PIN", () => {
       "errors.RATE_LIMITED",
     ];
     for (const key of keys) expect(t(key), key).not.toBe(key);
+  });
+});
+
+describe("what the status says", () => {
+  it("on, off, and switched off after five wrong tries", () => {
+    expect(pinStatusKeys({ enabled: true })).toEqual({
+      text: "pin.sectionOn",
+      action: "pin.change",
+    });
+    expect(pinStatusKeys({ enabled: false })).toEqual({
+      text: "pin.sectionOff",
+      action: "pin.offerYes",
+    });
+    expect(pinStatusKeys({ enabled: false, locked: true })).toEqual({
+      text: "pin.sectionLocked",
+      action: "pin.setNew",
+    });
+  });
+
+  it.each(LOCALES)("its sentences exist in %s", (locale) => {
+    const t = createTranslator({ locale, messages: catalog[locale] }) as unknown as (
+      key: string,
+    ) => string;
+    for (const status of [{ enabled: true }, { enabled: false }, { enabled: false, locked: true }])
+      for (const key of Object.values(pinStatusKeys(status))) expect(t(key)).not.toBe(key);
   });
 });

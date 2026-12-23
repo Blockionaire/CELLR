@@ -9,14 +9,23 @@ import type { TokenSet } from "./tokens";
  * session changes hands meanwhile (`SessionManager.epoch()`: a wipe, or a sign-in that got there first). An overtaken
  * attempt's answer is ignored, and its session is never handed to `adopt` (`adoptFor`). Its network call is aborted
  * where the call takes a signal (the PIN); an e-mail code answer that comes late is simply not used.
+ *
+ * An attempt's OWN adoption changes hands too: `adopt` moves the generation before its Keychain write is done. From
+ * the moment `adoptFor` hands the session over, that change is the attempt's own, so it stays current: a write that
+ * fails, or a sign-in that gives up waiting, is shown for it (`runAttempt`), never taken for a stale answer.
  */
 export interface SignInAttempt {
   /** Aborted when the attempt is overtaken by a newer one or cancelled. */
   readonly signal: AbortSignal;
-  /** Still the latest attempt, not cancelled, and the session has not changed hands since it began. */
+  /**
+   * Still the latest attempt, not cancelled, and the session has not changed hands since it began, other than by this
+   * attempt's own adoption.
+   */
   current(): boolean;
   /** A newer attempt began, or the screen cancelled this one: what it shows is no longer this attempt's. */
   overtaken(): boolean;
+  /** Its session is being handed to `adopt` (only `adoptFor` calls this): what changes hands now is its own doing. */
+  adopting(): void;
 }
 
 export interface SignInAttempts {
@@ -35,11 +44,13 @@ export function createSignInAttempts(session: Pick<SessionManager, "epoch">): Si
       const epoch = session.epoch();
       const controller = new AbortController();
       running = controller;
+      let own = false;
       const overtaken = () => id !== latest || controller.signal.aborted;
       return {
         signal: controller.signal,
         overtaken,
-        current: () => !overtaken() && session.epoch() === epoch,
+        current: () => !overtaken() && (own || session.epoch() === epoch),
+        adopting: () => void (own = true),
       };
     },
     cancel() {
@@ -61,6 +72,34 @@ export async function adoptFor(
 ): Promise<boolean> {
   const tokens = await obtain(attempt.signal);
   if (!attempt.current()) return false;
+  attempt.adopting();
   await session.adopt(tokens);
   return true;
+}
+
+/** What the sign-in screen shows of an attempt: busy while it runs, and its failure. */
+export interface AttemptView {
+  busy(on: boolean): void;
+  failed(failure: unknown): void;
+}
+
+/**
+ * The sign-in screen's step: one attempt, whose failure is shown only while it is still the current one (an
+ * overtaken attempt's failure, or one from after the session changed hands, says nothing), and whose busy state is
+ * cleared only while no newer attempt has taken over. A failure of its own adoption is the current attempt's.
+ */
+export async function runAttempt(
+  attempts: SignInAttempts,
+  work: (attempt: SignInAttempt) => Promise<void>,
+  view: AttemptView,
+): Promise<void> {
+  const attempt = attempts.begin();
+  view.busy(true);
+  try {
+    await work(attempt);
+  } catch (failure) {
+    if (attempt.current()) view.failed(failure);
+  } finally {
+    if (!attempt.overtaken()) view.busy(false);
+  }
 }

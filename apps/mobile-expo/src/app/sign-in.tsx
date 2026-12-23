@@ -4,7 +4,12 @@ import { ActivityIndicator, KeyboardAvoidingView, ScrollView, TextInput, View } 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { createPinSignIn } from "../auth/pin-sign-in";
-import { adoptFor, createSignInAttempts, type SignInAttempt } from "../auth/sign-in-attempts";
+import {
+  adoptFor,
+  createSignInAttempts,
+  runAttempt,
+  type SignInAttempt,
+} from "../auth/sign-in-attempts";
 import { APP_NAME } from "../config/app-name";
 import { PIN_LENGTH } from "../features/security/pin-choice";
 import { PinPad } from "../features/security/pin-pad";
@@ -90,17 +95,12 @@ function SignIn({ runtime }: { runtime: Runtime }) {
     );
 
   /** One attempt: what it shows (an error, busy) is only shown while it is still this screen's latest. */
-  const run = async (work: (attempt: SignInAttempt) => Promise<void>) => {
-    const attempt = attempts.begin();
-    setBusy(true);
+  const run = (work: (attempt: SignInAttempt) => Promise<void>) => {
     setError(null);
-    try {
-      await work(attempt);
-    } catch (failure) {
-      if (attempt.current()) setError(signInMessage(failure));
-    } finally {
-      if (!attempt.overtaken()) setBusy(false);
-    }
+    return runAttempt(attempts, work, {
+      busy: setBusy,
+      failed: (failure) => setError(signInMessage(failure)),
+    });
   };
 
   /** The address, checked as the web checks it; null (and the reason shown) when it is not one. */

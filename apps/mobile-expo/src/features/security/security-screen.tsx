@@ -22,6 +22,7 @@ import {
   apiErrorKey,
   chosenPinProblem,
   confirmedPinProblem,
+  pinStatusKeys,
   type ApiErrorKey,
   type PinProblem,
 } from "./pin-choice";
@@ -44,7 +45,8 @@ type Problem = PinProblem | ApiErrorKey | "errors.known.otpCode";
  * Profile › Sign-in and security (WP1): whether a PIN is set, setting or changing it (twice, the same, and not one
  * that is easy to guess) and switching it off, through `/api/v1/me/pin` with the bearer token. Setting or changing it
  * needs a recent e-mail code: right after a code sign-in nothing more is asked; otherwise (`confirmed` false, or the
- * server answers REAUTH_REQUIRED) a code is e-mailed and typed here first. Switching it off needs none.
+ * server answers REAUTH_REQUIRED) a code is e-mailed and typed here first. Switching it off needs none. A PIN switched
+ * off after five wrong tries (`locked`) is shown as such, and setting a new one (with a code) brings it back.
  *
  * The PIN is typed on the app's own keypad (pin-pad.tsx) and kept in this screen's state only while it is being
  * chosen: it is cleared when it is sent, when the screen loses focus (another tab, going back), and when the app
@@ -203,7 +205,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
             <Text tone="ink2">{t("mobile.security.pinScreen.notReady")}</Text>
           ) : step.kind === "status" ? (
             <>
-              <Text tone="ink2">{t(current.enabled ? "pin.sectionOn" : "pin.sectionOff")}</Text>
+              <Text tone="ink2">{t(pinStatusKeys(current).text)}</Text>
               {notice ? (
                 <Text accessibilityLiveRegion="polite" tone="ok" variant="small">
                   {t(notice)}
@@ -213,7 +215,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                 <Button
                   disabled={busy}
                   kind={current.enabled ? "secondary" : "primary"}
-                  label={t(current.enabled ? "pin.change" : "pin.offerYes")}
+                  label={t(pinStatusKeys(current).action)}
                   onPress={() => {
                     setNotice(null);
                     setProblem(null);

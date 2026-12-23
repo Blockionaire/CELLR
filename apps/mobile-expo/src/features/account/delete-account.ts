@@ -10,8 +10,8 @@ import { SessionEndedError, SignedOutError } from "../../auth/tokens";
  *
  * 1. BEFORE IT IS SENT, the install marker is taken away (`markEnding`, auth/session.ts rule 3): if the app is killed
  *    while the server deletes, the next launch deletes the stored session before it reads it, instead of opening a
- *    deleted account. The price: after a refusal, the next launch is signed out (the session manager has no way to
- *    put the marker back without a wipe; README, "Profile").
+ *    deleted account. After a certain refusal (3) it is put back (`callOffEnding`), so the next launch is still
+ *    signed in. Not after no answer (4), even when the sign-in still works: the deletion may still be under way.
  * 2. DELETED (2xx): the whole device is wiped through the session manager, as a sign-out does (the Keychain item,
  *    every cleaner: the answers, the scan, the photo files, the image caches). The guard then shows the sign-in
  *    screen. Not `POST /auth/sign-out`: the server has ended this token's session already.
@@ -65,7 +65,10 @@ function mayHaveHappened(error: unknown): boolean {
 export function createAccountDeletion(deps: {
   /** `DELETE /me { email }` (api/me.ts). */
   send: (email: string) => Promise<void>;
-  session: Pick<SessionManager, "markEnding" | "wipe" | "finishWipe" | "renew" | "epoch">;
+  session: Pick<
+    SessionManager,
+    "markEnding" | "callOffEnding" | "wipe" | "finishWipe" | "renew" | "epoch"
+  >;
 }): AccountDeletion {
   const { session } = deps;
   let state: DeletionState = { step: "idle" };
@@ -128,13 +131,16 @@ export function createAccountDeletion(deps: {
     async delete(email) {
       if (busy()) return state;
       const started = session.epoch();
-      session.markEnding(); // rule 1: a launch after a kill from here on opens no account
+      const ending = session.markEnding(); // rule 1: a launch after a kill from here on opens no account
       set({ step: "sending" });
       try {
         await deps.send(email);
       } catch (error) {
         if (sessionGone(error)) return ended();
-        if (!mayHaveHappened(error)) return set({ step: "refused", error });
+        if (!mayHaveHappened(error)) {
+          await session.callOffEnding(ending); // certain: the account is there, and the next launch opens it again
+          return set({ step: "refused", error });
+        }
         set({ step: "uncertain", error });
         return check();
       }

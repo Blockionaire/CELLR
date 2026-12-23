@@ -28,7 +28,8 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  *    when it starts, before it asks the server (`markEnding`, auth/sign-out.ts). If the app is killed before
  *    the queued delete has run, the next launch finds no marker and deletes every Keychain item before it reads one
  *    (install-marker.ts). The marker is written back only inside a step, and only while the Keychain holds nothing
- *    old: after a delete (or a tombstone) worked, after the fresh-install wipe, or by a sign-in before it writes.
+ *    old: after a delete (or a tombstone) worked, after the fresh-install wipe, by a sign-in before it writes, or for
+ *    an ending that was called off (`callOffEnding`: the same session still in, no wipe or other ending since).
  *    By rule 1 nothing can be in flight then, so a wipe that comes during that step has nothing new to protect.
  *    Every removal and write goes through `takeMarkerAway` and `markerWritten`: a write counts (`markerAway`
  *    false) only if no removal came while it ran, so a wipe that overlaps a marker write is never forgotten.
@@ -142,9 +143,18 @@ export interface SessionManager {
   /**
    * A sign-out has begun: takes the install marker away now (synchronously), while the session stays in memory for
    * ending it on the server. If the app is killed before the wipe, the next launch deletes the session before it
-   * reads it. The wipe that follows writes the marker back once the Keychain holds nothing old.
+   * reads it. The wipe that follows writes the marker back once the Keychain holds nothing old. Answers the ending's
+   * number, for `callOffEnding`; null when nobody is signed in.
    */
-  markEnding(): void;
+  markEnding(): number | null;
+  /**
+   * The ending `markEnding` answered `ending` for is called off, certainly (an account deletion the server refused,
+   * with a reason): the install marker and the "cleaned" marker are written back in a step of the queue, so the next
+   * launch opens this session again. Only while it is the same session, still signed in, and no wipe or other ending
+   * (a sign-out) came since; otherwise nothing happens. Never throws: a marker that stays away only means the next
+   * launch is signed out.
+   */
+  callOffEnding(ending: number | null): Promise<void>;
   /**
    * Signed out, but the last wipe did not finish: the session may still be in the Keychain, a cleaner failed, or
    * this launch's fresh-install wipe failed (nothing was read, and a sign-in waits until it has been done).
@@ -225,6 +235,15 @@ export function createSessionManager(options: {
   let markerStuck = false;
   /** Rule 8: the cleaner debt on disk. */
   const record = createCleanupRecord(cleanedMarker);
+  /** The last `markEnding`, for `callOffEnding`: its number, generation, marker removal and debt. */
+  let endings = 0;
+  let ending: {
+    id: number;
+    owner: number;
+    removal: number;
+    taking: Promise<unknown[]>;
+    debt: number;
+  } | null = null;
 
   const listeners = new Set<() => void>();
   const tell = () => {
@@ -670,9 +689,27 @@ export function createSessionManager(options: {
     epoch: () => generation,
     wipe,
     markEnding() {
-      if (!tokens) return;
-      void takeMarkerAway(); // its failure is seen by the wipe that follows (rule 7)
-      record.owe(); // rule 8: a kill before the wipe leaves the cleaners owed
+      if (!tokens) return null;
+      const taking = takeMarkerAway(); // its failure is seen by the wipe that follows (rule 7)
+      const debt = record.owe(); // rule 8: a kill before the wipe leaves the cleaners owed
+      const id = ++endings;
+      ending = { id, owner: generation, removal: removals, taking, debt };
+      return id;
+    },
+    callOffEnding(id) {
+      const called = ending;
+      if (id === null || called?.id !== id) return Promise.resolve(); // another ending came since: it stands
+      ending = null;
+      // Rule 3: the same session, still in, and no removal since (a wipe or another ending takes the marker away
+      // too, and the marker write does not count when one comes while it runs). Nothing was cleared: no cleaner owed.
+      const same = () =>
+        called.owner === generation && tokens !== null && called.removal === removals;
+      return inOrder(async () => {
+        await called.taking;
+        if (!same()) return;
+        await giveMarkerBack();
+        if (same()) await record.settle(called.debt);
+      }).catch(() => {});
     },
     wipeIncomplete: isIncomplete,
     finishWipe,
