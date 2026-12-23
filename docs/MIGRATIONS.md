@@ -554,8 +554,12 @@ itself, either order works:
 - **Keys:** `sommelier_messages` gets a nullable column, `client_key`, and a unique index on it per person (no
   rewrite; every existing row keeps `null`), and there is a new private table of reservations, empty. The app of
   before keeps working on both: its writer keeps the question's id as before and the key beside it.
-- It waits at most 5 seconds for a table lock (`set local lock_timeout`), inside the one transaction `db push`
-  applies it in.
+- **Leaving a household:** a trigger on `household_members` deletes the person's conversations (both kinds) and
+  their reservations in that household in the same transaction that ends the membership: when they leave, are
+  removed, or the household or their account is deleted. For the app of before this changes only when the one
+  conversation of someone who left goes (at once instead of at the next clean-up; it was already never shown).
+- It waits at most 5 seconds for each table lock (`set local lock_timeout`), inside the one transaction `db push`
+  applies it in, and holds every lock it took until that transaction commits.
 
 **0080 first, always; 0082 and 0083 before it too.** 0084 is written on top of 0080: it repeats 0080's budgets, so applied without 0080 it would
 raise the upload and scan budgets ahead of 0080's release, and `db push` would then refuse 0080 (older than the newest
@@ -590,31 +594,50 @@ After the push, check `migration list` (every version on both sides), `compare.s
 clean-up job `sommelier-conversations-purge` still exists and is active. Repeat step 1's checks. The app of before
 keeps working against 0084, so a rollback of the app stays safe.
 
-**Lock-time rehearsal: on staging, at production's table sizes, before production.** 0084 holds locks while it
-works: it adds columns and a check to `sommelier_conversations` (briefly exclusive; the check reads every row) and
-builds four indexes on it and one unique index on `sommelier_messages` (each blocks writes to its table, not reads,
-until it is built). On today's tables that is well under a second, but it grows with the tables, and a question kept
-while an index is built waits for it. So, before the production push:
+**Lock-time rehearsal: on staging, at production's table sizes, before production.** 0084 takes locks as it goes and
+holds every one of them **until its transaction commits**, so for the whole push, not per statement: it adds columns
+and a check to `sommelier_conversations` (exclusive; the check reads every row) and builds four indexes on it and one
+unique index on `sommelier_messages` (each blocks writes to its table, not reads). Every write to those tables (a
+question kept, a rating, "new conversation", a member leaving) waits until the push is done. `lock_timeout` (5 seconds)
+only bounds how long one statement waits to _get_ a lock; it is no cap on how long the locks are held or on the push
+as a whole. On today's tables that is well under a second, but it grows with the tables. So, before the production
+push:
 
 1. Read production's sizes, read-only: `select count(*) from public.sommelier_conversations` and the same for
-   `public.sommelier_messages`. Write them in the release log, never in the repository (no production
-   observations in a public repository).
-2. Make staging at least that large, if it is not already, and only for the rehearsal: insert synthetic
-   conversations and messages for a rehearsal account (a `generate_series` over that account, each conversation
-   with one question and its answer, as 0046 writes them). Do this before staging's own push, so the rehearsal is that
-   push.
-3. Time staging's push (`time pnpm exec supabase db push --linked --skip-vault`), with the app answering questions
-   on staging meanwhile (one request a second is enough), and note the time in the release log.
-4. **Pass:** the push succeeds without `canceling statement due to lock timeout`, takes at most 5 seconds in all,
-   and no question asked meanwhile fails (one may wait). **Otherwise stop:** production is not pushed, and the owner
-   decides between a quieter moment (if the time was spent waiting for a lock) and building the indexes concurrently
-   ahead of 0084 (if the time was spent building them; a migration of its own).
-5. Delete the rehearsal account (its conversations and messages go with it), and check that staging's counts are
-   back where step 2 found them.
+   `public.sommelier_messages`. Write them in the release log, never in the repository (no production observations
+   in a public repository).
+2. Make staging at least that large, if it is not already, and only for the rehearsal. 0046 allows **one
+   conversation per person** (`sommelier_conversations_one_per_person`), so the rows need as many people: in staging's
+   SQL editor, a `generate_series` that makes that many synthetic users in `auth.users`, all with an address of one
+   reserved domain (`rehearsal-<n>@example.invalid`), each a member of one synthetic household of their own, with one
+   conversation holding the same number of messages per conversation as production's average (questions and answers
+   as 0046 writes them). Do this before staging's own push, so the rehearsal is that push. Count the rows afterwards.
+3. Start a steady load on staging with **no paid provider**: one question a second for a rehearsal account, only
+   questions the sommelier answers in code without a model (a question about the cellar's counts, "How many bottles
+   do I have?", answered with `source: "basic"`). Note each question's time and whether it was answered. Then time
+   staging's push (`time pnpm exec supabase db push --linked --skip-vault`) and note the time in the release log.
+4. After the push, check what was **kept**, not only that each request answered 200: every question of step 3 that
+   was answered is in `public.sommelier_messages` for the rehearsal account, question and answer, once each (count
+   them against step 3's list), and a reload shows the conversation with all of them.
+5. **Pass:** the push succeeds without `canceling statement due to lock timeout`, takes at most 5 seconds from start
+   to end, and every question of step 3 was answered and kept (some may have waited for the push). **Otherwise
+   stop:** production is not pushed, and the owner decides between a quieter moment (if the time was spent waiting for
+   a lock) and building the indexes concurrently ahead of 0084 (if the time was spent building them; a migration of
+   its own).
+6. Delete the synthetic users (`auth.users` by that domain; their memberships, households, conversations and messages
+   go with them) and the rehearsal account's questions, and check that staging's counts are back where step 2 found
+   them.
 
 **If step 2 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0084 is applied.
 It contains no data repair. With `canceling statement due to lock timeout` a table was busy: rerun step 2 at a
 quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0084 again).
+
+**Rolling back after the switch is on.** Once `sommelier_conversations` has been on in an environment, the oldest
+app to roll back to there is the first that knows question keys and the history (the app of this release). An older
+app does not see the history (the person's conversations would seem gone until a roll forward) and keeps questions
+without the reservation the history's keys rely on. So after activation, Vercel's _Instant Rollback_ goes no further
+back than that deployment; to go further, switch the history off first and roll back after. Before activation every
+rollback above stays safe.
 
 **Not in this release.** Switching `sommelier_conversations` on (owner decisions D1 to D5 first, then staging, then
 production, each with its own go), and any change of the retention (`private.sommelier_retention`, 7 days as

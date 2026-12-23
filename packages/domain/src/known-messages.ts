@@ -122,6 +122,8 @@ export const KNOWN_MESSAGES = {
   "You switched household since. Look at the list again before you delete.":
     "sommelierHouseholdChanged",
   "At most 50 conversations can be pinned. Unpin one first.": "sommelierTooManyPinned",
+  "Your household changed since this was shown. It is shown again.": "sommelierScopeChanged",
+  "You are no longer a member of this household. Nothing was kept.": "sommelierNotAMember",
 } as const;
 
 /** Sentences with a part that changes, or a family of sentences that all mean the same to the person. */

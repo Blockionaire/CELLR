@@ -84,6 +84,11 @@ export interface RecordedHistoryExchange extends RecordedExchange {
   /** The conversation as it now stands (its title, its last use). */
   conversation: SommelierConversationSummary | null;
 }
+/**
+ * Keeping refused because the person no longer belongs to the household (they left, or were removed, while the
+ * sommelier was answering): unlike a failure to store, the answer is then not given either.
+ */
+export const NOT_A_MEMBER = "not_a_member" as const;
 
 /** A page of the history's list: `after` is the last row of the page before, as the database gave it. */
 export interface HistoryCursor {
@@ -111,7 +116,9 @@ export interface SommelierHistoryRepository {
     householdId: string,
     conversationId: string,
     page: { before?: number | undefined; limit?: number | undefined },
-  ): Promise<SommelierConversationPage>;
+  ): Promise<Omit<SommelierConversationPage, "householdId">>;
+  /** Whether the person belongs to the household right now: read fresh, never from what the request read before. */
+  member(householdId: string): Promise<boolean>;
   search(householdId: string, query: string, limit?: number): Promise<SommelierSearchResult[]>;
   /**
    * Before the sommelier is asked: the question's key is answered once. A conversation named that is not theirs and

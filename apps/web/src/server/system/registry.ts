@@ -797,7 +797,7 @@ const components = [
     status: "implemented",
     summary: "Kept conversation, ratings of answers; a history behind a switch",
     responsibility:
-      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0084): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; deletes name the household the screen showed and the server refuses a stale one; and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
+      "Keeps the general sommelier's conversation per person and household and records thumbs up/down on answers. With the switch sommelier_conversations it keeps a history instead (several conversations per person and household, migration 0084): before the sommelier is asked, the database reserves the question's key for the conversation it names (a retry gets the kept answer, a key used for another conversation is refused, the same question at once is answered once) and the answer is kept only with that reservation; questions, reads, searches, renames and pins name the household the screen shows, which the server compares with the active household (never as authority) and refuses with CONFLICT when they differ, before anything is spent, asked or kept; the membership is read again right before the sommelier is asked, and an answer whose keeping was refused because the person left meanwhile is withheld (FORBIDDEN); and listing, opening, searching, renaming, pinning and deleting go through the database's own functions, called by the server as the person (privileged *_as_user calls; no session may call them), and never reach the sommelier or a model.",
     inputs: ["Question", "Rating"],
     outputs: ["Messages and feedback rows"],
     sources: [
@@ -1433,7 +1433,7 @@ const components = [
     status: "implemented",
     summary: "Conversations, messages, ratings (purged hourly)",
     responsibility:
-      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0084 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it).",
+      "The kept sommelier conversations and ratings; old conversations are purged by pg_cron. Since migration 0084 a conversation is of kind 'single' (0046's, read through row-level security) or 'multi' (the history: read and changed only through security definer functions that take the person from the session, which only the service role can run, as the person, through their *_as_user calls); the history's retention is a setting in private.sommelier_retention. A question's key (the id the app chose) is kept beside it, unique per person; questions being answered are reserved in private.sommelier_reservations (no role has rights on it). When a membership ends (left, removed, or the household or account deleted), a trigger on household_members deletes that person's conversations of both kinds and their reservations in that household in the same transaction.",
     inputs: [],
     outputs: [],
     sources: [
@@ -2287,10 +2287,11 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-read",
-    "verify household membership before uploads, cellar writes, events, wine profiles and valuations",
+    "verify household membership before uploads, cellar writes, events, wine profiles, valuations and a sommelier question kept in the history",
     web("server/privileged/processed-images.ts", '.from("household_members")'),
     web("server/privileged/server-calls.ts", '.from("household_members")'),
     web("server/privileged/cellar-writes.ts", '.from("household_members")'),
+    web("server/privileged/sommelier-history.ts", '.from("household_members")'),
   ),
   // Smart Cellar
   edge(
@@ -3781,7 +3782,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.42.0",
+  version: "1.42.1",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,

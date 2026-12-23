@@ -231,6 +231,20 @@ export function createSommelierHistoryRepository(userId: string): SommelierHisto
       if (error) throw mapError(error);
     },
 
+    // Read fresh (right before the sommelier is asked): the person's own membership row, and nobody else's.
+    async member(householdId) {
+      const db = createServiceClient();
+      if (!db) throw new DomainError("INTERNAL");
+      const { data, error } = await db
+        .from("household_members")
+        .select("user_id")
+        .eq("household_id", householdId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (error) throw mapDbError(error);
+      return data !== null;
+    },
+
     async rename(householdId, conversationId, title) {
       const { data, error } = await rpc("sommelier_rename_conversation_as_user", {
         p_household_id: householdId,

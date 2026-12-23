@@ -60,7 +60,7 @@ declare
   q1 uuid := gen_random_uuid(); q2 uuid := gen_random_uuid();
   answer jsonb := '{"source":"ai","text":"Open the Barolo with the lamb.","bottles":[]}';
   i int; pages int := 0; n int; page jsonb; nxt jsonb; seen uuid[] := '{}';
-  k uuid; tok uuid; tok2 uuid; b jsonb; cx uuid; cy uuid; tk uuid; k2 uuid;
+  k uuid; tok uuid; tok2 uuid; b jsonb; cx uuid; cy uuid; tk uuid; k2 uuid; k3 uuid; t0 timestamptz;
 begin
   perform test.mk_users(4);
   -- Users 1 and 2 share a household; 3 has their own. 4 joins the first one near the end, to delete their account.
@@ -263,6 +263,19 @@ begin
   perform test.rec('nothing of it was kept, and nothing is left reserved',
     (select count(*) from public.sommelier_messages where conversation_id = c1) = 4
     and test.raw(format('select 1 from private.sommelier_reservations where user_id = %L', test.uid(1))) = 0);
+  -- Third review, M3: a new question takes away only its own key's expired reservation, never another one's.
+  perform test.as_service();
+  k3 := gen_random_uuid();
+  tok2 := test.reserve(test.uid(1), h1, null, k3);
+  perform test.su();
+  update private.sommelier_reservations set expires_at = now() - interval '1 second' where client_key = k3;
+  perform test.as_service();
+  tok := test.reserve(test.uid(1), h1, c1, gen_random_uuid());
+  perform test.rec('a new question leaves another key''s expired reservation alone (the clean-up takes that one)',
+    test.raw(format('select 1 from private.sommelier_reservations where client_key = %L', k3)) = 1);
+  perform test.su();
+  delete from private.sommelier_reservations where user_id = test.uid(1);
+  perform test.as_service();
   perform test.rec('a key that is no key is refused',
     test.denied(format('select public.sommelier_begin_exchange_as_user(%L, %L, null, null)', test.uid(1), h1)));
 
@@ -629,7 +642,15 @@ begin
   perform public.sommelier_pin_conversation(h1, cy, false);
   perform test.rec('with one unpinned, another can be pinned',
     (public.sommelier_pin_conversation(h1, cx, true) ->> 'pinned')::boolean);
+  -- Third review, L1: only live pins count. One of the 50 past its retention (hidden, awaiting the clean-up).
   perform test.su();
+  t0 := (select last_activity_at from public.sommelier_conversations where id = cx);
+  update public.sommelier_conversations set last_activity_at = now() - interval '8 days' where id = cx;
+  perform test.as_api_caller(1);
+  perform test.rec('a pinned conversation past its retention holds no place among the 50',
+    (public.sommelier_pin_conversation(h1, cy, true) ->> 'pinned')::boolean);
+  perform test.su();
+  update public.sommelier_conversations set last_activity_at = t0 where id = cx;
   update public.sommelier_conversations set pinned_at = null where user_id = test.uid(1) and id <> c3;
 
   -- ---- retention: configuration, 7 days as shipped ---------------------------------------------------------------
@@ -769,18 +790,42 @@ begin
   perform test.as_service();
   perform test.rec('nor continued from it', test.error_of(format(
     'select test.keep(%L, %L, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(2), h3, cs, gen_random_uuid(), answer)) like 'P0002:%');
+  -- Third review, H3: a question of theirs still being answered there when they leave.
+  perform test.as_service();
+  k := gen_random_uuid();
+  tok := test.reserve(test.uid(2), h1, null, k);
   perform test.su();
+  perform test.rec('before leaving: three conversations in this household, one question being answered',
+    (select count(*) from public.sommelier_conversations where user_id = test.uid(2) and household_id = h1) = 3
+    and (select count(*) from private.sommelier_reservations where user_id = test.uid(2) and household_id = h1) = 1);
   delete from public.household_members where household_id = h1 and user_id = test.uid(2);
+  perform test.rec('leaving deletes my conversations of that household at once, with their messages and my question being answered there; the other household''s stay',
+    not exists (select 1 from public.sommelier_conversations where user_id = test.uid(2) and household_id = h1)
+    and not exists (select 1 from public.sommelier_messages m join public.sommelier_conversations c on c.id = m.conversation_id
+                     where c.user_id = test.uid(2) and c.household_id = h1)
+    and not exists (select 1 from private.sommelier_reservations where user_id = test.uid(2) and household_id = h1)
+    and (select count(*) from public.sommelier_conversations where user_id = test.uid(2)) = 1
+    and (select count(*) from public.sommelier_conversations where user_id = test.uid(1) and household_id = h1) > 0);
   perform test.as_api_caller(2);
   perform test.rec('after leaving a household its history is closed to me at once',
     test.denied(format('select public.sommelier_list_conversations(%L)', h1))
     and test.error_of(format('select public.sommelier_get_conversation(%L, %L)', h3, cs)) like 'P0002:%'
     and test.error_of(format('select public.sommelier_set_feedback(%L, ''positive'')', a1)) like 'P0002:%');
   perform test.as_service();
+  perform test.rec('the answer that was being prepared there is refused as not a member, and not kept',
+    test.error_of(format('select public.sommelier_record_exchange_v2(%L, %L, null, %L, %L, ''Hi'', %L::jsonb, null, null)', test.uid(2), h1, k, tok, answer)) like '42501:%not_a_member%'
+    and not exists (select 1 from public.sommelier_conversations where user_id = test.uid(2) and household_id = h1));
   n := public.sommelier_purge_expired();
-  perform test.rec('and the clean-up deletes it, with its messages; the other household''s stays',
-    n = 3
+  perform test.rec('so the clean-up finds nothing of it left; the other household''s stays',
+    n = 0
     and (select count(*) from public.sommelier_conversations where user_id = test.uid(2)) = 1);
+  perform test.su();
+  insert into public.household_members (household_id, user_id, role) values (h1, test.uid(2), 'member');
+  perform test.as_api_caller(2);
+  perform test.rec('joining again before any clean-up gives none of it back',
+    (public.sommelier_list_conversations(h1) ->> 'total')::int = 0);
+  perform test.su();
+  delete from public.household_members where household_id = h1 and user_id = test.uid(2);
 
   -- ---- delete all -------------------------------------------------------------------------------------------------
   r := public.sommelier_record_exchange(test.uid(1), h1, gen_random_uuid(), 'One more the old way', answer, null, 'general');

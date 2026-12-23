@@ -63,12 +63,16 @@ describe("GET /api/v1/sommelier/conversations", () => {
       total: 0,
       retentionDays: 7,
     });
-    const res = await list.GET(request(`${BASE}?limit=20&cursor=abc`), none);
+    const res = await list.GET(request(`${BASE}?limit=20&cursor=abc&householdId=${H}`), none);
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(servicesFor).toHaveBeenCalledWith(ME);
     expect(chat.requireHistory).toHaveBeenCalledTimes(1);
-    expect(chat.conversations).toHaveBeenCalledExactlyOnceWith({ limit: 20, cursor: "abc" });
+    expect(chat.conversations).toHaveBeenCalledExactlyOnceWith({
+      limit: 20,
+      cursor: "abc",
+      householdId: H,
+    });
     expect(chat.search).not.toHaveBeenCalled();
   });
 
@@ -91,19 +95,26 @@ describe("GET /api/v1/sommelier/conversations", () => {
 });
 
 describe("POST /api/v1/sommelier/conversations/search", () => {
-  it("searches the words in the body, trimmed", async () => {
-    chat.search.mockResolvedValue({ results: [] });
+  it("searches the words in the body, trimmed, in the household the screen shows", async () => {
+    chat.search.mockResolvedValue({ householdId: H, results: [] });
     const res = await find.POST(
-      request(`${BASE}/search`, "POST", { q: " lamb ", limit: 10 }),
+      request(`${BASE}/search`, "POST", { q: " lamb ", limit: 10, householdId: H }),
       none,
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(chat.search).toHaveBeenCalledExactlyOnceWith("lamb", 10);
+    expect(chat.search).toHaveBeenCalledExactlyOnceWith({ q: "lamb", limit: 10, householdId: H });
   });
 
-  it("a search text that is too short or too long is 422, and nothing is searched", async () => {
-    for (const body of [{}, { q: "a" }, { q: "a".repeat(101) }, { q: "lamb", limit: 0 }]) {
+  it("a search text that is too short or too long, or no household, is 422, and nothing is searched", async () => {
+    for (const body of [
+      {},
+      { q: "a", householdId: H },
+      { q: "a".repeat(101), householdId: H },
+      { q: "lamb", limit: 0, householdId: H },
+      { q: "lamb" },
+      { q: "lamb", householdId: "h1" },
+    ]) {
       const res = await find.POST(request(`${BASE}/search`, "POST", body), none);
       expect(res.status, JSON.stringify(body)).toBe(422);
     }
@@ -148,7 +159,10 @@ describe("DELETE /api/v1/sommelier/conversations", () => {
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: 4 });
-    expect(chat.removeAll).toHaveBeenCalledExactlyOnceWith(H);
+    expect(chat.removeAll).toHaveBeenCalledExactlyOnceWith({
+      confirm: "delete-all",
+      householdId: H,
+    });
   });
 
   it("a household switched away from is 409, and nothing is said about it", async () => {
@@ -178,9 +192,16 @@ describe("DELETE /api/v1/sommelier/conversations", () => {
 describe("/api/v1/sommelier/conversations/[id]", () => {
   it("GET opens a page of one conversation", async () => {
     chat.conversation.mockResolvedValue({ conversation: {}, messages: [], nextBefore: null });
-    const res = await one.GET(request(`${BASE}/${ID}?before=40&limit=20`), withId());
+    const res = await one.GET(
+      request(`${BASE}/${ID}?before=40&limit=20&householdId=${H}`),
+      withId(),
+    );
     expect(res.status).toBe(200);
-    expect(chat.conversation).toHaveBeenCalledExactlyOnceWith(ID, { before: 40, limit: 20 });
+    expect(chat.conversation).toHaveBeenCalledExactlyOnceWith(ID, {
+      before: 40,
+      limit: 20,
+      householdId: H,
+    });
   });
 
   it("an id that is not an id is 404 like any conversation that is not yours, and nothing is read", async () => {
@@ -219,15 +240,24 @@ describe("/api/v1/sommelier/conversations/[id]", () => {
     expect(chat.remove).not.toHaveBeenCalled();
   });
 
-  it("PATCH passes on a trimmed title, pinned or both, and nothing else", async () => {
+  it("PATCH passes on one change (a trimmed title, or pinned), with the household shown", async () => {
     chat.update.mockResolvedValue({ id: ID, title: "Lamb" });
+    const shown = { householdId: H };
     const res = await one.PATCH(
-      request(`${BASE}/${ID}`, "PATCH", { title: "  Lamb ", pinned: true, userId: "someone" }),
+      request(`${BASE}/${ID}`, "PATCH", { title: "  Lamb ", ...shown, extra: "dropped" }),
       withId(),
     );
     expect(res.status).toBe(200);
-    expect(chat.update).toHaveBeenCalledExactlyOnceWith(ID, { title: "Lamb", pinned: true });
-    for (const body of [{}, { title: " " }, { title: "a".repeat(81) }, { pinned: "yes" }]) {
+    expect(chat.update).toHaveBeenCalledExactlyOnceWith(ID, { title: "Lamb", ...shown });
+    for (const body of [
+      shown,
+      { title: " ", ...shown },
+      { title: "a".repeat(81), ...shown },
+      { pinned: "yes", ...shown },
+      // L2: one operation per request
+      { title: "Lamb", pinned: true, ...shown },
+      { pinned: true },
+    ]) {
       const bad = await one.PATCH(request(`${BASE}/${ID}`, "PATCH", body), withId());
       expect(bad.status, JSON.stringify(body)).toBe(422);
     }
@@ -250,13 +280,16 @@ describe("/api/v1/sommelier/conversations/[id]", () => {
       expect(res.status).toBe(204);
     }
     expect(chat.remove).toHaveBeenCalledTimes(2);
-    expect(chat.remove).toHaveBeenCalledWith(ID, H);
+    expect(chat.remove).toHaveBeenCalledWith(ID, { householdId: H });
   });
 
   it("a failure is logged without a word of the request", async () => {
     chat.update.mockRejectedValue(new Error("database down"));
     const res = await one.PATCH(
-      request(`${BASE}/${ID}`, "PATCH", { title: "Dinner for Anna's birthday" }),
+      request(`${BASE}/${ID}`, "PATCH", {
+        title: "Dinner for Anna's birthday",
+        householdId: H,
+      }),
       withId(),
     );
     expect(res.status).toBe(500);

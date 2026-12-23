@@ -14,8 +14,12 @@ import {
   type SommelierRating,
   type SommelierReply,
   type SommelierSearchResults,
+  type DeleteSommelierConversation,
+  type SearchSommelierConversations,
   type UpdateSommelierConversation,
 } from "@cellr/domain";
+import { logError } from "@/server/log";
+import { NOT_A_MEMBER } from "./types";
 import type {
   ExchangeEntry,
   HistoryCursor,
@@ -32,8 +36,13 @@ import type {
 export interface SommelierHistoryDeps {
   /** Reads and changes as the signed-in person: the database decides what is theirs and alive. */
   repo: SommelierHistoryRepository;
-  /** Keeps a question and its answer in a conversation of the history (service role, the verified person). */
-  record: (entry: Omit<HistoryExchangeEntry, "userId">) => Promise<RecordedHistoryExchange | null>;
+  /**
+   * Keeps a question and its answer in a conversation of the history (service role, the verified person). Null when
+   * it could not be stored; NOT_A_MEMBER when the person no longer belongs to the household.
+   */
+  record: (
+    entry: Omit<HistoryExchangeEntry, "userId">,
+  ) => Promise<RecordedHistoryExchange | typeof NOT_A_MEMBER | null>;
   /** One read (a page of the list, a conversation), counted against the person's budget for reading. */
   spendRead: () => Promise<void>;
   /** One search, counted against the person's budget for searching. */
@@ -46,15 +55,24 @@ export interface SommelierHistoryDeps {
   belongsTo: (householdId: string) => Promise<boolean>;
   /** Waits between two looks at a question another request is answering (tests: no real waiting). */
   sleep?: (ms: number) => Promise<void>;
+  /** The clock the wait is measured by (tests: a clock of their own). */
+  now?: () => number;
 }
 
 /**
- * A question being answered by another request: looked at (never reserved again) this often, this many times, then
- * CONFLICT.
+ * A question being answered by another request is looked at (never reserved again) after 250 ms, 500 ms, then every
+ * second, for at most 15 seconds of waiting in all, measured on the clock (slow looks count too); then CONFLICT.
  */
-const BUSY_WAIT_MS = 1000;
-const BUSY_WAITS = 15;
+const BUSY_WAIT_MS = [250, 500, 1000] as const;
+const BUSY_WAIT_TOTAL_MS = 15_000;
+const busyDelay = (look: number) => BUSY_WAIT_MS[Math.min(look, BUSY_WAIT_MS.length - 1)]!;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The household the screen showed is not the person's active one (switched elsewhere): nothing happens. */
+const otherHousehold = () =>
+  new DomainError("CONFLICT", "Your household changed since this was shown. It is shown again.");
+const notAMember = () =>
+  new DomainError("FORBIDDEN", "You are no longer a member of this household. Nothing was kept.");
 
 /**
  * The list's cursor as the screen holds it: the database's last row, unreadable on purpose (it is sent back as it
@@ -71,6 +89,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 function conversationIdOf(value: unknown): string | null {
   if (value === undefined || value === null) return null;
+  if (typeof value === "string" && UUID.test(value)) return value;
+  throw new DomainError("VALIDATION");
+}
+/** The household a question's screen shows, with the history on: required, an id. */
+function expectedHouseholdOf(value: unknown): string {
   if (typeof value === "string" && UUID.test(value)) return value;
   throw new DomainError("VALIDATION");
 }
@@ -152,10 +175,21 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
     const conversationId = conversationIdOf(request.conversationId);
     await h.spendKeep();
     const begun = await h.repo.begin(householdId, conversationId, questionId);
+    const release = (reservation: string, step: "unanswered" | "not_kept") =>
+      h.repo.release(questionId, reservation).catch((error: unknown) =>
+        // Ids and words stay out of the log: which step, and the database's code.
+        logError("sommelier_release_failed", error, { step }),
+      );
     if (begun.state === "busy") {
+      const now = h.now ?? Date.now;
+      const started = now();
       let seen: HistoryWatch = { state: "busy" };
-      for (let i = 0; seen.state === "busy" && i < BUSY_WAITS; i++) {
-        await (h.sleep ?? wait)(BUSY_WAIT_MS);
+      for (
+        let look = 0;
+        seen.state === "busy" && now() - started + busyDelay(look) <= BUSY_WAIT_TOTAL_MS;
+        look++
+      ) {
+        await (h.sleep ?? wait)(busyDelay(look));
         seen = await h.repo.watch(householdId, conversationId, questionId, begun.ticket);
       }
       if (seen.state === "busy")
@@ -168,10 +202,10 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
         throw new DomainError("CONFLICT", "That question was not answered. Ask it again.", {
           retryable: true,
         });
-      return replyOf(seen);
+      return replyOf(seen, householdId);
     }
     // Already answered (a retry of a question that did reach us): the kept answer, no second call.
-    if (begun.state === "replay") return replyOf(begun);
+    if (begun.state === "replay") return replyOf(begun, householdId);
     const reservation = begun.token;
 
     let model: string | null = null;
@@ -181,6 +215,8 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
       const open = conversationId
         ? await h.repo.page(householdId, conversationId, { limit: 10 })
         : null;
+      // Still a member, read fresh right before the sommelier is asked: someone removed meanwhile is not answered.
+      if (!(await h.repo.member(householdId))) throw notAMember();
       const shown = async () =>
         shownInConversation(
           open
@@ -194,7 +230,7 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
         );
       answer = await deps.ask(request, { model: (id) => (model = id) }, { shown });
     } catch (error) {
-      await h.repo.release(questionId, reservation).catch(() => {});
+      await release(reservation, "unanswered");
       throw error;
     }
     const question = request.messages.at(-1)!.text;
@@ -210,16 +246,23 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
         questionKind: sommelierQuestionKind(question),
       })
       .catch(() => null);
+    if (saved === NOT_A_MEMBER) {
+      // They left the household (or were removed) while the sommelier was answering: what was asked there is not
+      // given to them, nor kept.
+      await release(reservation, "not_kept");
+      throw notAMember();
+    }
     if (!saved) {
       // Not kept (refused, the conversation deleted meanwhile, the database step missing, or the call failed): the
       // answer is still given, and the key is given back, so a retry is not held up for the reservation's two
       // minutes. (When the answer was kept after all, the reservation went with it and this changes nothing.)
-      await h.repo.release(questionId, reservation).catch(() => {});
+      await release(reservation, "not_kept");
       return { ...answer, saved: null };
     }
     const ref = {
       conversationId: saved.conversationId,
       messageId: saved.messageId,
+      householdId,
       ...(saved.conversation ? { conversation: saved.conversation } : {}),
     };
     if (saved.replayed && saved.answer)
@@ -228,15 +271,23 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
   }
 
   /** A kept answer as the reply: nothing asked, nothing paid. */
-  function replyOf(kept: HistoryReplay): SommelierReply {
+  function replyOf(kept: HistoryReplay, householdId: string): SommelierReply {
     return {
       ...kept.answer,
       saved: {
         conversationId: kept.conversationId,
         messageId: kept.messageId,
+        householdId,
         ...(kept.conversation ? { conversation: kept.conversation } : {}),
       },
     };
+  }
+
+  /** The person's active household, which must be the one the screen shows when it says one. */
+  async function shownHousehold(expected: string | undefined): Promise<string> {
+    const active = await deps.householdId();
+    if (expected !== undefined && expected !== active) throw otherHousehold();
+    return active;
   }
 
   /**
@@ -271,7 +322,12 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
       const householdId = await deps.householdId().catch(() => null);
       if (!householdId) return { ...(await deps.ask(request, { model: () => {} })), saved: null };
 
-      if (history) return askInHistory(history, request, questionId, householdId);
+      if (history) {
+        // The household the screen shows must be the active one, before anything is spent, asked or kept: a draft of
+        // before a switch of household elsewhere never begins a conversation in the other one.
+        if (expectedHouseholdOf(request.householdId) !== householdId) throw otherHousehold();
+        return askInHistory(history, request, questionId, householdId);
+      }
 
       // Already answered (a retry of a question that did reach us): the kept answer, no second call. Only from the
       // live conversation in this household (the database decides what is alive and theirs).
@@ -333,10 +389,12 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
     async conversations(query: {
       cursor?: string | undefined;
       limit?: number | undefined;
+      householdId?: string | undefined;
     }): Promise<SommelierConversationList> {
       const h = historyOn();
       await h.spendRead();
-      const householdId = await deps.householdId();
+      // A later page is asked for the household of the first: one of another is never added to it.
+      const householdId = await shownHousehold(query.householdId);
       const page = await h.repo.list(householdId, {
         limit: query.limit,
         after: query.cursor ? decodeHistoryCursor(query.cursor) : undefined,
@@ -353,52 +411,68 @@ export function createSommelierChatService(deps: SommelierChatDeps) {
     /** One conversation with a page of its messages. Reads only: nothing is asked again. */
     async conversation(
       conversationId: string,
-      query: { before?: number | undefined; limit?: number | undefined },
+      query: {
+        before?: number | undefined;
+        limit?: number | undefined;
+        householdId?: string | undefined;
+      },
     ): Promise<SommelierConversationPage> {
       const h = historyOn();
       await h.spendRead();
-      return h.repo.page(await deps.householdId(), conversationId, query);
+      const householdId = await shownHousehold(query.householdId);
+      const { before, limit } = query;
+      return {
+        householdId,
+        ...(await h.repo.page(householdId, conversationId, { before, limit })),
+      };
     },
 
-    /** The person's own titles, questions and answers. */
-    async search(query: string, limit?: number): Promise<SommelierSearchResults> {
+    /** The person's own titles, questions and answers, in the household the screen shows. */
+    async search(query: SearchSommelierConversations): Promise<SommelierSearchResults> {
       const h = historyOn();
       await h.spendSearch();
-      return { results: await h.repo.search(await deps.householdId(), query, limit) };
+      const householdId = await shownHousehold(query.householdId);
+      return { householdId, results: await h.repo.search(householdId, query.q, query.limit) };
     },
 
-    /** A new title, pinned or not, or both. The conversation as it now stands. */
+    /**
+     * A new title, or pinned or not (one change per request), in the household the screen shows. The conversation as
+     * it now stands.
+     */
     async update(
       conversationId: string,
       change: UpdateSommelierConversation,
     ): Promise<SommelierConversationSummary> {
       const h = historyOn();
       await h.spendChange();
-      const householdId = await deps.householdId();
-      let result: SommelierConversationSummary | null = null;
-      if (change.title !== undefined)
-        result = await h.repo.rename(householdId, conversationId, change.title);
-      if (change.pinned !== undefined)
-        result = await h.repo.pin(householdId, conversationId, change.pinned);
-      if (!result) throw new DomainError("VALIDATION");
-      return result;
+      const householdId = await shownHousehold(change.householdId);
+      if (change.title !== undefined && change.pinned === undefined)
+        return h.repo.rename(householdId, conversationId, change.title);
+      if (change.pinned !== undefined && change.title === undefined)
+        return h.repo.pin(householdId, conversationId, change.pinned);
+      throw new DomainError("VALIDATION");
     },
 
     /**
      * Deletes one conversation, in the household the delete was confirmed in. The same answer whether or not there
      * was one: asking twice is not an error.
      */
-    async remove(conversationId: string, householdId: string): Promise<void> {
+    async remove(conversationId: string, confirmed: DeleteSommelierConversation): Promise<void> {
       const h = historyOn();
       await h.spendChange();
-      await h.repo.remove(await confirmedHousehold(h, householdId), conversationId);
+      await h.repo.remove(await confirmedHousehold(h, confirmed.householdId), conversationId);
     },
 
-    /** Deletes every conversation the person has in the household the delete was confirmed in. */
-    async removeAll(householdId: string): Promise<{ deleted: number }> {
+    /**
+     * Deletes every conversation the person has in the household the delete was confirmed in, at that moment (one
+     * asked on another device since the screen was drawn included).
+     */
+    async removeAll(confirmed: DeleteSommelierConversation): Promise<{ deleted: number }> {
       const h = historyOn();
       await h.spendChange();
-      return { deleted: await h.repo.removeAll(await confirmedHousehold(h, householdId)) };
+      return {
+        deleted: await h.repo.removeAll(await confirmedHousehold(h, confirmed.householdId)),
+      };
     },
 
     async rate(input: RateSommelierAnswer): Promise<{ rating: SommelierRating | null }> {

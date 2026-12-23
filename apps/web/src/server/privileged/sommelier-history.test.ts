@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * service role as the person of this request (its `*_as_user` call: no session may call the history itself); the
  * repository adds nothing to who may see what. What these tests hold: the right function with the right arguments
  * and this request's person as `p_actor`, nothing else (no table is read directly, no second call), and that what
- * comes back is checked before it is shown.
+ * comes back is checked before it is shown. The one read of a table: the person's own membership row, right before the
+ * sommelier is asked.
  */
 
 const service = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
@@ -293,6 +294,29 @@ describe("the history's repository", () => {
     });
   });
 
+  // Third review of #271, H3: read fresh right before the sommelier is asked; the row of this request's person only.
+  it("reads whether this request's person is still a member: their own row in that household, nothing else", async () => {
+    for (const [row, member] of [
+      [{ user_id: U }, true],
+      [null, false],
+    ] as const) {
+      const eq = vi.fn();
+      const query = {
+        select: vi.fn(() => query),
+        eq: eq.mockImplementation(() => query),
+        maybeSingle: vi.fn(async () => ({ data: row, error: null })),
+      };
+      service.from.mockReset().mockReturnValue(query);
+      expect(await createSommelierHistoryRepository(U).member(H)).toBe(member);
+      expect(service.from).toHaveBeenCalledExactlyOnceWith("household_members");
+      expect(eq.mock.calls).toEqual([
+        ["household_id", H],
+        ["user_id", U],
+      ]);
+    }
+    expect(service.rpc).not.toHaveBeenCalled();
+  });
+
   it("more than 50 pinned is a validation error that says why", async () => {
     const full = dbWith({ error: { code: "22023", message: "too_many_pinned" } });
     await expect(createSommelierHistoryRepository(full.db).pin(H, C, true)).rejects.toMatchObject({
@@ -402,6 +426,18 @@ describe("keeping a question and its answer in the history (service role)", () =
       expect(await recordSommelierHistoryExchange(entry)).toBeNull();
     }
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("refused because the person is no longer a member: told apart from a failure, and not logged as one", async () => {
+    service.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "42501", message: "not_a_member" },
+    });
+    expect(await recordSommelierHistoryExchange(entry)).toBe("not_a_member");
+    expect(logError).not.toHaveBeenCalled();
+    // Another refusal by the same code is a failure to keep (null), as before.
+    service.rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "forbidden" } });
+    expect(await recordSommelierHistoryExchange(entry)).toBeNull();
   });
 
   it("any other failure is logged by its code only: never a word of the question or the answer", async () => {
