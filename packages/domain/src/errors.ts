@@ -23,6 +23,12 @@ export const ERROR_CODES = [
    * starts over for whoever is signed in.
    */
   "PERSON_CHANGED",
+  /**
+   * A write into the household was meant for another household than the active one (switched on the web or another
+   * device since the client last read GET /me): refused before anything was done (./client-household). Not
+   * retryable as it is: the client reads GET /me again first.
+   */
+  "HOUSEHOLD_CHANGED",
   "INTERNAL",
 ] as const;
 
@@ -44,6 +50,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   SIGNUP_CLOSED: 403,
   CONSENT_REQUIRED: 403,
   PERSON_CHANGED: 409,
+  HOUSEHOLD_CHANGED: 409,
   INTERNAL: 500,
 };
 
@@ -68,6 +75,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   CONSENT_REQUIRED:
     "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
   PERSON_CHANGED: "You are signed in as someone else now. Look at your choice about the AI again.",
+  HOUSEHOLD_CHANGED:
+    "Your active household changed in the meantime, so nothing was saved. Check that you are in the right household and try again.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 

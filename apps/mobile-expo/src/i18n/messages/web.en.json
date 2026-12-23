@@ -253,6 +253,7 @@
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
     "CONSENT_REQUIRED": "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
     "PERSON_CHANGED": "You are signed in as someone else now. Look at your choice about the AI again.",
+    "HOUSEHOLD_CHANGED": "Your active household changed in the meantime, so nothing was saved. Check that you are in the right household and try again.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the 6-digit code from your email.",

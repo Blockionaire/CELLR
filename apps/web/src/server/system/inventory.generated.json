@@ -1064,6 +1064,7 @@
     { "from": "server/health/", "to": "server/privileged/" },
     { "from": "server/households/", "to": "server/db/" },
     { "from": "server/households/", "to": "server/privileged/" },
+    { "from": "server/http.ts", "to": "server/cellar/" },
     { "from": "server/http.ts", "to": "server/context.ts" },
     { "from": "server/http.ts", "to": "server/db/" },
     { "from": "server/http.ts", "to": "server/env.ts" },

@@ -1,7 +1,7 @@
 import type { ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
 import type { MultipartBody } from "./multipart";
-import { HOUSEHOLD_CHANGED, householdHeader } from "./household-header";
+import { householdHeader } from "./household-header";
 
 /**
  * The client's only way to CELLR's data: /api/v1 with `Authorization: Bearer`, never cookies
@@ -51,7 +51,7 @@ export class ApiError extends Error {
  * api/household-header.ts). Nothing was done; the app's `GET /me` is out of date.
  */
 export const householdChanged = (error: unknown): boolean =>
-  error instanceof ApiError && (error.code as string) === HOUSEHOLD_CHANGED;
+  error instanceof ApiError && error.code === "HOUSEHOLD_CHANGED";
 
 /** A number of seconds the server gave, if it is a plausible one: whole, positive, at most a day. */
 export function retrySeconds(value: unknown): number | null {

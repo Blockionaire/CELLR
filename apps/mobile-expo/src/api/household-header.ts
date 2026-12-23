@@ -1,3 +1,5 @@
+import { CLIENT_HOUSEHOLD_HEADER } from "@cellr/domain";
+
 /**
  * THE HOUSEHOLD A WRITE IS MEANT FOR (register risk R-NAT-7; docs/mobile/NATIVE-AUTH-CONTRACT.md, S8). No write of
  * /api/v1 names a household: the server writes into the person's ACTIVE household. A switch made on the web or on
@@ -7,16 +9,14 @@
  * `GET /me`, and the household-scoped state follows that answer (scan/scope.ts drops a scan of the other household;
  * the keyed screens start again).
  *
- * Plain functions with no imports: api/client.ts adds the header and tells a refusal apart (`householdChanged`).
+ * The header and the code are the server's (packages/domain/src/client-household.ts, errors.ts). Plain functions that
+ * import nothing of the app: api/client.ts adds the header and tells a refusal apart (`householdChanged`).
  *
  * Which writes: every one under the paths below, the household's wines, bottles, scans and places. Not the
  * person's own (`/me`, `/feedback`, sign-out) and not choosing, making, joining or leaving a household
  * (`/households…`), which name their household themselves or concern the person.
  */
-export const HOUSEHOLD_HEADER = "x-cellr-household";
-
-/** The error code of the server's refusal (409). */
-export const HOUSEHOLD_CHANGED = "HOUSEHOLD_CHANGED";
+export const HOUSEHOLD_HEADER = CLIENT_HOUSEHOLD_HEADER;
 
 const HOUSEHOLD_WRITE_PATHS = [
   "/bottles",
