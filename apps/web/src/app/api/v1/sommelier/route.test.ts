@@ -12,14 +12,12 @@ vi.mock("@/server/log", () => ({ logError, logWarn: vi.fn(), logInfo: vi.fn() })
 const { POST } = await import("./route");
 
 const ME = { userId: "me", email: "a@b.co", db: {}, via: "cookie" as const };
-const post = (
-  body: unknown,
-  headers: Record<string, string> = {
-    "content-type": "application/json",
-    origin: "https://cellr.test",
-    host: "cellr.test",
-  },
-) =>
+const JSON_HEADERS = {
+  "content-type": "application/json",
+  origin: "https://cellr.test",
+  host: "cellr.test",
+};
+const post = (body: unknown, headers: Record<string, string> = JSON_HEADERS) =>
   POST(
     new Request("https://cellr.test/api/v1/sommelier", {
       method: "POST",
@@ -64,7 +62,7 @@ describe("POST /api/v1/sommelier", () => {
     });
   });
 
-  it("passes tonight, a budget, a question id and the plan's state on", async () => {
+  it("passes tonight, a budget, a question id and the plan's state on, for the person the screen shows", async () => {
     ask.mockResolvedValueOnce(ANSWER);
     const body = {
       messages: [
@@ -79,12 +77,59 @@ describe("POST /api/v1/sommelier", () => {
       state: { anything: true },
       budgetEuros: 25,
     };
-    expect((await post(body)).status).toBe(200);
+    expect((await post(body, { ...JSON_HEADERS, "x-cellr-person": ME.userId })).status).toBe(200);
     // a message's text is trimmed; everything else as sent
     expect(ask.mock.calls[0]![0]).toEqual({
       ...body,
       messages: [...body.messages.slice(0, 2), { role: "user", text: "And with fish?" }],
     });
+  });
+
+  it("answers the question alone for a client that does not say whose screens it shows", async () => {
+    ask.mockResolvedValueOnce(ANSWER);
+    const body = {
+      messages: [
+        { role: "user", text: "What should I open?" },
+        { role: "assistant", text: "The Margaux." },
+        { role: "user", text: "And with fish?" },
+      ],
+      questionId: "0c6f9a4e-6f1b-4e0b-9a51-7f3d2a1b8c9d",
+      state: { anything: true },
+      shown: ["v-1"],
+    };
+    expect((await post(body)).status).toBe(200);
+    // no conversation, state or cards of the client's: the question itself, with what it asks
+    expect(ask.mock.calls[0]![0]).toEqual({
+      messages: [{ role: "user", text: "And with fish?" }],
+      mode: "chat",
+      budget: null,
+      personal: true,
+      questionId: body.questionId,
+    });
+  });
+
+  it("409 for a tab of someone else (who declined), now that another person (who agreed) is signed in: nothing is asked", async () => {
+    // A declined the AI in this tab; B, who agreed, signed in elsewhere in the browser: the cookie is B's now
+    requireContext.mockResolvedValue({ ...ME, userId: "person-b" });
+    const res = await post(
+      {
+        messages: [
+          { role: "user", text: "Something for my birthday?" },
+          { role: "assistant", text: "The Barolo." },
+          { role: "user", text: "And for Sunday?" },
+        ],
+      },
+      { ...JSON_HEADERS, "x-cellr-person": "person-a" },
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: {
+        code: "CONFLICT",
+        message: "You are signed in as someone else now. Look at your choice about the AI again.",
+      },
+    });
+    expect(servicesFor).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it.each<[string, unknown]>([

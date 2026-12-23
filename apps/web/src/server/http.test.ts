@@ -20,6 +20,7 @@ vi.mock("./context", async () => {
 import {
   authed,
   checkOrigin,
+  confirmsPerson,
   created,
   errorResponse,
   MAX_BODY_BYTES,
@@ -406,5 +407,46 @@ describe("route wrappers: clients from before consent was asked", () => {
     expect(await (await authed(async () => ({ reason: "limit" }))(get(), ctxFor())).json()).toEqual(
       { reason: "limit" },
     );
+  });
+});
+
+describe("route wrappers: the person a client's screens belong to (x-cellr-person)", () => {
+  const ctxFor = () => ({ params: Promise.resolve({}) });
+  const get = (headers: Record<string, string> = {}) =>
+    new Request("https://cellr.test/x", { headers });
+
+  it("the signed-in person, or no header (a client from before): the route runs", async () => {
+    const run = vi.fn(async ({ request }: { request: Request }) => ({
+      confirmed: confirmsPerson(request),
+    }));
+    expect(await (await authed(run)(get({ "x-cellr-person": "u1" }), ctxFor())).json()).toEqual({
+      confirmed: true,
+    });
+    expect(await (await authed(run)(get(), ctxFor())).json()).toEqual({ confirmed: false });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("someone else (another account signed in since, in this browser): 409, before the route runs", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    for (const person of ["u2", "", "U1"]) {
+      const res = await authed(run)(get({ "x-cellr-person": person }), ctxFor());
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatchObject({
+        code: "CONFLICT",
+        message: "You are signed in as someone else now. Look at your choice about the AI again.",
+      });
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("is checked against the verified session, the bearer of a native client too", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    const native = (person: string) =>
+      new Request("https://cellr.test/x", {
+        headers: { authorization: "Bearer abc.def.ghi", "x-cellr-person": person },
+      });
+    expect((await authed(run)(native("u1"), ctxFor())).status).toBe(200);
+    expect((await authed(run)(native("u2"), ctxFor())).status).toBe(409);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

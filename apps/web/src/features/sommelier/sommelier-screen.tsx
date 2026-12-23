@@ -27,6 +27,7 @@ import {
   type SommelierConversationView,
   type SommelierRating,
 } from "@cellr/domain";
+import { meKey } from "@/features/account/hooks";
 import { SommelierConsentCard } from "@/features/ai-consent/sommelier";
 import { errorMessage } from "@/lib/api";
 import { Button, buttonStyles } from "@/ui/button";
@@ -293,6 +294,9 @@ export function SommelierChat({
           ...(saved ? { id: saved.messageId, rating: null } : {}),
         },
       ]);
+      // Answered without the AI for want of consent: the choice may have changed elsewhere (another device, the
+      // profile page), so the card under the chat reads it again instead of showing what this tab last knew.
+      if (reply.reason === "consent") void client.invalidateQueries({ queryKey: meKey });
       // Kept: its 7 days start again from this question.
       if (kept && saved) updateChat(client, (state) => ({ ...state, lastAskedAt: Date.now() }));
     } catch (e) {

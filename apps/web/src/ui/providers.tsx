@@ -37,7 +37,8 @@ function makeQueryClient(onChanged: () => void) {
 export function Providers({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [queryClient] = useState(() => makeQueryClient(() => router.refresh()));
-  // someone else signed in meanwhile (another tab): start over for them, with nothing of the previous person cached
+  // someone else signed in meanwhile (another tab): start over for them, with nothing of the previous person cached;
+  // meanwhile every request says whose screens it was put together for (x-cellr-person)
   useEffect(() => watchSession(queryClient, () => window.location.reload()), [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>

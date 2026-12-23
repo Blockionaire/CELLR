@@ -1,4 +1,5 @@
 import type { AnalyticsEventName, TrackEvent } from "@cellr/domain";
+import { clientHeaders } from "./api";
 
 type Props = NonNullable<TrackEvent["props"]>;
 
@@ -20,7 +21,7 @@ export function track(name: AnalyticsEventName, props: Props = {}, householdId?:
       method: "POST",
       credentials: "same-origin",
       keepalive: true, // survives a page navigation that happens right after the click
-      headers: { "content-type": "application/json" },
+      headers: { ...clientHeaders(), "content-type": "application/json" },
       body: JSON.stringify({ name, props, ...(householdId ? { householdId } : {}) }),
     }).catch(() => {});
   } catch {

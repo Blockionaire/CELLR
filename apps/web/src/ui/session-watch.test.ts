@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
+import { api, clientHeaders } from "@/lib/api";
 import { watchSession } from "./session-watch";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -55,5 +56,48 @@ describe("watching who is signed in", () => {
     watchSession(client, other);
     client.setQueryData(["me", "points"], { userId: B });
     expect(other).not.toHaveBeenCalled();
+  });
+});
+
+describe("saying whose screens a request was put together for", () => {
+  it("every request names the first person /me named here; a 409 for someone else starts over, once", async () => {
+    const respond = (status: number, body: unknown) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(JSON.stringify(body), { status })),
+      );
+    const client = new QueryClient();
+    const other = vi.fn();
+    const stop = watchSession(client, other);
+    expect(clientHeaders()["x-cellr-person"]).toBeUndefined(); // nobody yet: as a client from before
+    client.setQueryData(["me"], { userId: A });
+    client.setQueryData(["sommelier", "chat"], { turns: 3 });
+    expect(clientHeaders()["x-cellr-person"]).toBe(A);
+
+    // B signed in elsewhere in this browser: the server refuses what this tab sends for A
+    respond(409, {
+      error: {
+        code: "CONFLICT",
+        message: "You are signed in as someone else now. Look at your choice about the AI again.",
+      },
+    });
+    await expect(api.post("/sommelier", { messages: [] })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await expect(api.get("/me")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(["sommelier", "chat"])).toBeUndefined();
+    expect(clientHeaders()["x-cellr-person"]).toBeUndefined();
+    stop();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops saying it once it stops watching", () => {
+    const client = new QueryClient();
+    client.setQueryData(["me"], { userId: B });
+    const stop = watchSession(client, vi.fn());
+    expect(clientHeaders()["x-cellr-person"]).toBe(B);
+    stop();
+    expect(clientHeaders()["x-cellr-person"]).toBeUndefined();
   });
 });
