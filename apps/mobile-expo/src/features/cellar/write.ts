@@ -1,8 +1,9 @@
-import { mayHaveHappened } from "./errors";
+import { createWrite, type WriteState } from "../../api/write-runner";
 
 /**
- * ONE WRITE, TRIED BY THE PERSON. The rules every cellar write follows (open a bottle, put one back, a tasting
- * note, a favourite, an edit), the scanner's rules for a save (README, "Scan, save and place: the choices"):
+ * ONE WRITE, TRIED BY THE PERSON, as the cellar's sheets hold it (open a bottle, put one back, a tasting note, a
+ * favourite, an edit). The rules are the app's one write runner's (api/write-runner.ts), with the scanner's rules
+ * for a save (README, "Scan, save and place: the choices"):
  *
  * - Nothing is sent again behind the person's back: a failure stays on the screen until they try again.
  * - One request at a time: a tap while one is on its way sends nothing, also after a reset.
@@ -11,14 +12,12 @@ import { mayHaveHappened } from "./errors";
  *   is safe, and why.
  * - A refusal that only means "it was done already" (`settled`: the bottle was opened by the first try whose answer
  *   was lost) counts as done after an uncertain attempt, and is said as such.
+ * - A write whose session ended or changed hands while it was on its way shows nothing: the state goes back to idle
+ *   (and `run` answers idle), never a failure of the person before.
  *
- * Plain TypeScript, no React: `useWrite` (hooks.ts) holds one in a screen's state, and the tests drive it directly.
+ * `useWrite` (hooks.ts) holds one in a screen's state, and the tests drive it directly.
  */
-export type WriteState<R> =
-  | { status: "idle" }
-  | { status: "pending"; attempts: number; uncertain: boolean }
-  | { status: "failed"; attempts: number; uncertain: boolean; error: unknown }
-  | { status: "done"; attempts: number; result: R; repeated: boolean };
+export type { WriteState } from "../../api/write-runner";
 
 export interface WriteRunner<R> {
   state(): WriteState<R>;
@@ -34,53 +33,16 @@ export interface WriteRunner<R> {
   reset(): void;
 }
 
+const IDLE = { status: "idle" } as const;
+
 export function createWriteRunner<R>(onChange?: (state: WriteState<R>) => void): WriteRunner<R> {
-  let current: WriteState<R> = { status: "idle" };
-  let inflight: Promise<WriteState<R>> | null = null;
-  let generation = 0;
-  const set = (next: WriteState<R>) => {
-    current = next;
-    onChange?.(next);
-  };
-
-  async function attempt(
-    send: () => Promise<R>,
-    settled: ((error: unknown) => R | undefined) | undefined,
-  ): Promise<WriteState<R>> {
-    const before = current;
-    const attempts = before.status === "idle" ? 1 : before.attempts + 1;
-    const uncertain = before.status === "failed" && before.uncertain;
-    const mine = generation;
-    set({ status: "pending", attempts, uncertain });
-    let next: WriteState<R>;
-    try {
-      next = { status: "done", attempts, result: await send(), repeated: false };
-    } catch (error) {
-      const already = uncertain ? settled?.(error) : undefined;
-      next =
-        already !== undefined
-          ? { status: "done", attempts, result: already, repeated: true }
-          : { status: "failed", attempts, uncertain: uncertain || mayHaveHappened(error), error };
-    }
-    if (mine === generation) set(next);
-    return next;
-  }
-
+  const write = createWrite<R>(onChange ? { onChange } : {});
   return {
-    state: () => current,
-
-    run(send, settled) {
-      if (inflight) return inflight;
-      const work = attempt(send, settled).finally(() => {
-        if (inflight === work) inflight = null;
-      });
-      inflight = work;
-      return work;
+    state: write.state,
+    async run(send, settled) {
+      const outcome = await write.run(send, settled);
+      return outcome.status === "dropped" ? IDLE : outcome;
     },
-
-    reset() {
-      generation += 1;
-      set({ status: "idle" });
-    },
+    reset: write.reset,
   };
 }

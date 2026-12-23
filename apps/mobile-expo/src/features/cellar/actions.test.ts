@@ -174,6 +174,20 @@ describe("the cellar's writes", () => {
     expect(s.h.bottles.filter((b) => b.status === "opened").map((b) => b.id)).toEqual(["bottle-1"]);
   });
 
+  it("an open that went through counts as done when the refresh after it fails, and is not sent again", async () => {
+    const s = await stack();
+    const runner = createWriteRunner<unknown>();
+    vi.spyOn(s.queryClient, "invalidateQueries").mockRejectedValueOnce(new Error("refresh failed"));
+    expect(await runner.run(() => s.writes.open("bottle-1"), settledOpen)).toMatchObject({
+      status: "done",
+      repeated: false,
+    });
+    const opens = s.server.requests.filter(
+      (r) => r.method === "PATCH" && r.path === "/bottles/bottle-1",
+    );
+    expect(opens).toHaveLength(1);
+  });
+
   it("an answer that arrives after the session changed hands refreshes nothing", async () => {
     const s = await stack();
     const gate = deferred<void>();
