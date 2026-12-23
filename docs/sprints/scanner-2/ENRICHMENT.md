@@ -27,7 +27,8 @@ shared identity: its profile is never reused across households.
 **Server-side dedupe.** For a shareable vintage a research claim (`claim_shared_profile_research`, migration
 `20261116000039`) makes a second simultaneous request wait (up to 60 s) and take the first one's profile instead of
 paying. For a household's own non-catalogue wine there is no claim: two simultaneous requests both pay, and the later
-save wins.
+save wins. (Since migration 0087, 2026-12-23, every wine has a claim per household: one request pays, the others wait
+for its answer and pay nothing.)
 
 **What was missing.** A read that says "is there a profile, or can one be reused" without the risk of paying. `GET`
 only reads the household's row (it never adopts a shared profile); `POST` reuses what it can but pays when it cannot.

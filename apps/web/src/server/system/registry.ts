@@ -889,7 +889,7 @@ const components = [
     status: "implemented",
     summary: "AI drink windows, notes, values; shared profiles",
     responsibility:
-      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for.",
+      "Asks the model (optionally with web research) for a vintage's insight or value, stores it, reuses what is stored and publishes shared wine profiles through a claimed research slot. Before the allowance and the money are spent it takes the claim of this household, vintage and kind (value or profile; migration 0087, five minutes, given back by its holder only) and reads again what is stored; a request that does not get the claim waits for that answer and never pays, and without an answer from either claim nothing is spent. PATCH on the insight route is the free way (reuse): the household's own stored profile, or the shared profile of this exact wine and vintage, which is then kept for the household; it never asks the model, spends no allowance and takes no research claim, and answers without a profile when there is nothing to reuse. Bulk Scan's profile queue asks it for every added wine before anything is paid for.",
     inputs: ["Vintage", "Stored insights"],
     outputs: ["vintage_insights / valuations", "Shared wine profiles", "Reminders data"],
     sources: [
@@ -1119,7 +1119,7 @@ const components = [
     status: "implemented",
     summary: "Named service-role operations (bypass RLS)",
     responsibility:
-      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079); and a person's AI consent and its withdrawal (WP3, migration 0082).",
+      "The only code that holds the service-role key, each operation named and narrow: AI usage and budget, scan reads, scan plans and batch sessions, shared profiles, app budgets, processed JPEG uploads, checked cellar writes, device registration and push runs, PINs, account deletion, admin reads and decisions; and the server's calls as the verified person (catalogue search and vintages, scan confirmations, wine merges, friend requests, photo contributions), product events, beta feedback and the scan and profile-cache measurements (SEC-2, migrations 0077-0078); and a household's wine profiles and valuations, for a member (SEC-3, migration 0079); and a person's AI consent and its withdrawal (WP3, migration 0082); and the claim that lets one request at a time pay for a household's profile or value (migration 0087).",
     inputs: ["Verified user id from the request (never from the client)"],
     outputs: ["Writes that RLS would refuse a person"],
     env: ["SUPABASE_SERVICE_ROLE_KEY"],
@@ -1335,7 +1335,7 @@ const components = [
     status: "implemented",
     summary: "Insights, valuations, shared profiles, tastings, preferences",
     responsibility:
-      "What CELLR knows or estimated about vintages, and what the person tasted and prefers.",
+      "What CELLR knows or estimated about vintages, and what the person tasted and prefers. Who is paying for a profile or a value right now is in private.ai_spend_claims (migration 0087, outside the generated types; reached only through functions of the service role; it names a household and a vintage, no person).",
     inputs: [],
     outputs: [],
     sources: [M + "20261030000022_shared_wine_profiles.sql"],
@@ -2814,11 +2814,14 @@ const edges: SystemEdge[] = [
     "vintage facts, fill wine",
     "vintage: (vintageId) => cellar.vintage(vintageId)",
   ),
-  wired(
+  edge(
     "svc-insights",
     "privileged-ops",
-    "claim and publish shared profiles",
-    "publishShared: publishSharedProfile",
+    "request",
+    "claim before paying for a profile or a value (0087); claim and publish shared profiles",
+    web(SERVICES, "spendClaims: aiSpendClaims(ctx.userId)"),
+    web("server/insights/service.ts", "deps.spendClaims.claim(key)"),
+    web(SERVICES, "publishShared: publishSharedProfile"),
   ),
   wired(
     "svc-insights",
@@ -3103,10 +3106,21 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-intelligence",
     "data-write",
-    "publish shared wine profiles; a household's wine profile with its shared-cache result, and its valuations (0079)",
+    "publish shared wine profiles; a household's wine profile with its shared-cache result, and its valuations (0079); take and give back the claim to pay for one (0087)",
     web("server/privileged/shared-profiles.ts", '.rpc("publish_shared_wine_profile"'),
     web("server/privileged/server-calls.ts", '.from("vintage_insights")'),
     web("server/privileged/server-calls.ts", '.from("vintage_valuations")'),
+    web("server/privileged/ai-spend-claims.ts", '.rpc("claim_ai_spend"'),
+    web("server/privileged/ai-spend-claims.ts", '.rpc("release_ai_spend"'),
+    ev(M + "20270106000087_ai_spend_claim.sql", "create table private.ai_spend_claims"),
+  ),
+  edge(
+    "privileged-ops",
+    "data-intelligence",
+    "data-read",
+    "whether a household's profile or value is being paid for right now, for a request that waits for it (0087)",
+    web("server/privileged/ai-spend-claims.ts", '.rpc("ai_spend_running"'),
+    ev(M + "20270106000087_ai_spend_claim.sql", "create function public.ai_spend_running"),
   ),
   edge(
     "privileged-ops",
@@ -3842,7 +3856,7 @@ const flows: SystemFlow[] = [
     name: "AI wine knowledge → stored intelligence",
     status: "partial",
     summary:
-      "An insight or value is asked from the model (optionally with web research), stored, reused instead of a new call, and published as a shared profile that Koopcheck can reuse. A household's own or a shared profile can also be taken without any model call (the insight route's PATCH); Bulk Scan's profile queue does that first for every wine of a batch.",
+      "An insight or value is asked from the model (optionally with web research) by one request at a time per household and vintage, stored, reused instead of a new call, and published as a shared profile that Koopcheck can reuse. A household's own or a shared profile can also be taken without any model call (the insight route's PATCH); Bulk Scan's profile queue does that first for every wine of a batch.",
     steps: [
       step("svc-insights", "ai-gateway", "request"),
       step("ai-gateway", "openai", "external-call"),
@@ -3869,7 +3883,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.48.0",
+  version: "1.51.0",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,

@@ -36,7 +36,7 @@ release_barrier() {   # $1 = how many calls must be waiting before the barrier o
   fail "the barrier: $1 calls did not reach it within 30 s"
 }
 
-start_temp_cluster 25487
+start_temp_cluster 25485
 apply_schema "$ROOT" >/dev/null 2>&1 || fail "the schema did not apply"
 psql "$PGURL" -X -q -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/_framework.sql" >/dev/null 2>&1
 su "select test.mk_users(2)" >/dev/null

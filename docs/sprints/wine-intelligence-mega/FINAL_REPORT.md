@@ -241,7 +241,7 @@ once).
 - **The app:** roll back the deployment; every migration is additive and the previous app does not use the new
   objects.
 - **The research claim:** it fails open; if `claim_shared_profile_research` is dropped or errors, research goes
-  ahead as before.
+  ahead as before. (Superseded 2026-12-23: with the server of migration 0087 it fails closed, `docs/MIGRATIONS.md` §2f.)
 
 ## 11. Recommendations
 

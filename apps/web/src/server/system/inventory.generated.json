@@ -159,6 +159,7 @@
     "admin_work_queue",
     "ai_budget_hold",
     "ai_consent_after_restore",
+    "ai_spend_running",
     "app_rate_limit_retry_after",
     "attach_back_label_if_empty",
     "bottle_add_lookup",
@@ -196,6 +197,7 @@
     "catalog_vintage_as_user",
     "catalog_wine_ratings",
     "check_signup_allowed",
+    "claim_ai_spend",
     "claim_shared_profile_research",
     "community_is_open",
     "community_reviews_for_record",
@@ -244,6 +246,7 @@
     "recall_confirmed_scan",
     "recommend_wine",
     "record_wine_origin",
+    "release_ai_spend",
     "release_shared_profile_research",
     "remove_friend",
     "report_community_review",
@@ -277,7 +280,7 @@
     "withdraw_bottle_photos",
     "withdraw_bottle_photos_as_user"
   ],
-  "migrations": { "count": 71, "latest": "20270102000083_pin_attempts.sql" },
+  "migrations": { "count": 72, "latest": "20270106000087_ai_spend_claim.sql" },
   "buckets": [
     "bottle-art",
     "bottle-images",
