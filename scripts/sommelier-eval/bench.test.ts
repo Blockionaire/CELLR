@@ -238,9 +238,9 @@ function menuModel(scenario: MenuScenario, choose: (course: number) => string | 
 }
 
 describe("cost over an eval set", () => {
-  it("counts V1 as the repo's own `v1-ai --estimate` does (P2: 131 calls, 340,592 tokens in)", async () => {
+  it("counts V1 as the repo's own `v1-ai --estimate` does (P2: 131 calls, 340,592 tokens in; 340,580 since reservation titles left the prompt)", async () => {
     const v1 = await evalSetCost("main", "");
-    expect(v1).toMatchObject({ calls: 131, inputTokens: 340_592, outputTokensAllowance: 117_900 });
+    expect(v1).toMatchObject({ calls: 131, inputTokens: 340_580, outputTokensAllowance: 117_900 });
     expect(Math.round(v1.highEstimateMicro / 100) / 1e4).toBe(0.2031);
   }, 120_000);
 

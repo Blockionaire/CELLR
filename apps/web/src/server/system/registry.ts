@@ -66,7 +66,10 @@ const components = [
       W + "lib/analytics.ts",
       W + "ui/providers.tsx",
     ],
-    env: ["DESIGN_GALLERY"],
+    // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
+    // the contact e-mail is missing those pages say they are a draft and are not indexed (the registration
+    // number is optional, and left out when unset); no postal address or phone number is shown
+    env: ["DESIGN_GALLERY", "CELLR_LEGAL_NAME", "CELLR_CONTACT_EMAIL", "CELLR_LEGAL_REGISTRATION"],
     // a plain link on the ratings page (the X-Wines paper's DOI); nothing is fetched from it
     hosts: ["doi.org"],
     packages: ["@tanstack/react-query", "three", "@react-three/fiber", "tesseract.js"],
@@ -236,7 +239,7 @@ const components = [
     status: "implemented",
     summary: "Route handlers: auth, origin check, validation, error mapping",
     responsibility:
-      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
+      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md). After the session is verified and before the route, `clientPreconditions` checks what the client says it was put together for: `x-cellr-person` naming someone else than the session is 409 PERSON_CHANGED (packages/domain/src/client-person.ts); without it the Sommelier route drops the client-held conversation. Clients that send `x-cellr-ai-consent: 1` get the consent refusals as they are, older clients the `ai-off` answer.",
     inputs: ["HTTP requests with cookie or bearer token"],
     outputs: ["JSON responses", "Calls into services"],
     sources: [W + "server/http.ts", W + "app/api/v1/"],
@@ -1009,9 +1012,9 @@ const components = [
     name: "AI gateway",
     layer: "core",
     status: "implemented",
-    summary: "Model per task, strict JSON, budget, fallback, pricing",
+    summary: "Model per task, strict JSON, consent, budget, fallback, pricing",
     responsibility:
-      "One LLM provider for every task: picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
+      "One LLM provider for every task, bound to the request's verified person: before anything else, and again immediately before every request to the provider (the first attempt, the one repair, the research call), it checks that person's current consent for the task's purpose (wine or sommelier, server/ai/consent.ts; fail closed: none, withdrawn, outdated or unreadable is no, and nothing is sent, held or recorded). The provider cannot be built without that check; only the evaluations of fixtures (scripts/, the opt-in live test) use a separate, plainly named construction without a person (server/ai/evaluation.ts), which no code of the app may import. Then it picks the model per task, enforces a strict JSON schema, holds room in the platform budget before a call, prices usage and falls back where configured.",
     inputs: ["Task, prompt, schema", "AI settings"],
     outputs: [
       "Structured result + usage",
@@ -1028,6 +1031,8 @@ const components = [
     ],
     sources: [
       W + "server/ai/index.ts",
+      W + "server/ai/consent.ts",
+      W + "server/ai/evaluation.ts",
       W + "server/ai/openai.ts",
       W + "server/ai/budget.ts",
       W + "server/ai/models.ts",
@@ -2341,9 +2346,16 @@ const edges: SystemEdge[] = [
     "svc-households",
     "data-identity",
     "data-read",
-    "the person's own AI consent (RLS: their row only) and the consent generation it is read in",
+    "the person's own AI consent (RLS: their row only) and the consent generation it is read in: for GET /me, and per purpose before every AI attempt",
     web("server/households/repository.ts", '.from("ai_consents")'),
     web("server/households/repository.ts", '.from("ai_consent_generation")'),
+  ),
+  edge(
+    "ai-gateway",
+    "svc-households",
+    "request",
+    "the consent check of the request's own person, per purpose, before every AI attempt (fail closed)",
+    web(SERVICES, "getLlmProvider(aiConsentCheck(ctx.db, ctx.userId))"),
   ),
   edge(
     "svc-households",
@@ -3783,7 +3795,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.40.6",
+  version: "1.43.0",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,

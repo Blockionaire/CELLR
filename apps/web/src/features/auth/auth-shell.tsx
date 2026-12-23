@@ -10,8 +10,11 @@ const STAGES: ReadonlyArray<{ shape: BottleShape; tint: WineTint; stage: string;
     { shape: "champagne", tint: "rose", stage: "bg-stage-rose", lift: false },
   ];
 
-/** Shared frame for sign-in and onboarding: logo, a row of bottles on tinted stages, then the form. */
-export function AuthShell({ children }: { children: ReactNode }) {
+/**
+ * Shared frame for sign-in and onboarding: logo, a row of bottles on tinted stages, then the form, and an optional
+ * footer under it (the sign-in page's links to the privacy policy, terms and support).
+ */
+export function AuthShell({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-5 py-10 pt-safe pb-safe">
       <div className="flex flex-col items-center text-center">
@@ -37,6 +40,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
         </div>
       </div>
       <div className="mt-9">{children}</div>
+      {footer && <div className="mt-10">{footer}</div>}
     </div>
   );
 }

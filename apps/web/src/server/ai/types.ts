@@ -78,7 +78,8 @@ export type AiErrorKind =
   | "rate_limited" // the provider's limit, not ours
   | "refused" // the model declined to answer
   | "invalid" // the answer did not fit the shape, even after one repair
-  | "budget"; // the platform-wide AI budget is used up (no request was made)
+  | "budget" // the platform-wide AI budget is used up (no request was made)
+  | "consent"; // the person has no current consent for this purpose (./consent.ts): nothing (more) was sent
 
 export type AiResult<T> =
   | {
@@ -92,4 +93,10 @@ export type AiResult<T> =
 
 export interface LlmProvider {
   generateObject<T>(request: GenerateObjectRequest<T>): Promise<AiResult<T>>;
+  /**
+   * Whether a call for this task may be made for the person right now (their consent, ./consent.ts). Asked before
+   * anything is spent on a call (an allowance, a claim); `generateObject` checks again before every attempt, so a
+   * true here is never the only check. Absent: no gate in front of this provider (tests only).
+   */
+  mayUse?(task: AiTask): Promise<boolean>;
 }

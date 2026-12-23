@@ -1,6 +1,15 @@
 import "server-only";
 import { z, ZodError, type ZodType } from "zod";
-import { DomainError, ERROR_HTTP_STATUS, isDomainError, type ApiErrorBody } from "@cellr/domain";
+import {
+  AI_CONSENT_CLIENT_HEADER,
+  CLIENT_PERSON_HEADER,
+  CONSENT_REQUIRED_OLDER_CLIENT,
+  DomainError,
+  ERROR_HTTP_STATUS,
+  forOlderClient,
+  isDomainError,
+  type ApiErrorBody,
+} from "@cellr/domain";
 import { requireContext, type RequestContext } from "./context";
 import { claimsBearer, parseBearer } from "./db/session";
 import { getTrustedDemoOrigins } from "./env";
@@ -245,6 +254,14 @@ export function uuidParam(value: string): string {
  * A request with a well-formed bearer token (a native client, which sends no Origin) skips the origin check: it is
  * resolved by that token alone, verified by `resolveSession`, never by cookies, so a cross-site page has no session
  * to ride on. Every other request, a malformed bearer included, is origin-checked before anything else.
+ *
+ * A client that does not say it knows about AI consent (no `x-cellr-ai-consent: 1`: a tab opened before, an older app
+ * build) is answered as it understands: `reason: "consent"` becomes `"ai-off"`, and a 403 `CONSENT_REQUIRED` says to
+ * reload or update, since such a client shows the server's own words for a code it does not know and has no card to
+ * agree with. The refusal itself stands: nothing is sent to the AI either way.
+ *
+ * What the client says it was put together for is checked next (`clientPreconditions`), after the session is verified
+ * and before the route runs.
  */
 export function authed<P = Record<string, never>>(
   handler: (args: { request: Request; params: P; ctx: RequestContext }) => Promise<unknown>,
@@ -257,9 +274,48 @@ export function authed<P = Record<string, never>>(
       // The exemption holds only for a request its token resolved. resolveSession never resolves a well-formed
       // bearer by cookies; this keeps the exemption honest should that ever change.
       if (viaToken && ctx.via !== "bearer") throw new DomainError("FORBIDDEN");
-      return await sent(toResponse(await handler({ request, params: await context.params, ctx })));
+      clientPreconditions(request, ctx);
+      const result = await handler({ request, params: await context.params, ctx });
+      return await sent(
+        toResponse(
+          knowsConsent(request) || result instanceof Response ? result : forOlderClient(result),
+        ),
+      );
     } catch (error) {
-      return sent(errorResponse(error));
+      // every refusal goes through sent() too, clientPreconditions' included: one that also renewed the session
+      // carries its cookie and must not be cached
+      return sent(
+        errorResponse(
+          !knowsConsent(request) && isDomainError(error) && error.code === "CONSENT_REQUIRED"
+            ? new DomainError("CONSENT_REQUIRED", CONSENT_REQUIRED_OLDER_CLIENT)
+            : error,
+        ),
+      );
     }
   };
 }
+
+/**
+ * What the client says its request was put together for, against the verified session: after the session, before
+ * the route, so a refusal here has done nothing. Preconditions only, never authorization: what the request may do is
+ * decided by the session, as without them. One check per header, each with its own code:
+ *
+ * - `x-cellr-person` (packages/domain/src/client-person.ts): the person whose screens it shows. Someone else than
+ *   the session (another account signed in on this browser or device since): 409 `PERSON_CHANGED`.
+ */
+function clientPreconditions(request: Request, ctx: RequestContext): void {
+  const person = request.headers.get(CLIENT_PERSON_HEADER);
+  if (person !== null && person !== ctx.userId) throw new DomainError("PERSON_CHANGED");
+}
+
+/** The client says it knows about AI consent: it shows the reason `consent` and asks for consent on a 403. */
+const knowsConsent = (request: Request) => request.headers.get(AI_CONSENT_CLIENT_HEADER) === "1";
+
+/**
+ * The request says whose screens it was put together for (`x-cellr-person`), and `authed` found that to be the
+ * signed-in person: what it carries from the client (a conversation so far) may be used as theirs. Without it, a
+ * route that would hand client-held context to the AI uses only what the request itself asks
+ * (packages/domain/src/client-person.ts).
+ */
+export const confirmsPerson = (request: Request) =>
+  request.headers.get(CLIENT_PERSON_HEADER) !== null;

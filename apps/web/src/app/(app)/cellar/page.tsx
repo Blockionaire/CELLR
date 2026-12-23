@@ -34,6 +34,7 @@ export default async function CellarPage() {
         "insightsEntry",
         "placement",
         "quickAdd",
+        "racks",
         "showcase",
         "smart3d",
       ]}

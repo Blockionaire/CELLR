@@ -24,6 +24,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
+import { sentNothing } from "@/server/ai/consent";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -107,6 +108,8 @@ const STATUS: Record<
   invalid: "invalid_output",
   rate_limited: "rate_limited",
   budget: "budget_exhausted",
+  // only a refusal before the repair is recorded (the first attempt was sent); one that sent nothing is not
+  consent: "error",
 };
 
 /**
@@ -256,8 +259,9 @@ export function createScanService(deps: ScanDeps) {
       labelText?: LabelText | null;
       /**
        * Told which step answers this photo, once: `text` or `cache` when no model is needed, `model` when the paid
-       * call was made (also when it then failed: it was made). `refused` when the hourly scan limit or the platform
-       * budget stopped it before any call was sent: nothing was read or paid, so a batch gives the reading back.
+       * call was made (also when it then failed: it was made). `refused` when the hourly scan limit, the platform
+       * budget or a missing AI consent stopped it before any call was sent: nothing was read or paid, so a batch
+       * gives the reading back.
        * Never told anything when no step answers for another reason (no AI configured, an unreadable photo). For a
        * batch's bookkeeping (server/scan-sessions).
        */
@@ -373,6 +377,14 @@ export function createScanService(deps: ScanDeps) {
       });
 
       if (!deps.llm) return unread("ai-off");
+      // No consent to send label photos to the AI: nothing is sent and no allowance spent; the photo is kept and the
+      // person fills the wine in (or agrees, and reads it again). The provider checks again before every attempt.
+      // In a batch the reading is given back, as for the limit below: nothing was read or paid, so three refusals
+      // do not use up the photo's three readings before the person agrees.
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("label_extraction"))) {
+        input.onPath?.("refused");
+        return unread("consent");
+      }
       try {
         await deps.spendScan();
       } catch (error) {
@@ -400,18 +412,25 @@ export function createScanService(deps: ScanDeps) {
         input.onPath?.("model"); // it was sent, whatever became of it
         throw error;
       });
-      // A call the platform budget stopped was never sent: nothing was paid or read, so the reading is given back.
-      input.onPath?.(result.ok || result.kind !== "budget" ? "model" : "refused");
-      await deps
-        .recordUsage({
-          householdId,
-          task: "label_extraction",
-          status: result.ok ? "ok" : STATUS[result.kind],
-          usage: result.usage,
-        })
-        .catch(() => {});
+      // A call the platform budget or the consent check stopped was never sent: nothing was paid or read, so the
+      // reading is given back; and a consent refusal that sent nothing has no usage to record.
+      input.onPath?.(
+        result.ok || (result.kind !== "budget" && !sentNothing(result)) ? "model" : "refused",
+      );
+      if (!sentNothing(result))
+        await deps
+          .recordUsage({
+            householdId,
+            task: "label_extraction",
+            status: result.ok ? "ok" : STATUS[result.kind],
+            usage: result.usage,
+          })
+          .catch(() => {});
 
-      if (!result.ok) return unread(result.kind === "budget" ? "budget" : "ai-down");
+      if (!result.ok)
+        return unread(
+          result.kind === "budget" ? "budget" : result.kind === "consent" ? "consent" : "ai-down",
+        );
       const facts = normalizeExtraction(result.value, now());
       if (!facts) return unread("not-a-label");
       const { outcome, matches, resolution } = await matchReading(householdId, facts);

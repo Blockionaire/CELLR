@@ -11,8 +11,8 @@ import type {
   UpdateProfile,
 } from "@cellr/domain";
 import { track } from "@/lib/analytics";
-import type { ErrorCode } from "@cellr/domain";
-import { api, ApiError } from "@/lib/api";
+import { CLIENT_PERSON_HEADER, type ErrorCode } from "@cellr/domain";
+import { api, ApiError, clientHeaders, noticeOtherPerson } from "@/lib/api";
 
 export const meKey = ["me"] as const;
 export const householdKey = (id: string) => ["household", id] as const;
@@ -138,8 +138,9 @@ export function useExportData() {
   return useMutation({
     mutationFn: async () => {
       let response: Response;
+      const headers = clientHeaders();
       try {
-        response = await fetch("/api/v1/export", { credentials: "same-origin" });
+        response = await fetch("/api/v1/export", { credentials: "same-origin", headers });
       } catch {
         throw new ApiError("NETWORK", "", true);
       }
@@ -147,7 +148,13 @@ export function useExportData() {
         const json = (await response.json().catch(() => null)) as {
           error?: { code?: ErrorCode; message?: string; retryable?: boolean };
         } | null;
-        throw new ApiError(json?.error?.code ?? "INTERNAL", json?.error?.message ?? "", false);
+        const failure = new ApiError(
+          json?.error?.code ?? "INTERNAL",
+          json?.error?.message ?? "",
+          false,
+        );
+        noticeOtherPerson(failure, headers[CLIENT_PERSON_HEADER]);
+        throw failure;
       }
       const name =
         /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ??
@@ -172,19 +179,26 @@ export function useExportData() {
 /** Deletes the signed-in person's account (they type their email to confirm). */
 export const useDeleteAccount = () =>
   useMutation({
-    mutationFn: (email: string) =>
+    mutationFn: async (email: string) => {
+      const headers = clientHeaders();
       // `api.delete` sends no body; this one needs the email.
-      fetch("/api/v1/me", {
+      const response = await fetch("/api/v1/me", {
         method: "DELETE",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ email }),
-      }).then(async (response) => {
-        // the account is gone: so is an unfinished Bulk Scan batch kept on this device
-        if (response.ok) return forgetDeviceBatches();
-        const json = (await response.json().catch(() => null)) as {
-          error?: { code?: ErrorCode; message?: string };
-        } | null;
-        throw new ApiError(json?.error?.code ?? "INTERNAL", json?.error?.message ?? "", false);
-      }),
+      });
+      // the account is gone: so is an unfinished Bulk Scan batch kept on this device
+      if (response.ok) return forgetDeviceBatches();
+      const json = (await response.json().catch(() => null)) as {
+        error?: { code?: ErrorCode; message?: string };
+      } | null;
+      const failure = new ApiError(
+        json?.error?.code ?? "INTERNAL",
+        json?.error?.message ?? "",
+        false,
+      );
+      noticeOtherPerson(failure, headers[CLIENT_PERSON_HEADER]);
+      throw failure;
+    },
   });
