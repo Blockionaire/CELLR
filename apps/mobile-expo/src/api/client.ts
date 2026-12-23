@@ -29,12 +29,19 @@ export class ApiError extends Error {
    * `error.limit.retryAfterSeconds`, or a `Retry-After` header in seconds). Null when it does not say.
    */
   readonly retryAfterSeconds: number | null;
+  /**
+   * The HTTP status of the answer the code came with. Null when there was no answer (`NETWORK`) or the app refused
+   * before sending. A caller that must be certain something did not happen (deleting the account) reads it next to
+   * the code: a code alone may come from a body this app does not know.
+   */
+  readonly status: number | null;
 
   constructor(
     code: ErrorCode | "NETWORK",
     message: string,
     retryable: boolean,
     retryAfterSeconds: number | null = null,
+    status: number | null = null,
   ) {
     super(message || code);
     this.name = "ApiError";
@@ -42,6 +49,7 @@ export class ApiError extends Error {
     this.retryable = retryable;
     this.serverMessage = message || null;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.status = status;
   }
 }
 
@@ -190,6 +198,15 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/**
+ * A response's JSON body, read under the same deadline as its request. Expo's fetch resolves as soon as the headers are
+ * in, so a body that never comes would otherwise be waited for forever: this rejects when `signal` aborts. Every
+ * client that reads an answer uses it (here, and auth/pin-sign-in.ts).
+ */
+export function readJsonWithin(response: Response, signal: AbortSignal): Promise<unknown> {
+  return untilAborted(response.json() as Promise<unknown>, signal);
+}
+
 export function createApiClient(options: {
   /** The environment's origin, fixed at build time. */
   baseUrl: string;
@@ -266,8 +283,13 @@ export function createApiClient(options: {
       const retryAfter = response.headers?.get("retry-after") ?? null;
       if (status === 204) return { status, ok, body: undefined, readable: true, retryAfter };
       try {
-        const body: unknown = await untilAborted(response.json(), signal);
-        return { status, ok, body, readable: true, retryAfter };
+        return {
+          status,
+          ok,
+          body: await readJsonWithin(response, signal),
+          readable: true,
+          retryAfter,
+        };
       } catch (error) {
         if (outer?.aborted) throw error;
         return { status, ok, body: null, readable: false, retryAfter };
@@ -334,6 +356,7 @@ export function createApiClient(options: {
       error?.message ?? "",
       error?.retryable ?? answer.status >= 500,
       retrySeconds(error?.limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
+      answer.status,
     );
   }
 

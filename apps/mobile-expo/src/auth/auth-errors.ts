@@ -10,6 +10,11 @@ export type SignInFailure =
   | "RATE_LIMITED"
   /** The code was wrong or has expired. */
   | "OTP_INVALID"
+  /**
+   * The PIN did not work: wrong, none set for that address, an unknown address, or switched off after five wrong
+   * tries. The server answers all of these alike (contract §3.1.1), so the client cannot and does not tell them apart.
+   */
+  | "PIN_INVALID"
   /** Auth was not reached. Retryable. */
   | "NETWORK"
   /**

@@ -1,7 +1,24 @@
 {
   "title": "Sign-in and security",
-  "comingSoon": {
-    "title": "Sign in with a PIN",
-    "body": "Signing in with a PIN instead of an email code, and setting or removing it, is coming to the app."
+  "config": {
+    "title": "Configuration needed",
+    "body": "This build cannot reach {app}. Set the variables below (see the app's README) and start again."
+  },
+  "signIn": {
+    "or": "or",
+    "pinIntro": "Signed in with a code before and set a PIN? Enter your email, then your PIN."
+  },
+  "wipe": {
+    "problem": "The previous session could not be removed from this device completely. Try again before anyone else uses this phone.",
+    "problemAgain": "The previous session still could not be removed from this device. Try again before anyone else uses this phone.",
+    "stillRunning": "The last sign-out is still clearing this device. Try again in a moment, or restart the app.",
+    "incomplete": "The previous session is not fully removed from this iPhone yet, so nobody can sign in now. Try again in a moment; if it keeps failing, restart the app.",
+    "lastAccountMayRemain": "The last account may still be on this iPhone: it could not be removed. Keep trying until this works, and do not hand the phone to anyone else before then. Restarting the app would not remove it."
+  },
+  "pinScreen": {
+    "notReady": "Signing in with a PIN is not available here yet.",
+    "loadFailed": "Whether you have a PIN could not be loaded.",
+    "notStored": "Your PIN is never kept on this iPhone. It is checked by {app}, and after five wrong tries in a row it is locked until you set a new one.",
+    "lostChange": "Your last PIN change may not have been saved: the answer did not arrive. The code that allowed it works only once, so confirm it's you with a new code, then choose your PIN again."
   }
 }
