@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   ERROR_MESSAGES,
   scalesFor,
+  tasteAnswers,
   type TastePreferences,
   type TasteScale,
   type WineFocus,
@@ -49,13 +50,7 @@ export function PreferencesSheet({
   async function submit(answers: Answers) {
     setError(null);
     try {
-      // Tannin is not asked of someone who mostly drinks white or rosé: what is not asked is not kept.
-      const asked = new Set(scalesFor(answers.wineFocus));
-      await save.mutateAsync({
-        ...answers,
-        tannin: asked.has("tannin") ? answers.tannin : null,
-        onboarded: true,
-      });
+      await save.mutateAsync(tasteAnswers(answers));
       onClose();
     } catch (e) {
       setError(errorMessage(e, (k) => te(k), ERROR_MESSAGES));

@@ -11,6 +11,7 @@ import {
   journalWineHref,
   journalTypes,
   ratingInsights,
+  starBand as band,
   topRated,
   type JournalEntry,
   type JournalSort,
@@ -298,12 +299,6 @@ function Summary({ view }: { view: JournalView }) {
     </section>
   );
 }
-
-/** A half-star band of the distribution: "4–4.4", "4.5–4.9", and "5" on its own. */
-const band = (i: number) => {
-  const from = (i + 1) / 2;
-  return i === 9 ? "5" : `${from}–${(from + 0.4).toFixed(1)}`;
-};
 
 function Figure({ label, value }: { label: string; value: string }) {
   return (

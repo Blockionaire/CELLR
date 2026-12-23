@@ -12,6 +12,7 @@ import {
   openedValue,
   openedWhen,
   pickWhy,
+  ratingsLine,
   reminderText,
   spaceLine,
   todayLine,
@@ -161,6 +162,16 @@ describe("what Home shows (the web's rules)", () => {
     expect(needsAttention(homeModel(view(), null))).toBe(false);
   });
 
+  it("leads to my ratings once something was opened or rated, as the web does", () => {
+    expect(homeModel(view(), []).ratings).toBeNull();
+    expect(homeModel(view({ recentlyOpened: [opened("a", 9)] }), []).ratings).toEqual({
+      wines: 0,
+      average: null,
+    });
+    const myRatings = { wines: 4, average: 4 };
+    expect(homeModel(view({ myRatings }), []).ratings).toEqual(myRatings);
+  });
+
   it("shows a phone's share of the newest additions, the space only when there are places", () => {
     const added = Array.from({ length: 8 }, (_, i) => wine(`n${i}`));
     const model = homeModel(view({ recentlyAdded: added }), []);
@@ -206,6 +217,12 @@ describe("Home's words, in English and Dutch from the real catalogue", () => {
     expect(openedWhen(nl, ago(1), now, "nl")).toBe("gisteren");
     expect(openedWhen(en, ago(5), now, "en")).toBe("5 days ago");
     expect(openedWhen(en, ago(90), now, "en")).toMatch(/2026/);
+  });
+
+  it("says what I rated so far, or what the journal is for", () => {
+    expect(ratingsLine(en, { wines: 4, average: 4 })).toBe("4 wines rated · average 4.0 ★");
+    expect(ratingsLine(nl, { wines: 1, average: 3.5 })).toContain("3.5 ★");
+    expect(ratingsLine(en, { wines: 0, average: null })).toMatch(/journal/);
   });
 
   it("says the stars given, or asks for them; the bottles without a place and the space", () => {

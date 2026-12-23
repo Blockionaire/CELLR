@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { buildStats, decadeOf, valueOverTime, type StatsBottle, type StatsInput } from "./stats";
+import {
+  buildStats,
+  decadeOf,
+  moneyComparison,
+  pressingWindows,
+  ringSegments,
+  stageCounts,
+  valueLineShape,
+  valueOverTime,
+  windowAxis,
+  type StatsBottle,
+  type StatsInput,
+} from "./stats";
 
 const now = new Date("2026-10-12T12:00:00Z");
 const bottle = (over: Partial<StatsBottle> = {}): StatsBottle => ({
@@ -286,5 +298,94 @@ describe("what the cellar was worth over time", () => {
   it("is empty without bottles or without any value", () => {
     expect(valueOverTime({ spans: [], points, own: new Map(), today: new Map(), now })).toEqual([]);
     expect(valueOverTime({ spans, points: [], own: new Map(), today: new Map(), now })).toEqual([]);
+  });
+});
+
+describe("how the numbers are shown", () => {
+  it("puts the stages in the order of a wine's life, only those with bottles", () => {
+    expect(
+      stageCounts([
+        { key: "unknown", count: 4 },
+        { key: "peak", count: 2 },
+        { key: "young", count: 1 },
+        { key: "past", count: 0 },
+      ]),
+    ).toEqual([
+      { key: "young", count: 1 },
+      { key: "peak", count: 2 },
+      { key: "unknown", count: 4 },
+    ]);
+  });
+
+  const money = {
+    spentCents: 10_000,
+    pricedCount: 2,
+    averagePriceCents: 5000,
+    worthCents: 11_200,
+    valuedCount: 2,
+    gainCents: 1200,
+    comparedCount: 2,
+  };
+  it("compares paid and worth only over the very same bottles", () => {
+    expect(moneyComparison(money)).toEqual({ comparable: true, gainShare: 0.12 });
+    expect(moneyComparison({ ...money, pricedCount: 3 })).toEqual({
+      comparable: false,
+      gainShare: null,
+    });
+    expect(moneyComparison({ ...money, spentCents: 0 }).comparable).toBe(false);
+    expect(moneyComparison({ ...money, worthCents: null, gainCents: null }).comparable).toBe(false);
+  });
+
+  const wine = (
+    wineName: string,
+    urgency: number,
+    window: [number | null, number | null] = [2024, 2030],
+    uncertain = false,
+  ) => ({ wineName, drink: { from: window[0], until: window[1], uncertain, urgency } });
+  it("lists the most pressing windows first, by name when equal, and leaves out the unsure ones", () => {
+    const list = pressingWindows(
+      [
+        wine("Zinfandel", 1),
+        wine("Barolo", 2),
+        wine("Aglianico", 1),
+        wine("Unsure", 0, [2010, 2012], true),
+        wine("No window", 0, [null, null]),
+      ],
+      2,
+    );
+    expect(list.map((r) => r.item.wineName)).toEqual(["Aglianico", "Zinfandel"]);
+    expect(list[0]).toMatchObject({ from: 2024, until: 2030 });
+  });
+
+  it("gives the windows one axis that holds today and every window, with at most six years written", () => {
+    const { at, ticks } = windowAxis([{ from: 2020, until: 2039 }], 2026.5);
+    expect(at(2020)).toBe(0);
+    expect(at(2040)).toBe(100);
+    expect(at(2030)).toBe(50);
+    expect(at(1990)).toBe(0);
+    expect(ticks).toEqual([2020, 2025, 2030, 2035, 2040]);
+    expect(windowAxis([], 2026.5).ticks).toEqual([2026, 2027, 2028, 2029, 2030]);
+  });
+
+  it("draws a line from the lowest amount to the highest, and a flat one in the middle", () => {
+    const rising = valueLineShape([100, 200, 300], { width: 100, height: 50, pad: 5 });
+    expect(rising.points).toEqual([
+      { x: 5, y: 45 },
+      { x: 50, y: 25 },
+      { x: 95, y: 5 },
+    ]);
+    expect(rising.line).toBe("M5.0,45.0 L50.0,25.0 L95.0,5.0");
+    expect(rising.area).toBe("M5.0,45.0 L50.0,25.0 L95.0,5.0 L95.0,50 L5.0,50 Z");
+    expect(rising).toMatchObject({ min: 100, max: 300 });
+    const flat = valueLineShape([100, 100], { width: 100, height: 50, pad: 5 });
+    expect(flat.points.map((p) => p.y)).toEqual([25, 25]);
+    expect(valueLineShape([]).points).toEqual([]);
+  });
+
+  it("splits a ring by share, with a gap between the parts and none for a single one", () => {
+    const [a, b] = ringSegments([1, 3], 100);
+    expect(a).toEqual({ dash: 22, rest: 78, offset: -1.5 });
+    expect(b).toEqual({ dash: 72, rest: 28, offset: -26.5 });
+    expect(ringSegments([5], 100)[0]).toMatchObject({ dash: 100, rest: 0 });
   });
 });

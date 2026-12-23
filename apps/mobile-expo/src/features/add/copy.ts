@@ -118,3 +118,16 @@ export function leaveLabel(
   if (draft && draft.attempts > 0) return t("mobile.add.leave.kept");
   return t("common.cancel");
 }
+
+/** The currency's sign in the person's own format ("€"), or its code. */
+export function currencySymbol(currency: string, locale: string): string {
+  try {
+    return (
+      new Intl.NumberFormat(locale, { style: "currency", currency })
+        .formatToParts(0)
+        .find((part) => part.type === "currency")?.value ?? currency
+    );
+  } catch {
+    return currency;
+  }
+}
