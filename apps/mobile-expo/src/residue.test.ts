@@ -1,5 +1,6 @@
 import {
   AI_CONSENT_VERSIONS,
+  CLIENT_PERSON_HEADER,
   type CellarView,
   type HomeView,
   type Me,
@@ -21,7 +22,7 @@ import {
   wineInsightKey,
   wineKey,
 } from "./api/keys";
-import { createApiClient, PERSON_HEADER, type Fetch } from "./api/client";
+import { createApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, wineConsentOf } from "./api/consent";
 import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/households";
 import { deleteAccount } from "./api/me";
@@ -1329,7 +1330,7 @@ describe("AI consent (WP3): one person's answer is never another's", () => {
     const { app, server } = await aAllowed();
     await app.scan.start(UA, "camera");
     const sent = app.network.mock.calls.map(
-      ([, init]) => (init.headers as Record<string, string>)[PERSON_HEADER],
+      ([, init]) => (init.headers as Record<string, string>)[CLIENT_PERSON_HEADER],
     );
     expect(sent.length).toBeGreaterThan(3);
     expect(new Set(sent)).toEqual(new Set([UA]));

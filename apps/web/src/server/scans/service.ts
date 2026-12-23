@@ -259,8 +259,9 @@ export function createScanService(deps: ScanDeps) {
       labelText?: LabelText | null;
       /**
        * Told which step answers this photo, once: `text` or `cache` when no model is needed, `model` when the paid
-       * call was made (also when it then failed: it was made). `refused` when the hourly scan limit or the platform
-       * budget stopped it before any call was sent: nothing was read or paid, so a batch gives the reading back.
+       * call was made (also when it then failed: it was made). `refused` when the hourly scan limit, the platform
+       * budget or a missing AI consent stopped it before any call was sent: nothing was read or paid, so a batch
+       * gives the reading back.
        * Never told anything when no step answers for another reason (no AI configured, an unreadable photo). For a
        * batch's bookkeeping (server/scan-sessions).
        */
@@ -378,7 +379,12 @@ export function createScanService(deps: ScanDeps) {
       if (!deps.llm) return unread("ai-off");
       // No consent to send label photos to the AI: nothing is sent and no allowance spent; the photo is kept and the
       // person fills the wine in (or agrees, and reads it again). The provider checks again before every attempt.
-      if (deps.llm.mayUse && !(await deps.llm.mayUse("label_extraction"))) return unread("consent");
+      // In a batch the reading is given back, as for the limit below: nothing was read or paid, so three refusals
+      // do not use up the photo's three readings before the person agrees.
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("label_extraction"))) {
+        input.onPath?.("refused");
+        return unread("consent");
+      }
       try {
         await deps.spendScan();
       } catch (error) {

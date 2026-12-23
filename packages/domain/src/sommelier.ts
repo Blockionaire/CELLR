@@ -78,6 +78,20 @@ export const AskSommelierSchema = z
 /** What a caller sends; mode and budget may be left out (a plain chat, no budget). */
 export type AskSommelier = z.input<typeof AskSommelierSchema>;
 
+/**
+ * The question alone, for a client that does not say whose screens it shows (no person header,
+ * client-person.ts): the conversation so far, the plan's state and the cards it showed came from that client and
+ * are not used; the last message is the question (the schema makes it the person's).
+ */
+export function questionOnly<
+  T extends { messages: readonly unknown[]; state?: unknown; shown?: unknown },
+>(ask: T): T {
+  const only: T = { ...ask, messages: ask.messages.slice(-1) };
+  delete only.state;
+  delete only.shown;
+  return only;
+}
+
 // ---- The answer ----------------------------------------------------------------------------------------------
 
 /** A bottle from the cellar that an answer points at (tappable in the screen). */

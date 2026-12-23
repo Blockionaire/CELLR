@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ERROR_MESSAGES, type AiConsentPurpose } from "@cellr/domain";
+import { ERROR_MESSAGES, type AiConsentPurpose, type Me } from "@cellr/domain";
 import { errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -49,11 +49,20 @@ export interface AiConsentCardProps {
   refused?: boolean;
   /** After the answer was saved: true when allowed. Also true from "Try again" after a consent given elsewhere. */
   onAnswer?: (given: boolean) => void;
+  /** Who is signed in, as the page read it: the card shows at once instead of reading `/me` when it comes. */
+  initialMe?: Me | undefined;
   className?: string;
 }
 
+/** On the page and not switched off: focus can be put there from code (a `tabIndex={-1}` status line too). */
 const focusable = (el: Element | null): el is HTMLElement =>
-  el instanceof HTMLElement && el.isConnected && !el.hasAttribute("disabled") && el.tabIndex >= 0;
+  el instanceof HTMLElement && el.isConnected && !el.hasAttribute("disabled");
+
+/**
+ * What focus may go back to: something the person reached with Tab or a tap (a button, a link). Never an element
+ * taken out of the Tab order (`tabIndex={-1}`: a heading or a region focused from code), nor one that went away.
+ */
+const tabbable = (el: Element | null): el is HTMLElement => focusable(el) && el.tabIndex >= 0;
 
 /**
  * Asks for the person's consent at the first use of an AI feature (WP3), with "Not now" as an equal choice: two
@@ -78,11 +87,12 @@ export function AiConsentCard({
   className,
   askOnly = false,
   refused = false,
+  initialMe,
 }: AiConsentCardProps & { purpose: AiConsentPurpose; text: ConsentText }) {
   const t = useTranslations("aiConsent");
   const tc = useTranslations("common");
   const te = useTranslations();
-  const consent = useAiConsent(purpose);
+  const consent = useAiConsent(purpose, initialMe);
   const view = consent.view;
   const titleId = useId();
   const [answered, setAnswered] = useState<"given" | "declined" | null>(null);
@@ -98,7 +108,7 @@ export function AiConsentCard({
     const restore = () => {
       const now = document.activeElement;
       if (now && now !== document.body && now.isConnected) return;
-      if (focusable(opener.current)) opener.current.focus();
+      if (tabbable(opener.current)) opener.current.focus();
     };
     // the card is taken away: if focus was inside it, it goes back to where it came from
     return () => void requestAnimationFrame(restore);

@@ -103,8 +103,10 @@ test.describe("AI consent", () => {
     expect(await stateOf(email, "wine")).toEqual({ given: false, withdrawn: true });
 
     await card.getByRole("button", { name: `Allow: ${WINE}` }).click();
-    // the choice is said where the card was, and the profile is asked again
+    // the choice is said where the card was (focus goes there, a line out of the Tab order), and the profile is
+    // asked again
     await expect(page.getByText("Your choice is saved.")).toBeVisible();
+    await expect(page.getByText("Your choice is saved.")).toBeFocused();
     expect(await stateOf(email, "wine")).toEqual({ given: true, withdrawn: false });
   });
 
@@ -184,10 +186,64 @@ test.describe("AI consent", () => {
       .getByRole("button", { name: `Withdraw: ${WINE}` })
       .click({ timeout: 5_000 })
       .catch(() => {});
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { stale?: boolean }).stale ?? false))
-      .toBe(false);
+    await expect.poll(() => stillStale(page)).toBe(false);
     // what the first person chose is untouched
     expect(await stateOf(a.email, "wine")).toEqual({ given: true, withdrawn: false });
   });
+
+  test("a tab of someone without consent, after someone who agreed signed in elsewhere: their chat never reaches the AI", async ({
+    page,
+    context,
+    request,
+  }) => {
+    const mark = () => `zq${Math.random().toString(36).slice(2, 10)}`;
+    const calls = async (match: string) =>
+      (
+        (await (
+          await fetch(`${STACK}/__test/openai/calls?match=${encodeURIComponent(match)}`)
+        ).json()) as { calls: unknown[] }
+      ).calls.length;
+
+    // A has not agreed to the Sommelier: a question is answered from the cellar, without the AI
+    const a = await arrive(page, "sommconsenta");
+    await forget(a.email);
+    await page.goto("/sommelier");
+    const earlier = mark();
+    await page.getByLabel("Your question").fill(`Anything for tonight ${earlier}?`);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(earlier)).toBeVisible();
+    await page.evaluate(() => ((window as unknown as { stale?: boolean }).stale = true));
+
+    // B, who agreed (the stack's consent at sign-in) and has a wine, signs in in another tab of the same browser
+    await context.clearCookies();
+    const other: Page = await context.newPage();
+    const b = await arrive(other, "sommconsentb");
+    await aWine(request, b.email);
+
+    // A's tab asks on, its chat so far included: refused (409, someone else), or it notices on its next read of
+    // /me first; either way it starts over for B, with nothing of A's
+    await page.bringToFront();
+    await page
+      .getByLabel("Your question")
+      .fill(`And for tomorrow ${mark()}?`, { timeout: 5_000 })
+      .then(() => page.getByRole("button", { name: "Send" }).click({ timeout: 5_000 }))
+      .catch(() => {});
+    await expect.poll(() => stillStale(page)).toBe(false);
+
+    // B's own question does reach the stand-in model; A's chat never did
+    await other.bringToFront();
+    await other.goto("/sommelier");
+    const own = mark();
+    await other.getByLabel("Your question").fill(`Which bottle tonight ${own}?`);
+    await other.getByRole("button", { name: "Send" }).click();
+    await expect.poll(() => calls(own)).toBeGreaterThan(0);
+    expect(await calls(earlier)).toBe(0);
+  });
 });
+
+/**
+ * The mark a test left on the old tab's page is still there: it has not loaded again. Asked while the page is
+ * loading again (the context it was asked in is gone), the answer is "not yet", and the poll asks once more.
+ */
+const stillStale = (page: Page) =>
+  page.evaluate(() => (window as unknown as { stale?: boolean }).stale ?? false).catch(() => true);

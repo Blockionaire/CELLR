@@ -80,7 +80,7 @@
       "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate a value, CELLR sends this to OpenAI, the AI company it works with:",
       "sent1": "the label photo you take or choose for a scan",
       "sent2": "the photo of a bottle in a shop, for a purchase check",
-      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency, and for a profile only your household sees, what your household paid on average per bottle",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle",
       "outro": "For a profile or a value estimate OpenAI also searches the web. A photo goes with all that is in it; your account details (name, email address) do not. Without this you fill wines in yourself, and label text this device reads goes only to CELLR."
     },
     "sommelier": {
@@ -88,8 +88,8 @@
       "name": "The Sommelier",
       "title": "Let the AI answer as your Sommelier?",
       "intro": "To answer you, the Sommelier sends this to OpenAI, the AI company CELLR works with:",
-      "sent1": "your question and the conversation so far",
-      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, the names you gave your storage places and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date (not what the occasion is called)",
+      "sent1": "your question, the conversation so far and the language to answer in",
+      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date (not what the occasion is called)",
       "sent3": "your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu",
       "outro": "No prices you paid are sent. CELLR does not add your account details, such as your name or email address; what you type in a question or in the name of a place goes as you typed it. Without this the Sommelier still answers, straight from your cellar."
     },
@@ -287,6 +287,7 @@
     "PIN_INVALID": "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
     "CONSENT_REQUIRED": "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
+    "PERSON_CHANGED": "You are signed in as someone else now. Look at your choice about the AI again.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the 6-digit code from your email.",

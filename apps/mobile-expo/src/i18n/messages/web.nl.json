@@ -80,7 +80,7 @@
       "intro": "Om een etiket te lezen, een fles in de winkel te herkennen, een wijnprofiel te schrijven of een waarde te schatten, stuurt CELLR dit naar OpenAI, het AI-bedrijf waarmee het werkt:",
       "sent1": "de etiketfoto die je voor een scan maakt of kiest",
       "sent2": "de foto van een fles in de winkel, voor een aankoopcheck",
-      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
+      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta en taal, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
       "outro": "Voor een profiel of waardeschatting zoekt OpenAI ook op internet. Een foto gaat mee met alles wat erop staat; je accountgegevens (naam, e-mailadres) niet. Zonder toestemming vul je wijnen zelf in, en etikettekst die dit apparaat leest gaat alleen naar CELLR."
     },
     "sommelier": {
@@ -88,8 +88,8 @@
       "name": "De Sommelier",
       "title": "Mag de AI antwoorden als je Sommelier?",
       "intro": "Om je te antwoorden, stuurt de Sommelier dit naar OpenAI, het AI-bedrijf waarmee CELLR werkt:",
-      "sent1": "je vraag en het gesprek tot nu toe",
-      "sent2": "de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, de namen die je je opslagplekken gaf en waar de flessen daarin liggen, wanneer je ze drinkt, en hoeveel flessen voor een gelegenheid bewaard worden en voor welke datum (niet hoe de gelegenheid heet)",
+      "sent1": "je vraag, het gesprek tot nu toe en de taal van het antwoord",
+      "sent2": "de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, je opslagplekken (de namen die je ze gaf, hun soort, grootte en vrije plekken) en waar de flessen daarin liggen, wanneer je ze drinkt, en hoeveel flessen voor een gelegenheid bewaard worden en voor welke datum (niet hoe de gelegenheid heet)",
       "sent3": "je smaak, uit je beoordelingen en wat je zei dat je lekker vindt, en wat je zelf toevoegt, zoals een budget, gasten of een menu",
       "outro": "Prijzen die je betaalde worden niet meegestuurd. CELLR voegt je accountgegevens, zoals je naam of e-mailadres, niet toe; wat je in een vraag of in de naam van een plek typt, gaat mee zoals je het typte. Zonder toestemming antwoordt de Sommelier nog steeds, rechtstreeks uit je kelder."
     },
@@ -287,6 +287,7 @@
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
     "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
+    "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",

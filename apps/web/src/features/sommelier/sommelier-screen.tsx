@@ -21,12 +21,14 @@ import {
   ERROR_MESSAGES,
   type Budget,
   type BuySuggestion,
+  type Me,
   type PairingVerdict,
   type SommelierAnswer,
   type SommelierBottle,
   type SommelierConversationView,
   type SommelierRating,
 } from "@cellr/domain";
+import { meKey } from "@/features/account/hooks";
 import { SommelierConsentCard } from "@/features/ai-consent/sommelier";
 import { errorMessage } from "@/lib/api";
 import { Button, buttonStyles } from "@/ui/button";
@@ -87,8 +89,11 @@ export function SommelierScreen({
   hasBottles,
   conversation,
   interactive = false,
+  me,
 }: {
   hasBottles: boolean;
+  /** Who is signed in, as the page read it: the consent card shows at once, without reading `/me` again. */
+  me?: Me | undefined;
   /** The kept conversation, read with the page; left out when it could not be, and the screen reads it itself. */
   conversation?: SommelierConversationView | undefined;
   /** The switch `sommelier_interactive`: answers that carry the app's counted facts are drawn with them. */
@@ -104,6 +109,7 @@ export function SommelierScreen({
       hasBottles={hasBottles}
       conversation={conversation}
       interactive={interactive}
+      me={me}
     />
   );
 }
@@ -161,8 +167,11 @@ export function SommelierChat({
   initialQuestion,
   conversation,
   interactive = false,
+  me,
 }: {
   mode: "chat" | "tonight";
+  /** Who is signed in, as the page read it (for the consent card), when it did. */
+  me?: Me | undefined;
   title: string;
   subtitle: string;
   /** Tappable starting questions. */
@@ -293,6 +302,9 @@ export function SommelierChat({
           ...(saved ? { id: saved.messageId, rating: null } : {}),
         },
       ]);
+      // Answered without the AI for want of consent: the choice may have changed elsewhere (another device, the
+      // profile page), so the card under the chat reads it again instead of showing what this tab last knew.
+      if (reply.reason === "consent") void client.invalidateQueries({ queryKey: meKey });
       // Kept: its 7 days start again from this question.
       if (kept && saved) updateChat(client, (state) => ({ ...state, lastAskedAt: Date.now() }));
     } catch (e) {
@@ -390,7 +402,7 @@ export function SommelierChat({
           </Button>
         )}
         {/* Asked at first use, "Not now" as an equal choice: without it every answer comes from the cellar alone. */}
-        <SommelierConsentCard />
+        <SommelierConsentCard initialMe={me} />
         {mode === "chat" && turns.length === 0 && !restoring && <PurchaseCheckEntry />}
         {empty && turns.length === 0 && !restoring && (
           <EmptyState

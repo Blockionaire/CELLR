@@ -1,6 +1,8 @@
 import {
   AI_CONSENT_VERSIONS,
   AiConsentChangeSchema,
+  CLIENT_PERSON_HEADER,
+  OTHER_PERSON_MESSAGE,
   aiConsentViews,
   slotsFor,
   type AiConsentRecord,
@@ -21,7 +23,7 @@ import {
   type VintageDetail,
   type WineSummary,
 } from "@cellr/domain";
-import { PERSON_HEADER, type Fetch } from "../api/client";
+import type { Fetch } from "../api/client";
 import { jsonResponse } from "./fakes";
 import { parseMultipart, partBytes } from "./parse-multipart";
 
@@ -415,12 +417,7 @@ export function fakeCellr() {
     const parsed = AiConsentChangeSchema.safeParse(patch.aiConsent);
     if (!parsed.success || parsed.data.purpose !== "wine") return error(400, "VALIDATION");
     const change = parsed.data;
-    if (change.userId !== userId)
-      return error(
-        409,
-        "PERSON_CHANGED",
-        "You are signed in as someone else now. Look at your choice about the AI again.",
-      );
+    if (change.userId !== userId) return error(409, "PERSON_CHANGED", OTHER_PERSON_MESSAGE);
     if (consentGeneration === null)
       return error(409, "CONFLICT", "Your choice about the AI can't be saved yet.");
     const record = consents.get(userId);
@@ -879,7 +876,7 @@ export function fakeCellr() {
     const headers = (init.headers ?? {}) as Record<string, string>;
     const authorization = headers.authorization ?? null;
     const sentAware = headers["x-cellr-ai-consent"] === "1";
-    const person = headers[PERSON_HEADER] ?? null;
+    const person = headers[CLIENT_PERSON_HEADER] ?? null;
     const body =
       typeof init.body === "string" && headers["content-type"] === "application/json"
         ? (JSON.parse(init.body) as unknown)
@@ -894,7 +891,8 @@ export function fakeCellr() {
     if (!userId) return error(401, "UNAUTHENTICATED");
     // The central person check (H5): a request made for someone else than the session's user is refused before
     // anything is done.
-    if (person !== null && person !== userId) return error(409, "PERSON_CHANGED");
+    if (person !== null && person !== userId)
+      return error(409, "PERSON_CHANGED", OTHER_PERSON_MESSAGE);
     aware = sentAware; // read by the route below, before anything is awaited
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;

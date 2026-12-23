@@ -123,7 +123,7 @@ describe("refusals about consent, in the person's language", () => {
     ).not.toMatch(/signed in as/);
     expect(
       errorText(nl, new ApiError("PERSON_CHANGED", ERROR_MESSAGES.PERSON_CHANGED, false)),
-    ).toBe("Je bent nu als iemand anders ingelogd. Kijk opnieuw voordat je verdergaat.");
+    ).toBe("Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.");
   });
 
   it("a scan the server refused for consent says so (scan.unread.consent)", () => {

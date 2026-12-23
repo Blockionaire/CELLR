@@ -1,3 +1,4 @@
+import { CLIENT_PERSON_HEADER, OTHER_PERSON_MESSAGE } from "@cellr/domain";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { ENVIRONMENTS } from "../config/env";
 import { createSessionManager } from "../auth/session";
@@ -8,7 +9,6 @@ import {
   ApiError,
   createApiClient,
   MAX_UPLOAD_BYTES,
-  PERSON_HEADER,
   PersonChangedError,
   retrySeconds,
   type Fetch,
@@ -588,7 +588,7 @@ describe("the person header (H5)", () => {
   const OTHER_PERSON = {
     error: {
       code: "PERSON_CHANGED",
-      message: "You are signed in as someone else now. Look again before you carry on.",
+      message: OTHER_PERSON_MESSAGE,
       retryable: false,
     },
   };
@@ -605,18 +605,18 @@ describe("the person header (H5)", () => {
     await api.get("/me");
     expect(sentHeaders(fetch, 0)).toMatchObject({
       authorization: "Bearer access-1",
-      [PERSON_HEADER]: "user-a",
+      [CLIENT_PERSON_HEADER]: "user-a",
     });
     expect(sentHeaders(fetch, 1)).toMatchObject({
       authorization: "Bearer access-2",
-      [PERSON_HEADER]: "user-a",
+      [CLIENT_PERSON_HEADER]: "user-a",
     });
 
     await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
     await api.get("/me");
     expect(sentHeaders(fetch, 2)).toMatchObject({
       authorization: "Bearer access-b",
-      [PERSON_HEADER]: "user-b",
+      [CLIENT_PERSON_HEADER]: "user-b",
     });
   });
 
@@ -628,7 +628,7 @@ describe("the person header (H5)", () => {
   it("without a person (a session that cannot say) no header is sent", async () => {
     const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
     await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me");
-    expect(Object.keys(sentHeaders(fetch))).not.toContain(PERSON_HEADER);
+    expect(Object.keys(sentHeaders(fetch))).not.toContain(CLIENT_PERSON_HEADER);
   });
 
   it("its refusal: PersonChangedError, not retried, and the runtime is told once whose request it was", async () => {
