@@ -13,6 +13,7 @@
   "feedback",
   "history",
   "home",
+  "insights",
   "moveBottle",
   "nav",
   "newPlace",
@@ -29,6 +30,7 @@
   "storageKinds",
   "storageTemplates",
   "tasting",
+  "valueDetail",
   "vintage",
   "wineSearch",
   "wineTypes"

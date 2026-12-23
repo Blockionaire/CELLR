@@ -21,6 +21,7 @@ import {
   type ScanResult,
   type TastingView,
   type VintageDetail,
+  type VintageInsightView,
   type WineSummary,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
@@ -45,6 +46,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  *   the household's owner (403); a place that is not there is 404;
  * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
+ * - a profile is written once (a second ask answers the stored one), a value at most once until `nextValuationAt`
+ *   (else 409); without a current wine consent both answer 403 CONSENT_REQUIRED and the AI is not asked;
  * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
  * - households: a person may be signed in with none, and then every household route answers 404 "Create or join a
  *   household first." (server/services.ts); `POST /households` makes a new one every time it is called (no key) and
@@ -104,7 +107,23 @@ export interface FakeHousehold {
   favorites: Set<string>;
   /** What `GET /reminders` answers. */
   reminders: Reminder[];
+  /** What is stored of a vintage's profile and value (nothing: `NO_INSIGHT`). */
+  insights: Map<string, Partial<VintageInsightView>>;
+  /** What the AI would answer when it is asked; null: nothing useful (a 404 for a value). */
+  ai: (kind: "profile" | "value") => Partial<VintageInsightView> | null;
 }
+
+/** A vintage the AI was never asked about. */
+const NO_INSIGHT: VintageInsightView = {
+  ready: true,
+  insight: null,
+  myValueCents: null,
+  currency: "EUR",
+  valuationsReady: true,
+  valuation: null,
+  valueHistory: [],
+  nextValuationAt: null,
+};
 
 /** An invite code of a household, as `create_invite` keeps it. */
 interface FakeInvite {
@@ -181,6 +200,8 @@ export function fakeCellr() {
   const requests: SentRequest[] = [];
   /** The people whose scan was refused for consent (nothing went to the AI). */
   const consentRefusals: string[] = [];
+  /** Every AI call for a profile or a value, as "kind vintageId". */
+  const aiCalls: string[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
 
@@ -203,6 +224,8 @@ export function fakeCellr() {
       }),
       catalog: [],
       reminders: [],
+      insights: new Map(),
+      ai: () => null,
     };
     households.set(h.id, h);
     return h;
@@ -620,18 +643,35 @@ export function fakeCellr() {
     if (method === "GET" && path === "/cellar/history")
       return jsonResponse(200, history(h, userId));
     const insight = /^\/cellar\/([^/]+)\/insight$/.exec(path);
-    if (method === "GET" && insight) {
-      if (!vintage(h, userId, decodeURIComponent(insight[1]!))) return error(404, "NOT_FOUND");
-      return jsonResponse(200, {
-        ready: true,
-        insight: null,
-        myValueCents: null,
-        currency: "EUR",
-        valuationsReady: true,
-        valuation: null,
-        valueHistory: [],
-        nextValuationAt: null,
-      });
+    const value = /^\/cellar\/([^/]+)\/value$/.exec(path);
+    if (insight || (value && method === "POST")) {
+      const vintageId = decodeURIComponent((insight ?? value)![1]!);
+      if (!vintage(h, userId, vintageId)) return error(404, "NOT_FOUND");
+      const stored = { ...NO_INSIGHT, ...h.insights.get(vintageId) };
+      const keep = (more: Partial<VintageInsightView>) => {
+        h.insights.set(vintageId, { ...h.insights.get(vintageId), ...more });
+        return jsonResponse(200, { ...stored, ...more });
+      };
+      if (method === "GET") return jsonResponse(200, stored);
+      if (method === "PUT") return keep(body as { myValueCents: number | null });
+      if (method === "POST") {
+        const kind = value ? "value" : "profile";
+        if (kind === "profile" && stored.insight) return jsonResponse(200, stored);
+        if (consentOn && !wineCurrent(userId)) return error(403, "CONSENT_REQUIRED");
+        if (kind === "value" && stored.nextValuationAt)
+          return error(
+            409,
+            "CONFLICT",
+            `A new value can be looked up from ${stored.nextValuationAt}.`,
+          );
+        aiCalls.push(`${kind} ${vintageId}`);
+        const answer = h.ai(kind);
+        return answer
+          ? keep(answer)
+          : value
+            ? error(404, "NOT_FOUND", "No price with a trustworthy source was found.")
+            : error(503, "AI_UNAVAILABLE");
+      }
     }
     const one = /^\/cellar\/([^/]+)$/.exec(path);
     if (method === "GET" && one) {
@@ -921,6 +961,7 @@ export function fakeCellr() {
     },
     /** Every scan refused for consent, by person. */
     consentRefusals,
+    aiCalls,
     /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
       join(userId, h.id);

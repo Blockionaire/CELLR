@@ -5,7 +5,7 @@ The app shares the web's colours, fonts and words, but its screens were designed
 knows CELLR on a phone recognises the iPhone app at once, while it stays a good iOS app.
 
 This file is the gap table per screen (looked at 2026-12-23) and the order of the work: one pull request per screen,
-each mergeable by itself. It does not change what v1 does: no Sommelier, statistics, wishlist, AI profile generation
+each mergeable by itself. It does not change what v1 does: no Sommelier, statistics, wishlist
 or 3D; nothing that works is hidden; no change to writes, the session, cache scoping or the API.
 
 ## What was looked at
