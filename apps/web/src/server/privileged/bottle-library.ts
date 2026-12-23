@@ -160,6 +160,32 @@ export async function purgeBottlePhotos(userId: string): Promise<void> {
   }
 }
 
+/**
+ * Before an account is deleted: the bottle pictures CELLR made from that person's photos (published or taken back),
+ * so nothing made from their photo stays in the shared wine list. A picture is linked to the photos it was made
+ * from when it is published (art_id), and that link goes with the account: so this runs first, and throws when the
+ * database refuses, which stops the deletion while it can still be finished. The database queues each picture's
+ * file; purgeBottleArtFiles frees it (and it is unreadable from the moment its picture is gone).
+ */
+export async function removeBottleArtOf(userId: string): Promise<void> {
+  const db = createServiceClient();
+  if (!db) return;
+  const { data, error } = await db
+    .from("bottle_photo_submissions")
+    .select("art_id")
+    .eq("user_id", userId)
+    .not("art_id", "is", null);
+  if (error) {
+    // nothing can be linked to a picture while the library's tables are not there
+    if (isMissingStep(error) || error.code === "42P01") return;
+    throw error;
+  }
+  const ids = [...new Set((data ?? []).flatMap((r) => (r.art_id ? [r.art_id] : [])))];
+  if (ids.length === 0) return;
+  const gone = await db.from("wine_bottle_art").delete().in("id", ids);
+  if (gone.error) throw gone.error;
+}
+
 // ---- For the admin -----------------------------------------------------------------------------------------------
 
 export function readBottlePhotos(

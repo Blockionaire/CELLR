@@ -42,9 +42,47 @@ function bucket(paths: string[], fail: { list?: boolean; remove?: boolean } = {}
 const rpc = vi.fn(async () => ({ data: [] as unknown, error: null as unknown }));
 let current = bucket([]);
 const from = vi.fn(() => current);
-vi.mock("./client", () => ({ createServiceClient: () => ({ rpc, storage: { from } }) }));
+/** Table reads and deletes, as the service role makes them: every call is kept, a step can be made to fail. */
+const tables = {
+  submissions: [] as Array<{ user_id: string; art_id: string | null }>,
+  art: new Set<string>(),
+  calls: [] as string[],
+  fail: {} as { read?: { code?: string; message?: string }; remove?: boolean },
+};
+function table(name: string) {
+  const filters: Array<(r: Record<string, unknown>) => boolean> = [];
+  const q = {
+    select: () => q,
+    delete: () => {
+      tables.calls.push(`delete ${name}`);
+      return q;
+    },
+    eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
+    not: (c: string) => (filters.push((r) => r[c] != null), q),
+    in: (c: string, vs: unknown[]) => {
+      if (name !== "wine_bottle_art") return q;
+      tables.calls.push(`ids ${vs.join(",")}`);
+      if (tables.fail.remove) return Promise.resolve({ error: { message: "down" } });
+      for (const v of vs) tables.art.delete(String(v));
+      return Promise.resolve({ error: null });
+    },
+    then: (done: (r: unknown) => unknown) => {
+      tables.calls.push(`read ${name}`);
+      if (tables.fail.read)
+        return Promise.resolve({ data: null, error: tables.fail.read }).then(done);
+      const rows = tables.submissions.filter((r) => filters.every((ok) => ok(r)));
+      return Promise.resolve({ data: rows.map((r) => ({ art_id: r.art_id })), error: null }).then(
+        done,
+      );
+    },
+  };
+  return q;
+}
+vi.mock("./client", () => ({
+  createServiceClient: () => ({ rpc, storage: { from }, from: (name: string) => table(name) }),
+}));
 
-const { purgeBottlePhotos, sweepPhotoFolder } = await import("./bottle-library");
+const { purgeBottlePhotos, removeBottleArtOf, sweepPhotoFolder } = await import("./bottle-library");
 
 describe("sweeping a person's own photo folder", () => {
   it("removes every file in it, with or without a row, and nothing of anyone else", async () => {
@@ -131,5 +169,58 @@ describe("purging a person's bottle photos before their account goes", () => {
     current = bucket([`${USER}/orphan.jpg`], { list: true });
     await expect(purgeBottlePhotos(USER)).resolves.toBeUndefined();
     expect(current.files.size).toBe(1);
+  });
+});
+
+describe("removing the pictures made from a person's photos before their account goes", () => {
+  const reset = () => {
+    tables.submissions = [
+      { user_id: USER, art_id: "art-1" },
+      { user_id: USER, art_id: "art-1" },
+      { user_id: USER, art_id: "art-2" },
+      { user_id: USER, art_id: null },
+      { user_id: OTHER, art_id: "art-3" },
+    ];
+    tables.art = new Set(["art-1", "art-2", "art-3"]);
+    tables.calls = [];
+    tables.fail = {};
+  };
+
+  it("deletes every picture one of their photos was used for, once each, and nobody else's", async () => {
+    reset();
+    await removeBottleArtOf(USER);
+    expect([...tables.art]).toEqual(["art-3"]);
+    expect(tables.calls).toEqual([
+      "read bottle_photo_submissions",
+      "delete wine_bottle_art",
+      "ids art-1,art-2",
+    ]);
+  });
+
+  it("does nothing when none of their photos became a picture", async () => {
+    reset();
+    await removeBottleArtOf(OTHER + "-none");
+    expect(tables.calls).toEqual(["read bottle_photo_submissions"]);
+    expect(tables.art.size).toBe(3);
+  });
+
+  it("stops the deletion when the pictures cannot be read or deleted, so it can be finished later", async () => {
+    reset();
+    tables.fail.read = { code: "57014", message: "timeout" };
+    await expect(removeBottleArtOf(USER)).rejects.toMatchObject({ code: "57014" });
+    reset();
+    tables.fail.remove = true;
+    await expect(removeBottleArtOf(USER)).rejects.toMatchObject({ message: "down" });
+    expect(tables.art.size).toBe(3);
+    // the next try finishes it
+    tables.fail = {};
+    await removeBottleArtOf(USER);
+    expect([...tables.art]).toEqual(["art-3"]);
+  });
+
+  it("has nothing to remove while the library's tables are not there", async () => {
+    reset();
+    tables.fail.read = { code: "42P01", message: "missing" };
+    await expect(removeBottleArtOf(USER)).resolves.toBeUndefined();
   });
 });
