@@ -161,6 +161,11 @@ export function createRuntime(config: AppConfig): Runtime {
       };
     },
   });
+  // The photo files a killed launch left behind go now, before the first screen, in the background: the list is
+  // taken at once (nothing of this launch has a photo yet), what cannot go stays for the next start, and every file
+  // a keeper names is left (scan/photo-files.ts; a registry user that keeps files across a restart calls `keep`
+  // above this line).
+  void photoFiles.sweep();
   return {
     config,
     session,

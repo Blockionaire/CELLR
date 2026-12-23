@@ -16,17 +16,37 @@ const MODULE_FOLDERS = ["ImagePicker", "ImageManipulator"] as const;
 /** Where "Download my data" writes its one file (device/export-file.ts): swept with the photo folders. */
 export const EXPORT_FOLDER = "DataExport";
 
+const SWEPT_FOLDERS = [...MODULE_FOLDERS, EXPORT_FOLDER];
+
 /** A photo file's name, as the picker and the manipulator write them (JPEG, PNG, HEIC). */
 export const isLoosePhoto = (name: string): boolean => /\.(jpe?g|png|heic|heif)$/i.test(name);
 
+/** The files in a folder, and in the folders inside it (the modules' own layout may nest). */
+function filesIn(folder: Directory, into: string[]): void {
+  if (!folder.exists) return;
+  for (const entry of folder.list()) {
+    if (entry instanceof File) into.push(entry.uri);
+    else if (entry instanceof Directory) filesIn(entry, into);
+  }
+}
+
 export const photoFileSystem: PhotoFileSystem = {
+  listPhotoFiles() {
+    const found: string[] = [];
+    for (const name of SWEPT_FOLDERS) filesIn(new Directory(Paths.cache, name), found);
+    const cache = new Directory(Paths.cache);
+    if (cache.exists)
+      for (const entry of cache.list())
+        if (entry instanceof File && isLoosePhoto(entry.name)) found.push(entry.uri);
+    return found;
+  },
   readFile: (uri) => new File(uri).bytes(),
   deleteFile(uri) {
     const file = new File(uri);
     if (file.exists) file.delete();
   },
   deleteModuleFolders() {
-    for (const name of [...MODULE_FOLDERS, EXPORT_FOLDER]) {
+    for (const name of SWEPT_FOLDERS) {
       const folder = new Directory(Paths.cache, name);
       if (folder.exists) folder.delete();
     }
