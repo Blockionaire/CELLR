@@ -433,9 +433,9 @@ The Profile tab (`src/app/(tabs)/profile/`: thin route files; the screens and th
 Profile, under "Danger zone". The screen says, before anything happens, that it is immediate and cannot be undone,
 what goes (the sign-in, name and photo, favourites, ratings and notes, Sommelier chats, feedback, bottle photos shared
 with the library, and since migration 0085, in every household, also one shared or left, the label photos the person
-took and the notes they wrote; a library picture made from their photos is taken down), what stays (households shared
-with others keep their cellars and bottles, with a drawn bottle where the person's photo was; older notes whose writer
-is not certain), that it can take more than one try, and per household what will happen to it, by the server's own rule (`deletionPlan`). It is
+took and the notes only they wrote; a library picture made from their photos is taken down), what stays (households
+shared with others keep their cellars and bottles, with a drawn bottle where the person's photo was, and what was filled
+in about a bottle; a note someone else also wrote in; older notes whose writer is not certain), that it can take more than one try, and per household what will happen to it, by the server's own rule (`deletionPlan`). It is
 confirmed by typing the account's e-mail address, as `DELETE /me` asks.
 
 - A household that blocks it (the only owner, others still in it) is named, with a button to that household's

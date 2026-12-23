@@ -50,9 +50,9 @@ do $$
 declare
   h1 uuid; h2 uuid; h4 uuid; h6 uuid; code1 text; code2 text; code4 text; code6 text;
   w1 uuid; v1 uuid; wa uuid; wb uuid; w2 uuid; v2 uuid; w4 uuid; v4 uuid;
-  b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid;
+  b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid; b7 uuid; b8 uuid;
   i1 uuid; i2 uuid; i3 uuid; i4 uuid; i5 uuid;
-  wish1 uuid; wish2 uuid; wish3 uuid; wish4 uuid;
+  wish1 uuid; wish2 uuid; wish3 uuid; wish4 uuid; wish5 uuid;
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; a0 uuid; a1 uuid; a2 uuid; a3 uuid;
   r jsonb; got text[]; n int;
 begin
@@ -84,9 +84,21 @@ begin
   perform test.rec('changing something else keeps the note''s author', (select notes_by from public.bottles where id = b1) = test.uid(2));
   perform test.rec('nobody can write the author themselves', test.denied(format('update public.bottles set notes_by = %L where id = %L', test.uid(1), b1))
     and test.denied(format('insert into public.bottles (household_id, vintage_id, notes, notes_by) values (%L, %L, ''x'', %L)', h1, v1, test.uid(2))));
+  update public.bottles set notes = 'mine, fixed' where id = b3;
+  perform test.rec('a note changed by its writer alone stays theirs', (select notes_by from public.bottles where id = b3) = test.uid(1));
   perform test.as_user(2);
   update public.bottles set notes = 'two rewrote it' where id = b3;
-  perform test.rec('a rewritten note is its new writer''s', (select notes_by from public.bottles where id = b3) = test.uid(2));
+  perform test.rec('a note someone else also wrote in has no single author any more', (select notes_by from public.bottles where id = b3) is null);
+  perform test.as_user(1);
+  update public.bottles set notes = 'one fixed a typo' where id = b3;
+  perform test.rec('...and stays so, also when its first writer changes it again', (select notes_by from public.bottles where id = b3) is null);
+  perform test.as_user(2);
+  insert into public.bottles (household_id, vintage_id, notes) values (h1, v1, 'two first') returning id into b8;
+  update public.bottles set notes = '' where id = b8;
+  perform test.as_user(1);
+  update public.bottles set notes = 'one starts afresh' where id = b8;
+  perform test.rec('a note emptied and then written anew is its new writer''s', (select notes_by from public.bottles where id = b8) = test.uid(1));
+  perform test.as_user(2);
   insert into public.bottles (household_id, vintage_id, notes) values (h1, v1, 'by two') returning id into b6;
   perform test.as_service();
   update public.bottles set notes = 'by the server' where id = b6;
@@ -95,26 +107,41 @@ begin
   perform test.rec('...the service role may name one', (select notes_by from public.bottles where id = b6) = test.uid(2));
   update public.bottles set notes = '  ' where id = b6;
   perform test.rec('a blank note has no author', (select notes_by from public.bottles where id = b6) is null);
+  insert into public.bottles (household_id, vintage_id, notes) values (h1, v1, 'from before') returning id into b7;
+  perform test.rec('a note nobody is known to have written has no author', (select notes_by from public.bottles where id = b7) is null);
+  perform test.as_user(1);
+  update public.bottles set notes = 'from before, fixed by one' where id = b7;
+  perform test.rec('...and touching it does not make it the toucher''s', (select notes_by from public.bottles where id = b7) is null);
+  -- on delete set null runs in whatever session deletes the person: a null author is taken also while someone is signed in
+  perform test.as_user(2);
+  execute 'reset role';
+  update public.bottles set notes_by = null where id = b1;
+  perform test.rec('an author set to null is taken in any session', (select notes_by from public.bottles where id = b1) is null);
+  perform test.as_service();
+  update public.bottles set notes_by = test.uid(2) where id = b1;
 
   perform test.as_user(1);
   insert into public.wishlist_items (household_id, wine_id, note) values (h1, w1, 'want') returning id into wish1;
   perform test.as_user(2);
-  insert into public.wishlist_items (household_id, wine_id, note) values (h1, wa, 'two wants') returning id into wish2;
+  insert into public.wishlist_items (household_id, wine_id) values (h1, wa) returning id into wish2;
   insert into public.wishlist_items (household_id, wine_id, year, note) values (h1, wb, 2018, 'two keeps') returning id into wish3;
   insert into public.wishlist_items (household_id, wine_id, year, note) values (h1, w1, 2020, 'two too') returning id into wish4;
+  insert into public.wishlist_items (household_id, wine_id, year, note) values (h1, w1, 2021, 'two first') returning id into wish5;
   perform test.as_user(1);
-  update public.wishlist_items set note = 'one rewrote two''s wish' where id = wish2;
-  perform test.rec('wishes: the note is its writer''s too',
+  update public.wishlist_items set note = 'one wrote on two''s wish' where id = wish2;
+  update public.wishlist_items set note = 'one changed two''s words' where id = wish5;
+  perform test.rec('wishes: a note is its writer''s too, while nobody else wrote in it',
     (select note_by from public.wishlist_items where id = wish1) = test.uid(1)
     and (select note_by from public.wishlist_items where id = wish2) = test.uid(1)
-    and (select note_by from public.wishlist_items where id = wish3) = test.uid(2));
+    and (select note_by from public.wishlist_items where id = wish3) = test.uid(2)
+    and (select note_by from public.wishlist_items where id = wish5) is null);
   -- merging two wines copies the wish, with who wrote its note (not the person merging, nor the one who added it)
   perform test.as_service();
   perform public.merge_wines_as_user(test.uid(2), wa, wb);
   perform test.su();
   perform test.rec('a wish merged onto another wine keeps who wrote its note',
-    (select note_by from public.wishlist_items where household_id = h1 and wine_id = wb and note like 'one rewrote%') = test.uid(1));
-  select id into wish2 from public.wishlist_items where household_id = h1 and wine_id = wb and note like 'one rewrote%';
+    (select note_by from public.wishlist_items where household_id = h1 and wine_id = wb and note like 'one wrote%') = test.uid(1));
+  select id into wish2 from public.wishlist_items where household_id = h1 and wine_id = wb and note like 'one wrote%';
 
   -- ---- existing notes: an author only where it is certain -------------------------------------------------------
   perform test.rec('a household only its creator was ever in is told apart', private.only_member_ever(h2) = test.uid(1));
@@ -179,9 +206,15 @@ begin
   perform test.su();
   perform test.rec('...only that one', (select array_agg(household_id) from private.household_closures) = array[h2]);
   perform test.as_user(4);
-  perform test.rec('nobody joins a claimed household', test.denied(format('select public.join_household(%L)', code2)));
+  perform test.rec('nobody joins a claimed household: its code answers as an unknown one', public.join_household(code2) is null);
   perform test.su();
   perform test.rec('...so it stays theirs alone', (select count(*) from public.household_members where household_id = h2) = 1);
+  perform test.rec('...and the attempt still counts against the rate limit',
+    (select count(*) from private.rate_events where user_id = test.uid(4) and bucket = 'join_household') = 1);
+  perform test.rec('the backstop: a member added any other way is refused too',
+    test.denied(format('insert into public.household_members (household_id, user_id, role) values (%L, %L, ''member'')', h2, test.uid(4))));
+  perform test.as_user(1);
+  perform test.rec('a person whose deletion runs joins nothing', test.denied(format('select public.join_household(%L)', code1)));
 
   -- ---- nothing new of theirs while it runs -------------------------------------------------------------------------
   perform test.as_user(1);
@@ -189,6 +222,7 @@ begin
   perform test.rec('no new note, on anyone''s bottle or wish',
     test.denied(format('update public.bottles set notes = ''late'' where id = %L', b1))
     and test.denied(format('insert into public.wishlist_items (household_id, wine_id, year, note) values (%L, %L, 2001, ''late'')', h1, w1)));
+  perform test.rec('...nor new words in someone else''s note', test.denied(format('update public.bottles set notes = ''late'' where id = %L', b7)));
   perform test.rec('no new household, and no invite', test.denied('select public.create_household(''Late'')')
     and test.denied(format('select public.create_invite(%L)', h2)));
   perform test.su();
@@ -205,9 +239,20 @@ begin
     and test.val(format('select notes_by from public.bottles where id = %L', b2)) = test.uid(1)::text);
 
   -- ---- the steps, in small batches ------------------------------------------------------------------------------------
+  -- when the others' bottles and wishes last changed, set far back (the trigger that sets it held off for that)
+  perform test.su();
+  execute 'alter table public.bottles disable trigger bottles_updated';
+  execute 'alter table public.wishlist_items disable trigger wishlist_items_updated';
+  update public.bottles set updated_at = '2020-01-01T00:00:00Z' where id in (b1, b2, b4);
+  update public.wishlist_items set updated_at = '2020-01-01T00:00:00Z' where id in (wish1, wish2);
+  execute 'alter table public.bottles enable trigger bottles_updated';
+  execute 'alter table public.wishlist_items enable trigger wishlist_items_updated';
   perform test.as_service();
   n := test.d_steps(test.uid(1), 1);
-  perform test.rec('it finishes, one row at a time, in a bounded number of steps', n between 5 and 30);
+  perform test.rec('it finishes, one row at a time, in a bounded number of steps (the lease that lapsed is taken up again)', n between 5 and 40);
+  perform test.as_user(1);
+  perform test.rec('...and from the next step on it refuses their new content again',
+    test.denied(format('insert into public.bottle_images (household_id, side, original_path) values (%L, ''front'', %L)', h1, h1 || '/u1/new2.jpg')));
   perform test.su();
   perform test.rec('the household only they were in is gone, with its bottles', not exists (select 1 from public.households where id = h2)
     and not exists (select 1 from public.bottles where id = b5));
@@ -223,11 +268,23 @@ begin
     (select notes from public.bottles where id = b2) is null
     and (select note from public.wishlist_items where id = wish1) is null
     and (select note from public.wishlist_items where id = wish2) is null);
-  perform test.rec('...never a note someone else wrote, also on a bottle they added',
+  perform test.rec('...also one they emptied and wrote anew', (select notes from public.bottles where id = b8) is null);
+  perform test.rec('...never a note someone else wrote, also on a bottle they added, nor one several people wrote in',
     (select notes from public.bottles where id = b1) = 'from two'
-    and (select notes from public.bottles where id = b3) = 'two rewrote it'
+    and (select notes from public.bottles where id = b3) = 'one fixed a typo'
+    and (select notes from public.bottles where id = b7) = 'from before, fixed by one'
     and (select note from public.wishlist_items where id = wish3) = 'two keeps'
-    and (select note from public.wishlist_items where id = wish4) = 'two too');
+    and (select note from public.wishlist_items where id = wish4) = 'two too'
+    and (select note from public.wishlist_items where id = wish5) = 'one changed two''s words');
+  perform test.rec('when the others'' bottles and wishes last changed stays as it was',
+    (select count(*) from public.bottles where id in (b1, b2, b4) and updated_at = '2020-01-01T00:00:00Z') = 3
+    and (select count(*) from public.wishlist_items where id in (wish1, wish2) and updated_at = '2020-01-01T00:00:00Z') = 2);
+  perform test.as_user(2);
+  perform set_config('cellr.keep_updated_at', 'on', true);
+  update public.bottles set purchased_from = 'Another shop' where id = b1;
+  perform set_config('cellr.keep_updated_at', '', true);
+  perform test.su();
+  perform test.rec('...and a client cannot use that to hold back its own change', (select updated_at from public.bottles where id = b1) > '2020-01-01T00:00:00Z');
   perform test.rec('...and the bottles and wishes themselves stay', exists (select 1 from public.bottles where id = b2)
     and exists (select 1 from public.wishlist_items where id = wish1));
   perform test.rec('the pictures made from their photos are gone, also the earlier one and the mixed one',
@@ -277,5 +334,29 @@ begin
   perform test.su();
   perform test.rec('...and that household was not touched', exists (select 1 from public.households where id = h6)
     and (select count(*) from public.household_members where household_id = h6) = 2);
+
+  -- ---- a claim left behind is taken over --------------------------------------------------------------------------------
+  -- user 3 claimed Left once (a deletion given up), and is no longer in it; user 4 is now alone in it and deletes
+  perform test.su();
+  update private.account_deletions set seen_at = clock_timestamp() - interval '1 hour' where user_id = test.uid(4);
+  insert into private.account_deletions (user_id, seen_at) values (test.uid(3), clock_timestamp() - interval '1 hour')
+  on conflict (user_id) do update set seen_at = excluded.seen_at;
+  insert into private.household_closures (household_id, user_id) values (h4, test.uid(3));
+  insert into public.household_members (household_id, user_id, role) values (h4, test.uid(4), 'owner');
+  delete from public.household_members where household_id = h4 and user_id = test.uid(3);
+  perform test.as_service();
+  perform test.d_steps(test.uid(4), 50);
+  perform test.su();
+  perform test.rec('a claim left behind by someone no longer in the household is taken over, and the household goes',
+    not exists (select 1 from public.households where id = h4));
+
+  -- ---- the sign-in itself, at the end, through every new trigger ----------------------------------------------------------
+  perform test.as_user(2);
+  execute 'reset role';   -- someone else signed in, in the session that deletes the person
+  delete from auth.users where id = test.uid(1);
+  perform test.su();
+  perform test.rec('the person''s sign-in can then be deleted; the households they shared stay',
+    not exists (select 1 from auth.users where id = test.uid(1)) and exists (select 1 from public.households where id = h1)
+    and not exists (select 1 from private.account_deletions where user_id = test.uid(1)));
 end $$;
 rollback;

@@ -24,9 +24,14 @@ export async function removeAccountContent(
     if (now() >= until) return "unfinished";
     const paths = await store.takeFiles(userId, FILE_BATCH);
     if (paths.length > 0) {
-      for (let i = 0; i < paths.length; i += REMOVE_CHUNK)
-        await store.removeFiles(paths.slice(i, i + REMOVE_CHUNK));
-      await store.filesDone(userId, paths);
+      // chunk by chunk, each crossed off at once: the budget is looked at between chunks, so one pass never runs far
+      // past it, and what was removed before it ran out is not removed again
+      for (let i = 0; i < paths.length; i += REMOVE_CHUNK) {
+        if (i > 0 && now() >= until) return "unfinished";
+        const chunk = paths.slice(i, i + REMOVE_CHUNK);
+        await store.removeFiles(chunk);
+        await store.filesDone(userId, chunk);
+      }
       continue;
     }
     const { done } = await store.step(userId, STEP_LIMIT);

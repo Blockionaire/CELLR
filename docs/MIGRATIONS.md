@@ -722,9 +722,11 @@ One pull request (App Store guideline 5.1.1(v)) and two steps, each with the own
 then production. `20270104000085_account_content_deletion.sql` only adds (0084 is the postponed Sommelier, 0086 social
 safety; neither is needed here):
 
-- two columns, `bottles.notes_by` and `wishlist_items.note_by` (who wrote the current note; `on delete set null`), kept
-  by a trigger when the text changes; clients have no grant on them. Existing notes get an author only where it is
-  certain: a household whose creator was its only member ever (no invite used, nobody else's bottle, photo, wish or
+- two columns, `bottles.notes_by` and `wishlist_items.note_by` (who alone wrote the current note; `on delete set null`),
+  kept by a trigger when the text changes; clients have no grant on them. A note is one person's only while nobody else
+  has written in it: changed by someone else (or where its writer is unknown) it has no single author any more and is
+  never deleted for anyone; emptied and written anew, it is the new writer's. Existing notes get an author only where
+  it is certain: a household whose creator was its only member ever (no invite used, nobody else's bottle, photo, wish or
   tasting). Every other existing note keeps no author and is never deleted for anyone (the privacy text says so). The
   one gap: an invite that was used and later deleted by hand outside CELLR's apps leaves no trace;
 - four tables in `private` (no client role, not the service role either): `account_deletions` (a deletion under way,
@@ -734,6 +736,12 @@ safety; neither is needed here):
 - triggers that refuse new content of a person while their deletion runs (`bottle_images`, `bottle_photo_submissions`,
   `household_invites`, `household_members`, and the note triggers), and a join into a household being closed;
 - `merge_wines` again, the text of 0076 with one change: a wish it copies keeps its note's author;
+- `join_household` again, the text of 0002 with two changes: a household claimed by a running deletion answers as an
+  unknown code (null, so the attempt still counts against its rate limit), and a person whose own deletion runs is
+  refused before anything is counted;
+- triggers `bottles_updated_kept` and `wishlist_items_updated_kept`: a change the deletion's own functions (or the
+  backfill) make to someone else's row keeps its `updated_at`, which is when a gifted or removed bottle left. Only the
+  database's own functions set the switch for it, and it is ignored for a client role;
 - four functions for the service role only: `account_deletion_step`, `account_files_take`, `account_files_done` and
   `account_deletion_ready`.
 
@@ -748,13 +756,21 @@ server starts. The new server without 0085 refuses every account deletion with t
 (the functions are missing), so nothing is half done, but nobody can delete an account until step 1. So the migration
 goes first, the usual order of §2.
 
+What CI proves before the release, on throwaway databases: the permission suite with
+`supabase/tests/99_account_content_deletion.test.sql`; `scripts/db-account-deletion-concurrency.sh` (a join against a
+claim, both orders; content written during the last check; two people deleting at once; one deletion run twice at
+once); and `scripts/db-account-deletion-upgrade.sh`: 0085 on a database built with every migration before it and
+filled with households of every history, where every bottle and wish keeps every column, `updated_at` included, and
+authors are named only where certain.
+
 **Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
 each target `pnpm exec supabase migration list --linked` shows `20270102000083` (§2e) as the last version applied
 remotely. **Anything else: stop**, and compare with §5 (a later version, such as 0086, applied first needs the owner's
 decision, never `--include-all` on a guess).
 
 **Step 1. Apply 0085, staging first, then production,** from a checkout of the pull request's head (or `main` once it
-is merged and no migration file after 0085 is in `supabase/migrations`; otherwise check out its merge commit,
+is merged and no migration file after 0085 is in `supabase/migrations` (0086, social safety, follows it: they replace no
+function in common and are applied together, 0085 first); otherwise check out its merge commit,
 detached), as in §2: `migration list`, `db push --linked --dry-run --skip-vault` (exactly 0085),
 `db push --linked --skip-vault`, then `migration list` again and `pnpm db:types:check`. Then, read-only:
 `select count(*) from private.account_deletions;` gives 0, and
@@ -778,8 +794,9 @@ delete from private.account_deletions;
 ```
 
 **Taking 0085 out** is never an edit of this file (§1): it is a new migration, and in this order: `merge_wines` back
-to the text of 0076 first (it names `note_by`), then the triggers (`bottles_note_author`,
-`wishlist_items_note_author`, `bottle_images_while_deleting`, `bottle_photo_submissions_while_deleting`,
+to the text of 0076 and `join_household` back to the text of 0002 first (they name `note_by` and the closures), then
+the triggers (`bottles_note_author`, `wishlist_items_note_author`, `bottles_updated_kept`,
+`wishlist_items_updated_kept`, `bottle_images_while_deleting`, `bottle_photo_submissions_while_deleting`,
 `household_invites_while_deleting`, `household_members_while_deleting`, `bottle_photo_submissions_art_source`), then
 the four public functions, then the private functions and tables, then the two columns and the indexes. Only after
 the server from before 0085 is live, and only with `private.storage_deletions` empty (otherwise those files are no

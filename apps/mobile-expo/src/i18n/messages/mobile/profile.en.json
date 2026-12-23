@@ -51,7 +51,7 @@
     "screenTitle": "Delete account",
     "intro": "Your account is deleted here in the app. It cannot be undone, and there is no waiting period. With many photos it can take more than one try: each try deletes part of it.",
     "goesTitle": "What is deleted",
-    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library. In every household, also ones you share or left: the label photos you took and the notes you wrote, also on other people's bottles and wishes. A bottle picture in the wine library made from your photos is taken down; other people's photos in it go back for review.",
+    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library. In every household, also ones you share or left: the label photos you took and the notes only you wrote, also on other people's bottles and wishes. A bottle picture in the wine library made from your photos is taken down; other people's photos in it go back for review.",
     "plan": {
       "deleted": "{household} is deleted too, with all its bottles, places and photos: only you are in it.",
       "left": "You leave {household}. It stays, with its cellar, without your label photos and notes.",
@@ -59,7 +59,7 @@
       "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
     },
     "staysTitle": "What stays",
-    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was. Notes from before {app} recorded who wrote them stay, unless it is certain you wrote them. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
+    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was, and so does what was filled in about a bottle, such as who gave it, the occasion and where it was bought. A note someone else also wrote in stays, and so do notes from before {app} recorded who wrote them, unless it is certain you alone wrote them. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
     "blockingTitle": "Sort this out first",
     "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
     "sortOut": "Go to {household}",

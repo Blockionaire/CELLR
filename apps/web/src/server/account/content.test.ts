@@ -59,7 +59,7 @@ describe("taking a person's content out for their account deletion", () => {
     await expect(
       removeAccountContent(db.store, "me", { budgetMs: 10_000, now: db.now }),
     ).resolves.toBe("done");
-    expect(db.log).toEqual(["step", "done 500", "done 500", "done 234"]);
+    expect(db.log).toEqual(["step", ...Array<string>(12).fill("done 100"), "done 34"]);
     expect(new Set(db.removed).size).toBe(1234);
   });
 
@@ -80,6 +80,15 @@ describe("taking a person's content out for their account deletion", () => {
     expect(db.left()).toBe(0);
     expect(db.listed).toEqual([]);
     expect(new Set(db.removed).size).toBe(100);
+  });
+
+  it("looks at its time between storage calls, so a large batch never runs far past it, and keeps what is left listed", async () => {
+    const db = fakeStore(1, 500, 10);
+    await expect(removeAccountContent(db.store, "me", { budgetMs: 45, now: db.now })).resolves.toBe(
+      "unfinished",
+    );
+    expect(db.removed).toHaveLength(100); // one storage call, crossed off at once
+    expect(db.listed).toHaveLength(400); // the rest still listed, for the next try
   });
 
   it("does not cross files off when storage refuses them: they stay listed for the next try", async () => {

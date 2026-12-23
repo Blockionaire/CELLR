@@ -451,11 +451,27 @@ const components = [
     status: "implemented",
     summary: "Who am I, account deletion with all files",
     responsibility:
-      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger; older notes only where the author is certain), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review). A household only they are in is claimed first (private.household_closures, against a join at that moment) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on.",
+      "The signed-in person's account view and deleting an account: households, photos, avatar, bottle photos and finally the auth user (service role). Since 1.44.1 the last step tells a certain refusal (Supabase Auth answered one of an allowlist of refusals that delete nothing, 400, 401, 403 or 429: 409 ACCOUNT_NOT_DELETED) from an unknown outcome (no answer, any 5xx, a 404, any other status: the plain server error, which promises nothing), so a client restores a session only when the sign-in certainly still exists. Since 1.52.0 (migration 0085, App Store guideline 5.1.1(v)) the person's own content is taken out of every household by their verified user id through service-role functions, also households they left or were removed from: their label photos (rows, and through the durable list private.storage_deletions every file no surviving row names), the notes they alone wrote on bottles and wishes (bottles.notes_by, wishlist_items.note_by, kept by a trigger: a note someone else also wrote in, or whose writer is unknown, has no single author and stays; older notes only where the author is certain; the rows' updated_at is kept), and the catalogue pictures made from their library photos (private.bottle_art_sources; others' photos in a mixed picture go back to review). A household only they are in is claimed first (private.household_closures, against a join at that moment, which join_household then answers as an unknown code, still counted against its rate limit; a claim left by someone no longer in it is taken over) and then deleted in batches. While a deletion runs (private.account_deletions, a 15-minute lease) no new content of theirs is accepted, and the sign-in goes only after account_deletion_ready finds nothing left. Each request works for at most 10 seconds (server/account/content.ts, ACCOUNT_CONTENT_BUDGET_MS) in bounded steps; work left is the certain ACCOUNT_NOT_DELETED with its own sentence, and trying again carries on.",
     inputs: ["Verified user"],
     outputs: ["Deleted rows and files", "Deleted auth user"],
     sources: [W + "server/account/"],
     routes: ["/api/v1/me"],
+    risks: [
+      {
+        id: "R-DEL-1",
+        severity: "low",
+        title: "Files of a deletion given up stay listed, with no periodic sweep",
+        detail:
+          "A deletion that is never tried again leaves its listed label photo files in private.storage_deletions (known, not lost), and picture files wait in bottle_art_orphans until the next purge; nothing removes either on a schedule yet. Planned: a periodic sweep of both.",
+      },
+      {
+        id: "R-DEL-2",
+        severity: "low",
+        title: "A deletion step and a change of a bottle's photo can deadlock",
+        detail:
+          "A step locks the person's photos and then the bottles wearing them; changing a bottle's photo locks the bottle and then the photo it names. Postgres then aborts one of the two; the step is certain and tried again, and the change can be sent again. Not seen yet; noted for later.",
+      },
+    ],
   },
   {
     id: "svc-auth",
@@ -3336,9 +3352,11 @@ const edges: SystemEdge[] = [
     "github-actions",
     "svc-account",
     "verifies",
-    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, and content added during the last check (0085)",
+    "an account deletion under real concurrency, on a throwaway database, on every PR: a join while a household is claimed, content added during the last check, two deletions at once and one run twice (0085); and 0085 on a database already holding households of every history: note authors only where certain, every row otherwise as it was, updated_at included",
     ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-concurrency.sh"),
     ev("scripts/db-account-deletion-concurrency.sh", "account_deletion_step"),
+    ev(".github/workflows/ci.yml", "bash scripts/db-account-deletion-upgrade.sh"),
+    ev("scripts/db-account-deletion-upgrade.sh", "account_content_deletion.sql"),
   ),
   edge(
     "github-actions",
