@@ -20,3 +20,13 @@ export const INTERACTIVE_ENV = {
   CELLR_FEATURES: "sommelier_interactive",
   CELLR_SOMMELIER: "annotate,quantities",
 } as const satisfies Record<string, string>;
+
+/**
+ * Server 3106: the Sommelier's history (switch `sommelier_conversations`, migration 0084) over what 3104 runs
+ * (e2e/sommelier-history*.spec.ts). Production does not have this switch, so this server is NOT part of the drift
+ * check: the approved profile is not held to it, and it is not changed for it.
+ */
+export const CONVERSATIONS_ENV = {
+  CELLR_FEATURES: "sommelier_interactive,sommelier_conversations",
+  CELLR_SOMMELIER: "annotate,quantities",
+} as const satisfies Record<string, string>;

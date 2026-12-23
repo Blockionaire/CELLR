@@ -1,6 +1,12 @@
 import { DEFAULT_SCAN_ALLOWANCE } from "@cellr/domain";
 import { describe, expect, it } from "vitest";
-import { createRateLimiter, LIMITS, rateLimitSettings, scanLimitOf } from "./service";
+import {
+  createRateLimiter,
+  HISTORY_BUCKETS,
+  LIMITS,
+  rateLimitSettings,
+  scanLimitOf,
+} from "./service";
 import type { RateLimitRepository } from "./repository";
 
 const repo = (allowed: boolean, retry: () => Promise<number | null> = async () => 900) => {
@@ -54,7 +60,7 @@ describe("the limits a person digitising a cellar meets", () => {
 
 describe("the limits shown to an admin", () => {
   it("lists every limit once, with the scan allowance per plan, all from code by default", () => {
-    const rows = rateLimitSettings({ scanAllowances: {} });
+    const rows = rateLimitSettings({ scanAllowances: {}, history: true });
     // Equal for both plans: one bucket, one row.
     expect(rows.filter((r) => r.bucket === "scans")).toEqual([
       { bucket: "scans", limit: 200, windowSeconds: 3600, source: "code" },
@@ -66,11 +72,27 @@ describe("the limits shown to an admin", () => {
   });
 
   it("names the setting that changed a number, never its value", () => {
-    const rows = rateLimitSettings({ scanAllowances: { premium: 300 } });
+    const rows = rateLimitSettings({ scanAllowances: { premium: 300 }, history: false });
     expect(rows.find((r) => r.plan === "premium")).toMatchObject({
       limit: 300,
       source: "CELLR_SCAN_ALLOWANCE_PREMIUM",
     });
     expect(rows.find((r) => r.plan === "free")).toMatchObject({ limit: 200, source: "code" });
+  });
+
+  it("the Sommelier history's four budgets only where its switch is on: off, nothing spends them", () => {
+    const off = rateLimitSettings({ scanAllowances: {}, history: false });
+    const on = rateLimitSettings({ scanAllowances: {}, history: true });
+    expect(HISTORY_BUCKETS).toEqual([
+      "sommelier_read",
+      "sommelier_search",
+      "sommelier_keep",
+      "sommelier_history",
+    ]);
+    expect(off.filter((r) => HISTORY_BUCKETS.includes(r.bucket))).toEqual([]);
+    expect(off).toHaveLength(Object.keys(LIMITS).length - 4);
+    expect(on.filter((r) => HISTORY_BUCKETS.includes(r.bucket)).map((r) => r.bucket)).toEqual(
+      HISTORY_BUCKETS,
+    );
   });
 });

@@ -18,6 +18,7 @@ import {
 import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup";
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
+import type { ActiveHousehold } from "@/server/cellar/types";
 import type { RequestContext } from "@/server/context";
 import { createHouseholdRepository } from "@/server/households/repository";
 import { recordAiUsage } from "@/server/privileged/ai-usage";
@@ -60,7 +61,11 @@ import { createSommelierIntelligence } from "@/server/sommelier/intelligence";
 import { createSommelierFallback } from "@/server/sommelier/parts/fallback";
 import { createSommelierChatService } from "@/server/sommelier/conversation";
 import { createSommelierConversationRepository } from "@/server/sommelier/repository";
-import { recordSommelierExchange } from "@/server/privileged/sommelier-conversations";
+import { createSommelierHistoryRepository } from "@/server/privileged/sommelier-history";
+import {
+  recordSommelierExchange,
+  recordSommelierHistoryExchange,
+} from "@/server/privileged/sommelier-conversations";
 import { createPurchaseCheckRepository } from "@/server/purchase-check/repository";
 import { createPurchaseCheckService } from "@/server/purchase-check/service";
 import { createStatsService } from "@/server/stats/service";
@@ -107,7 +112,27 @@ export function servicesFor(ctx: RequestContext) {
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);
-  const cellars = { ...createCellarRepository(ctx.db, calls), updateStorage: writer.updateStorage };
+  // One request, one household. The active household is looked up once, and every service of this request reads,
+  // asks and keeps in that one: a switch on another device while a request runs (a sommelier answer being written,
+  // say) cannot make one request read one household and keep in another. The first outcome is the request's, whatever
+  // it is: a household, none, or a failed lookup (the request then fails, or goes on without a household, as a whole;
+  // a later step never finds one the first step did not). Only a change of household made through this request
+  // forgets it.
+  const cellarRepo = createCellarRepository(ctx.db, calls);
+  let active: Promise<ActiveHousehold | null> | null = null;
+  const forgetActive = () => {
+    active = null;
+  };
+  const activeHousehold = (userId: string): Promise<ActiveHousehold | null> => {
+    if (userId !== ctx.userId) return cellarRepo.getActiveHousehold(userId);
+    active ??= cellarRepo.getActiveHousehold(userId);
+    return active;
+  };
+  const cellars = {
+    ...cellarRepo,
+    getActiveHousehold: activeHousehold,
+    updateStorage: writer.updateStorage,
+  };
   const household = async () => {
     const found = await cellars.getActiveHousehold(ctx.userId);
     if (!found) throw new DomainError("NOT_FOUND", "Create or join a household first.");
@@ -145,13 +170,31 @@ export function servicesFor(ctx: RequestContext) {
     placement: getPlacementAccess(),
     advice: isAdviceOpen(),
   });
-  const households = createHouseholdService(createHouseholdRepository(ctx.db), {
+  const householdService = createHouseholdService(createHouseholdRepository(ctx.db), {
     userId: ctx.userId,
     email: ctx.email,
     afterDelete: purgeBottleArtFiles,
     // the person's AI consent is written by the server for them alone (20270101000082)
     aiConsent: aiConsentWrites(ctx.userId),
   });
+  /** Runs a change of household and then forgets this request's household, whatever the outcome. */
+  const changing = async <T>(change: Promise<T>): Promise<T> => {
+    try {
+      return await change;
+    } finally {
+      forgetActive();
+    }
+  };
+  // Each called on the service itself (its methods use `this`).
+  const households: typeof householdService = {
+    ...householdService,
+    createHousehold: (input) => changing(householdService.createHousehold(input)),
+    deleteHousehold: (id) => changing(householdService.deleteHousehold(id)),
+    join: (code) => changing(householdService.join(code)),
+    removeMember: (householdId, targetUserId) =>
+      changing(householdService.removeMember(householdId, targetUserId)),
+    setActiveHousehold: (householdId) => changing(householdService.setActiveHousehold(householdId)),
+  };
   // profiles and valuations are written by the server for this person (0079); the rest is read as them
   const insightsRepo = createInsightsRepository(ctx.db, profileWrites(ctx.userId));
   const insights = createInsightsService({
@@ -437,6 +480,19 @@ export function servicesFor(ctx: RequestContext) {
       record: (entry) => recordSommelierExchange({ ...entry, userId: ctx.userId }),
       userId: ctx.userId,
       householdId: async () => (await household()).id,
+      // Sommelier Premium (migration 0084): a history of conversations, only where the deployment names the switch.
+      history: features.sommelier_conversations
+        ? {
+            repo: createSommelierHistoryRepository(ctx.userId),
+            record: (entry) => recordSommelierHistoryExchange({ ...entry, userId: ctx.userId }),
+            spendRead: () => limiter.enforce(LIMITS.sommelierRead),
+            spendSearch: () => limiter.enforce(LIMITS.sommelierSearch),
+            spendKeep: () => limiter.enforce(LIMITS.sommelierKeep),
+            spendChange: () => limiter.enforce(LIMITS.sommelierHistory),
+            belongsTo: async (householdId) =>
+              (await households.me()).households.some((x) => x.id === householdId),
+          }
+        : null,
     }),
     // Koopcheck: read only. Its photo is never kept (no bottle image, no catalogue signal), nothing is written.
     purchaseCheck: createPurchaseCheckService({

@@ -61,6 +61,18 @@ export const AskSommelierSchema = z
      */
     questionId: z.uuid().optional(),
     /**
+     * The history (switch `sommelier_conversations`): the conversation this question continues (an id). Left out or
+     * null, the question begins a new conversation. Read, and checked, by the server only while the switch is on;
+     * while it is off it is ignored whatever it holds, as before the history.
+     */
+    conversationId: z.unknown().optional(),
+    /**
+     * The history: the household the screen shows (an id). With the switch on it is required, and a question whose
+     * screen shows another household than the person's active one is refused (409) before anything is spent, asked
+     * or kept. With the switch off it is ignored whatever it holds.
+     */
+    householdId: z.unknown().optional(),
+    /**
      * What the conversation has established so far, as the last answer's plan returned it (Sommelier 3.0). The
      * screen sends it back untouched; the server validates it and treats it as a hint, never as a fact.
      */

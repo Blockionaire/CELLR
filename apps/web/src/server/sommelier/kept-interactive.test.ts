@@ -103,8 +103,11 @@ const KINDS: Array<[string, unknown, SommelierAnswer]> = [
   ],
 ];
 
-/** The database as the person's client sees it: one conversation, its messages, its ratings. */
-function fakeDb(messages: Array<Record<string, unknown>>) {
+/**
+ * The database as the person's client sees it: one conversation, its messages, its ratings. `before0084`: the
+ * messages have no `client_key` column yet (a query naming it fails as PostgREST does).
+ */
+function fakeDb(messages: Array<Record<string, unknown>>, before0084 = false) {
   const tables: Record<string, Array<Record<string, unknown>>> = {
     sommelier_conversations: [
       { id: "c1", household_id: "h1", last_activity_at: "2026-12-01T12:00:00.000Z" },
@@ -114,16 +117,33 @@ function fakeDb(messages: Array<Record<string, unknown>>) {
   };
   const from = (table: string) => {
     let rows = [...(tables[table] ?? [])];
+    let error: { code: string } | null = null;
+    const missing = (column: string) => {
+      if (before0084 && table === "sommelier_messages" && column.includes("client_key"))
+        error = { code: "42703" };
+    };
     const query = {
-      select: () => query,
+      select: (columns: string) => {
+        missing(columns);
+        return query;
+      },
       eq: (column: string, value: unknown) => {
+        missing(column);
         rows = rows.filter((r) => r[column] === value);
         return query;
       },
+      is: (column: string, value: null) => {
+        missing(column);
+        rows = rows.filter((r) => (r[column] ?? null) === value);
+        return query;
+      },
       order: () => query,
-      maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-      then: (resolve: (value: { data: typeof rows; error: null }) => unknown) =>
-        Promise.resolve({ data: rows, error: null }).then(resolve),
+      maybeSingle: async () =>
+        error ? { data: null, error } : { data: rows[0] ?? null, error: null },
+      then: (
+        resolve: (value: { data: typeof rows | null; error: { code: string } | null }) => unknown,
+      ) =>
+        Promise.resolve(error ? { data: null, error } : { data: rows, error: null }).then(resolve),
     };
     return query;
   };
@@ -154,6 +174,61 @@ describe("the kept conversation as it is read", () => {
       fakeDb(exchange({ ...OLD, source: "elsewhere", interactive: PART })),
     );
     expect((await repo.current("h1"))?.messages.map((m) => m.id)).toEqual(["q0", "a0"]);
+  });
+});
+
+// Since 0084 a question is found by its key (client_key), never by the id alone: where somebody else's message had
+// that id already, the database gave the question an id of its own (second review of #271, finding 3).
+describe("a question is found and shown by its key, whatever its id", () => {
+  const underOwnId = (stored: unknown) => [
+    {
+      id: "q0",
+      conversation_id: "c1",
+      role: "user",
+      content: "Earlier?",
+      reply_to: null,
+      client_key: "k0",
+    },
+    { id: "a0", conversation_id: "c1", role: "assistant", answer: OLD, reply_to: "q0" },
+    {
+      id: "q-own",
+      conversation_id: "c1",
+      role: "user",
+      content: "And now?",
+      reply_to: null,
+      client_key: QID,
+    },
+    { id: "a1", conversation_id: "c1", role: "assistant", answer: stored, reply_to: "q-own" },
+  ];
+
+  it("a question kept under an id of the database's own is found by its key: the retry is not asked again", async () => {
+    const repo = createSommelierConversationRepository(fakeDb(underOwnId(OLD)));
+    expect(await repo.findExchange("h1", QID)).toEqual({
+      conversationId: "c1",
+      messageId: "a1",
+      answer: OLD,
+    });
+  });
+
+  it("and shown under its key: the id it was given instead says nothing", async () => {
+    const repo = createSommelierConversationRepository(fakeDb(underOwnId(OLD)));
+    expect((await repo.current("h1"))?.messages.map((m) => m.id)).toEqual(["k0", "a0", QID, "a1"]);
+  });
+
+  it("the id alone finds no question that has a key of its own", async () => {
+    const repo = createSommelierConversationRepository(fakeDb(underOwnId(OLD)));
+    expect(await repo.findExchange("h1", "q-own")).toBeNull();
+  });
+
+  it("a question kept before 0084 (no key) is found by its id, as the app of before did", async () => {
+    const repo = createSommelierConversationRepository(fakeDb(exchange(OLD)));
+    expect((await repo.findExchange("h1", QID))?.messageId).toBe("a1");
+  });
+
+  it("on a database without 0084 (no key column) the id is the key: found, and shown, as before", async () => {
+    const repo = createSommelierConversationRepository(fakeDb(exchange(OLD), true));
+    expect((await repo.findExchange("h1", QID))?.messageId).toBe("a1");
+    expect((await repo.current("h1"))?.messages.map((m) => m.id)).toEqual(["q0", "a0", QID, "a1"]);
   });
 });
 
@@ -267,6 +342,13 @@ describe("the same question twice at once: the one kept first is the answer", ()
     });
 });
 
+/** The later changes to sommelier_messages, statement by statement: the question's own key (0084), nothing else. */
+const ALLOWED_MESSAGE_CHANGES: Record<string, string[]> = {
+  "20270103000084_sommelier_multi_conversations.sql": [
+    "alter table public.sommelier_messages add column client_key uuid;",
+  ],
+};
+
 describe("the limit the part is held to is the one the kept conversation's write enforces", () => {
   const migrations = path.resolve(import.meta.dirname, "../../../../../supabase/migrations");
   const answerCheck = /octet_length\(answer::text\)\s*<=\s*(\d+)/g;
@@ -287,7 +369,9 @@ describe("the limit the part is held to is the one the kept conversation's write
     for (const file of later) {
       const sql = fs.readFileSync(path.join(migrations, file), "utf8");
       expect(sql.match(answerCheck), file).toBeNull();
-      expect(/alter\s+table\s+(public\.)?sommelier_messages/i.test(sql), file).toBe(false);
+      // Every later change to the table is named here, one by one: none may touch the answer or its check.
+      const changes = sql.match(/alter\s+table\s+(public\.)?sommelier_messages[^;]*;/gi) ?? [];
+      expect(changes, file).toEqual(ALLOWED_MESSAGE_CHANGES[file] ?? []);
     }
   });
 });

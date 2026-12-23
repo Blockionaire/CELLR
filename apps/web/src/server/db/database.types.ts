@@ -2455,7 +2455,11 @@ export type Database = {
           created_at: string;
           household_id: string;
           id: string;
+          kind: string;
           last_activity_at: string;
+          pinned_at: string | null;
+          title: string | null;
+          title_source: string | null;
           user_id: string;
         };
         ComputedFields: never;
@@ -2463,14 +2467,22 @@ export type Database = {
           created_at?: string;
           household_id: string;
           id?: string;
+          kind?: string;
           last_activity_at?: string;
+          pinned_at?: string | null;
+          title?: string | null;
+          title_source?: string | null;
           user_id: string;
         };
         Update: {
           created_at?: string;
           household_id?: string;
           id?: string;
+          kind?: string;
           last_activity_at?: string;
+          pinned_at?: string | null;
+          title?: string | null;
+          title_source?: string | null;
           user_id?: string;
         };
         Relationships: [
@@ -2523,6 +2535,7 @@ export type Database = {
       sommelier_messages: {
         Row: {
           answer: Json | null;
+          client_key: string | null;
           content: string | null;
           conversation_id: string;
           created_at: string;
@@ -2537,6 +2550,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           answer?: Json | null;
+          client_key?: string | null;
           content?: string | null;
           conversation_id: string;
           created_at?: string;
@@ -2550,6 +2564,7 @@ export type Database = {
         };
         Update: {
           answer?: Json | null;
+          client_key?: string | null;
           content?: string | null;
           conversation_id?: string;
           created_at?: string;
@@ -4167,6 +4182,104 @@ export type Database = {
           output: Json;
         }[];
       };
+      sommelier_await_exchange: {
+        Args: {
+          p_client_key: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_ticket: string;
+        };
+        Returns: Json;
+      };
+      sommelier_await_exchange_as_user: {
+        Args: {
+          p_actor: string;
+          p_client_key: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_ticket: string;
+        };
+        Returns: Json;
+      };
+      sommelier_begin_exchange: {
+        Args: { p_client_key: string; p_conversation_id: string; p_household_id: string };
+        Returns: Json;
+      };
+      sommelier_begin_exchange_as_user: {
+        Args: {
+          p_actor: string;
+          p_client_key: string;
+          p_conversation_id: string;
+          p_household_id: string;
+        };
+        Returns: Json;
+      };
+      sommelier_delete_all_conversations: { Args: { p_household_id: string }; Returns: number };
+      sommelier_delete_all_conversations_as_user: {
+        Args: { p_actor: string; p_household_id: string };
+        Returns: number;
+      };
+      sommelier_delete_conversation: {
+        Args: { p_conversation_id: string; p_household_id: string };
+        Returns: undefined;
+      };
+      sommelier_delete_conversation_as_user: {
+        Args: { p_actor: string; p_conversation_id: string; p_household_id: string };
+        Returns: undefined;
+      };
+      sommelier_get_conversation: {
+        Args: {
+          p_conversation_id: string;
+          p_household_id: string;
+          p_limit?: number;
+          p_skip?: number;
+        };
+        Returns: Json;
+      };
+      sommelier_get_conversation_as_user: {
+        Args: {
+          p_actor: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_limit?: number;
+          p_skip?: number;
+        };
+        Returns: Json;
+      };
+      sommelier_list_conversations: {
+        Args: {
+          p_after_activity?: string;
+          p_after_id?: string;
+          p_after_pinned?: boolean;
+          p_household_id: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      sommelier_list_conversations_as_user: {
+        Args: {
+          p_actor: string;
+          p_after_activity?: string;
+          p_after_id?: string;
+          p_after_pinned?: boolean;
+          p_household_id: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      sommelier_pin_conversation: {
+        Args: { p_conversation_id: string; p_household_id: string; p_pinned: boolean };
+        Returns: Json;
+      };
+      sommelier_pin_conversation_as_user: {
+        Args: {
+          p_actor: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_pinned: boolean;
+        };
+        Returns: Json;
+      };
       sommelier_purge_expired: { Args: Record<PropertyKey, never>; Returns: number };
       sommelier_record_exchange: {
         Args: {
@@ -4178,6 +4291,49 @@ export type Database = {
           p_question_kind: string;
           p_user_id: string;
         };
+        Returns: Json;
+      };
+      sommelier_record_exchange_v2: {
+        Args: {
+          p_answer: Json;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_model: string;
+          p_question: string;
+          p_question_id: string;
+          p_question_kind: string;
+          p_reservation: string;
+          p_user_id: string;
+        };
+        Returns: Json;
+      };
+      sommelier_release_exchange: {
+        Args: { p_client_key: string; p_token: string };
+        Returns: undefined;
+      };
+      sommelier_release_exchange_as_user: {
+        Args: { p_actor: string; p_client_key: string; p_token: string };
+        Returns: undefined;
+      };
+      sommelier_rename_conversation: {
+        Args: { p_conversation_id: string; p_household_id: string; p_title: string };
+        Returns: Json;
+      };
+      sommelier_rename_conversation_as_user: {
+        Args: {
+          p_actor: string;
+          p_conversation_id: string;
+          p_household_id: string;
+          p_title: string;
+        };
+        Returns: Json;
+      };
+      sommelier_search_conversations: {
+        Args: { p_household_id: string; p_limit?: number; p_query: string };
+        Returns: Json;
+      };
+      sommelier_search_conversations_as_user: {
+        Args: { p_actor: string; p_household_id: string; p_limit?: number; p_query: string };
         Returns: Json;
       };
       sommelier_set_feedback: {
