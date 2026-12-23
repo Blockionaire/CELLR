@@ -2,13 +2,11 @@ import { formatVintage, type BottleArtRef, type ImageRef, type WineType } from "
 import { Image } from "expo-image";
 import { useState } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
-import { Icon } from "../../ui/icon";
+import { BottleGlyph, useStage } from "../../ui/bottle";
 import { useReducedMotion } from "../../ui/motion";
-import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { radii } from "../../ui/tokens";
 import { pictureSource } from "./image-source";
-import { tintOf } from "./parts";
 
 export interface PictureWine {
   type: WineType;
@@ -19,8 +17,9 @@ export interface PictureWine {
 
 /**
  * A wine's picture (image-source.ts): its bottle picture or label photo, fetched with the bearer token in the
- * request's header; until it is there, or when there is none or it fails, the wine's colour with a bottle and the
- * year. Decorative unless `alt` is given (the wine's page, where the photo is content).
+ * request's header; until it is there, or when there is none or it fails, CELLR's bottle in the wine's colour with
+ * the year on its label, on the tile of its kind (ui/bottle.tsx), as the web draws it. Decorative unless `alt` is
+ * given (the wine's page, where the photo is content).
  */
 export function WinePicture({
   wine,
@@ -38,6 +37,7 @@ export function WinePicture({
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useStyles();
+  const stage = useStage(wine.type);
   const reduced = useReducedMotion();
   const [failed, setFailed] = useState<string | null>(null);
   const source = pictureSource(wine, size, base, accessToken);
@@ -49,15 +49,14 @@ export function WinePicture({
       accessibilityRole={alt ? "image" : undefined}
       accessible={Boolean(alt)}
       importantForAccessibility={alt ? "yes" : "no-hide-descendants"}
-      style={[styles.frame, { backgroundColor: tintOf(wine.type) }, style]}
+      style={[styles.frame, { backgroundColor: stage }, style]}
     >
       <View style={styles.fallback}>
-        <Icon color="accentInk" name="wineglass" size={size === "thumb" ? 20 : 40} />
-        {size === "photo" ? (
-          <Text tone="onAccent" variant="title" serif>
-            {formatVintage(wine.year)}
-          </Text>
-        ) : null}
+        <BottleGlyph
+          height={size === "thumb" ? 60 : 210}
+          type={wine.type}
+          year={formatVintage(wine.year)}
+        />
       </View>
       {showing ? (
         <Image
@@ -88,9 +87,8 @@ const useStyles = makeStyles(() => ({
     bottom: 0,
     left: 0,
     alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    opacity: 0.85,
+    justifyContent: "flex-end",
+    paddingBottom: "6%",
   },
   image: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
 }));

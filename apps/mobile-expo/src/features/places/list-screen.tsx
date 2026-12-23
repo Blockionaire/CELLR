@@ -3,6 +3,7 @@ import { Stack, useRouter } from "expo-router";
 import { Pressable, RefreshControl, View } from "react-native";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
+import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
@@ -92,11 +93,11 @@ function PlacesList({ scope }: { scope: PlacesScope }) {
       {racks.error ? <StaleNote error={racks.error} t={t} /> : null}
 
       {units.length === 0 ? (
-        <Card>
-          <Text variant="headline">{t("racks.emptyTitle")}</Text>
-          <Text tone="ink2">{t("racks.emptyBody")}</Text>
-          <Button icon="plus" label={t("racks.newPlace")} onPress={newPlace} />
-        </Card>
+        <EmptyState
+          action={<Button icon="plus" label={t("racks.newPlace")} onPress={newPlace} />}
+          body={t("racks.emptyBody")}
+          title={t("racks.emptyTitle")}
+        />
       ) : (
         <View style={styles.places}>
           {units.map((unit) => (

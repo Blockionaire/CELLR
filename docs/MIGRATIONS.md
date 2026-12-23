@@ -5,6 +5,11 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 
 > ## Current state (2026-11-18): all 46 migrations applied and recorded (0001–0046)
 >
+> **Update 2026-12-23:** step 1 of §2d is done: 0080 was applied, staging first, from the pull request's head commit
+> `f24f4d05`. Each dry run listed exactly 0080; afterwards both databases have the two raised budgets, the index and the
+> two functions, callable by the service role only. The newest applied version is `20261230000080`: every next
+> migration's version must be later. Step 2, the app, is the merge of that pull request.
+>
 > **Update 2026-12-21, evening:** §2c is done. #265 (SEC-3) was merged and deployed with no runtime errors; then 0079
 > was applied, staging first. Production and staging hold **0001–0063, 0065 and 0070–0079**. Each dry run listed
 > exactly 0079; after the push `migration list` shows it on both sides, the types generated from staging match
@@ -104,6 +109,7 @@ here. Backups (database and Storage files) and restores are in `BACKUP-RECOVERY.
 > | Migration 0077 (server calls, expand)      | **Applied 2026-12-21 by step 2 of §2b** (staging, then production), with 0076. Additive: service-role calls that act as the verified person (`*_as_user`) for the seven functions 0078 takes away from sessions, and `my_profile()`                                                                                                                                                                                                                                                                                                                                                                                                           |
 > | Migration 0078 (server calls, close)       | **Applied 2026-12-21 by step 4 of §2b** (staging, then production), after the app of PR (b) was live. Takes from sessions the eight functions, the event and feedback inserts, the scan and cache measurements and the hidden profile columns; an unknown friend request is an answer that spends the budget                                                                                                                                                                                                                                                                                                                                  |
 > | Migration 0079 (SEC-3 review fixes)        | **Applied 2026-12-21 by step 2 of §2c** (staging, then production), after #265 was live. Others' friend codes are no longer returned; wine profiles and valuations are written by the server only, and members no longer delete profiles; a drink reminder is marked known only for a wine still in a cellar                                                                                                                                                                                                                                                                                                                                  |
+> | Migration 0080 (rate limit visibility)     | **Applied 2026-12-23 by step 1 of §2d** (staging, then production), before the app of its pull request (which replaces #198) was merged. Expand only: raises the upload budget to 500 and the default scan allowance to 200 an hour in `private.app_rate_limits()`, adds `app_rate_limit_retry_after` and `admin_rate_limit_usage` (both service role only, reads only) and an index on `private.rate_events (at)`. The app live before it keeps working ([`sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md`](sprints/scanner-2/ENTITLEMENTS-AND-COSTS.md) §13)                                                                                   |
 >
 > Live without any switch since the releases:
 >
@@ -453,7 +459,74 @@ It contains no data repair. With `canceling statement due to lock timeout` a tab
 quieter moment. Otherwise read the error, fix the cause, rerun (the dry run lists 0079 again).
 
 **Other pending migrations.** Once 0079 is applied, 0064 (#198) and 0066–0069 must take versions above
-`20261229000079`.
+`20261229000079`. #198's 0064 is now `20261230000080_rate_limit_visibility.sql` (§2d).
+
+## 2d. Release 0080 (rate limits that fit digitising a cellar): migration first, then the app
+
+One pull request (it replaces #198) and two steps, each with the owner's go for that step, staging first, then
+production. 0080 is **expand only**: it works with the app that is live before it, and the app of the pull request
+needs it. So the migration goes first and the app after it, the usual order of §2.
+
+What 0080 changes, `20261230000080_rate_limit_visibility.sql`:
+
+- **Two budgets in `private.app_rate_limits()`** (0070) are raised: uploads 60 → 500 an hour, and the default scan
+  allowance 40 → 200 an hour. Every other budget and every window stays as it is. The server still passes the scan
+  allowance of the person's plan (1–500) to `consume_app_rate_limit`.
+- **`public.app_rate_limit_retry_after(p_user, p_bucket, p_scan_limit)`**, service role only, reads only: in how many
+  seconds a verified person's next call of one app budget is allowed. It takes the budget and window from
+  `private.app_rate_limits()` and accepts the same arguments as `consume_app_rate_limit`, so a caller chooses no
+  limit or window.
+- **`public.admin_rate_limit_usage(p_window_seconds)`**, service role only, reads only: calls, people and the busiest
+  person's count per bucket, without user ids.
+- **An index on `private.rate_events (at)`**, a plain `create index` that briefly holds writes to that table.
+- No row is changed, nothing is dropped, and no grant to `anon` or `authenticated` is added.
+
+What it means for the app that is live at each moment:
+
+- **0080 applied, old app still live:** the old app keeps working. Its uploads get the budget of 500 at once (it
+  passes no upload size; the database decides). Its label readings keep the allowance it passes itself, 40 an hour.
+  It does not call the two new functions.
+- **New app, after 0080:** readings 200 an hour (it passes 200 unless `CELLR_SCAN_ALLOWANCE_*` says otherwise), uploads
+  500, a refusal says when the person can go on, and Admin › AI shows the use of each limit.
+- **New app without 0080 (wrong order):** it still works, but uploads stay at 60 while its message names 500, a
+  refusal says "within the hour" without a time, and the admin view shows the limits without their use. Do not
+  deploy it first.
+
+**Before you start.** The pull request is approved; a recent production backup is checked (`BACKUP-RECOVERY.md`). On
+each target `pnpm exec supabase migration list --linked` shows `20261229000079` as the last version applied
+remotely. **Anything else: stop**, and compare with §5. 0081 is reserved for another change: if it is applied on a
+target before 0080, `db push` refuses 0080 there (`--include-all` is forbidden) and 0080 must be renumbered above it.
+
+**Step 1. Apply 0080, staging first, then production.** The pull request carries the migration and the app, and
+merging it deploys the app, so the migration is applied **before the merge**, from the pull request's head commit
+that its CI passed on (record that commit in the pull request). From then on the migration file must not change in
+the pull request; a change would need a new migration. (If the owner prefers the order of §2a, the migration and its
+test can first be merged alone as their own pull request, and this step runs from `main`.)
+
+```bash
+pnpm install
+pnpm exec supabase link --project-ref <project-ref>
+pnpm exec supabase migration list --linked                  # last remote: 0079
+pnpm exec supabase db push --linked --dry-run --skip-vault  # exactly 0080
+pnpm exec supabase db push --linked --skip-vault
+```
+
+After the push, check `migration list` (every version on both sides), `compare.sh` (§2, `equivalent`) and
+`pnpm db:types:check` (0080 adds two function signatures; `database.types.ts` of the pull request has them). The live
+app is unaffected except for the larger upload budget.
+
+**Step 2. Merge the pull request (merge gate)** only when `migration list --linked` **on production** shows 0080 on
+both sides. Vercel then deploys the new app. Check on production that a scan answers, a bottle photo can be sent,
+and Admin › AI › Per-person limits shows the limits with their use.
+
+**Rolling back.** The app: Vercel's _Instant Rollback_ is safe at any time after step 1, because the app before this
+release works with 0080. The migration is not rolled back in a hurry (§1); if the larger budgets must go, a new
+migration sets `private.app_rate_limits()` back (uploads 60, scans 40) and the app's `LIMITS` with it. The two
+functions and the index can stay: nothing else uses them.
+
+**If step 1 aborts.** `db push` applies the file with its history row in one transaction: nothing of 0080 is applied.
+It contains no data repair. If the index waits on a busy `private.rate_events`, rerun at a quieter moment. Otherwise
+read the error, fix the cause, rerun (the dry run lists 0080 again).
 
 ## 2d. Migration 0082 (WP3, AI consent): expand only, in the agreed order
 
@@ -464,17 +537,23 @@ reads and writes it.
 (Sommelier, #271). Number 0081 is retired and stays unused. `db push` applies every pending file in version order and
 cannot stop after one (§2), so 0082 is applied only once 0080 is on the target, and never together with 0083 or 0084.
 
-What 0082 changes: one new table, `public.ai_consents`, and one function, `public.set_ai_consent`. Nothing existing
-is altered, and it follows the rules of §2a–§2c:
+What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_generation`, and two functions,
+`public.set_ai_consent` and `public.ai_consent_after_restore`. Nothing existing is altered, and it follows the rules of
+§2a–§2c:
 
 - one row per person and purpose (`wine`: wine recognition and wine information; `sommelier`): the consent text
   version, when it was given, when it was withdrawn, and a `revision` that every change moves on;
 - the person reads their own rows only; nobody else, household members included, reads them (it is not a column of
   `profiles`, which members read);
 - sessions cannot insert, update or delete them, nor call the function: the server records a consent or a withdrawal
-  with the service role, for the verified person only, through `set_ai_consent`, dated by the database. A consent is
-  kept only while the row is still at the revision the person saw (0: no row yet); a withdrawal is always kept and
-  moves the revision on, so a consent that arrives late or twice cannot undo it;
+  with the service role, for the verified person only, through `set_ai_consent`, dated by the database at the moment
+  of the write (a withdrawal never before the consent it ends, so it never fails on the order of two writes). A
+  consent is kept only while the row is still at the revision the person saw (0: no row yet) and the database is
+  still in the generation they saw it in; a withdrawal is always kept and moves the revision on, so a consent that
+  arrives late or twice cannot undo it;
+- `ai_consent_generation` holds one random value that every signed-in person may read and no role of the app may
+  change. `ai_consent_after_restore()`, which only the database owner may run, replaces it and withdraws every
+  consent still given: the step of [BACKUP-RECOVERY.md §7.6](BACKUP-RECOVERY.md) after a restore;
 - they go with the account (`on delete cascade`), and creating the table waits at most 5 seconds for its lock.
 
 **Order against the app: either way is safe for this pull request; the migration first is the usual order (§2).**
@@ -487,6 +566,26 @@ is altered, and it follows the rules of §2a–§2c:
 - **The enforcement that follows** (the pull request stacked on this one, which refuses every AI call without a
   current consent) must not be deployed before 0082 is applied on the same target: without the table, nobody could
   give consent, and every AI feature would stay on its manual path.
+
+**Rollout of the enforcement, in this order** (each step with the owner's go; staging first, then production):
+
+1. **0082 on the target** (the steps below), then **#276** (this pull request) deployed. Nothing is refused yet.
+2. **The enforcement (#294) deployed.** From then on every AI call needs a current consent. The new web asks for it
+   (the consent card), and sends `x-cellr-ai-consent: 1` with every request
+   (`packages/domain/src/ai-consent.ts`, `AI_CONSENT_CLIENT_HEADER`). What happens to clients from before:
+   - **Web tabs that were already open** run the old code until they reload. They do not send the header, so the
+     server answers them as they understand: a photo that was not read for lack of consent says `reason: "ai-off"`
+     ("fill it in yourself"), and a 403 `CONSENT_REQUIRED` says "Reload the page, or update the app, to choose."
+     Their own error rule shows that sentence for a code it does not know. A reload brings the card.
+   - **App builds from before** get the same answers: nothing breaks, and the AI features stay on their manual path
+     until the build that asks for consent is installed.
+3. **The app build that asks for consent** (#298) is released. It must send `x-cellr-ai-consent: 1` with every API
+   request: without it, it is answered as an older build (`ai-off`, the reload sentence) and its consent screen
+   would never be offered by a refusal.
+
+Steps 1 and 2 may go in one deployment once 0082 is applied; step 2 never before step 1 on the same target. Step 3
+needs step 2 live (an app that sends the header to a server without the enforcement is answered as before: it never
+sees a consent refusal there).
 
 **Before you start.** The pull request is approved; a recent backup of the target is checked
 (`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261230000080` (0080,

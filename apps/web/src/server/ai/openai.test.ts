@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createOpenAiProvider, MIN_REPAIR_MS } from "./openai";
+import { createOpenAiProvider as withGate, MIN_REPAIR_MS } from "./openai";
 import type { GenerateObjectRequest } from "./types";
+
+// What the provider sends and makes of the answers, with every attempt allowed (the gate itself: consent.test.ts).
+const createOpenAiProvider = (e: Parameters<typeof withGate>[0], fetcher: typeof fetch = fetch) =>
+  withGate(e, fetcher, async () => true);
 
 const env = {
   apiKey: "sk-test-secret",

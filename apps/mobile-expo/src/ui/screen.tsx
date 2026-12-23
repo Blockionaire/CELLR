@@ -23,7 +23,10 @@ export interface ScreenProps {
   contentStyle?: StyleProp<ViewStyle>;
 }
 
-/** A screen on the canvas, clear of the notch, the Dynamic Island and the home indicator. */
+/**
+ * A screen on the canvas, clear of the notch, the Dynamic Island and the home indicator, whose fields stay above the
+ * keyboard.
+ */
 export function Screen({
   children,
   scroll = true,
@@ -36,8 +39,12 @@ export function Screen({
     <SafeAreaView edges={edges} style={styles.screen}>
       {scroll ? (
         <ScrollView
+          // The keyboard never covers the field being typed in: iOS insets the scroll view by the keyboard's
+          // height and scrolls the field into view; dragging the content down puts the keyboard away.
+          automaticallyAdjustKeyboardInsets
           contentContainerStyle={[styles.content, contentStyle]}
           contentInsetAdjustmentBehavior="automatic"
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           refreshControl={refreshControl}
         >

@@ -109,6 +109,7 @@ export function BulkProfilesView({
 
       {consent && idle && (
         <WineConsentCard
+          refused
           className="shadow-none ring-0 p-0"
           onAnswer={(given) => {
             if (given) onRetry();

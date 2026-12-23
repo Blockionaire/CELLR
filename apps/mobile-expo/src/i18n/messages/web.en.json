@@ -74,26 +74,27 @@
   },
   "aiConsent": {
     "wine": {
-      "version": "wine-2026-12-22",
+      "version": "wine-2026-12-23",
       "name": "Wine recognition and wine information",
       "title": "Let the AI help with your wines?",
-      "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate what a bottle is worth, CELLR sends this to OpenAI, the AI company it works with:",
+      "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate a value, CELLR sends this to OpenAI, the AI company it works with:",
       "sent1": "the label photo you take or choose for a scan",
-      "sent2": "the photo of a bottle you take in a shop, for a purchase check",
-      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation and your currency, and for a profile only your household sees, what your household paid on average per bottle",
-      "outro": "For a profile and a value estimate OpenAI also searches the web. Your name and email address are not sent. Without this you can still fill wines in yourself, and label text this device reads goes only to CELLR."
+      "sent2": "the photo of a bottle in a shop, for a purchase check",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency, and for a profile only your household sees, what your household paid on average per bottle",
+      "outro": "For a profile or a value estimate OpenAI also searches the web. A photo goes with all that is in it; your account details (name, email address) do not. Without this you fill wines in yourself, and label text this device reads goes only to CELLR."
     },
     "sommelier": {
-      "version": "sommelier-2026-12-22",
+      "version": "sommelier-2026-12-23",
       "name": "The Sommelier",
       "title": "Let the AI answer as your Sommelier?",
       "intro": "To answer you, the Sommelier sends this to OpenAI, the AI company CELLR works with:",
       "sent1": "your question and the conversation so far",
-      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, where they are stored, when to drink them, and bottles kept for an occasion",
+      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, the names you gave your storage places and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date (not what the occasion is called)",
       "sent3": "your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu",
-      "outro": "No prices you paid are sent, and no name or email address unless you type it in a question. Without this the Sommelier still answers, straight from your cellar."
+      "outro": "No prices you paid are sent. CELLR does not add your account details, such as your name or email address; what you type in a question or in the name of a place goes as you typed it. Without this the Sommelier still answers, straight from your cellar."
     },
     "allow": "Allow",
+    "allowedNow": "It is allowed now. Try again to go on.",
     "decline": "Not now",
     "saved": "Your choice is saved.",
     "sectionTitle": "The AI",
@@ -359,6 +360,7 @@
       "aiConsentChanged": "The text about the AI has changed. Read it again and choose.",
       "aiConsentMoved": "Your choice about the AI changed in the meantime. Look at it again and choose.",
       "aiConsentNotYet": "Your choice about the AI can't be saved yet.",
+      "aiConsentOtherPerson": "You are signed in as someone else now. Look at your choice about the AI again.",
       "ratingTenths": "Ratings go in tenths of a star.",
       "reviewNoLinks": "Links, web or e-mail addresses are not allowed. If you meant an abbreviation, put a space after the full stop.",
       "reviewInvalid": "Links, web or e-mail addresses are not allowed, and a review is at most 1500 characters. If you meant an abbreviation, put a space after the full stop.",
@@ -393,6 +395,21 @@
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",
       "addedAndGone": "These bottles were already added, and they are no longer in the cellar."
+    },
+    "limit": {
+      "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
+      "later": "You've reached the limit of {max} {what} an hour. You can go on within the hour. Everything you did so far is kept.",
+      "what": {
+        "scans": "label readings",
+        "uploads": "photos",
+        "insights": "wine profiles",
+        "other": "requests"
+      },
+      "short": {
+        "scans": "You've reached the hourly limit for label readings. You can go on within the hour; everything you did so far is kept.",
+        "uploads": "You've reached the hourly limit for photos. You can go on within the hour; everything you did so far is kept.",
+        "insights": "You've reached the hourly limit for wine profiles. You can go on within the hour; everything you did so far is kept."
+      }
     }
   },
   "favorite": {
@@ -894,7 +911,8 @@
       "full": "A batch holds up to 20 photos. {count, plural, one {# photo was} other {# photos were}} not added.",
       "newBatch": "Start a new batch",
       "back": "Back to the batch",
-      "skipPhoto": "Skip this photo"
+      "skipPhoto": "Skip this photo",
+      "pausedLimit": "Reading paused: your hourly limit is reached. {count, plural, one {# photo is} other {# photos are}} waiting, kept and not charged. You can go on at {time}."
     },
     "camera": {
       "starting": "Starting the camera…",
@@ -1094,7 +1112,8 @@
       "emptyBody": "Take a photo per wine, or choose several from your library. They are read while you go on.",
       "confirmSpot": "The first bottle goes on {spot}; the others take the next free spots."
     },
-    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
+    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice.",
+    "unreadLimitHint": "Or fill the wine in below."
   },
   "signIn": {
     "title": "Welcome to CELLR",

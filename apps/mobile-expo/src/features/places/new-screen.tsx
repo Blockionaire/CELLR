@@ -7,7 +7,8 @@ import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { problemText } from "./copy";
-import { KindPicker, NameField, Stepper } from "./form";
+import { Stepper } from "../../ui/stepper";
+import { KindPicker, NameField } from "./form";
 import { usePlacesScope, usePlaceWrite, useRacks, useText, type PlacesScope } from "./hooks";
 import {
   MAX_POSITIONS,
@@ -102,7 +103,6 @@ function NewPlace({ scope }: { scope: PlacesScope }) {
         label={t("newPlace.shelvesLabel")}
         max={MAX_SHELVES}
         onChange={(rows) => setSize((s) => ({ ...s, rows }))}
-        t={t}
         value={size.rows}
       />
       <Stepper
@@ -110,7 +110,6 @@ function NewPlace({ scope }: { scope: PlacesScope }) {
         label={t("newPlace.positionsLabel")}
         max={MAX_POSITIONS}
         onChange={(cols) => setSize((s) => ({ ...s, cols }))}
-        t={t}
         value={size.cols}
       />
       <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">

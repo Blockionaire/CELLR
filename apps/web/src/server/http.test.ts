@@ -227,6 +227,21 @@ describe("error responses", () => {
       error: { code: "RATE_LIMITED", message: ERROR_MESSAGES.RATE_LIMITED, retryable: true },
     });
   });
+  it("say which limit was reached and when to try again", async () => {
+    const limit = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 754 };
+    const res = errorResponse(
+      new DomainError("RATE_LIMITED", undefined, { retryable: true, limit }),
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("754");
+    expect(await res.json()).toEqual({
+      error: { code: "RATE_LIMITED", message: ERROR_MESSAGES.RATE_LIMITED, retryable: true, limit },
+    });
+    const unknown = errorResponse(
+      new DomainError("RATE_LIMITED", undefined, { limit: { ...limit, retryAfterSeconds: null } }),
+    );
+    expect(unknown.headers.get("Retry-After")).toBeNull();
+  });
   it("hide the details of unexpected errors", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = errorResponse(new Error("password=hunter2 at db.internal:5432"));
@@ -346,5 +361,50 @@ describe("route wrappers: who is exempt from the origin check", () => {
       expect((await open(run)(native(authorization), ctxFor())).status).toBe(403);
     }
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("route wrappers: clients from before consent was asked", () => {
+  const ctxFor = () => ({ params: Promise.resolve({}) });
+  const get = (headers: Record<string, string> = {}) =>
+    new Request("https://cellr.test/x", { headers });
+  const unread = async () => ({ result: { outcome: "unread", reason: "consent" } });
+  const refused = async () => {
+    throw new DomainError("CONSENT_REQUIRED");
+  };
+
+  it("a client that knows consent gets the reason and the 403 as they are", async () => {
+    const knows = { "x-cellr-ai-consent": "1" };
+    expect(await (await authed(unread)(get(knows), ctxFor())).json()).toEqual({
+      result: { outcome: "unread", reason: "consent" },
+    });
+    const res = await authed(refused)(get(knows), ctxFor());
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatchObject({
+      code: "CONSENT_REQUIRED",
+      message: ERROR_MESSAGES.CONSENT_REQUIRED,
+    });
+  });
+
+  it("an older client hears the AI is off, and a 403 that says to reload or update", async () => {
+    expect(await (await authed(unread)(get(), ctxFor())).json()).toEqual({
+      result: { outcome: "unread", reason: "ai-off" },
+    });
+    const res = await authed(refused)(get({ "x-cellr-ai-consent": "0" }), ctxFor());
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatchObject({
+      code: "CONSENT_REQUIRED",
+      message: expect.stringMatching(/Reload the page, or update the app/),
+    });
+  });
+
+  it("other refusals, and answers without the reason, are the same for every client", async () => {
+    const other = await authed(async () => {
+      throw new DomainError("CONFLICT");
+    })(get(), ctxFor());
+    expect((await other.json()).error.message).toBe(ERROR_MESSAGES.CONFLICT);
+    expect(await (await authed(async () => ({ reason: "limit" }))(get(), ctxFor())).json()).toEqual(
+      { reason: "limit" },
+    );
   });
 });

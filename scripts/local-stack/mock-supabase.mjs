@@ -56,6 +56,23 @@ export function createSigningKeys() {
   return { privateKey, jwks: { keys: [jwk] }, kid: jwk.kid };
 }
 
+/** The database is on this machine: a URL whose host is localhost or a loopback address (or a local socket). */
+export function isLocalDatabase(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const local = (host) =>
+    host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
+  // a host given as a parameter (as pg reads it) must be local as well: a socket path, or a local name
+  const param = parsed.searchParams.get("host");
+  if (param !== null && !param.startsWith("/") && !local(param)) return false;
+  // no host in the address itself: a Unix socket of this machine (or the parameter above)
+  return parsed.hostname === "" || local(parsed.hostname);
+}
+
 export async function startMockSupabase({
   port,
   push,
@@ -66,6 +83,10 @@ export async function startMockSupabase({
   keys,
   aiConsentOnSignIn = false,
 }) {
+  // Consent written for people who never gave it is for the throwaway database of the local stack only: never a
+  // database on another machine (a hosted one), whatever the environment says.
+  if (aiConsentOnSignIn && !isLocalDatabase(pgUrl))
+    throw new Error("aiConsentOnSignIn needs the local stack's own database (localhost)");
   const base = `http://localhost:${port}`;
   const db = new pg.Pool({ connectionString: pgUrl, max: 4 });
   const codes = new Map(); // email → { code, expires }

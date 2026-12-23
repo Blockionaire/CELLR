@@ -21,7 +21,9 @@ import {
   type AccountScope,
 } from "./hooks";
 import { householdNameMatches, leaveBlock } from "./model";
-import { Field, LoadFailed, Section, WriteFailed } from "./parts";
+import { Field } from "../../ui/field";
+import { Section } from "../../ui/section";
+import { LoadFailed, WriteFailed } from "./parts";
 import { createRemovals } from "./writes";
 
 /**
@@ -187,7 +189,7 @@ function Details({
         </Text>
       </View>
 
-      <Section title={t("profile.members")}>
+      <Section variant="group" title={t("profile.members")}>
         {detail.members.map((m) => (
           <View key={m.userId} style={styles.member}>
             <View style={styles.grow}>
@@ -220,7 +222,7 @@ function Details({
       </Section>
 
       {owner ? (
-        <Section title={t("profile.invite")}>
+        <Section variant="group" title={t("profile.invite")}>
           <Text tone="ink2">{t("profile.inviteBody")}</Text>
           {code ? (
             <Text
@@ -243,7 +245,7 @@ function Details({
         </Section>
       ) : null}
 
-      <Section title={t("profile.leave")}>
+      <Section variant="group" title={t("profile.leave")}>
         {block === "alone" ? (
           <Text tone="ink2">{t("profile.leaveAlone")}</Text>
         ) : block === "lastOwner" ? (
@@ -263,6 +265,7 @@ function Details({
 
       {owner ? (
         <Section
+          variant="group"
           title={t("profile.deleteHouseholdTitle", { household: detail.name })}
           tone="danger"
         >

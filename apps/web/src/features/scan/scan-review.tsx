@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
+import { limitMessage } from "@/lib/limit-message";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   countryName,
@@ -148,6 +149,7 @@ export function ScanReview({
   const tWish = useTranslations("wishlist");
   const tTypes = useTranslations("wineTypes");
   const te = useTranslations();
+  const locale = useLocale();
   const owned = useOwnedCounts();
   const queryClient = useQueryClient();
   const addWish = useAddWish();
@@ -334,7 +336,13 @@ export function ScanReview({
 
   const status =
     outcome === "unread"
-      ? { title: t("unreadTitle"), body: t(`unread.${result.reason ?? "ai-down"}`) }
+      ? {
+          title: t("unreadTitle"),
+          body:
+            result.reason === "limit" && result.limit
+              ? `${limitMessage(result.limit, te, locale)} ${t("unreadLimitHint")}`
+              : t(`unread.${result.reason ?? "ai-down"}`),
+        }
       : outcome === "found" && match && reliable
         ? {
             title: t("foundTitle"),
@@ -443,7 +451,7 @@ export function ScanReview({
           <p className="mt-1 text-body text-ink-2">{status.body}</p>
           {/* Nothing was sent: the wine is filled in below, or the person allows the AI for the next photo. */}
           {outcome === "unread" && result.reason === "consent" && (
-            <WineConsentCard className="mt-3" />
+            <WineConsentCard refused className="mt-3" />
           )}
           {unsure && outcome !== "unread" && (
             <p className="mt-2 text-small text-ink">{t("hardToRead")}</p>

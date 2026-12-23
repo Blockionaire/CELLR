@@ -88,6 +88,25 @@ export type Database = {
         };
         Relationships: [];
       };
+      ai_consent_generation: {
+        Row: {
+          changed_at: string;
+          generation: string;
+          singleton: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          changed_at?: string;
+          generation?: string;
+          singleton?: boolean;
+        };
+        Update: {
+          changed_at?: string;
+          generation?: string;
+          singleton?: boolean;
+        };
+        Relationships: [];
+      };
       ai_consents: {
         Row: {
           given_at: string | null;
@@ -3448,6 +3467,15 @@ export type Database = {
         Returns: boolean;
       };
       admin_publish_catalog_label: { Args: { p_actor: string; p_label: string }; Returns: boolean };
+      admin_rate_limit_usage: {
+        Args: { p_window_seconds: number };
+        Returns: {
+          bucket: string;
+          busiest: number;
+          calls: number;
+          people: number;
+        }[];
+      };
       admin_recognition_cache: { Args: { p_from: string; p_to: string }; Returns: Json };
       admin_recognition_paths: { Args: { p_from: string; p_to: string }; Returns: Json };
       admin_remove_bottle_art: { Args: { p_art: string }; Returns: string };
@@ -3579,6 +3607,17 @@ export type Database = {
       ai_budget_hold: {
         Args: { p_daily: number; p_estimate: number; p_monthly: number; p_task: string };
         Returns: string;
+      };
+      ai_consent_after_restore: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          generation: string;
+          withdrawn: number;
+        }[];
+      };
+      app_rate_limit_retry_after: {
+        Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
+        Returns: number;
       };
       attach_back_label_if_empty: {
         Args: { p_image_id: string; p_vintage_id: string };
@@ -4109,6 +4148,7 @@ export type Database = {
       set_ai_consent: {
         Args: {
           p_expected_revision: number;
+          p_generation: string;
           p_purpose: string;
           p_user_id: string;
           p_version: string;

@@ -3,9 +3,10 @@
 import { MotionConfig } from "motion/react";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
 import { RegisterServiceWorker } from "./register-sw";
+import { watchSession } from "./session-watch";
 import { ToastProvider } from "./toast";
 
 /**
@@ -36,6 +37,8 @@ function makeQueryClient(onChanged: () => void) {
 export function Providers({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [queryClient] = useState(() => makeQueryClient(() => router.refresh()));
+  // someone else signed in meanwhile (another tab): start over for them, with nothing of the previous person cached
+  useEffect(() => watchSession(queryClient, () => window.location.reload()), [queryClient]);
   return (
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">

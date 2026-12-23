@@ -493,7 +493,7 @@ function ConfirmStep({
         <>
           <Note tone="warn">{t(`reason.${recognition.reason}`)}</Note>
           {/* nothing was sent: the person types the wine in, or allows the AI for the next photo */}
-          {recognition.reason === "consent" && <WineConsentCard />}
+          {recognition.reason === "consent" && <WineConsentCard refused />}
         </>
       ) : recognition?.source === "text" ? (
         <Note>{t("fromText")}</Note>

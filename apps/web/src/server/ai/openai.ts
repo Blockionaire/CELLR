@@ -60,12 +60,14 @@ async function providerCode(response: Response): Promise<string | null> {
  * one chance to repair itself; after that the caller gets a plain "no" and uses its fallback.
  *
  * `gate` (the person's consent, ./consent.ts) is asked immediately before EVERY request this provider sends, the
- * repair included: a no stops it there with `consent`, and what an earlier attempt cost is still in the usage.
+ * repair included: a no stops it there with `consent`, and what an earlier attempt cost is still in the usage. It is
+ * required: the app builds its provider with `getLlmProvider` (./index.ts), for one person; an evaluation script that
+ * sends no person's data uses `createEvaluationOpenAiProvider` (./evaluation.ts), whose gate says so by its name.
  */
 export function createOpenAiProvider(
   env: AiEnv & { apiKey: string },
-  fetcher: typeof fetch = fetch,
-  gate?: AttemptGate,
+  fetcher: typeof fetch,
+  gate: AttemptGate,
 ): LlmProvider {
   return {
     async generateObject<T>(request: GenerateObjectRequest<T>): Promise<AiResult<T>> {
@@ -126,7 +128,7 @@ export function createOpenAiProvider(
        */
       /** The consent check before a request goes out; `sent` says whether an earlier one of this call did. */
       const refused = async (sent: boolean): Promise<AiResult<T> | null> => {
-        if (!gate || (await gate(request.task))) return null;
+        if (await gate(request.task)) return null;
         if (!sent) usage.notSent = true;
         return fail("consent");
       };

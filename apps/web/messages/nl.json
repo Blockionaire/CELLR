@@ -211,7 +211,8 @@
       "full": "Een batch heeft maximaal 20 foto’s. {count, plural, one {# foto is} other {# foto’s zijn}} niet toegevoegd.",
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
-      "skipPhoto": "Deze foto overslaan"
+      "skipPhoto": "Deze foto overslaan",
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -411,7 +412,8 @@
       "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat.",
       "confirmSpot": "De eerste fles komt op {spot}; de andere krijgen de eerstvolgende vrije plekken."
     },
-    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
+    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd.",
+    "unreadLimitHint": "Of vul de wijn hieronder in."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -1048,6 +1050,7 @@
       "aiConsentChanged": "De tekst over de AI is veranderd. Lees hem opnieuw en kies.",
       "aiConsentMoved": "Je keuze over de AI is intussen veranderd. Bekijk hem opnieuw en kies.",
       "aiConsentNotYet": "Je keuze over de AI kan nog niet worden opgeslagen.",
+      "aiConsentOtherPerson": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
       "ratingTenths": "Een beoordeling gaat in tienden van een ster.",
       "reviewNoLinks": "Links, web- of e-mailadressen zijn niet toegestaan. Bedoelde je een afkorting, zet dan een spatie na de punt.",
       "reviewInvalid": "Links, web- of e-mailadressen zijn niet toegestaan, en een review is hoogstens 1500 tekens. Bedoelde je een afkorting, zet dan een spatie na de punt.",
@@ -1082,6 +1085,21 @@
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
       "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
+    },
+    "limit": {
+      "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
+      "later": "Je hebt het maximum van {max} {what} per uur bereikt. Binnen een uur kun je verder. Wat je al deed, blijft bewaard.",
+      "what": {
+        "scans": "etiketherkenningen",
+        "uploads": "foto’s",
+        "insights": "wijnprofielen",
+        "other": "verzoeken"
+      },
+      "short": {
+        "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
+      }
     }
   },
   "offline": {
@@ -3346,26 +3364,27 @@
   },
   "aiConsent": {
     "wine": {
-      "version": "wine-2026-12-22",
+      "version": "wine-2026-12-23",
       "name": "Wijnen herkennen en wijninformatie",
       "title": "Mag de AI helpen met je wijnen?",
-      "intro": "Om een etiket te lezen, een fles in een winkel te herkennen, een wijnprofiel te schrijven of te schatten wat een fles waard is, stuurt CELLR dit naar OpenAI, het AI-bedrijf waarmee het werkt:",
+      "intro": "Om een etiket te lezen, een fles in de winkel te herkennen, een wijnprofiel te schrijven of een waarde te schatten, stuurt CELLR dit naar OpenAI, het AI-bedrijf waarmee het werkt:",
       "sent1": "de etiketfoto die je voor een scan maakt of kiest",
-      "sent2": "de foto van een fles die je in een winkel maakt, voor een aankoopcheck",
-      "sent3": "voor een wijnprofiel of een waardeschatting: de producent, naam, het jaar, soort, de streek, het land en de appellatie van de wijn en je valuta, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
-      "outro": "Voor een profiel en een waardeschatting zoekt OpenAI ook op internet. Je naam en e-mailadres worden niet meegestuurd. Zonder toestemming kun je wijnen nog steeds zelf invullen, en etikettekst die dit apparaat leest gaat alleen naar CELLR."
+      "sent2": "de foto van een fles in de winkel, voor een aankoopcheck",
+      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
+      "outro": "Voor een profiel of waardeschatting zoekt OpenAI ook op internet. Een foto gaat mee met alles wat erop staat; je accountgegevens (naam, e-mailadres) niet. Zonder toestemming vul je wijnen zelf in, en etikettekst die dit apparaat leest gaat alleen naar CELLR."
     },
     "sommelier": {
-      "version": "sommelier-2026-12-22",
+      "version": "sommelier-2026-12-23",
       "name": "De Sommelier",
       "title": "Mag de AI antwoorden als je Sommelier?",
       "intro": "Om je te antwoorden, stuurt de Sommelier dit naar OpenAI, het AI-bedrijf waarmee CELLR werkt:",
       "sent1": "je vraag en het gesprek tot nu toe",
-      "sent2": "de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, waar ze liggen, wanneer je ze drinkt, en flessen die voor een gelegenheid bewaard worden",
+      "sent2": "de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, de namen die je je opslagplekken gaf en waar de flessen daarin liggen, wanneer je ze drinkt, en hoeveel flessen voor een gelegenheid bewaard worden en voor welke datum (niet hoe de gelegenheid heet)",
       "sent3": "je smaak, uit je beoordelingen en wat je zei dat je lekker vindt, en wat je zelf toevoegt, zoals een budget, gasten of een menu",
-      "outro": "Prijzen die je betaalde worden niet meegestuurd, en geen naam of e-mailadres tenzij je dat in een vraag typt. Zonder toestemming antwoordt de Sommelier nog steeds, rechtstreeks uit je kelder."
+      "outro": "Prijzen die je betaalde worden niet meegestuurd. CELLR voegt je accountgegevens, zoals je naam of e-mailadres, niet toe; wat je in een vraag of in de naam van een plek typt, gaat mee zoals je het typte. Zonder toestemming antwoordt de Sommelier nog steeds, rechtstreeks uit je kelder."
     },
     "allow": "Toestaan",
+    "allowedNow": "Het is nu toegestaan. Probeer het opnieuw om verder te gaan.",
     "decline": "Niet nu",
     "saved": "Je keuze is opgeslagen.",
     "sectionTitle": "De AI",
