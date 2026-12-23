@@ -12,7 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { wineInsightKey, wineKey } from "../../api/keys";
@@ -30,7 +30,7 @@ import { OpenSheet, type Opened } from "./open-sheet";
 import { Facts, PhasePill, Stars, useErrorText, usePhaseColours } from "./parts";
 import { tintOf } from "../../ui/bottle";
 import { Section } from "../../ui/section";
-import { Notice } from "../../ui/states";
+import { LoadFailed, Notice, StaleNote } from "../../ui/states";
 import { WinePicture } from "./picture";
 import { TastingSheet } from "./tasting-sheet";
 
@@ -54,7 +54,6 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
   const styles = useStyles();
   const { colors } = useTheme();
   const tCellar = useTranslations("mobile.cellar");
-  const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const accessToken = useAccessToken(runtime.session, userId);
   const household = householdId ?? "none";
@@ -88,9 +87,12 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
         <OfflineBanner />
         {wine.error ? (
           <View style={styles.centered}>
-            <Notice
-              action={{ label: tCommon("retry"), onPress: () => void refresh(), busy: pulling }}
-              message={`${tCellar("wineFailed")} ${errorMessage(wine.error)}`}
+            <LoadFailed
+              error={wine.error}
+              message={errorMessage(wine.error)}
+              onRetry={() => void refresh()}
+              retrying={pulling}
+              title={tCellar("wineFailed")}
             />
           </View>
         ) : (
@@ -234,6 +236,7 @@ function Loaded({
   }
 
   const name = `${wine.producer} ${wine.name}`;
+  const stacked = useWindowDimensions().fontScale > 1.3;
 
   return (
     <View style={styles.screen}>
@@ -308,9 +311,7 @@ function Loaded({
           </View>
         </View>
 
-        {stale ? (
-          <Notice message={`${tCellar("stale")} ${errorMessage(stale)}`} tone="info" />
-        ) : null}
+        {stale ? <StaleNote message={errorMessage(stale)} stale={tCellar("stale")} /> : null}
         {favorite.state.status === "failed" ? (
           <Notice
             action={{
@@ -383,9 +384,10 @@ function Loaded({
               <Text tone="ink2">{t("noneLeftBody")}</Text>
             </View>
           )}
-          <View style={styles.row}>
+          {/* Side by side, until large type would squeeze them: then one under the other. */}
+          <View style={[styles.row, stacked ? styles.stacked : null]}>
             {facts.rateTarget ? (
-              <View style={styles.fill}>
+              <View style={stacked ? null : styles.fill}>
                 <Button
                   icon="star"
                   kind="secondary"
@@ -395,7 +397,7 @@ function Loaded({
               </View>
             ) : null}
             {wine.catalog ? null : (
-              <View style={styles.fill}>
+              <View style={stacked ? null : styles.fill}>
                 <Button
                   icon="pencil"
                   kind="secondary"
@@ -768,6 +770,7 @@ const useStyles = makeStyles(({ colors }) => ({
   cell: { flexBasis: "50%", flexGrow: 1, gap: space.xxs, paddingHorizontal: space.xs },
   actions: { gap: space.sm },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  stacked: { flexDirection: "column" },
   fill: { flex: 1 },
   noneLeft: { gap: space.xxs },
   group: { gap: space.sm },

@@ -18,7 +18,7 @@ import type { ScanDraft } from "../../scan/store";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Icon } from "../../ui/icon";
-import { Text } from "../../ui/text";
+import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import type { Translate } from "./copy";
@@ -63,19 +63,19 @@ export function ScanReview({
 
   return (
     <View style={styles.review}>
-      <View accessibilityLiveRegion="polite" accessible style={styles.status}>
+      <View accessible style={styles.status}>
         {review.status === "found" ? <Icon name="checkmark.circle.fill" size={26} /> : null}
         <View style={styles.statusText}>
-          <Text variant="headline">{status.title}</Text>
+          <Text accessibilityLiveRegion="polite" variant="headline">
+            {status.title}
+          </Text>
           <Text tone="ink2">{status.body}</Text>
           {review.hardToRead ? <Text variant="small">{t("scan.hardToRead")}</Text> : null}
         </View>
       </View>
 
       <Card>
-        <Text tone="ink2" variant="caption" weight="medium">
-          {t("scan.review.wineTitle").toUpperCase()}
-        </Text>
+        <Eyebrow accessibilityRole="header">{t("scan.review.wineTitle")}</Eyebrow>
 
         {review.offered.length > 0 ? (
           <View accessibilityRole="radiogroup" style={styles.list}>

@@ -312,8 +312,10 @@ function Draft(props: {
                 </Text>
               ) : null}
               {draft.error && draft.attempts > 0 && draft.busy === null ? (
-                <View accessibilityLiveRegion="assertive" accessible style={styles.section}>
-                  <Text tone="danger">{errorOf(draft.error)}</Text>
+                <View accessible style={styles.section}>
+                  <Text accessibilityLiveRegion="assertive" tone="danger">
+                    {errorOf(draft.error)}
+                  </Text>
                   <Text tone="ink2" variant="small">
                     {t("mobile.add.saveRetryNote")}
                   </Text>
@@ -408,8 +410,10 @@ function Placement({
       />
       {draft.busy === "placing" ? <Loading label={t("mobile.add.where.placing")} /> : null}
       {failure ? (
-        <View accessibilityLiveRegion="assertive" accessible style={styles.section}>
-          <Text tone="danger">{addErrorText(t, draft.error)}</Text>
+        <View accessible style={styles.section}>
+          <Text accessibilityLiveRegion="assertive" tone="danger">
+            {addErrorText(t, draft.error)}
+          </Text>
           <Text tone="ink2" variant="small">
             {failure === "uncertain"
               ? t("mobile.add.where.placeUncertain")
