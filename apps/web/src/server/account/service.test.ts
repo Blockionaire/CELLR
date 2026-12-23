@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HouseholdDetail, Me } from "@cellr/domain";
+import { ERROR_HTTP_STATUS, ERROR_MESSAGES, type HouseholdDetail, type Me } from "@cellr/domain";
 import { createAccountService, type AccountDeps } from "./service";
 
 const member = (userId: string, role: "owner" | "member") => ({
@@ -19,7 +19,7 @@ function setup(
   }>,
   options: {
     canDelete?: boolean;
-    deleteWorks?: boolean;
+    deleted?: "deleted" | "refused" | "unknown";
     email?: string | null;
     /** A step that fails once, the first time it is reached (as storage or the database refusing). */
     failOnce?: string;
@@ -73,7 +73,7 @@ function setup(
     canDelete: () => options.canDelete ?? true,
     deleteUser: async (id) => {
       log.push(`user ${id}`);
-      return options.deleteWorks ?? true;
+      return options.deleted ?? "deleted";
     },
   };
   return { service: createAccountService(deps), log };
@@ -199,8 +199,21 @@ describe("deleting your account", () => {
     expect(log).toEqual([]);
   });
 
-  it("says so when the last step fails, so it can be tried again", async () => {
-    const { service } = setup([], { deleteWorks: false });
-    await expect(service.delete("joost@example.com")).rejects.toMatchObject({ code: "INTERNAL" });
+  it("says so when the last step was refused, so it can be tried again: certain, the sign-in is still there", async () => {
+    const { service } = setup([], { deleted: "refused" });
+    await expect(service.delete("joost@example.com")).rejects.toMatchObject({
+      code: "ACCOUNT_NOT_DELETED",
+      message: ERROR_MESSAGES.ACCOUNT_NOT_DELETED,
+      retryable: true,
+    });
+    expect(ERROR_HTTP_STATUS.ACCOUNT_NOT_DELETED).toBe(409); // a 4xx: a client that only knows statuses sees a refusal
+  });
+
+  it("promises nothing when the last step's outcome is unknown: the plain server error", async () => {
+    const { service } = setup([], { deleted: "unknown" });
+    await expect(service.delete("joost@example.com")).rejects.toMatchObject({
+      code: "INTERNAL",
+      message: "Something went wrong on our side. Please try again.",
+    });
   });
 });

@@ -489,10 +489,14 @@ export function servicesFor(ctx: RequestContext) {
         await setPin(ctx.userId, pin, signIn);
         return { ready: true, enabled: true, confirmed: false };
       },
-      /** No email code needed: removing only takes a way in away, and the email code always remains. */
+      /**
+       * No email code needed: removing only takes a way in away, and the email code always remains. Answers the state
+       * as it is now, read back (`confirmed` included: removing uses no proof up, so one still unused still allows
+       * the next PIN without a code).
+       */
       remove: async () => {
         await removePin(ctx.userId);
-        return { ready: true, enabled: false };
+        return pinStatus(ctx.userId, signIn);
       },
       sendCode: async () => {
         await (await getAuthService()).sendPinStepUpCode(stepUpCaller);
