@@ -1,0 +1,776 @@
+import {
+  AddBottlesSchema,
+  ScanSessionSummarySchema,
+  type AddBottlesResult,
+  type ScanResult,
+  type WineSummary,
+} from "@cellr/domain";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
+import type { MultipartBody } from "../api/multipart";
+import type { LocalPhoto } from "../api/scan";
+import { deferred, fakeFiles } from "../test/fakes";
+import {
+  canReadAgain,
+  countOf,
+  createBatchFlow,
+  createBatchStore,
+  sameWineAs,
+  sessionSummaryOf,
+  stateOf,
+  summaryOf,
+  type Batch,
+} from "./batch";
+import type { AiConsentGate, ConsentAnswer } from "./consent-gate";
+import { createPhotoFileRegistry } from "./photo-files";
+
+const SESSION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const SESSION_2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const IMAGE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const HOME = "household-a";
+const RACK = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+/** Lets every step on its way run to its end (a batch reads its photos one after another). */
+const flush = async () => {
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const WINE: WineSummary = {
+  id: "11111111-1111-4111-8111-111111111111",
+  producer: "Domaine Fictif",
+  name: "Cuvée Exemple",
+  type: "red",
+  countryCode: "FR",
+  region: "Bourgogne",
+};
+
+const facts = (overrides: Record<string, unknown> = {}) => ({
+  producer: "Domaine Fictif",
+  name: "Cuvée Exemple",
+  year: 2019,
+  nonVintage: false,
+  type: "red" as const,
+  countryCode: "FR",
+  region: "Bourgogne",
+  appellation: null,
+  grapes: [],
+  abv: null,
+  volumeMl: null,
+  confidence: { producer: "high", name: "high", year: "high" } as const,
+  ...overrides,
+});
+
+const image = { id: IMAGE, url: "https://example.test/i", thumbUrl: null };
+
+/** "Found": the household's own wine, for sure. */
+const found = (): ScanResult =>
+  ({
+    image,
+    outcome: "found",
+    facts: facts(),
+    matches: [{ wine: WINE, score: 0.97 }],
+    reason: null,
+    labelCorners: null,
+  }) as unknown as ScanResult;
+
+/** A wine the household does not have: the label's fields make a new one. */
+const unknownWine = (): ScanResult =>
+  ({
+    image,
+    outcome: "new",
+    facts: facts({ producer: "Maison Neuve", name: "Rouge" }),
+    matches: [],
+    reason: null,
+    labelCorners: null,
+  }) as unknown as ScanResult;
+
+const unread = (reason: string, limit?: unknown): ScanResult =>
+  ({
+    image,
+    outcome: "unread",
+    facts: null,
+    matches: [],
+    reason,
+    labelCorners: null,
+    ...(limit ? { limit } : {}),
+  }) as unknown as ScanResult;
+
+const added = (body: { wineId: string; quantity: number; locationId: string | null }) =>
+  ({
+    wine: { ...WINE, id: body.wineId },
+    vintageId: `vintage-of-${body.wineId}`,
+    year: 2019,
+    bottleIds: Array.from({ length: body.quantity }, (_, i) => `bottle-${i}`),
+    placed: body.locationId ? body.quantity : 0,
+    unplaced: body.locationId ? 0 : body.quantity,
+    placeLabel: body.locationId ? "Small rack" : null,
+  }) satisfies AddBottlesResult;
+
+/** The plain-text parts of a multipart body (the photo parts are left out). */
+function fieldsOf(body: MultipartBody): Record<string, string> {
+  const text = new TextDecoder().decode(body.bytes);
+  const fields: Record<string, string> = {};
+  for (const m of text.matchAll(/name="(\w+)"\r\n\r\n([^\r\n]*)/g)) fields[m[1]!] = m[2]!;
+  return fields;
+}
+
+type Call = { method: string; path: string; body: unknown };
+
+/**
+ * An API client over handlers per route, which records what it was asked. `beforeSend` runs as the real client runs
+ * it, right before the request would leave.
+ */
+function fakeApi() {
+  const calls: Call[] = [];
+  const handlers = {
+    start: async (): Promise<unknown> => ({
+      session: { id: SESSION, limit: 20, expiresAt: "2026-12-24T00:00:00Z" },
+    }),
+    scan: async (_fields: Record<string, string>): Promise<unknown> => found(),
+    items: async (_id: string): Promise<unknown> => ({ status: "open", pending: 0, items: [] }),
+    wine: async (_body: unknown): Promise<unknown> => ({ ...WINE, id: "wine-new" }),
+    bottles: async (body: unknown): Promise<unknown> => added(body as never),
+    complete: async (_body: unknown): Promise<unknown> => ({ status: "completed" }),
+  };
+  let generation = 1;
+  const run = async (method: string, path: string, body: unknown, options?: RequestOptions) => {
+    options?.beforeSend?.();
+    calls.push({ method, path, body });
+    if (method === "POST" && path === "/scan-sessions") return handlers.start();
+    if (method === "GET" && path.endsWith("/items")) return handlers.items(path.split("/")[2]!);
+    if (method === "POST" && path.endsWith("/complete")) return handlers.complete(body);
+    if (method === "POST" && path === "/wines") return handlers.wine(body);
+    if (method === "POST" && path === "/bottles") return handlers.bottles(body);
+    throw new Error(`unexpected ${method} ${path}`);
+  };
+  const api = {
+    generation: () => generation,
+    get: vi.fn((path: string, options?: RequestOptions) => run("GET", path, undefined, options)),
+    post: vi.fn((path: string, body: unknown, options?: RequestOptions) =>
+      run("POST", path, body, options),
+    ),
+    postMultipart: vi.fn(async (path: string, body: MultipartBody, options?: RequestOptions) => {
+      options?.beforeSend?.();
+      const fields = fieldsOf(body);
+      calls.push({ method: "POST", path, body: fields });
+      return handlers.scan(fields);
+    }),
+  } as unknown as ApiClient;
+  return {
+    api,
+    calls,
+    handlers,
+    scans: () => calls.filter((c) => c.path === "/scans").map((c) => c.body as Record<string, string>),
+    adds: () => calls.filter((c) => c.path === "/bottles").map((c) => c.body as Record<string, unknown>),
+    nextGeneration: () => (generation += 1),
+  };
+}
+
+function setup(options: { consent?: AiConsentGate } = {}) {
+  const server = fakeApi();
+  const disk = fakeFiles();
+  const files = createPhotoFileRegistry(disk.fs);
+  let shot = 0;
+  const camera = {
+    take: vi.fn(async (): Promise<LocalPhoto | null> => {
+      shot += 1;
+      const photo = {
+        uri: `file:///cache/photo-${shot}.jpg`,
+        width: 1600,
+        height: 1200,
+        thumbUri: `file:///cache/thumb-${shot}.jpg`,
+      };
+      for (const uri of [photo.uri, photo.thumbUri]) {
+        disk.files.add(uri);
+        files.add(uri);
+      }
+      return photo;
+    }),
+  };
+  let keys = 0;
+  let user: string | null = "user-a";
+  let active: string | null | undefined = HOME;
+  let clock = 1_000_000;
+  const changed = vi.fn();
+  const store = createBatchStore();
+  const flow = createBatchFlow({
+    api: server.api,
+    store,
+    camera,
+    files,
+    newKey: () => key(++keys),
+    currentUser: () => user,
+    currentHousehold: () => active,
+    changed,
+    now: () => clock,
+    ...(options.consent ? { consent: options.consent } : {}),
+  });
+  flow.begin("user-a");
+  /** Adds photos, and lets each be read. */
+  const shoot = async (n = 1) => {
+    for (let i = 0; i < n; i += 1) await flow.add("camera");
+    await flush();
+  };
+  return {
+    ...server,
+    disk,
+    files,
+    camera,
+    flow,
+    store,
+    changed,
+    shoot,
+    batch: () => store.get()!,
+    item: (n: number) => store.get()!.items.find((i) => i.n === n)!,
+    signOut: () => (user = null),
+    switchTo: (household: string) => (active = household),
+    tick: (ms: number) => (clock += ms),
+  };
+}
+
+/** A consent gate whose answer and withdrawals the test sets. */
+function consentGate(answer: ConsentAnswer = "granted") {
+  const state = { answer, withdrawals: 0, asked: 0 };
+  const gate: AiConsentGate = {
+    beforeSendingPhoto: vi.fn(async () => {
+      state.asked += 1;
+      return state.answer;
+    }),
+    withdrawals: () => state.withdrawals,
+  };
+  return { gate, state };
+}
+
+describe("reading photos one after another", () => {
+  it("reads each photo once, one at a time, in one batch of the server's, each with its own id", async () => {
+    const ctx = setup();
+    const first = deferred<unknown>();
+    ctx.handlers.scan = vi.fn(async () => (ctx.scans().length === 1 ? first.promise : found()));
+    await ctx.flow.add("camera");
+    await ctx.flow.add("camera");
+    await flush();
+    // the second waits while the first is read: never two uploads at once
+    expect(ctx.scans()).toHaveLength(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("reading");
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("waiting");
+    first.resolve(found());
+    await flush();
+    expect(ctx.scans()).toEqual([
+      { side: "front", sessionId: SESSION, sessionItem: key(1) },
+      { side: "front", sessionId: SESSION, sessionItem: key(2) },
+    ]);
+    // one batch for both
+    expect(ctx.calls.filter((c) => c.path === "/scan-sessions")).toHaveLength(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("found");
+  });
+
+  it("sends photos without a batch where the server keeps none", async () => {
+    const ctx = setup();
+    ctx.handlers.start = async () => ({ session: null });
+    await ctx.shoot(2);
+    expect(ctx.scans()).toEqual([{ side: "front" }, { side: "front" }]);
+    expect(ctx.batch().sessionId).toBeNull();
+  });
+
+  it("asks the consent gate before EVERY photo, and sends nothing without consent", async () => {
+    const { gate, state } = consentGate();
+    const ctx = setup({ consent: gate });
+    await ctx.shoot(2);
+    expect(state.asked).toBe(2);
+    state.answer = "needed";
+    await ctx.shoot(2);
+    expect(ctx.scans()).toHaveLength(2);
+    expect(stateOf(ctx.batch(), ctx.item(3))).toBe("consent");
+    // the batch stops: the next photo is not even asked for
+    expect(ctx.batch().stop).toEqual({ reason: "consent" });
+    expect(stateOf(ctx.batch(), ctx.item(4))).toBe("waiting");
+    expect(state.asked).toBe(3);
+    // given, then the person taps to go on: both are read
+    state.answer = "granted";
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2), key(3), key(4)]);
+    expect(ctx.batch().stop).toBeNull();
+  });
+
+  it("does not send a photo whose consent was withdrawn while it was prepared", async () => {
+    const { gate, state } = consentGate();
+    const ctx = setup({ consent: gate });
+    gate.beforeSendingPhoto = vi.fn(async () => {
+      state.withdrawals += 1; // tapped right after the gate let it through
+      return "granted" as const;
+    });
+    await ctx.shoot(1);
+    expect(ctx.scans()).toHaveLength(0);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("consent");
+    expect(ctx.batch().stop).toEqual({ reason: "consent" });
+  });
+
+  it("treats the server's own 'no consent' answer as no consent: kept, and the batch stops", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unread("consent");
+    await ctx.shoot(2);
+    expect(ctx.scans()).toHaveLength(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("consent");
+    expect(ctx.item(1).photo).not.toBeNull(); // kept, to be read once consent is given
+  });
+});
+
+describe("the hourly allowance and the AI budget", () => {
+  it("pauses the batch at the allowance, says until when, and goes on only by a tap", async () => {
+    const ctx = setup();
+    let left = 1;
+    ctx.handlers.scan = async () =>
+      left-- > 0
+        ? found()
+        : unread("limit", { name: "scans", max: 200, windowSeconds: 3600, retryAfterSeconds: 600 });
+    await ctx.shoot(3);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("paused");
+    expect(stateOf(ctx.batch(), ctx.item(3))).toBe("waiting");
+    expect(ctx.batch().stop).toEqual({ reason: "limit", until: 1_000_000 + 600_000 });
+    expect(ctx.scans()).toHaveLength(2); // the third was never sent
+    expect(ctx.item(2).photo).not.toBeNull();
+    // nothing goes on by itself
+    ctx.tick(700_000);
+    await flush();
+    expect(ctx.scans()).toHaveLength(2);
+    ctx.handlers.scan = async () => found();
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2), key(2), key(3)]);
+    expect(stateOf(ctx.batch(), ctx.item(3))).toBe("found");
+  });
+
+  it("pauses at the AI budget too, without a time", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unread("budget");
+    await ctx.shoot(2);
+    expect(ctx.batch().stop).toEqual({ reason: "budget", until: null });
+    expect(ctx.scans()).toHaveLength(1);
+  });
+
+  it("pauses at a 429 that says when, and fails a photo read too often (no time)", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw new ApiError("RATE_LIMITED", "slow down", true, 30, 429);
+    };
+    await ctx.shoot(1);
+    expect(ctx.batch().stop).toEqual({ reason: "limit", until: 1_000_000 + 30_000 });
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("paused");
+
+    const other = setup();
+    other.handlers.scan = async () => {
+      throw new ApiError("RATE_LIMITED", "read 3 times", false, null, 429);
+    };
+    await other.shoot(1);
+    expect(stateOf(other.batch(), other.item(1))).toBe("failed");
+    expect(canReadAgain(other.item(1))).toBe(false);
+    expect(other.item(1).photo).toBeNull(); // cannot be read again: the full photo is gone
+  });
+});
+
+describe("the server's batch", () => {
+  it("stops, and sends no photo, when this household may not scan a batch", async () => {
+    const ctx = setup();
+    ctx.handlers.start = async () => {
+      throw new ApiError("FORBIDDEN", "not for this household", false, null, 403);
+    };
+    await ctx.shoot(2);
+    expect(ctx.scans()).toHaveLength(0);
+    expect(ctx.batch().stop).toEqual({ reason: "refused" });
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("waiting");
+  });
+
+  it("waits for a tap when the batch cannot be started (no connection): nothing was sent", async () => {
+    const ctx = setup();
+    let down = true;
+    ctx.handlers.start = async () => {
+      if (down) throw new ApiError("NETWORK", "offline", true);
+      return { session: { id: SESSION, limit: 20, expiresAt: "x" } };
+    };
+    await ctx.shoot(2);
+    expect(ctx.batch().stop).toEqual({ reason: "unreached" });
+    expect(ctx.scans()).toHaveLength(0);
+    down = false;
+    ctx.flow.resume();
+    await flush();
+    expect(ctx.scans()).toHaveLength(2);
+  });
+
+  it("replaces a batch that ended meanwhile, and sends the same photo once more", async () => {
+    const ctx = setup();
+    let first = true;
+    ctx.handlers.start = async () => ({
+      session: { id: first ? SESSION : SESSION_2, limit: 20, expiresAt: "x" },
+    });
+    ctx.handlers.scan = async (fields) => {
+      if (fields.sessionId === SESSION) {
+        first = false;
+        throw new ApiError("NOT_FOUND", "no such batch", false, null, 404);
+      }
+      return found();
+    };
+    await ctx.shoot(1);
+    expect(ctx.scans()).toEqual([
+      { side: "front", sessionId: SESSION, sessionItem: key(1) },
+      { side: "front", sessionId: SESSION_2, sessionItem: key(1) },
+    ]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+  });
+
+  it("takes no more photos than the batch holds", async () => {
+    const ctx = setup();
+    ctx.handlers.start = async () => ({ session: { id: SESSION, limit: 2, expiresAt: "x" } });
+    await ctx.shoot(2);
+    expect(await ctx.flow.add("camera")).toEqual({ status: "full" });
+    expect(ctx.camera.take).toHaveBeenCalledTimes(2);
+    // leaving one out makes room
+    await ctx.flow.drop(ctx.item(1).key);
+    expect(await ctx.flow.add("camera")).toEqual({ status: "added" });
+  });
+});
+
+describe("an answer lost on the way is never paid for twice", () => {
+  it("does not read the photo again: it asks the batch for the answer, for free", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 0,
+      items: [{ item: key(1), readings: 1, result: found() }],
+    });
+    await ctx.shoot(1);
+    expect(ctx.scans()).toHaveLength(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ctx.calls.filter((c) => c.path === `/scan-sessions/${SESSION}/items`)).toHaveLength(1);
+  });
+
+  it("stays lost while the answer may still come, and stops the batch so no other photo goes the same way", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw new ApiError("INTERNAL", "server error", true, null, 500);
+    };
+    ctx.handlers.items = async () => ({ status: "open", pending: 1, items: [] });
+    await ctx.shoot(2);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    expect(ctx.batch().stop).toEqual({ reason: "unreached" });
+    expect(ctx.scans()).toHaveLength(1);
+    expect(canReadAgain(ctx.item(1))).toBe(false);
+    ctx.flow.readAgain(ctx.item(1).key);
+    await flush();
+    expect(ctx.scans()).toHaveLength(1);
+    // the answer arrives later: asked again by a tap, still free
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 0,
+      items: [{ item: key(1), readings: 1, result: found() }],
+    });
+    ctx.handlers.scan = async () => found();
+    ctx.flow.resume();
+    await flush();
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ctx.scans().map((s) => s.sessionItem)).toEqual([key(1), key(2)]);
+  });
+
+  it("stays lost when the photo was read but its answer was not kept", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw new ApiError("NETWORK", "no answer", true);
+    };
+    ctx.handlers.items = async () => ({
+      status: "open",
+      pending: 0,
+      items: [{ item: key(1), readings: 1, result: null }],
+    });
+    await ctx.shoot(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("lost");
+    expect(canReadAgain(ctx.item(1))).toBe(false);
+  });
+
+  it("may be read again, by a tap only, when the server never took the photo", async () => {
+    const ctx = setup();
+    let down = true;
+    ctx.handlers.scan = async () => {
+      if (down) throw new ApiError("NETWORK", "no answer", true);
+      return found();
+    };
+    await ctx.shoot(1);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("failed");
+    expect(canReadAgain(ctx.item(1))).toBe(true);
+    down = false;
+    await flush();
+    expect(ctx.scans()).toHaveLength(1);
+    ctx.flow.resume(); // goes on with the rest, but not this one
+    await flush();
+    expect(ctx.scans()).toHaveLength(1);
+    ctx.flow.readAgain(ctx.item(1).key);
+    await flush();
+    expect(ctx.scans()).toHaveLength(2);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+  });
+});
+
+describe("memory: one photo at a time, small copies", () => {
+  it("deletes the full photo once it is read, and keeps the small copy for the list", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    expect(ctx.item(1).photo).toBeNull();
+    expect(ctx.item(1).thumbUri).toBe("file:///cache/thumb-1.jpg");
+    expect([...ctx.disk.files]).toEqual(["file:///cache/thumb-1.jpg"]);
+  });
+
+  it("keeps the full photo while it can be read again (the reading service was down)", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unread("ai-down");
+    await ctx.shoot(1);
+    expect(canReadAgain(ctx.item(1))).toBe(true);
+    expect(ctx.item(1).photo).not.toBeNull();
+    ctx.handlers.scan = async () => found();
+    ctx.flow.readAgain(ctx.item(1).key);
+    await flush();
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("found");
+    expect(ctx.item(1).photo).toBeNull();
+  });
+
+  it("deletes a left-out photo's files, and all files when the batch ends", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    await ctx.flow.drop(ctx.item(2).key);
+    expect([...ctx.disk.files].sort()).toEqual([
+      "file:///cache/thumb-1.jpg",
+      "file:///cache/thumb-3.jpg",
+    ]);
+    await ctx.flow.end();
+    expect(ctx.disk.files.size).toBe(0);
+    expect(ctx.store.get()).toBeNull();
+  });
+});
+
+describe("whose batch it is", () => {
+  it("drops the batch and its files when another household becomes active, also mid-reading", async () => {
+    const ctx = setup();
+    const reading = deferred<unknown>();
+    ctx.handlers.scan = async () => reading.promise;
+    await ctx.flow.add("camera");
+    await ctx.flow.add("camera");
+    await flush();
+    ctx.switchTo("household-b");
+    expect(await ctx.flow.scopeChanged("user-a", "household-b")).toBe(true);
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+    reading.resolve(found());
+    await flush();
+    // the answer lands nowhere, and the second photo is never sent
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.scans()).toHaveLength(1);
+  });
+
+  it("drops the batch when the server refuses the person (the session changed hands)", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => {
+      throw new PersonChangedError("someone else");
+    };
+    await ctx.shoot(1);
+    expect(ctx.store.get()).toBeNull();
+    expect(ctx.disk.files.size).toBe(0);
+  });
+
+  it("throws away a photo taken while the batch ended, or after signing out", async () => {
+    const ctx = setup();
+    const taken = deferred<LocalPhoto | null>();
+    ctx.camera.take.mockImplementationOnce(() => taken.promise);
+    const adding = ctx.flow.add("camera");
+    await ctx.flow.end();
+    ctx.disk.files.add("file:///cache/late.jpg");
+    ctx.files.add("file:///cache/late.jpg");
+    taken.resolve({ uri: "file:///cache/late.jpg", width: 1, height: 1, thumbUri: null });
+    expect(await adding).toEqual({ status: "cancelled" });
+    expect(ctx.disk.files.size).toBe(0);
+    expect(ctx.scans()).toHaveLength(0);
+  });
+
+  it("is never another person's or another household's: begin starts a new one for them", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    const mine = ctx.batch();
+    expect(ctx.flow.begin("user-a")).toBe(mine);
+    ctx.switchTo("household-b");
+    const next = ctx.flow.begin("user-a")!;
+    expect(next.id).not.toBe(mine.id);
+    expect(next.items).toHaveLength(0);
+    await flush();
+    expect(ctx.disk.files.size).toBe(0);
+  });
+});
+
+describe("the same wine twice becomes a count", () => {
+  it("offers the earlier photo of the same wine and year, and never counts by itself", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    const b = ctx.batch();
+    expect(sameWineAs(b, ctx.item(1))).toBeNull();
+    expect(sameWineAs(b, ctx.item(2))?.n).toBe(1);
+    expect(ctx.item(2).mergedInto).toBeNull();
+    ctx.flow.setYear(ctx.item(3).key, 2020);
+    expect(sameWineAs(ctx.batch(), ctx.item(3))).toBeNull(); // another vintage
+  });
+
+  it("counts, takes apart, and gives a photo back when the one it followed is left out", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    ctx.flow.setDetails(ctx.item(1).key, { quantity: 2, priceCents: null, purchasedAt: null });
+    ctx.flow.merge(ctx.item(2).key);
+    ctx.flow.merge(ctx.item(3).key);
+    expect(countOf(ctx.batch(), ctx.item(1))).toBe(4);
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("counted");
+    ctx.flow.unmerge(ctx.item(3).key);
+    expect(countOf(ctx.batch(), ctx.item(1))).toBe(3);
+    await ctx.flow.drop(ctx.item(1).key);
+    expect(ctx.item(2).mergedInto).toBeNull();
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("found");
+  });
+
+  it("a counted photo follows the other's wine and year when it is corrected", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    ctx.flow.merge(ctx.item(2).key);
+    ctx.flow.setYear(ctx.item(1).key, 2018);
+    await ctx.flow.save();
+    expect(ctx.adds().map((a) => a.year)).toEqual([2018, 2018]);
+  });
+});
+
+describe("saving everything once", () => {
+  it("adds every photo once, with its own key, details, photo and the one place for all", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    ctx.flow.setDetails(ctx.item(2).key, {
+      quantity: 3,
+      priceCents: 1250,
+      purchasedAt: "2026-12-01",
+    });
+    ctx.flow.setPlace({ locationId: RACK, label: "Small rack" });
+    await ctx.flow.save();
+    const adds = ctx.adds();
+    expect(adds).toEqual([
+      {
+        wineId: WINE.id,
+        year: 2019,
+        quantity: 1,
+        locationId: RACK,
+        priceCents: null,
+        purchasedAt: null,
+        imageId: IMAGE,
+        idempotencyKey: key(1),
+      },
+      {
+        wineId: WINE.id,
+        year: 2019,
+        quantity: 3,
+        locationId: RACK,
+        priceCents: 1250,
+        purchasedAt: "2026-12-01",
+        imageId: IMAGE,
+        idempotencyKey: key(2),
+      },
+    ]);
+    for (const add of adds) expect(AddBottlesSchema.safeParse(add).success).toBe(true);
+    expect(summaryOf(ctx.batch())).toMatchObject({ saved: 4, photos: 2, wines: 1, placed: 4 });
+    expect(ctx.changed).toHaveBeenCalledWith("user-a");
+    // saving again adds nothing more
+    await ctx.flow.save();
+    expect(ctx.adds()).toHaveLength(2);
+  });
+
+  it("creates a new wine once, and the photo that follows it uses that wine", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    await ctx.shoot(2);
+    ctx.flow.merge(ctx.item(2).key);
+    await ctx.flow.save();
+    expect(ctx.calls.filter((c) => c.path === "/wines")).toHaveLength(1);
+    expect(ctx.adds().map((a) => a.wineId)).toEqual(["wine-new", "wine-new"]);
+  });
+
+  it("freezes a photo whose save may have gone through, and tries again with the same key", async () => {
+    const ctx = setup();
+    await ctx.shoot(2);
+    let lose = true;
+    ctx.handlers.bottles = async (body) => {
+      const b = body as { idempotencyKey: string };
+      if (lose && b.idempotencyKey === key(1)) {
+        lose = false;
+        throw new ApiError("NETWORK", "no answer", true);
+      }
+      return { ...added(body as never), replayed: !lose && b.idempotencyKey === key(1) };
+    };
+    await ctx.flow.save();
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("unsure");
+    expect(stateOf(ctx.batch(), ctx.item(2))).toBe("saved");
+    expect(summaryOf(ctx.batch())).toMatchObject({ saved: 1, unsure: 1 });
+    // frozen: not changed, not left out, its place not changed
+    ctx.flow.setYear(ctx.item(1).key, 2015);
+    await ctx.flow.drop(ctx.item(1).key);
+    ctx.flow.setPlace({ locationId: RACK, label: "Small rack" });
+    expect(ctx.item(1)).toMatchObject({ year: 2019, dropped: false });
+    expect(ctx.batch().place).toBeNull();
+    await ctx.flow.save();
+    expect(ctx.adds().map((a) => a.idempotencyKey)).toEqual([key(1), key(2), key(1)]);
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("saved");
+  });
+
+  it("says plainly when the server refused one: nothing added, and it can be corrected", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.handlers.bottles = async () => {
+      throw new ApiError("VALIDATION", "no", false, null, 422);
+    };
+    await ctx.flow.save();
+    expect(stateOf(ctx.batch(), ctx.item(1))).toBe("notSaved");
+    expect(ctx.item(1).mayHaveSaved).toBe(false);
+    ctx.flow.setYear(ctx.item(1).key, 2017);
+    expect(ctx.item(1).year).toBe(2017);
+    expect(summaryOf(ctx.batch())).toMatchObject({ saved: 0, notSaved: 0, notAdded: 1 });
+  });
+
+  it("does not save what is not ready, and says what was left", async () => {
+    const ctx = setup();
+    let n = 0;
+    ctx.handlers.scan = async () => (++n === 2 ? unread("not-a-label") : found());
+    await ctx.shoot(3);
+    await ctx.flow.drop(ctx.item(3).key);
+    await ctx.flow.save();
+    expect(ctx.adds()).toHaveLength(1);
+    expect(summaryOf(ctx.batch())).toMatchObject({ saved: 1, notAdded: 1, dropped: 1 });
+  });
+
+  it("tells the server what the batch came to when it ends: counts only", async () => {
+    const ctx = setup();
+    await ctx.shoot(3);
+    await ctx.flow.drop(ctx.item(3).key);
+    await ctx.flow.save();
+    const summary = sessionSummaryOf(ctx.batch() as Batch);
+    expect(ScanSessionSummarySchema.safeParse(summary).success).toBe(true);
+    await ctx.flow.end();
+    const complete = ctx.calls.find((c) => c.path === `/scan-sessions/${SESSION}/complete`);
+    expect(complete?.body).toEqual({
+      winesAdded: 1,
+      bottlesAdded: 2,
+      skipped: 1,
+      failed: 0,
+      photosContributed: 0,
+    });
+  });
+
+  it("saves nothing into another household: the batch is dropped first", async () => {
+    const ctx = setup();
+    await ctx.shoot(1);
+    ctx.switchTo("household-b");
+    await ctx.flow.save();
+    expect(ctx.adds()).toHaveLength(0);
+    expect(ctx.store.get()).toBeNull();
+  });
+});

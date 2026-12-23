@@ -1,4 +1,5 @@
 import {
+  MAX_BOTTLES_PER_ADD,
   normalizeText,
   SCAN_BATCH_LIMIT,
   VintageYearSchema,
@@ -7,7 +8,7 @@ import {
   type ScanResult,
   type ScanSessionSummary,
 } from "@cellr/domain";
-import { addBottle, createWine } from "../api/bottles";
+import { addBottles, createWine } from "../api/bottles";
 import { ApiError, PersonChangedError, type ApiClient, type RequestOptions } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import { completeScanSession, fetchSessionItems, startScanSession } from "../api/scan-sessions";
@@ -48,15 +49,16 @@ import type { WineChoice } from "./store";
  * - A full photo is deleted as soon as it cannot be read again; the small copy stays for the list.
  *
  * SAVING (`save`)
- * - Every photo is one bottle with one idempotency key, made with the photo and never changed: the same key as its
- *   `sessionItem`. A retry sends the same key, so a lost answer never adds a bottle twice (`POST /bottles`,
- *   add_bottles_once). A wine the household does not have yet is created first, once, and reused.
+ * - Every photo is one add with one idempotency key, made with the photo and never changed (the same uuid as its
+ *   `sessionItem`): how many bottles of it (1 unless the person says more, up to MAX_BOTTLES_PER_ADD), their price and
+ *   purchase date, as add by hand has them (features/add/manual.ts). A retry sends the same key, so a lost answer
+ *   never adds bottles twice (`POST /bottles`, add_bottles_once). A new wine is created first, once, and reused.
  * - The same wine twice becomes a count when the person says so (`merge`): the photo then follows the other photo's
- *   wine and year, and is still its own bottle with its own key and its own photo. The batch never merges by itself.
- * - One place for all (`setPlace`), or none: each bottle goes on that place's next free spot, or stays without a spot
+ *   wine and year, and is still its own add with its own key and its own photo. The batch never merges by itself.
+ * - One place for all (`setPlace`), or none: the bottles take that place's next free spots, or stay without a spot
  *   when the place is full (the answer says how many). The place is fixed once saving began.
- * - The result is honest per bottle: saved, not saved (the server refused it: nothing was added), or "may have been
- *   saved" (no answer: the bottle is frozen, and only a retry with its key, or the cellar, can tell).
+ * - The result is honest per photo: saved, not saved (the server refused it: nothing was added), or "may have been
+ *   saved" (no answer: the photo is frozen, and only a retry with its key, or the cellar, can tell).
  *
  * WHOSE IT IS
  * - A batch belongs to one person and one household: a switch of either, a sign-out or a session that ends drops it,
@@ -99,6 +101,12 @@ export interface BatchItem {
   fields: DraftFields;
   editingNew: boolean;
   year: number | null;
+  /** How many bottles this photo stands for by itself: 1 to MAX_BOTTLES_PER_ADD. */
+  quantity: number;
+  /** Per bottle, in the household's currency; null when not given. */
+  priceCents: number | null;
+  /** A calendar day (YYYY-MM-DD), or null. */
+  purchasedAt: string | null;
   /** The key of the earlier photo whose wine and year this one follows ("the same wine twice"). */
   mergedInto: string | null;
   /** Left out by the person: not saved. */
@@ -186,13 +194,15 @@ export function stateOf(batch: Batch, item: BatchItem): ItemState {
   if (item.dropped) return "dropped";
   if (item.saveAttempts > 0 && item.saveError) return "notSaved";
   if (item.read !== "read") return item.read;
-  if (item.mergedInto) return "counted";
+  if (item.mergedInto && target(batch, item)) return "counted";
   return confident(item) ? "found" : "check";
 }
 
-/** Bottles of this photo's wine in the batch: itself and the photos that follow it. */
+/** Bottles of this photo's wine in the batch: its own and those of the photos that follow it. */
 export const countOf = (batch: Batch, item: BatchItem): number =>
-  1 + batch.items.filter((i) => i.mergedInto === item.key && !i.dropped).length;
+  batch.items
+    .filter((i) => i.mergedInto === item.key && !i.dropped)
+    .reduce((sum, i) => sum + i.quantity, item.quantity);
 
 /** Which wine and vintage a photo is, as far as the person's choice says: for "the same wine twice". */
 export function wineKeyOf(item: Pick<BatchItem, "choice" | "year">): string | null {
@@ -270,6 +280,8 @@ export function savable(batch: Batch, item: BatchItem): boolean {
 export interface BatchSummary {
   /** Bottles saved. */
   saved: number;
+  /** Photos saved. */
+  photos: number;
   /** Different wines among them. */
   wines: number;
   placed: number;
@@ -286,16 +298,18 @@ export interface BatchSummary {
 export function summaryOf(batch: Batch): BatchSummary {
   const saved = batch.items.filter((i) => i.saved);
   return {
-    saved: saved.length,
+    saved: saved.reduce((sum, i) => sum + i.saved!.bottleIds.length, 0),
+    photos: saved.length,
     wines: new Set(saved.map((i) => i.saved!.wine.id)).size,
     placed: saved.reduce((sum, i) => sum + i.saved!.placed, 0),
     unplaced: saved.reduce((sum, i) => sum + i.saved!.unplaced, 0),
     unsure: batch.items.filter((i) => !i.saved && i.mayHaveSaved).length,
     notSaved: batch.items.filter(
-      (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts > 0,
+      (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts > 0 && i.saveError,
     ).length,
     notAdded: batch.items.filter(
-      (i) => !i.saved && !i.mayHaveSaved && !i.dropped && i.saveAttempts === 0,
+      (i) =>
+        !i.saved && !i.mayHaveSaved && !i.dropped && !(i.saveAttempts > 0 && i.saveError),
     ).length,
     dropped: batch.items.filter((i) => i.dropped && !i.saved && !i.mayHaveSaved).length,
   };
@@ -378,6 +392,11 @@ export interface BatchFlow {
   choose(key: string, choice: WineChoice): void;
   editNew(key: string, fields: DraftFields): void;
   setYear(key: string, year: number | null): void;
+  /** How many bottles of this photo, their price and purchase date (features/add/details.ts checks them first). */
+  setDetails(
+    key: string,
+    details: { quantity: number; priceCents: number | null; purchasedAt: string | null },
+  ): void;
   /** Counts this photo with the earlier photo of the same wine (`sameWineAs`). */
   merge(key: string): void;
   unmerge(key: string): void;
@@ -419,11 +438,11 @@ class BatchRefusedError extends Error {
 
 /** The server's batch could not be started: nothing was sent. */
 class BatchUnreachedError extends Error {
-  readonly cause: unknown;
-  constructor(cause: unknown) {
+  readonly reason: unknown;
+  constructor(reason: unknown) {
     super("The batch could not be started.");
     this.name = "BatchUnreachedError";
-    this.cause = cause;
+    this.reason = reason;
   }
 }
 
@@ -608,7 +627,7 @@ export function createBatchFlow(deps: {
         patch(batch, key, { read: "waiting" });
         patchBatch(batch, { stop: { reason: "refused" } });
       } else if (error instanceof BatchUnreachedError) {
-        patch(batch, key, { read: "waiting", readError: error.cause });
+        patch(batch, key, { read: "waiting", readError: error.reason });
         patchBatch(batch, { stop: { reason: "unreached" } });
       } else if (readMayHaveReached(error)) {
         // Sent, perhaps read and paid for: never read again. Its answer is asked from the batch instead, and the
@@ -744,6 +763,9 @@ export function createBatchFlow(deps: {
         fields: EMPTY_FIELDS,
         editingNew: false,
         year: null,
+        quantity: 1,
+        priceCents: null,
+        purchasedAt: null,
         mergedInto: null,
         dropped: false,
         wineId: null,
@@ -809,6 +831,20 @@ export function createBatchFlow(deps: {
         const parsed = VintageYearSchema.safeParse(year);
         return parsed.success ? { year: parsed.data } : null;
       });
+    },
+
+    setDetails(key, details) {
+      edit(key, () =>
+        Number.isInteger(details.quantity) &&
+        details.quantity >= 1 &&
+        details.quantity <= MAX_BOTTLES_PER_ADD
+          ? {
+              quantity: details.quantity,
+              priceCents: details.priceCents,
+              purchasedAt: details.purchasedAt,
+            }
+          : null,
+      );
     },
 
     merge(key) {
@@ -882,13 +918,17 @@ export function createBatchFlow(deps: {
             ensure(batch);
             patch(batch, key, { wineId });
             sent = true;
-            const result = await addBottle(
+            const result = await addBottles(
               api,
               {
                 wineId,
                 year,
-                imageId: item.result!.image.id,
+                quantity: item.quantity,
                 locationId: current.place?.locationId ?? null,
+                slot: null,
+                priceCents: item.priceCents,
+                purchasedAt: item.purchasedAt,
+                imageId: item.result!.image.id,
                 idempotencyKey: item.key,
               },
               requestFor(batch),

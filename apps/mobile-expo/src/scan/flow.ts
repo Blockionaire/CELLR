@@ -7,7 +7,7 @@ import {
   type LabelFacts,
   type ScanResult,
 } from "@cellr/domain";
-import { addBottle, createWine, moveBottle, type Spot } from "../api/bottles";
+import { addBottle, addBottles, createWine, moveBottle, type Spot } from "../api/bottles";
 import { ApiError, PersonChangedError, type ApiClient } from "../api/client";
 import { scanLabel, type LocalPhoto } from "../api/scan";
 import type { AiConsentGate } from "./consent-gate";
@@ -20,7 +20,8 @@ import type { ScanDraft, ScanStore, WineChoice } from "./store";
  *
  * 1. `start`: the camera (or the photo library) gives a photo; a draft is made with a fresh idempotency key; the photo
  *    goes to `POST /api/v1/scans`, which answers what wine it is.
- * 2. `save`: `POST /api/v1/bottles` for one bottle with the draft's key. A failure keeps the key, and `save` again
+ * 2. `save`: `POST /api/v1/bottles` with the draft's key: one bottle, or as many as the person says with their place,
+ *    price and purchase date (`ScanAdd`, the fields add by hand has). A failure keeps the key, and `save` again
  *    sends the very same key: the server adds the bottle once, and a retry after a lost answer gets the first answer
  *    back (`replayed`). A wine the label names but the household does not have yet is created first
  *    (`POST /api/v1/wines`, which answers the existing wine when it is already there, so repeating it is harmless).
@@ -136,6 +137,16 @@ export function readMayHaveReached(error: unknown): boolean {
   );
 }
 
+/** What the person said about the bottles of a scan before saving: as add by hand has it (features/add/details.ts). */
+export interface ScanAdd {
+  /** 1 to MAX_BOTTLES_PER_ADD. */
+  quantity: number;
+  priceCents: number | null;
+  purchasedAt: string | null;
+  /** The first bottle's spot (the others take the place's next free spots), or null: not placed yet. */
+  place: { spot: Spot; label: string } | null;
+}
+
 export interface ScanFlow {
   /** Takes a photo for this person and reads it. */
   start(userId: string, source: PhotoSource): Promise<StartResult>;
@@ -152,8 +163,12 @@ export interface ScanFlow {
   editNew(fields: DraftFields): void;
   /** The vintage was changed (null: non-vintage). */
   setYear(year: number | null): void;
-  /** Saves the bottle, or tries again with the same key. */
-  save(): Promise<void>;
+  /**
+   * Saves the bottle, or tries again with the same key. With `add`, the bottles the person asked for, in one add
+   * (and placed, when a place was chosen). A retry with other details sends the same key: the server answers the
+   * first add (`replayedDifferent`) and adds nothing.
+   */
+  save(add?: ScanAdd): Promise<void>;
   /** Puts the saved bottle on this spot. */
   place(spot: Spot, label: string): Promise<void>;
   /**
@@ -389,7 +404,7 @@ export function createScanFlow(deps: {
       if (parsed.success) store.update(draft.id, { year: parsed.data, error: null });
     },
 
-    save: () =>
+    save: (add) =>
       step(
         "saving",
         (d) => d.result !== null && d.choice !== null && d.saved === null,
@@ -407,18 +422,30 @@ export function createScanFlow(deps: {
               : (await createWine(api, choice.wine, current)).id);
           ensureCurrent(draft);
           store.update(draft.id, { wineId });
-          const saved = await addBottle(
-            api,
-            {
-              wineId,
-              year: draft.year,
-              imageId: draft.result?.image.id ?? null,
-              idempotencyKey: draft.key,
-            },
-            current,
-          );
+          const imageId = draft.result?.image.id ?? null;
+          const saved = add
+            ? await addBottles(
+                api,
+                {
+                  wineId,
+                  year: draft.year,
+                  quantity: add.quantity,
+                  locationId: add.place?.spot.locationId ?? null,
+                  slot: add.place ? { row: add.place.spot.row, col: add.place.spot.col } : null,
+                  priceCents: add.priceCents,
+                  purchasedAt: add.purchasedAt,
+                  imageId,
+                  idempotencyKey: draft.key,
+                },
+                current,
+              )
+            : await addBottle(
+                api,
+                { wineId, year: draft.year, imageId, idempotencyKey: draft.key },
+                current,
+              );
           announce(draft, generation);
-          return { saved };
+          return { saved, ...(add?.place ? { placed: add.place } : {}) };
         },
       ),
 

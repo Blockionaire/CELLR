@@ -470,6 +470,61 @@ describe("choosing the wine", () => {
   });
 });
 
+describe("saying how many bottles of a scanned wine, where, and what they cost", () => {
+  const add = {
+    quantity: 3,
+    priceCents: 1250,
+    purchasedAt: "2026-12-01",
+    place: { spot: { locationId: "rack-1", row: 1, col: 2 }, label: "Small rack" },
+  };
+
+  it("adds them in one add, with the draft's key and photo, the first on the chosen spot", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save(add);
+    const sent = ctx.server.requests.find((r) => r.path === "/bottles")!;
+    expect(sent.body).toEqual({
+      wineId: "wine-fictif",
+      year: 2019,
+      quantity: 3,
+      locationId: "rack-1",
+      slot: { row: 1, col: 2 },
+      priceCents: 1250,
+      purchasedAt: "2026-12-01",
+      imageId: ctx.store.get()!.result!.image.id,
+      idempotencyKey: ctx.store.get()!.key,
+    });
+    expect(ctx.home.bottles).toHaveLength(3);
+    // the first on the spot chosen, the others on free spots of the same place (the server's own rule)
+    expect(ctx.home.bottles[0]).toMatchObject({ locationId: "rack-1", row: 1, col: 2 });
+    expect(ctx.home.bottles.every((b) => b.locationId === "rack-1")).toBe(true);
+    expect(ctx.store.get()).toMatchObject({ placed: add.place });
+    expect(ctx.store.get()!.saved!.bottleIds).toHaveLength(3);
+  });
+
+  it("a lost answer: the retry sends the same key, and there are still three bottles", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    ctx.faults.dropNextWriteResponse();
+    await ctx.flow.save(add);
+    expect(uncertain(ctx.store.get())).toBe(true);
+    await ctx.flow.save(add);
+    expect(ctx.home.bottles).toHaveLength(3);
+    expect(ctx.store.get()!.saved?.replayed).toBe(true);
+    expect(new Set(ctx.server.adds())).toEqual(new Set([ctx.store.get()!.key]));
+  });
+
+  it("not placed yet: no place and no spot are sent", async () => {
+    const ctx = setup();
+    await ctx.flow.start("user-a", "camera");
+    await ctx.flow.save({ ...add, quantity: 2, place: null });
+    const sent = ctx.server.requests.find((r) => r.path === "/bottles")!;
+    expect(sent.body).toMatchObject({ quantity: 2, locationId: null });
+    expect(sent.body).not.toHaveProperty("slot");
+    expect(ctx.store.get()!.placed).toBeNull();
+  });
+});
+
 describe("saving one bottle exactly once (protocol T6)", () => {
   it("sends one bottle, without a place, with the draft's idempotency key", async () => {
     const ctx = setup();

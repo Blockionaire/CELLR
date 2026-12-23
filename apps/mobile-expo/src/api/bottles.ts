@@ -25,18 +25,12 @@ export interface NewBottle {
   year: number | null;
   /** The scanned photo the server kept; the bottle wears it. */
   imageId: string | null;
-  /**
-   * A place for it (a batch's one place for all, scan/batch.ts): the server puts it on the place's next free spot,
-   * or leaves it without a spot when the place is full (`unplaced`). Absent or null: not placed yet.
-   */
-  locationId?: string | null;
   /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
   idempotencyKey: string;
 }
 
 /**
- * `POST /api/v1/bottles`: ONE bottle, without a place yet (placement is its own step), or in a batch on its place's
- * next free spot. The server adds it once per
+ * `POST /api/v1/bottles`: ONE bottle, without a place yet (placement is its own step). The server adds it once per
  * `idempotencyKey` (`add_bottles_once`): a retry after a lost answer gets the first answer back with `replayed`, and
  * no second bottle.
  */
@@ -51,7 +45,7 @@ export const addBottle = (
       wineId: bottle.wineId,
       year: bottle.year,
       quantity: 1,
-      locationId: bottle.locationId ?? null,
+      locationId: null,
       ...(bottle.imageId ? { imageId: bottle.imageId } : {}),
       idempotencyKey: bottle.idempotencyKey,
     },
@@ -72,12 +66,15 @@ export interface NewBottles {
   priceCents: number | null;
   /** A calendar day (YYYY-MM-DD), or null. */
   purchasedAt: string | null;
+  /** The scanned photo the server kept, which the bottles wear (a scan's add); absent for an add by hand. */
+  imageId?: string | null;
   /** Made once per add and sent again, unchanged, with every retry of it (contract §3.3). */
   idempotencyKey: string;
 }
 
 /**
- * `POST /api/v1/bottles` for an add by hand: `quantity` bottles, in one place (the first on `slot`) or none. Once per
+ * `POST /api/v1/bottles` for an add by hand, or a scan's add with its details (scan/flow.ts, scan/batch.ts):
+ * `quantity` bottles, in one place (the first on `slot`, or the place's next free spots) or none. Once per
  * `idempotencyKey`, as `addBottle`. A spot taken meanwhile is a 409 and adds nothing (never another spot instead).
  */
 export const addBottles = (
@@ -95,6 +92,7 @@ export const addBottles = (
       ...(input.locationId !== null && input.slot ? { slot: input.slot } : {}),
       priceCents: input.priceCents,
       purchasedAt: input.purchasedAt,
+      ...(input.imageId ? { imageId: input.imageId } : {}),
       idempotencyKey: input.idempotencyKey,
     },
     options,

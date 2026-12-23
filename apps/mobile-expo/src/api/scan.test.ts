@@ -47,3 +47,25 @@ describe("the scan upload belongs to the session it began in", () => {
     expect(postMultipart).not.toHaveBeenCalled();
   });
 });
+
+describe("a photo of a batch", () => {
+  const fields = (body: MultipartBody) =>
+    Object.fromEntries(
+      [...new TextDecoder().decode(body.bytes).matchAll(/name="(\w+)"\r\n\r\n([^\r\n]*)/g)].map(
+        (m) => [m[1], m[2]],
+      ),
+    );
+
+  it("names its batch and its own id in it; a single scan names neither", async () => {
+    const { api, postMultipart } = fakeApi();
+    const read = async () => new Uint8Array([1]);
+    await scanLabel(api, PHOTO, read, { session: { sessionId: "s-1", sessionItem: "i-1" } });
+    await scanLabel(api, PHOTO, read);
+    expect(fields(postMultipart.mock.calls[0]![1])).toEqual({
+      side: "front",
+      sessionId: "s-1",
+      sessionItem: "i-1",
+    });
+    expect(fields(postMultipart.mock.calls[1]![1])).toEqual({ side: "front" });
+  });
+});
