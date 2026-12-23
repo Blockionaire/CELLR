@@ -674,7 +674,11 @@ test.describe("a batch of different wines", () => {
     expect(tempiers!.n).toBe(1);
     expect(sent).toBe(4);
     // The audit is of the summary as it stands: drawn, and the last "Added 1 bottle…" message gone. That message
-    // leaves about now, and one caught half faded reads as low-contrast text (it is not, at rest).
+    // leaves about now, and one caught half faded reads as low-contrast text (it is not, at rest). The same goes for
+    // the line of a wine whose profile is still being made: it pulses until it is done, so wait for that too.
+    await expect(summary.locator(".motion-safe\\:animate-pulse")).toHaveCount(0, {
+      timeout: 20_000,
+    });
     await settled(summary);
     await messagesGone(page);
     expect(await audit(page)).toEqual([]);
