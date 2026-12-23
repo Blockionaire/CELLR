@@ -62,7 +62,8 @@ export function DrinkWindow({
               key={p.key}
               aria-hidden="true"
               className={cn(
-                "block h-full rounded-full transition-opacity duration-base",
+                // Forced colours take every background away: an outline keeps each stretch a shape.
+                "block h-full rounded-full transition-opacity duration-base forced-colors:border forced-colors:border-[CanvasText]",
                 p.fill,
                 phase && phase.key !== p.key && "opacity-40",
               )}
@@ -76,7 +77,7 @@ export function DrinkWindow({
           <span
             aria-hidden="true"
             data-testid="drink-window-now"
-            className="absolute top-1/2 h-9 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink"
+            className="absolute top-1/2 h-9 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink forced-colors:bg-[CanvasText]"
             style={{ left: at(now) }}
           />
         )}
