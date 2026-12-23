@@ -17,7 +17,11 @@ function setup(
     role: "owner" | "member";
     members: Array<["owner" | "member", string]>;
   }>,
-  options: { canDelete?: boolean; deleteWorks?: boolean; email?: string | null } = {},
+  options: {
+    canDelete?: boolean;
+    deleted?: "deleted" | "refused" | "unknown";
+    email?: string | null;
+  } = {},
 ) {
   const log: string[] = [];
   const deps: AccountDeps = {
@@ -48,7 +52,7 @@ function setup(
     canDelete: () => options.canDelete ?? true,
     deleteUser: async (id) => {
       log.push(`user ${id}`);
-      return options.deleteWorks ?? true;
+      return options.deleted ?? "deleted";
     },
   };
   return { service: createAccountService(deps), log };
@@ -128,8 +132,19 @@ describe("deleting your account", () => {
     expect(log).toEqual([]);
   });
 
-  it("says so when the last step fails, so it can be tried again", async () => {
-    const { service } = setup([], { deleteWorks: false });
-    await expect(service.delete("joost@example.com")).rejects.toMatchObject({ code: "INTERNAL" });
+  it("says so when the last step was refused, so it can be tried again: certain, the sign-in is still there", async () => {
+    const { service } = setup([], { deleted: "refused" });
+    await expect(service.delete("joost@example.com")).rejects.toMatchObject({
+      code: "INTERNAL",
+      message: "We couldn't finish deleting your account. Try again.",
+    });
+  });
+
+  it("promises nothing when the last step's outcome is unknown: the plain server error", async () => {
+    const { service } = setup([], { deleted: "unknown" });
+    await expect(service.delete("joost@example.com")).rejects.toMatchObject({
+      code: "INTERNAL",
+      message: "Something went wrong on our side. Please try again.",
+    });
   });
 });

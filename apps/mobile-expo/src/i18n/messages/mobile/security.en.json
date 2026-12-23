@@ -18,6 +18,7 @@
   "pinScreen": {
     "notReady": "Signing in with a PIN is not available here yet.",
     "loadFailed": "Whether you have a PIN could not be loaded.",
-    "notStored": "Your PIN is never kept on this iPhone. It is checked by {app}, and after five wrong tries in a row it switches off."
+    "notStored": "Your PIN is never kept on this iPhone. It is checked by {app}, and after five wrong tries in a row it is locked until you set a new one.",
+    "lostChange": "Your last PIN change may not have been saved: the answer did not arrive. The code that allowed it works only once, so confirm it's you with a new code, then choose your PIN again."
   }
 }

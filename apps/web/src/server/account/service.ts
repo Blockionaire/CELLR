@@ -16,7 +16,8 @@ export interface AccountDeps {
   leaveHousehold: (id: string) => Promise<void>;
   /** False when this deployment has no way to delete a sign-in. */
   canDelete: () => boolean;
-  deleteUser: (userId: string) => Promise<boolean>;
+  /** `refused`: certainly not deleted; `unknown`: it may have been (privileged/account.ts). */
+  deleteUser: (userId: string) => Promise<"deleted" | "refused" | "unknown">;
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -60,8 +61,12 @@ export function createAccountService(deps: AccountDeps) {
       for (const id of leave) await deps.leaveHousehold(id);
       await deps.purgeAvatar?.();
       await deps.purgeBottlePhotos?.();
-      if (!(await deps.deleteUser(deps.userId)))
+      const outcome = await deps.deleteUser(deps.userId);
+      // Certain: the sign-in is still there (a client may keep it). Only this message says so.
+      if (outcome === "refused")
         throw new DomainError("INTERNAL", "We couldn't finish deleting your account. Try again.");
+      // It may have happened: the plain server error, which promises nothing (the app then checks the sign-in).
+      if (outcome === "unknown") throw new DomainError("INTERNAL");
     },
   };
 }

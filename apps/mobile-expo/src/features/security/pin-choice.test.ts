@@ -5,6 +5,7 @@ import { catalog } from "../../i18n/catalog";
 import { LOCALES } from "../../i18n/locale";
 import {
   apiErrorKey,
+  changeMayHaveBeenSaved,
   chosenPinProblem,
   confirmedPinProblem,
   pinDigits,
@@ -78,5 +79,26 @@ describe("what the status says", () => {
     ) => string;
     for (const status of [{ enabled: true }, { enabled: false }, { enabled: false, locked: true }])
       for (const key of Object.values(pinStatusKeys(status))) expect(t(key)).not.toBe(key);
+  });
+});
+
+describe("a PIN change that may have been saved", () => {
+  it("no answer, a cut-off one or a server error: maybe, so the code step says a new code is needed", () => {
+    expect(changeMayHaveBeenSaved(new ApiError("NETWORK", "", true))).toBe(true);
+    expect(changeMayHaveBeenSaved(new ApiError("INTERNAL", "", true))).toBe(true);
+    expect(changeMayHaveBeenSaved(new Error("cut off"))).toBe(true);
+  });
+  it("a refusal with a reason saved nothing", () => {
+    for (const code of ["VALIDATION", "REAUTH_REQUIRED", "RATE_LIMITED"] as const) {
+      expect(changeMayHaveBeenSaved(new ApiError(code, "", false))).toBe(false);
+    }
+  });
+  it("the message exists in both languages", () => {
+    for (const locale of LOCALES) {
+      const t = createTranslator({ locale, messages: catalog[locale] }) as unknown as (
+        key: string,
+      ) => string;
+      expect(t("mobile.security.pinScreen.lostChange")).toMatch(/code/);
+    }
   });
 });

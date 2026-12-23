@@ -61,6 +61,27 @@ async function signedIn(
 
 const lost = () => new ApiError("NETWORK", "", true);
 
+/** The app killed now and launched again, over the same Keychain and markers: what does it open? */
+async function nextLaunch(app: Awaited<ReturnType<typeof signedIn>>) {
+  const store = createTokenStore({
+    storage: app.storage,
+    environment: "local",
+    environments: ENVIRONMENTS,
+    binding: "local|a|b",
+  });
+  const next = createSessionManager({
+    store,
+    refresh: async () => tokens(3),
+    now: () => 5_000,
+    beforeFirstRead: async () => {
+      if (!app.marker.present) app.storage.items.clear(); // install-marker.ts: no marker, every item deleted
+    },
+    cleanedMarker: app.cleaned,
+  });
+  await next.restore();
+  return next.getSnapshot();
+}
+
 describe("deleting the account (App Store 5.1.1(v))", () => {
   it("deleted: the whole device is wiped through the session manager, and the person is signed out", async () => {
     const app = await signedIn();
@@ -119,23 +140,44 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     });
     expect((await deletion.delete("someone@example.org")).step).toBe("refused");
     // The next launch, over the same Keychain and markers: no fresh-install wipe, no cleaner owed, signed in.
-    const store = createTokenStore({
-      storage: app.storage,
-      environment: "local",
-      environments: ENVIRONMENTS,
-      binding: "local|a|b",
-    });
-    const next = createSessionManager({
-      store,
-      refresh: async () => tokens(3),
-      now: () => 5_000,
-      beforeFirstRead: async () => {
-        if (!app.marker.present) app.storage.items.clear(); // install-marker.ts: no marker, every item deleted
+    expect(await nextLaunch(app)).toEqual({ status: "signedIn", userId: "user-a" });
+  });
+
+  it("a sign-out begun before the deletion stands: its refusal puts nothing back, and a kill before the wipe opens nothing", async () => {
+    const app = await signedIn();
+    const deletion = createAccountDeletion({
+      send: async () => {
+        throw new ApiError("CONFLICT", "Only owner.", false);
       },
-      cleanedMarker: app.cleaned,
+      session: app.session,
     });
-    await next.restore();
-    expect(next.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    app.session.markEnding(); // a sign-out begins (auth/sign-out.ts) and waits for the server
+    expect((await deletion.delete("ann@example.org")).step).toBe("refused");
+    await settle();
+    expect(app.marker.present).toBe(false);
+    expect(app.cleanedFile.present).toBe(false); // the sign-out's cleaners are still owed
+    // Killed before the sign-out's wipe: the next launch deletes the session before it reads it.
+    expect(await nextLaunch(app)).toEqual({ status: "signedOut", userId: null });
+  });
+
+  it("a sign-out begun while the refusal is on its way stands too, also after a kill before its wipe", async () => {
+    const app = await signedIn();
+    const answer = deferred<void>();
+    const deletion = createAccountDeletion({
+      send: async () => {
+        await answer.promise;
+        throw new ApiError("CONFLICT", "Only owner.", false);
+      },
+      session: app.session,
+    });
+    const deleting = deletion.delete("ann@example.org");
+    await settle();
+    app.session.markEnding(); // the sign-out begins after the deletion
+    answer.resolve();
+    expect((await deleting).step).toBe("refused");
+    await settle();
+    expect(app.marker.present).toBe(false);
+    expect(await nextLaunch(app)).toEqual({ status: "signedOut", userId: null });
   });
 
   it("a sign-out that came while the refusal was on its way wins: the marker stays away", async () => {
@@ -159,7 +201,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     expect(app.storage.items.has(KEY)).toBe(false);
   });
 
-  it('"We couldn\'t finish deleting your account" is certain too: the sign-in is still there', async () => {
+  it('"We couldn\'t finish deleting your account" is certain: the server sends it only when Auth refused to delete', async () => {
     const app = await signedIn();
     const deletion = createAccountDeletion({
       send: async () => {
@@ -173,6 +215,27 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     });
     expect((await deletion.delete("ann@example.org")).step).toBe("refused");
     expect(app.refresh).not.toHaveBeenCalled();
+    expect(await nextLaunch(app)).toEqual({ status: "signedIn", userId: "user-a" });
+  });
+
+  it("the plain server error, or an answer this app does not know, promises nothing: checked, and the markers stay away", async () => {
+    for (const error of [
+      new ApiError("INTERNAL", "Something went wrong on our side. Please try again.", true),
+      new ApiError("INTERNAL", "", true), // a 5xx without a body
+      new ApiError("NOT_FOUND", "Not found.", false),
+    ]) {
+      const app = await signedIn();
+      const deletion = createAccountDeletion({
+        send: async () => {
+          throw error;
+        },
+        session: app.session,
+      });
+      expect((await deletion.delete("ann@example.org")).step).toBe("stillThere"); // the renewal works
+      expect(app.refresh).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(app.marker.present).toBe(false); // the deletion may still be under way: never put back
+    }
   });
 
   it("a lost answer after the server deleted it: the check's renewal is refused, the device is wiped, and the person is told", async () => {

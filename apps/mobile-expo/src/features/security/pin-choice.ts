@@ -42,3 +42,12 @@ export function apiErrorKey(error: unknown): ApiErrorKey {
   if (error.code === "NETWORK") return "errors.network";
   return `errors.${error.code}`;
 }
+
+/**
+ * A PIN change that failed this way may have been saved: no answer, a cut-off one, or a server error. Its code is used
+ * up either way (one proof, one change: contract §3.1.2), so the next change asks for a new code, and the screen says
+ * why. A refusal with a reason (the PIN too easy, a code needed) saved nothing.
+ */
+export function changeMayHaveBeenSaved(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.code === "NETWORK" || error.code === "INTERNAL";
+}

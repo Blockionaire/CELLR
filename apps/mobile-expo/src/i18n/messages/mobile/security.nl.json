@@ -18,6 +18,7 @@
   "pinScreen": {
     "notReady": "Inloggen met een pincode kan hier nog niet.",
     "loadFailed": "We konden niet laden of je een pincode hebt.",
-    "notStored": "Je pincode wordt nooit op deze iPhone bewaard. {app} controleert hem, en na vijf foute pogingen op rij gaat hij uit."
+    "notStored": "Je pincode wordt nooit op deze iPhone bewaard. {app} controleert hem, en na vijf foute pogingen op rij wordt hij geblokkeerd tot je een nieuwe instelt.",
+    "lostChange": "Je laatste wijziging van je pincode is misschien niet bewaard: het antwoord kwam niet aan. De code die dat toestond werkt maar één keer, dus bevestig met een nieuwe code dat jij het bent en kies daarna opnieuw je pincode."
   }
 }

@@ -20,6 +20,7 @@ import { useAppActive } from "../../ui/use-app-active";
 import { confirmStepUpCode, fetchPinStatus, removePin, savePin, sendStepUpCode } from "./api";
 import {
   apiErrorKey,
+  changeMayHaveBeenSaved,
   chosenPinProblem,
   confirmedPinProblem,
   pinStatusKeys,
@@ -44,9 +45,12 @@ type Problem = PinProblem | ApiErrorKey | "errors.known.otpCode";
 /**
  * Profile › Sign-in and security (WP1): whether a PIN is set, setting or changing it (twice, the same, and not one
  * that is easy to guess) and switching it off, through `/api/v1/me/pin` with the bearer token. Setting or changing it
- * needs a recent e-mail code: right after a code sign-in nothing more is asked; otherwise (`confirmed` false, or the
- * server answers REAUTH_REQUIRED) a code is e-mailed and typed here first. Switching it off needs none. A PIN switched
- * off after five wrong tries (`locked`) is shown as such, and setting a new one (with a code) brings it back.
+ * needs an e-mail code that the server itself verified for this session, once per change (contract §3.1.2). This app
+ * verifies its sign-in code with Supabase Auth directly, so the server never saw it: before the first PIN, and before
+ * every later change, `confirmed` is false (or the server answers REAUTH_REQUIRED) and a code is e-mailed and typed
+ * here first. After a change whose answer was lost the code that allowed it is used up, so the code step says plainly
+ * that the change may not have been saved and a new code is needed. Switching it off needs no code. A PIN locked after
+ * five wrong tries (`locked`) is shown as such, and setting a new one (with a code) replaces it.
  *
  * The PIN is typed on the app's own keypad (pin-pad.tsx) and kept in this screen's state only while it is being
  * chosen: it is cleared when it is sent, when the screen loses focus (another tab, going back), and when the app
@@ -70,6 +74,8 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
+  /** A PIN change whose answer was lost: it may have been saved, and its code is used up either way. */
+  const [lostChange, setLostChange] = useState(false);
   // Leaving the app forgets the PIN. A code step stays: the code is read in Mail, outside the app.
   const active = useAppActive(() => {
     setPin("");
@@ -117,12 +123,14 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     setBusy(true);
     try {
       show(await savePin(runtime.api, first), "pin.saved");
+      setLostChange(false);
       reset();
     } catch (error) {
       if (needsCode(error)) {
         setProblem(null);
         setStep({ kind: "code", sent: false });
       } else {
+        if (changeMayHaveBeenSaved(error)) setLostChange(true);
         setProblem(apiErrorKey(error));
         setStep({ kind: "choose" });
       }
@@ -239,6 +247,11 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
           ) : step.kind === "code" ? (
             <>
               <Text>{t("pin.stepUpTitle")}</Text>
+              {lostChange ? (
+                <Text tone="ink2" variant="small">
+                  {t("mobile.security.pinScreen.lostChange")}
+                </Text>
+              ) : null}
               {!step.sent ? (
                 <>
                   <Text tone="ink2" variant="small">
