@@ -491,6 +491,7 @@ test.describe("the invitation on the scan's review", () => {
   test("a batch: one quiet line on each wine, never in the way; the photos of one bottle go to that bottle's wine", async ({
     page,
   }) => {
+    test.slow(); // a batch of three wines and a photo sheet: 20 s on a quick runner, past 30 s on a busy one
     const { email, householdId } = await arrive(page, "invitebatch");
     const user = await userOf(email);
     const m = marker();
