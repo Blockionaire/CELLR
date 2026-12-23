@@ -40,9 +40,9 @@ export const isConsentRequired = (error: unknown) =>
  * When the server answers that someone else is signed in now, nothing cached about the previous person may stay:
  * everything is dropped and the page loads again for whoever is signed in (as after signing out).
  */
-export function useAiConsent(purpose: AiConsentPurpose) {
+export function useAiConsent(purpose: AiConsentPurpose, initialMe?: Me) {
   const queryClient = useQueryClient();
-  const me = useMe();
+  const me = useMe(initialMe);
   const view: AiConsentView | null = me.data
     ? (me.data.aiConsent?.[purpose] ?? aiConsentView(purpose, null))
     : null;

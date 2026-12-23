@@ -56,7 +56,13 @@ export function createSigningKeys() {
   return { privateKey, jwks: { keys: [jwk] }, kid: jwk.kid };
 }
 
-/** The database is on this machine: a URL whose host is localhost or a loopback address (or a local socket). */
+/**
+ * The database is on this machine: every host the URL names is localhost, a loopback address or a local socket.
+ *
+ * pg connects to the `host` parameter when there is one (the last one, when it is repeated), else to the host of
+ * the address. So each of them must be local, whichever pg takes; and a URL that names no host at all is refused,
+ * since pg would then take PGHOST or its own default, which this cannot see.
+ */
 export function isLocalDatabase(url) {
   let parsed;
   try {
@@ -66,10 +72,10 @@ export function isLocalDatabase(url) {
   }
   const local = (host) =>
     host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
-  // a host given as a parameter (as pg reads it) must be local as well: a socket path, or a local name
-  const param = parsed.searchParams.get("host");
-  if (param !== null && !param.startsWith("/") && !local(param)) return false;
-  // no host in the address itself: a Unix socket of this machine (or the parameter above)
+  const params = parsed.searchParams.getAll("host");
+  if (params.length === 0 && parsed.hostname === "") return false;
+  // a host parameter: a socket path, or a local name (an empty one, or a list of hosts, is neither)
+  if (!params.every((host) => host.startsWith("/") || local(host))) return false;
   return parsed.hostname === "" || local(parsed.hostname);
 }
 

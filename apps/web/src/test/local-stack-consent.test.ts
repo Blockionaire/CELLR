@@ -15,6 +15,7 @@ describe("the local stack's automatic consent", () => {
       "postgresql://u@127.0.0.1:5432/x",
       "postgres://u@[::1]:5432/x",
       "postgres:///x?host=/var/run/postgresql",
+      "postgres://u@localhost:54322/x?host=127.0.0.1&host=localhost",
     ])
       expect(isLocalDatabase(url), url).toBe(true);
     for (const url of [
@@ -23,6 +24,14 @@ describe("the local stack's automatic consent", () => {
       "postgres://u@localhost.example.com/x",
       "postgres:///x?host=db.example.com",
       "postgres://u@localhost/x?host=db.example.com",
+      // repeated: pg takes the last one; each must be local, whichever it takes
+      "postgres://u@localhost/x?host=localhost&host=db.example.com",
+      "postgres:///x?host=db.example.com&host=/var/run/postgresql",
+      "postgres://u@localhost/x?host=",
+      "postgres://u@localhost/x?host=localhost,db.example.com",
+      // no host at all: pg would take PGHOST or its default, which is not known here
+      "postgres:///x",
+      "postgres:///x?sslmode=disable",
       "not a url",
     ])
       expect(isLocalDatabase(url), url).toBe(false);
