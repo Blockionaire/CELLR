@@ -236,7 +236,7 @@ const components = [
     status: "implemented",
     summary: "Route handlers: auth, origin check, validation, error mapping",
     responsibility:
-      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md).",
+      "The only HTTP surface for clients (the PWA now, a native app later). `authed` resolves the session or bearer token and checks the origin; bodies are parsed with domain schemas; DomainError becomes an HTTP status. Business logic lives in services. `checkOrigin` exempts nobody: `authed` alone skips it for a well-formed bearer token, and only when that token resolved the request (ctx.via bearer); the sign-in routes (`open`) and the admin upload forms are origin-checked whatever the Authorization header says. POST /auth/sign-out with a bearer is `authed`: the token is verified, then its session ended (docs/mobile/NATIVE-AUTH-CONTRACT.md). After the session is verified and before the route, `clientPreconditions` checks what the client says it was put together for: `x-cellr-person` naming someone else than the session is 409 PERSON_CHANGED (packages/domain/src/client-person.ts); without it the Sommelier route drops the client-held conversation. Clients that send `x-cellr-ai-consent: 1` get the consent refusals as they are, older clients the `ai-off` answer.",
     inputs: ["HTTP requests with cookie or bearer token"],
     outputs: ["JSON responses", "Calls into services"],
     sources: [W + "server/http.ts", W + "app/api/v1/"],
@@ -3770,7 +3770,7 @@ const flows: SystemFlow[] = [
 ];
 
 export const ARCHITECTURE_REGISTRY: ArchitectureRegistry = {
-  version: "1.42.2",
+  version: "1.42.3",
   reviewedOn: "2026-12-23",
   repository: "Blockionaire/CELLR",
   components,
