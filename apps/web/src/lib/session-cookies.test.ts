@@ -1,68 +1,94 @@
 import { describe, expect, it } from "vitest";
-import {
-  SESSION_COOKIE_OPTIONS,
-  UPGRADED_MARKER,
-  UPGRADE_MARGIN_SECONDS,
-  sessionCookiesToUpgrade,
-} from "./session-cookies";
+import { isPlainLocal, sessionCookieOptions, withEveryChunk } from "./session-cookies";
 
-const NOW = 1_800_000_000;
-const chunks = [
-  { name: "sb-project-auth-token.0", value: "base64-aaa" },
-  { name: "sb-project-auth-token.1", value: "bbb" },
-];
-const others = [
-  { name: "locale", value: "nl" },
-  { name: "cellr-view", value: "3d" },
-];
-const input = (over: Partial<Parameters<typeof sessionCookiesToUpgrade>[0]> = {}) => ({
-  sent: [...chunks, ...others],
-  written: new Set<string>(),
-  refreshed: false,
-  expiresAt: NOW + 3600,
-  nowSeconds: NOW,
-  ...over,
-});
+const SET = { path: "/", httpOnly: true, maxAge: 400 * 24 * 60 * 60 };
+const REMOVE = { path: "/", httpOnly: true, maxAge: 0 };
 
-describe("session cookie options", () => {
-  it("are HttpOnly and otherwise @supabase/ssr's defaults, so an existing cookie is replaced in place", () => {
-    expect(SESSION_COOKIE_OPTIONS).toEqual({ path: "/", sameSite: "lax", httpOnly: true });
+describe("sessionCookieOptions: HttpOnly always, Secure but on plain http to this machine", () => {
+  it.each([
+    ["https", "cellr.example"],
+    ["https:", "cellr.example"],
+    ["https", "localhost:3000"], // a tunnel or Codespaces in front of localhost
+    [null, "cellr.example"], // an unknown protocol counts as https
+    [null, null],
+    ["http", "192.168.1.20:3000"], // a LAN address over http: Secure, so the browser keeps it only over https
+    ["http", "cellr.example"],
+    ["https,http", "localhost:3000"], // the first proxy's word
+  ])("Secure for %s on %s", (protocol, host) => {
+    expect(sessionCookieOptions({ protocol, host })).toEqual({
+      path: "/",
+      sameSite: "lax",
+      httpOnly: true,
+      secure: true,
+    });
+  });
+
+  it.each([
+    ["http", "localhost:3000"],
+    ["http:", "localhost"],
+    ["http", "127.0.0.1:3200"],
+    ["http", "[::1]:3000"],
+    ["HTTP", "LOCALHOST:3000"],
+  ])("not Secure for %s on %s (next dev, the e2e runs)", (protocol, host) => {
+    expect(isPlainLocal({ protocol, host })).toBe(true);
+    expect(sessionCookieOptions({ protocol, host }).secure).toBe(false);
+    expect(sessionCookieOptions({ protocol, host }).httpOnly).toBe(true);
   });
 });
 
-describe("sessionCookiesToUpgrade", () => {
-  it("writes every session cookie the browser sent again, and only those, then marks the browser", () => {
-    expect(sessionCookiesToUpgrade(input())).toEqual({ rewrite: chunks, mark: true });
+describe("withEveryChunk: a session write goes out whole, nothing else is ever written", () => {
+  const current = [
+    { name: "sb-project-auth-token.0", value: "base64-old0" },
+    { name: "sb-project-auth-token.1", value: "same-tail" },
+    { name: "locale", value: "nl" },
+  ];
+
+  it("a refresh that changed one chunk also writes the unchanged one, with its value and the same options", () => {
+    const toSet = [{ name: "sb-project-auth-token.0", value: "base64-new0", options: SET }];
+    expect(withEveryChunk(toSet, current)).toEqual([
+      { name: "sb-project-auth-token.0", value: "base64-new0", options: SET },
+      { name: "sb-project-auth-token.1", value: "same-tail", options: SET },
+    ]);
   });
 
-  it("covers one unchunked cookie and the sign-in's code verifier", () => {
-    const sent = [
-      { name: "sb-localhost-auth-token", value: "x" },
-      { name: "sb-localhost-auth-token-code-verifier", value: "v" },
+  it("a session that now fits in one cookie gets none of the old chunks back, even one not removed", () => {
+    // @supabase/ssr removes both old chunks; even with one removal missing, nothing of the old session is added
+    const toSet = [
+      { name: "sb-project-auth-token.1", value: "", options: REMOVE },
+      { name: "sb-project-auth-token", value: "base64-short", options: SET },
     ];
-    expect(sessionCookiesToUpgrade(input({ sent }))).toEqual({ rewrite: sent, mark: true });
+    expect(withEveryChunk(toSet, current)).toEqual(toSet);
   });
 
-  it("does nothing once the browser is marked, or without a session cookie", () => {
-    const marked = [...chunks, { name: UPGRADED_MARKER, value: "1" }];
-    expect(sessionCookiesToUpgrade(input({ sent: marked }))).toEqual({ rewrite: [], mark: false });
-    expect(sessionCookiesToUpgrade(input({ sent: others }))).toEqual({ rewrite: [], mark: false });
+  it("a chunk the new chunked session does not have is a removal, and stays one", () => {
+    const three = [...current, { name: "sb-project-auth-token.2", value: "old-extra" }];
+    const toSet = [
+      { name: "sb-project-auth-token.2", value: "", options: REMOVE },
+      { name: "sb-project-auth-token.0", value: "base64-new0", options: SET },
+    ];
+    expect(withEveryChunk(toSet, three)).toEqual([
+      ...toSet,
+      { name: "sb-project-auth-token.1", value: "same-tail", options: SET },
+    ]);
   });
 
-  it("waits while the token is close to a refresh another request could be making", () => {
-    expect(sessionCookiesToUpgrade(input({ expiresAt: NOW + UPGRADE_MARGIN_SECONDS }))).toBeNull();
-    expect(sessionCookiesToUpgrade(input({ expiresAt: NOW + 60 }))).toBeNull();
+  it("a sign-out (removals only) adds nothing", () => {
+    const toSet = [
+      { name: "sb-project-auth-token.0", value: "", options: REMOVE },
+      { name: "sb-project-auth-token.1", value: "", options: REMOVE },
+    ];
+    expect(withEveryChunk(toSet, current)).toEqual(toSet);
   });
 
-  it("waits without a valid session (nothing worth keeping is rewritten)", () => {
-    expect(sessionCookiesToUpgrade(input({ expiresAt: null }))).toBeNull();
-    expect(sessionCookiesToUpgrade(input({ expiresAt: null, refreshed: true }))).toBeNull();
+  it("nothing to write stays nothing: a request's cookies are never written on their own", () => {
+    expect(withEveryChunk([], current)).toEqual([]);
   });
 
-  it("after a refresh in this request: only the chunks it did not write, whose value is unchanged", () => {
-    const written = new Set(["sb-project-auth-token.0"]);
-    expect(
-      sessionCookiesToUpgrade(input({ refreshed: true, written, expiresAt: NOW + 3600 })),
-    ).toEqual({ rewrite: [chunks[1]], mark: true });
+  it("leaves other cookies and other items alone", () => {
+    const toSet = [{ name: "sb-project-auth-token-code-verifier", value: "v", options: SET }];
+    expect(withEveryChunk(toSet, current)).toEqual(toSet);
+    expect(withEveryChunk([{ name: "locale", value: "en", options: SET }], current)).toEqual([
+      { name: "locale", value: "en", options: SET },
+    ]);
   });
 });

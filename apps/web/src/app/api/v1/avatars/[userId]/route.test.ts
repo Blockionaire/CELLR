@@ -33,7 +33,7 @@ describe("GET /api/v1/avatars/{userId}", () => {
     file.mockRejectedValueOnce(new DomainError("NOT_FOUND"));
     const res = await get();
     expect(res.status).toBe(404);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
   });
 
   it("bottle and label images keep their long private caching", () => {

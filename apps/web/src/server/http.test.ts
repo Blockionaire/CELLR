@@ -238,7 +238,7 @@ describe("error responses", () => {
   });
   it("are never cacheable", () => {
     expect(errorResponse(new DomainError("NOT_FOUND")).headers.get("cache-control")).toBe(
-      "no-store",
+      "private, no-store",
     );
   });
 });
