@@ -3,11 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { buildCsp } from "@/lib/csp";
 import { getPublicEnv, isDevelopment } from "@/lib/public-env";
 import { ADMIN_NOT_FOUND_PATH, classifyPath, refuseAdmin } from "@/lib/routes";
+import { AUTH_CACHE_CONTROL, sessionCookieOptions, withEveryChunk } from "@/lib/session-cookies";
 import { getAdminAllowlist } from "@/server/env";
 
 /**
  * Runs before every page request:
- *  1. refreshes the Supabase session cookie when it is about to expire,
+ *  1. refreshes the Supabase session cookie when it is about to expire (HttpOnly, Secure but on http localhost, the
+ *     whole session written together, and never cached: lib/session-cookies.ts),
  *  2. sends signed-out visitors to /sign-in (and signed-in ones away from it),
  *  3. answers /admin with a real 404 for a signed-in person who is not on the admin allowlist,
  *  4. attaches a fresh nonce-based Content-Security-Policy.
@@ -23,16 +25,23 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("Content-Security-Policy", csp);
 
   let response = NextResponse.next({ request: { headers: requestHeaders } });
+  /** The headers @supabase/ssr asks for with a session write, or null when this request wrote no session cookie. */
+  let wrote: Record<string, string> | null = null;
 
   const supabase = createServerClient(env.supabaseUrl, env.supabasePublishableKey, {
+    cookieOptions: sessionCookieOptions({
+      protocol: request.nextUrl.protocol,
+      host: request.nextUrl.host,
+    }),
     cookies: {
       getAll: () => request.cookies.getAll(),
+      // Only a real session write gets here (a refresh, or a broken session cleared): never the cookies as sent.
       setAll: (cookiesToSet, headers) => {
-        for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
+        const every = withEveryChunk(cookiesToSet, request.cookies.getAll());
+        for (const { name, value } of every) request.cookies.set(name, value);
         response = NextResponse.next({ request: { headers: requestHeaders } });
-        for (const { name, value, options } of cookiesToSet)
-          response.cookies.set(name, value, options);
-        for (const [key, value] of Object.entries(headers ?? {})) response.headers.set(key, value);
+        for (const { name, value, options } of every) response.cookies.set(name, value, options);
+        wrote = { ...headers };
       },
     },
   });
@@ -48,6 +57,18 @@ export async function proxy(request: NextRequest) {
   } catch {
     signedIn = false;
   }
+
+  /** The answer as it leaves: the session cookies written above (if any), never cached, and the CSP. */
+  const finish = <R extends NextResponse>(answer: R): R => {
+    if (answer !== response)
+      for (const cookie of response.cookies.getAll()) answer.cookies.set(cookie);
+    if (wrote) {
+      for (const [key, value] of Object.entries(wrote)) answer.headers.set(key, value);
+      answer.headers.set("Cache-Control", AUTH_CACHE_CONTROL);
+    }
+    answer.headers.set("Content-Security-Policy", csp);
+    return answer;
+  };
 
   const { pathname, search } = request.nextUrl;
   const kind = classifyPath(pathname);
@@ -70,20 +91,12 @@ export async function proxy(request: NextRequest) {
           request: { headers: requestHeaders },
         })
       : new NextResponse(null, { status: 404 });
-    for (const cookie of response.cookies.getAll()) notFound.cookies.set(cookie); // keep a refreshed session
-    notFound.headers.set("Content-Security-Policy", csp);
-    return notFound;
+    return finish(notFound); // keeps a refreshed session
   }
 
-  if (redirectTo) {
-    const redirect = NextResponse.redirect(redirectTo);
-    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie); // keep a refreshed session
-    redirect.headers.set("Content-Security-Policy", csp);
-    return redirect;
-  }
+  if (redirectTo) return finish(NextResponse.redirect(redirectTo)); // keeps a refreshed session
 
-  response.headers.set("Content-Security-Policy", csp);
-  return response;
+  return finish(response);
 }
 
 export const config = {

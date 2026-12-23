@@ -199,7 +199,9 @@ The free **Hobby** plan is meant for personal, non-commercial use, which fits a 
    what keeps strangers out. To look at a Preview on your phone, sign in to Vercel there, then sign in to CELLR
    with your **staging** account: a Preview runs on staging and says so with a "Staging" pill on every page
    (`docs/review-environment/PREVIEW-ISOLATION.md` §7). In _Settings → Git_, keep **Git Fork Protection** on.
-6. Push to the branch (or merge to `main`). Preview builds appear under _Deployments_; open the URL.
+6. Merge to `main`: Production deploys. Preview builds of other branches are switched off (2026-12-23, see Vercel in
+   `docs/TOOLS.md`): each one counts towards the free plan's daily deployments, and when those are used up `main` does
+   not deploy either. If you switch them on, builds appear under _Deployments_; open the URL.
 
 ## 6. First run — and installing it on your phone
 

@@ -376,7 +376,7 @@ describe("the endpoints", () => {
     const res = handleLiveness();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "ok" });
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 
   it("the probe round needs CRON_SECRET; a wrong one is refused in constant time", async () => {

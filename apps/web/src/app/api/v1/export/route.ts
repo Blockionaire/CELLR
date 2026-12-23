@@ -23,7 +23,7 @@ export const GET = authed(async ({ request, ctx }) => {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${exportFileName(new Date(data.exportedAt))}"`,
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, no-store", // a refreshed session cookie may ride on it
       "X-Content-Type-Options": "nosniff",
     },
   });

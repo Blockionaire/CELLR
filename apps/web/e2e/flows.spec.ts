@@ -384,13 +384,21 @@ test.describe("native-style API access (bearer token, no cookies)", () => {
     expect(
       await rows(await rest(bobToken, "GET", `household_members?household_id=eq.${id}`)),
     ).toEqual([]);
-    expect(await rows(await rest(bobToken, "GET", `profiles?id=eq.${aliceId}`))).toEqual([]);
+    // Profiles: only the columns a household sees of its members can be asked for (migration 0078), and a stranger gets
+    // no row of those either; asking for the whole row is refused, for one's own profile too.
+    const visible = `profiles?id=eq.${aliceId}&select=id,display_name,avatar_path,handle,locale,active_household_id`;
+    expect(await rows(await rest(aliceToken, "GET", visible))).toHaveLength(1);
+    expect(await rows(await rest(bobToken, "GET", visible))).toEqual([]);
+    for (const token of [aliceToken, bobToken])
+      expect((await rest(token, "GET", `profiles?id=eq.${aliceId}`)).status).toBe(403);
 
     // Writes: refused outright (no privilege) or filtered to zero rows — never applied.
     const writes = [
       await rest(bobToken, "PATCH", `households?id=eq.${id}`, { name: "pwned" }),
       await rest(bobToken, "DELETE", `households?id=eq.${id}`),
-      await rest(bobToken, "PATCH", `profiles?id=eq.${aliceId}`, { display_name: "pwned" }),
+      await rest(bobToken, "PATCH", `profiles?id=eq.${aliceId}&select=id`, {
+        display_name: "pwned",
+      }),
       await rest(bobToken, "POST", "households", { name: "mine now", created_by: aliceId }),
       await rest(bobToken, "POST", "household_members", {
         household_id: id,
@@ -406,6 +414,11 @@ test.describe("native-style API access (bearer token, no cookies)", () => {
     expect(
       await sql<{ name: string }>("select name from public.households where id = $1", [id]),
     ).toEqual([{ name: "Victim House" }]);
+    expect(
+      await sql("select 1 from public.profiles where id = $1 and display_name = 'pwned'", [
+        aliceId,
+      ]),
+    ).toHaveLength(0);
     expect(
       await sql("select 1 from public.household_members where household_id = $1", [id]),
     ).toHaveLength(1);

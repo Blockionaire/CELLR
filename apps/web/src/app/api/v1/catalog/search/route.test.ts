@@ -48,7 +48,7 @@ describe("GET /api/v1/catalog/search", () => {
     expect(await res.json()).toEqual({ query: "muga", results: [], available: true });
     expect(search.mock.calls[0]![0]).toMatchObject({ q: "muga", limit: 20 });
     expect(search.mock.calls[0]![1]).toBeInstanceOf(AbortSignal);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
   });
 
   it("a search the caller cancelled ends with an empty, uncacheable answer and is not logged as an error", async () => {
@@ -63,7 +63,7 @@ describe("GET /api/v1/catalog/search", () => {
     expect(seen).toBe(true);
     expect(res.status).toBe(499);
     expect(await res.text()).toBe("");
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(logError).not.toHaveBeenCalled();
   });
 
