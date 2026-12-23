@@ -23,6 +23,7 @@ import {
   type VintageInsightView,
 } from "@cellr/domain";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
+import { sentNothing } from "@/server/ai/consent";
 import {
   INSIGHT_SCHEMA,
   INSIGHT_SYSTEM,
@@ -111,7 +112,12 @@ const STATUS: Record<
   invalid: "invalid_output",
   rate_limited: "rate_limited",
   budget: "budget_exhausted",
+  // only a refusal before the repair is recorded (the first attempt was sent); one that sent nothing is not
+  consent: "error",
 };
+
+/** The person has not agreed to send this wine's facts to the AI (server/ai/consent.ts): nothing is sent or spent. */
+const consentRequired = () => new DomainError("CONSENT_REQUIRED");
 
 const NOT_READY =
   "This needs one more database step before it works. Everything else is fine. See docs/SETUP.md, “Updating the database”.";
@@ -248,6 +254,8 @@ export function createInsightsService(deps: InsightsDeps) {
         throw new DomainError("AI_UNAVAILABLE", "Wine profiles aren't switched on yet.", {
           retryable: false,
         });
+      // Before a claim is taken or anything spent: what already exists (above) needs no consent, a new profile does.
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("wine_insight"))) throw consentRequired();
 
       // Two households asking for the same uncached vintage at the same moment: the first researches, the others
       // wait for that profile instead of paying for the same research. Only for a wine whose profile can be shared.
@@ -327,8 +335,9 @@ export function createInsightsService(deps: InsightsDeps) {
             // One bounded research call per profile: it must search (at most twice) before it answers.
             ...(research ? { webSearch: true, maxSearches: 2, requireSearch: true } : {}),
           });
-        const record = (r: Awaited<ReturnType<typeof ask>>) =>
-          deps
+        const record = async (r: Awaited<ReturnType<typeof ask>>) => {
+          if (sentNothing(r)) return;
+          await deps
             .recordUsage({
               householdId: id,
               task: "wine_insight",
@@ -336,8 +345,11 @@ export function createInsightsService(deps: InsightsDeps) {
               usage: r.usage,
             })
             .catch(() => {});
+        };
         let result = await ask(true);
         await record(result);
+        // consent withdrawn meanwhile: no other call is made, not even the one without search
+        if (!result.ok && result.kind === "consent") throw consentRequired();
         // Research counts only when the call came back and a search really ran. Otherwise: an existing profile is
         // kept as it is (a failed search never replaces it with another generic text; asking again later may
         // research it). A new profile is written without search instead, once, and marked as not researched so
@@ -350,6 +362,7 @@ export function createInsightsService(deps: InsightsDeps) {
             await record(result);
           }
         }
+        if (!result.ok && result.kind === "consent") throw consentRequired();
         if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
 
         const fresh = checkInsight(
@@ -418,6 +431,7 @@ export function createInsightsService(deps: InsightsDeps) {
         throw new DomainError("AI_UNAVAILABLE", "Looking up prices isn't switched on yet.", {
           retryable: false,
         });
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("wine_valuation"))) throw consentRequired();
       const history = await deps.repo.listValuations(id, vintageId);
       if (history === null) throw new DomainError("INTERNAL", NOT_READY);
       const next = nextValuationAt(history.at(-1)?.valuedAt ?? null, now());
@@ -447,14 +461,16 @@ export function createInsightsService(deps: InsightsDeps) {
         webSearch: true,
         maxSearches: 4,
       });
-      await deps
-        .recordUsage({
-          householdId: id,
-          task: "wine_valuation",
-          status: result.ok ? "ok" : STATUS[result.kind],
-          usage: result.usage,
-        })
-        .catch(() => {});
+      if (!sentNothing(result))
+        await deps
+          .recordUsage({
+            householdId: id,
+            task: "wine_valuation",
+            status: result.ok ? "ok" : STATUS[result.kind],
+            usage: result.usage,
+          })
+          .catch(() => {});
+      if (!result.ok && result.kind === "consent") throw consentRequired();
       if (!result.ok) throw new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
       const valuation = checkValuation(result.value, currency, result.consulted ?? [], detail.year);
       if (!valuation)

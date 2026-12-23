@@ -256,6 +256,24 @@ describe("stopping by itself", () => {
     expect(w.queue.getView().halt).toBe("ai-off");
   });
 
+  it("no consent for the AI: one refused call, nothing fails, and nothing is tried again by itself", async () => {
+    const w = world({ paid: { 1: [{ kind: "consent" }, { kind: "available" }] } });
+    await w.queue.sync(wines(1, 2, 3));
+    expect(w.paid()).toEqual(["paid 1"]);
+    expect(w.states()).toEqual(["pending", "pending", "pending"]);
+    expect(w.queue.getView().halt).toBe("consent");
+    // showing the batch again, or the connection coming back, sends nothing
+    await w.queue.sync(wines(1, 2, 3));
+    await w.queue.online();
+    expect(w.paid()).toEqual(["paid 1"]);
+    expect(w.kept()?.halt ?? null).toBeNull(); // never kept on the device: it is the server's to say
+    // the person allows it and asks: the wines are taken up again
+    await w.queue.retry();
+    expect(w.paid()).toEqual(["paid 1", "paid 1", "paid 2", "paid 3"]);
+    expect(w.states()).toEqual(["available", "available", "available"]);
+    expect(w.queue.getView().halt).toBeNull();
+  });
+
   it("a wine that left the cellar leaves the queue", async () => {
     const w = world({ free: { 2: { kind: "gone" } } });
     await w.queue.sync(wines(1, 2, 3));

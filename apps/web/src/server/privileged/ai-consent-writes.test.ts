@@ -29,7 +29,7 @@ const GEN = "6f1c2a0e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 
 describe("AI consent, written by the server for the verified person", () => {
   it("a consent names the person, the purpose, the text, and the revision and generation they saw (no moment: the database dates it)", async () => {
-    expect(await aiConsentWrites(me).give("wine", "wine-2026-12-22", 0, GEN)).toEqual({
+    expect(await aiConsentWrites(me).give("wine", "wine-2026-12-23", 0, GEN)).toEqual({
       applied: true,
       revision: 1,
     });
@@ -39,7 +39,7 @@ describe("AI consent, written by the server for the verified person", () => {
         args: {
           p_user_id: me,
           p_purpose: "wine",
-          p_version: "wine-2026-12-22",
+          p_version: "wine-2026-12-23",
           p_expected_revision: 0,
           p_generation: GEN,
         },
@@ -66,7 +66,7 @@ describe("AI consent, written by the server for the verified person", () => {
 
   it("passes on a consent the database did not keep (the record moved on)", async () => {
     answer.data = [{ applied: false, revision: "2" }];
-    expect(await aiConsentWrites(me).give("wine", "wine-2026-12-22", 1, GEN)).toEqual({
+    expect(await aiConsentWrites(me).give("wine", "wine-2026-12-23", 1, GEN)).toEqual({
       applied: false,
       revision: 2,
     });
@@ -86,7 +86,7 @@ describe("AI consent, written by the server for the verified person", () => {
 
   it("an empty answer is an error, never taken as kept", async () => {
     answer.data = [];
-    await expect(aiConsentWrites(me).give("wine", "wine-2026-12-22", 0, GEN)).rejects.toMatchObject(
+    await expect(aiConsentWrites(me).give("wine", "wine-2026-12-23", 0, GEN)).rejects.toMatchObject(
       {
         code: "INTERNAL",
       },

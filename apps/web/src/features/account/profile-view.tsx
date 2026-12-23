@@ -35,6 +35,7 @@ import { DeleteAccountSheet } from "./delete-account-sheet";
 import { HouseholdSettings } from "./household-settings";
 import { HouseholdSwitcher } from "./household-switcher";
 import { InviteSheet } from "./invite-sheet";
+import { AiConsentSection } from "@/features/ai-consent/ai-section";
 import { PinSection } from "./pin-section";
 import { CatalogSection } from "./catalog-section";
 import { RemindersSection } from "./reminders-section";
@@ -308,6 +309,8 @@ export function ProfileView({
       </Section>
 
       <PinSection email={me.email} />
+
+      <AiConsentSection />
 
       <RemindersSection />
 

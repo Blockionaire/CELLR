@@ -18,8 +18,10 @@ import type { AddedSummary, QueueItem } from "./queue";
  *   beyond it the queue waits for the person ("Write N profiles").
  * - IT STOPS BY ITSELF when the hourly allowance says no (`limit`), when the AI does not answer twice in a row
  *   (`unavailable`: also what a used-up platform budget looks like from here), when profiles are switched off
- *   (`ai-off`) and without a connection (`offline`). Nothing is retried by itself, except that after `offline` the
- *   queue goes on when the connection is back, under the same policy as before.
+ *   (`ai-off`), when the person has not allowed the AI to write them (`consent`: nothing was sent, the wines wait,
+ *   and nothing is tried again until the person allows it and asks) and without a connection (`offline`). Nothing is
+ *   retried by itself, except that after `offline` the queue goes on when the connection is back, under the same
+ *   policy as before.
  * - NOTHING HERE THROWS. A dependency that fails is an entry that failed.
  *
  * What is kept on the device (enrichment-store.ts) is vintage ids and states only; names come from the batch.
@@ -50,9 +52,11 @@ export const UNANSWERED_STOP = 2;
  *   exactly the same, so it cannot be told apart here; hence the queue stops after `UNANSWERED_STOP` of them.
  * - `offline`: the request never reached the server.
  * - `ai-off`: profiles are not switched on for this deployment (no AI configured, or the database step not taken).
+ * - `consent`: the person has not allowed the AI to write wine information (HTTP 403 CONSENT_REQUIRED). Only ever
+ *   a reason the queue stopped, never one of an entry: the wine simply waits.
  * - `error`: anything else.
  */
-export type FailReason = "limit" | "unavailable" | "offline" | "ai-off" | "error";
+export type FailReason = "limit" | "unavailable" | "offline" | "ai-off" | "consent" | "error";
 
 export type EnrichState =
   /** A profile exists: it was there already, was reused for free, or was just written. */
@@ -73,9 +77,11 @@ export type Outcome =
   | { kind: "missing" }
   /** Profiles are switched off here. */
   | { kind: "off" }
+  /** The person has not allowed the AI for this (nothing was sent). */
+  | { kind: "consent" }
   /** The vintage is no longer in this cellar (removed meanwhile). */
   | { kind: "gone" }
-  | { kind: "failed"; reason: Exclude<FailReason, "ai-off"> };
+  | { kind: "failed"; reason: Exclude<FailReason, "ai-off" | "consent"> };
 
 /** What the batch added, as far as this queue needs it. */
 export type AddedWine = Pick<AddedSummary, "vintageId" | "wine" | "year">;
@@ -297,7 +303,12 @@ export class BatchEnrichment {
     }
     if (!touched) return;
     this.declined = kept.declined;
-    this.halt = kept.halt ?? (this.halt === "offline" || this.halt === "ai-off" ? this.halt : null);
+    // what this tab learned and the other cannot have kept (a consent halt is never kept) still holds
+    this.halt =
+      kept.halt ??
+      (this.halt === "offline" || this.halt === "ai-off" || this.halt === "consent"
+        ? this.halt
+        : null);
     this.autoPaid = Math.max(this.autoPaid, kept.autoPaid);
     this.elsewhere = false;
     this.publish();
@@ -431,6 +442,9 @@ export class BatchEnrichment {
       } else if (out.kind === "off") {
         this.halt = "ai-off";
         return;
+      } else if (out.kind === "consent") {
+        this.halt = "consent";
+        return;
       } else if (out.reason === "offline") {
         this.halt = "offline";
         return;
@@ -473,6 +487,10 @@ export class BatchEnrichment {
       } else if (out.kind === "off") {
         e.state = this.declined ? "skipped" : "pending";
         this.halt = "ai-off";
+      } else if (out.kind === "consent") {
+        // Not a failure of this wine and nothing was sent: it waits; no other wine is sent until the person allows it.
+        e.state = this.declined ? "skipped" : "pending";
+        this.halt = "consent";
       } else if (out.kind === "failed" && out.reason === "offline") {
         // Not a failure of this wine: nothing is known. It waits, and is checked for free before anything else.
         e.state = this.declined ? "skipped" : "pending";

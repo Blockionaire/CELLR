@@ -106,6 +106,15 @@ describe("what the model is shown", () => {
       expect(digest.text).toContain(`${ref} | ${found.producer}`);
   });
 
+  it("says that bottles are kept for an occasion and when, never what the occasion is called", () => {
+    const digest = cellarDigest(
+      [item({ count: 6, reserved: { count: 2, title: "Anna's 40th", on: "2027-03-01" } })],
+      "",
+    );
+    expect(digest.text).toContain("reserved: 2 of 6 kept for an occasion on 2027-03-01");
+    expect(digest.text).not.toContain("Anna");
+  });
+
   it("gives wines names that cannot be confused, even when their ids start alike", () => {
     const same = ["aaaaaa11", "aaaaaa22", "aaaaaa33"].map((p) =>
       item({ vintageId: `${p}-0000-4000-8000-000000000000` }),
