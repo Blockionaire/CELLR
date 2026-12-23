@@ -292,15 +292,14 @@ describe("route wrappers", () => {
     it("also a refusal, a sign-in route's answer and one whose headers cannot change", async () => {
       sessionWrite.written = true;
       try {
-        const refused = await authed(async () => {
+        const refused = await authed<{ id: string }>(async () => {
           throw new DomainError("NOT_FOUND");
         })(new Request("https://cellr.test/x"), ctxFor());
         expect(refused.status).toBe(404);
         expect(refused.headers.get("Cache-Control")).toBe("private, no-store");
-        const signIn = await open(async () => Response.redirect("https://cellr.test/", 303))(
-          new Request("https://cellr.test/x"),
-          ctxFor(),
-        );
+        const signIn = await open<{ id: string }>(async () =>
+          Response.redirect("https://cellr.test/", 303),
+        )(new Request("https://cellr.test/x"), ctxFor());
         expect(signIn.status).toBe(303);
         expect(signIn.headers.get("location")).toBe("https://cellr.test/");
         expect(signIn.headers.get("Cache-Control")).toBe("private, no-store");
