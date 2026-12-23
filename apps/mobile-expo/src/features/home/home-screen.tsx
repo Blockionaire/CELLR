@@ -49,9 +49,10 @@ import { homeModel, type HomeModel } from "./model";
 
 /**
  * HOME (WP7), dressed as the web's Home on a phone (apps/web/src/features/home/home-screen.tsx): the day and the
- * greeting, the cellar in one line, tonight's bottle in the deep-wine card with the bottle standing taller than it,
- * what waits from friends (features/friends/entry.tsx, in builds with that area), a bottle opened lately to rate, what is coming up, the bottles to open standing on the page, the newest additions
- * as a shelf of pictures and what was opened lately; each leads to its tab or screen. From `GET /home` and
+ * greeting, the cellar in one line, what waits from friends (features/friends/entry.tsx, in builds with that area),
+ * tonight's bottle in the deep-wine card with the bottle standing taller than it, a bottle opened lately to rate,
+ * what is coming up, the bottles to open standing on the page, the newest additions as a shelf of pictures and what
+ * was opened lately; each leads to its tab or screen. From `GET /home` and
  * `GET /reminders`, pulled down to refresh. The rules of what shows are in model.ts, the words in copy.ts. Without
  * what v1 leaves out: the Sommelier's "Help me choose", Insights, Ratings and the bottle-photo invitation.
  */
