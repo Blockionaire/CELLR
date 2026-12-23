@@ -523,12 +523,12 @@ describe("AI consent", () => {
         },
       }),
     ).rejects.toMatchObject({
-      code: "CONFLICT",
+      code: "PERSON_CHANGED",
       message: "You are signed in as someone else now. Look at your choice about the AI again.",
     });
     await expect(
       svc.updateProfile({ aiConsent: { purpose: "wine", given: false, userId: "other" } }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    ).rejects.toMatchObject({ code: "PERSON_CHANGED" });
     expect(give).not.toHaveBeenCalled();
     expect(withdraw).not.toHaveBeenCalled();
     expect((await svc.me()).aiConsent?.wine).toMatchObject({ current: true, revision: 1 });

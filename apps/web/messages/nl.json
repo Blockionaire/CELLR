@@ -172,7 +172,8 @@
       "ai-down": "We konden dit etiket nu niet lezen. Je foto is bewaard: vul de wijn hieronder in, of probeer een andere foto.",
       "limit": "Je hebt veel gescand in korte tijd. Je foto is bewaard: vul de wijn hieronder in.",
       "not-a-label": "Dit lijkt geen wijnetiket. Probeer een andere foto, of vul de wijn hieronder in.",
-      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in."
+      "budget": "Etiketten lezen is even gepauzeerd. Je foto is bewaard: vul de wijn hieronder in.",
+      "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Je foto is bewaard: vul de wijn hieronder in, of geef toestemming."
     },
     "unreadTitle": "Vul het zelf in",
     "series": {
@@ -461,7 +462,8 @@
     "reason": {
       "ai-off": "De AI-sommelier staat nog niet aan, dus dit antwoord komt rechtstreeks uit je kelder.",
       "ai-down": "De sommelier was nu niet bereikbaar, dus dit antwoord komt rechtstreeks uit je kelder.",
-      "limit": "Je hebt veel gevraagd in korte tijd, dus dit antwoord komt rechtstreeks uit je kelder."
+      "limit": "Je hebt veel gevraagd in korte tijd, dus dit antwoord komt rechtstreeks uit je kelder.",
+      "consent": "Je hebt de AI-sommelier niet toegestaan, dus dit antwoord komt rechtstreeks uit je kelder."
     },
     "failed": "Dat lukte niet.",
     "retry": "Probeer opnieuw",
@@ -974,6 +976,8 @@
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
+    "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
+    "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",
@@ -2490,7 +2494,8 @@
       "ai-down": "Het etiket kon nu niet gelezen worden. Typ de wijn hieronder in.",
       "limit": "Je hebt kort na elkaar veel etiketten laten lezen. Typ de wijn hieronder in.",
       "budget": "Etiketten lezen staat even stil. Typ de wijn hieronder in.",
-      "not-a-label": "Dat lijkt geen wijnetiket. Typ de wijn hieronder in."
+      "not-a-label": "Dat lijkt geen wijnetiket. Typ de wijn hieronder in.",
+      "consent": "Voor het lezen van het etiket is je toestemming nodig om de foto naar de AI te sturen. Typ de wijn hieronder in, of geef toestemming."
     },
     "producer": "Producent",
     "producerPlaceholder": "bijv. Château Example",
@@ -3342,7 +3347,8 @@
       "unavailable": "De AI geeft nu even geen antwoord. Er is niets kwijt: probeer het straks opnieuw.",
       "offline": "Geen verbinding. Dit gaat verder zodra je weer online bent.",
       "aiOff": "Wijnprofielen staan hier nog niet aan.",
-      "error": "Er ging iets mis. Er is niets kwijt: probeer het straks opnieuw."
+      "error": "Er ging iets mis. Er is niets kwijt: probeer het straks opnieuw.",
+      "consent": "Voor het schrijven van profielen is je toestemming voor de AI nodig. Je wijnen zijn toegevoegd; hun profielen wachten."
     },
     "state": {
       "available": "Profiel klaar",
@@ -3356,5 +3362,40 @@
         "error": "Niet gelukt"
       }
     }
+  },
+  "aiConsent": {
+    "wine": {
+      "version": "wine-2026-12-23",
+      "name": "Wijnen herkennen en wijninformatie",
+      "title": "Mag de AI helpen met je wijnen?",
+      "intro": "Om een etiket te lezen, een fles in de winkel te herkennen, een wijnprofiel te schrijven of een waarde te schatten, stuurt CELLR dit naar OpenAI, het AI-bedrijf waarmee het werkt:",
+      "sent1": "de etiketfoto die je voor een scan maakt of kiest",
+      "sent2": "de foto van een fles in de winkel, voor een aankoopcheck",
+      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta en taal, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
+      "outro": "Voor een profiel of waardeschatting zoekt OpenAI ook op internet. Een foto gaat mee met alles wat erop staat; je accountgegevens (naam, e-mailadres) niet. Zonder toestemming vul je wijnen zelf in, en etikettekst die dit apparaat leest gaat alleen naar CELLR."
+    },
+    "sommelier": {
+      "version": "sommelier-2026-12-23",
+      "name": "De Sommelier",
+      "title": "Mag de AI antwoorden als je Sommelier?",
+      "intro": "Om je te antwoorden, stuurt de Sommelier dit naar OpenAI, het AI-bedrijf waarmee CELLR werkt:",
+      "sent1": "je vraag, het gesprek tot nu toe en de taal van het antwoord",
+      "sent2": "de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, je opslagplekken (de namen die je ze gaf, hun soort, grootte en vrije plekken) en waar de flessen daarin liggen, wanneer je ze drinkt, en hoeveel flessen voor een gelegenheid bewaard worden en voor welke datum (niet hoe de gelegenheid heet)",
+      "sent3": "je smaak, uit je beoordelingen en wat je zei dat je lekker vindt, en wat je zelf toevoegt, zoals een budget, gasten of een menu",
+      "outro": "Prijzen die je betaalde worden niet meegestuurd. CELLR voegt je accountgegevens, zoals je naam of e-mailadres, niet toe; wat je in een vraag of in de naam van een plek typt, gaat mee zoals je het typte. Zonder toestemming antwoordt de Sommelier nog steeds, rechtstreeks uit je kelder."
+    },
+    "allow": "Toestaan",
+    "allowedNow": "Het is nu toegestaan. Probeer het opnieuw om verder te gaan.",
+    "decline": "Niet nu",
+    "saved": "Je keuze is opgeslagen.",
+    "sectionTitle": "De AI",
+    "sectionBody": "Sommige functies sturen gegevens naar OpenAI. Je kiest per functie, en je kunt je keuze altijd veranderen.",
+    "statusGiven": "Toegestaan sinds {date}.",
+    "statusNone": "Nog niet gekozen.",
+    "statusWithdrawn": "Niet toegestaan.",
+    "statusOutdated": "De tekst is veranderd. Lees hem opnieuw en kies.",
+    "withdraw": "Intrekken",
+    "details": "Wat er wordt verstuurd",
+    "offNote": "Niet toegestaan. Je kunt het hier toestaan, of verder zonder."
   }
 }

@@ -1,4 +1,6 @@
 import {
+  AI_CONSENT_CLIENT_HEADER,
+  CLIENT_PERSON_HEADER,
   knownMessage,
   parseRateLimitInfo,
   type ErrorCode,
@@ -46,6 +48,45 @@ export class ApiError extends Error {
 export const limitOf = (error: unknown): RateLimitInfo | null =>
   error instanceof ApiError ? error.limit : null;
 
+/**
+ * Who this tab's screens belong to, and what to do when the server says that is no longer who is signed in
+ * (packages/domain/src/client-person.ts). Bound once by the app's providers to the cached `GET /me`; until then (and
+ * on the server) no person is sent, as from a client from before.
+ */
+let personOfScreens: () => string | null = () => null;
+let onOtherPerson: () => void = () => {};
+
+/** Binds the person header to `person` and the 409 for someone else to `otherPerson`. Returns the unbinding. */
+export function bindClientPerson(person: () => string | null, otherPerson: () => void): () => void {
+  personOfScreens = person;
+  onOtherPerson = otherPerson;
+  return () => {
+    if (personOfScreens !== person) return;
+    personOfScreens = () => null;
+    onOtherPerson = () => {};
+  };
+}
+
+/**
+ * The headers every request to `/api/v1` carries, for a call that cannot go through `api` (a download, a beacon):
+ * this client asks for consent itself (AI_CONSENT_CLIENT_HEADER), and says whose screens it shows.
+ */
+export function clientHeaders(): Record<string, string> {
+  const person = personOfScreens();
+  return {
+    [AI_CONSENT_CLIENT_HEADER]: "1",
+    ...(person ? { [CLIENT_PERSON_HEADER]: person } : {}),
+  };
+}
+
+/**
+ * The server refused a request put together for someone else (409 `PERSON_CHANGED`, recognised by its code): nothing
+ * of theirs may stay on screen. Call it with the response's error, for a call that does not go through `api`.
+ */
+export function noticeOtherPerson(error: ApiError, sentFor: string | undefined): void {
+  if (sentFor && error.code === "PERSON_CHANGED") onOtherPerson();
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -54,17 +95,17 @@ async function request<T>(
   headers?: Record<string, string>,
 ): Promise<T> {
   let response: Response;
+  // this client asks for consent itself (the server may answer `reason: "consent"` and a 403 CONSENT_REQUIRED) and
+  // says whose screens it shows (a 409 when that is no longer who is signed in): see clientHeaders
+  const sent: Record<string, string> = { ...headers, ...clientHeaders() };
   try {
-    const init: RequestInit = { method, credentials: "same-origin" };
+    const init: RequestInit = { method, credentials: "same-origin", headers: sent };
     if (signal) init.signal = signal;
     if (body instanceof FormData) {
       init.body = body; // the browser adds the multipart boundary itself
-      if (headers) init.headers = headers;
     } else if (body !== undefined) {
-      init.headers = { ...headers, "content-type": "application/json" };
+      init.headers = { ...sent, "content-type": "application/json" };
       init.body = JSON.stringify(body);
-    } else if (headers) {
-      init.headers = headers;
     }
     response = await fetch(`/api/v1${path}`, init);
   } catch (error) {
@@ -81,12 +122,14 @@ async function request<T>(
         error?: { code?: ErrorCode; message?: string; retryable?: boolean; limit?: unknown };
       } | null
     )?.error;
-    throw new ApiError(
+    const failure = new ApiError(
       error?.code ?? "INTERNAL",
       error?.message ?? "",
       error?.retryable ?? response.status >= 500,
       parseRateLimitInfo(error?.limit),
     );
+    noticeOtherPerson(failure, sent[CLIENT_PERSON_HEADER]);
+    throw failure;
   }
   return json as T;
 }

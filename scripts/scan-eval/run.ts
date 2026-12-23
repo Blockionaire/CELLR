@@ -13,7 +13,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { IMAGE_LIMITS, sanitizeJpeg } from "@cellr/domain";
-import { getLlmProvider } from "@/server/ai";
+import { getEvaluationLlmProvider } from "@/server/ai";
 import { LABEL_EXTRACTION_VERSION } from "@/server/ai/prompts/label-extraction";
 import { getAiEnv } from "@/server/env";
 import { createScanService } from "@/server/scans/service";
@@ -108,7 +108,7 @@ async function prepare(file: string): Promise<Uint8Array> {
   return new Uint8Array(bytes);
 }
 
-type Provider = NonNullable<ReturnType<typeof getLlmProvider>>;
+type Provider = NonNullable<ReturnType<typeof getEvaluationLlmProvider>>;
 
 async function evaluate(
   file: string,
@@ -204,7 +204,10 @@ async function main() {
         "see eval/scan/README.md.",
     );
 
-  const provider = getLlmProvider();
+  // An operator's own evaluation, run by hand on photos they chose (eval/scan/README.md): no person of the app is
+  // involved, so there is no consent of theirs to check (server/ai/consent.ts gates the app's requests).
+  // fixtures, nobody's data: the evaluation-only provider, without a person's consent to ask
+  const provider = getEvaluationLlmProvider();
   if (!provider)
     skip(
       `${photos.length} photos found, but OPENAI_API_KEY is not set in the environment. ` +

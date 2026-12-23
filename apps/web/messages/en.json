@@ -172,7 +172,8 @@
       "ai-down": "We couldn’t read this label just now. Your photo is saved: fill the wine in below, or try another photo.",
       "limit": "You have scanned a lot in a short while. Your photo is saved: fill the wine in below.",
       "not-a-label": "That doesn’t look like a wine label. Try another photo, or fill the wine in below.",
-      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below."
+      "budget": "Reading labels is paused for now. Your photo is saved: fill the wine in below.",
+      "consent": "Reading the label needs your permission to send the photo to the AI. Your photo is saved: fill the wine in below, or allow it."
     },
     "unreadTitle": "Fill it in yourself",
     "series": {
@@ -461,7 +462,8 @@
     "reason": {
       "ai-off": "The AI sommelier isn’t switched on yet, so this answer comes straight from your cellar.",
       "ai-down": "The sommelier couldn’t be reached just now, so this answer comes straight from your cellar.",
-      "limit": "You have asked a lot in a short while, so this answer comes straight from your cellar."
+      "limit": "You have asked a lot in a short while, so this answer comes straight from your cellar.",
+      "consent": "You haven’t allowed the AI sommelier, so this answer comes straight from your cellar."
     },
     "failed": "That didn’t work.",
     "retry": "Try again",
@@ -974,6 +976,8 @@
     "OTP_INVALID": "That code didn't work. Check it, or ask for a new one.",
     "PIN_INVALID": "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
     "SIGNUP_CLOSED": "CELLR is invite-only for now, and this email isn't on the list yet.",
+    "CONSENT_REQUIRED": "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
+    "PERSON_CHANGED": "You are signed in as someone else now. Look at your choice about the AI again.",
     "INTERNAL": "Something went wrong on our side. Please try again.",
     "known": {
       "otpCode": "Enter the 6-digit code from your email.",
@@ -2490,7 +2494,8 @@
       "ai-down": "The label couldn't be read just now. Type the wine in below.",
       "limit": "You've read many labels in a short while. Type the wine in below.",
       "budget": "Label reading is paused for now. Type the wine in below.",
-      "not-a-label": "That doesn't look like a wine label. Type the wine in below."
+      "not-a-label": "That doesn't look like a wine label. Type the wine in below.",
+      "consent": "Reading the label needs your permission to send the photo to the AI. Type the wine in below, or allow it."
     },
     "producer": "Producer",
     "producerPlaceholder": "e.g. Château Example",
@@ -3342,7 +3347,8 @@
       "unavailable": "The AI isn't answering right now. Nothing is lost: try again in a while.",
       "offline": "No connection. This goes on when you're back online.",
       "aiOff": "Wine profiles aren't switched on here yet.",
-      "error": "Something went wrong. Nothing is lost: try again in a while."
+      "error": "Something went wrong. Nothing is lost: try again in a while.",
+      "consent": "Writing profiles needs your permission for the AI. Your wines are added; their profiles wait."
     },
     "state": {
       "available": "Profile ready",
@@ -3356,5 +3362,40 @@
         "error": "Didn't work"
       }
     }
+  },
+  "aiConsent": {
+    "wine": {
+      "version": "wine-2026-12-23",
+      "name": "Wine recognition and wine information",
+      "title": "Let the AI help with your wines?",
+      "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate a value, CELLR sends this to OpenAI, the AI company it works with:",
+      "sent1": "the label photo you take or choose for a scan",
+      "sent2": "the photo of a bottle in a shop, for a purchase check",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency and language, and for a profile only your household sees, what your household paid on average per bottle",
+      "outro": "For a profile or a value estimate OpenAI also searches the web. A photo goes with all that is in it; your account details (name, email address) do not. Without this you fill wines in yourself, and label text this device reads goes only to CELLR."
+    },
+    "sommelier": {
+      "version": "sommelier-2026-12-23",
+      "name": "The Sommelier",
+      "title": "Let the AI answer as your Sommelier?",
+      "intro": "To answer you, the Sommelier sends this to OpenAI, the AI company CELLR works with:",
+      "sent1": "your question, the conversation so far and the language to answer in",
+      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, your storage places (the names you gave them, their kind, size and free places) and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date (not what the occasion is called)",
+      "sent3": "your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu",
+      "outro": "No prices you paid are sent. CELLR does not add your account details, such as your name or email address; what you type in a question or in the name of a place goes as you typed it. Without this the Sommelier still answers, straight from your cellar."
+    },
+    "allow": "Allow",
+    "allowedNow": "It is allowed now. Try again to go on.",
+    "decline": "Not now",
+    "saved": "Your choice is saved.",
+    "sectionTitle": "The AI",
+    "sectionBody": "Some features send data to OpenAI. You choose for each one, and you can change your mind at any time.",
+    "statusGiven": "Allowed since {date}.",
+    "statusNone": "Not chosen yet.",
+    "statusWithdrawn": "Not allowed.",
+    "statusOutdated": "The text has changed. Read it again and choose.",
+    "withdraw": "Withdraw",
+    "details": "What is sent",
+    "offNote": "Not allowed. You can allow it here, or carry on without it."
   }
 }

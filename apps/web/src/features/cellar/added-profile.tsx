@@ -1,9 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { currentValueCents } from "@cellr/domain";
+import { currentValueCents, ERROR_MESSAGES } from "@cellr/domain";
+import { isConsentRequired } from "@/features/ai-consent/hooks";
+import { WineConsentCard } from "@/features/ai-consent/wine";
+import { errorMessage } from "@/lib/api";
 import { Button } from "@/ui/button";
 import { useGenerateInsight, useInsight } from "@/features/insights/hooks";
 import { useMoney } from "./bottle-bits";
@@ -11,10 +15,17 @@ import { useMoney } from "./bottle-bits";
 /**
  * The last step after adding or scanning: the AI's profile of the wine, written by itself while the person
  * reads "added". Shows that it is working, then the short version; a button when it did not happen.
+ *
+ * Without the person's consent for wine information the background attempt is refused quietly (it is a bonus); the
+ * button then asks for it, as on the page of a wine: "Allow" asks for the profile again, "Not now" leaves the card
+ * with its way to allow it later, and adding is done either way.
  */
 export function AddedProfile({ vintageId }: { vintageId: string }) {
   const t = useTranslations("addBottle");
   const ti = useTranslations("insights");
+  const te = useTranslations();
+  const [needsConsent, setNeedsConsent] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const { data } = useInsight(vintageId);
   const generate = useGenerateInsight(vintageId);
   // set by the add itself while the profile is being written in the background
@@ -29,6 +40,17 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
   const busy = generate.isPending || automatic === true;
   const out = data?.insight?.output ?? null;
   const worth = data ? currentValueCents(data) : null;
+
+  async function ask() {
+    setFailure(null);
+    try {
+      await generate.mutateAsync();
+      setNeedsConsent(false);
+    } catch (e) {
+      if (isConsentRequired(e)) setNeedsConsent(true);
+      else setFailure(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
+    }
+  }
 
   // The AI is switched off (database step not taken yet): say nothing rather than offer what cannot work.
   if (data && !data.ready) return null;
@@ -73,10 +95,29 @@ export function AddedProfile({ vintageId }: { vintageId: string }) {
       ) : (
         <div className="mt-2 flex flex-col items-start gap-3">
           <p className="text-body text-ink-2">{t("profileMissing")}</p>
-          <Button size="sm" variant="secondary" onClick={() => generate.mutate()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="added-profile-ask"
+            onClick={() => void ask()}
+          >
             {ti("ask")}
           </Button>
         </div>
+      )}
+      {failure && (
+        <p role="alert" className="mt-2 text-small text-danger">
+          {failure}
+        </p>
+      )}
+      {needsConsent && (
+        <WineConsentCard
+          refused
+          className="mt-3 p-0 shadow-none ring-0"
+          onAnswer={(given) => {
+            if (given) void ask();
+          }}
+        />
       )}
     </section>
   );

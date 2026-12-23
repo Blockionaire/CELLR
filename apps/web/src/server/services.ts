@@ -19,7 +19,7 @@ import { createAddLookup, createKnownAddKeys } from "@/server/cellar/add-lookup"
 import { createBottleAddOnce, createCellarRepository } from "@/server/cellar/repository";
 import { createCellarService } from "@/server/cellar/service";
 import type { RequestContext } from "@/server/context";
-import { createHouseholdRepository } from "@/server/households/repository";
+import { aiConsentCheck, createHouseholdRepository } from "@/server/households/repository";
 import { recordAiUsage } from "@/server/privileged/ai-usage";
 import { createImageRepository } from "@/server/images/repository";
 import { createImageService } from "@/server/images/service";
@@ -104,6 +104,9 @@ import { createWishlistService } from "@/server/wishlist/service";
  */
 export function servicesFor(ctx: RequestContext) {
   const limiter = createRateLimiter(createRateLimitRepository(ctx.userId));
+  // The one AI provider of this request, bound to its verified person: no call is made for them without a current
+  // consent for its purpose, checked fresh before every attempt (server/ai/consent.ts, migration 0082).
+  const llm = getLlmProvider(aiConsentCheck(ctx.db, ctx.userId));
   const writer = verifiedCellarWrites(ctx);
   // the database functions only the server calls, always as this request's verified person (0078)
   const calls = serverCalls(ctx.userId);
@@ -160,7 +163,7 @@ export function servicesFor(ctx: RequestContext) {
     vintage: (vintageId) => cellar.vintage(vintageId),
     fillWine: (wineId, patch) => cellar.updateWine(wineId, patch),
     locale: async () => (await households.me()).locale,
-    llm: getLlmProvider(),
+    llm,
     spend: () => limiter.enforce(LIMITS.insights),
     spendValuation: () => limiter.enforce(LIMITS.valuations),
     publishShared: publishSharedProfile,
@@ -253,7 +256,7 @@ export function servicesFor(ctx: RequestContext) {
     racks: () => cellar.racks(),
     tonight: (request, personal) => cellar.tonight(request, personal),
     taste: () => taste.profile(),
-    llm: getLlmProvider(),
+    llm,
     parts: sommelierParts,
     // Sommelier Interactive UX: the app's counted facts with an answer, only where the deployment names the switch.
     interactive: features.sommelier_interactive,
@@ -334,7 +337,7 @@ export function servicesFor(ctx: RequestContext) {
           }
         : {}),
       householdId: async () => (await household()).id,
-      llm: getLlmProvider(),
+      llm,
       spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),
@@ -462,7 +465,7 @@ export function servicesFor(ctx: RequestContext) {
             locale: async () => (await households.me()).locale,
           }
         : {}),
-      llm: getLlmProvider(),
+      llm,
       spendScan,
       recordUsage: ({ householdId, task, status, usage }) =>
         recordAiUsage({ userId: ctx.userId, householdId, task, status, usage }),

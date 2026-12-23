@@ -1,4 +1,4 @@
-import { createOpenAiProvider } from "@/server/ai/openai";
+import { createEvaluationOpenAiProvider } from "@/server/ai/evaluation";
 import { priceOf } from "@/server/ai/pricing";
 import type { LlmProvider } from "@/server/ai/types";
 import { getAiEnv } from "@/server/env";
@@ -60,7 +60,8 @@ export function v1Ai(options: {
   const llm: LlmProvider = options.estimate
     ? estimating(ai, meter)
     : metered(
-        options.provider ?? createOpenAiProvider({ ...ai, apiKey: env.OPENAI_API_KEY!.trim() }),
+        options.provider ??
+          createEvaluationOpenAiProvider({ ...ai, apiKey: env.OPENAI_API_KEY!.trim() }),
         meter,
         Math.round(options.maxUsd * 1e6),
         { reserve: (request) => reservationFor(ai, request), ledger: options.ledger ?? null },

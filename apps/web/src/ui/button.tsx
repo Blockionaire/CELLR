@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { useTranslations } from "next-intl";
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import { cn } from "./cn";
 
 /** Class recipe, exported so links (`<Link className={buttonStyles(…)}>`) look identical to buttons. */
@@ -37,6 +37,8 @@ export const buttonStyles = cva(
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonStyles> {
   loading?: boolean | undefined;
+  /** Passed on to the <button> (React 19: a ref is a prop), for a caller that moves focus to it. */
+  ref?: Ref<HTMLButtonElement> | undefined;
 }
 
 export function Button({

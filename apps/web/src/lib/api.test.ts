@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MESSAGES } from "@cellr/domain";
-import { api, ApiError, checkMessage, errorMessage, limitOf } from "./api";
+import {
+  api,
+  ApiError,
+  bindClientPerson,
+  checkMessage,
+  clientHeaders,
+  errorMessage,
+  limitOf,
+} from "./api";
 
 const respond = (status: number, body?: unknown) =>
   vi.stubGlobal(
@@ -18,6 +26,54 @@ describe("api client", () => {
     expect(url).toBe("/api/v1/x");
     expect(init).toMatchObject({ method: "POST", credentials: "same-origin", body: '{"a":1}' });
     expect((init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+  });
+  it("says on every request that it asks for AI consent itself, JSON, a photo or none", async () => {
+    respond(200, {});
+    await api.post("/x", { a: 1 });
+    const form = new FormData();
+    form.set("photo", new Blob(["x"]));
+    await api.post("/scans", form);
+    await api.get("/x");
+    for (const [, init] of vi.mocked(fetch).mock.calls)
+      expect((init?.headers as Record<string, string>)["x-cellr-ai-consent"]).toBe("1");
+  });
+  it("says whose screens it shows on every request, once it knows, a photo too", async () => {
+    respond(200, {});
+    await api.get("/x");
+    let person: string | null = "person-a";
+    const unbind = bindClientPerson(
+      () => person,
+      () => {},
+    );
+    const form = new FormData();
+    form.set("photo", new Blob(["x"]));
+    await api.upload("/scans", form);
+    await api.post("/sommelier", { messages: [] });
+    person = null;
+    await api.get("/me");
+    unbind();
+    await api.get("/x");
+    const sent = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => (init?.headers as Record<string, string>)["x-cellr-person"]);
+    expect(sent).toEqual([undefined, "person-a", "person-a", undefined, undefined]);
+    expect(clientHeaders()).toEqual({ "x-cellr-ai-consent": "1" });
+  });
+  it("starts over when the server says someone else is signed in now (by its code, never its sentence), only then", async () => {
+    const otherPerson = vi.fn();
+    const unbind = bindClientPerson(() => "person-a", otherPerson);
+    const other = "You are signed in as someone else now. Look at your choice about the AI again.";
+    // another 409, even with the same sentence: not this
+    respond(409, { error: { code: "CONFLICT", message: other } });
+    await expect(api.get("/x")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(otherPerson).not.toHaveBeenCalled();
+    respond(409, { error: { code: "PERSON_CHANGED", message: other } });
+    await expect(api.post("/sommelier", {})).rejects.toMatchObject({ code: "PERSON_CHANGED" });
+    expect(otherPerson).toHaveBeenCalledTimes(1);
+    unbind();
+    // a request that said nobody (not bound): the screen shows the error, nothing else happens
+    await expect(api.get("/x")).rejects.toMatchObject({ code: "PERSON_CHANGED" });
+    expect(otherPerson).toHaveBeenCalledTimes(1);
   });
   it("returns undefined for 204", async () => {
     respond(204);

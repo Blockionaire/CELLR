@@ -8,7 +8,7 @@ import {
   normalizeExtraction,
   type CellarItem,
 } from "@cellr/domain";
-import { createOpenAiProvider } from "./openai";
+import { createEvaluationOpenAiProvider } from "./evaluation";
 import {
   LABEL_EXTRACTION_SCHEMA,
   LABEL_EXTRACTION_SYSTEM,
@@ -43,7 +43,7 @@ import {
 const live = process.env.LIVE_AI === "1" && process.env.LIVE_LABEL_DIR;
 
 describe.skipIf(!live)("reading real labels with the real model", () => {
-  const provider = createOpenAiProvider({
+  const provider = createEvaluationOpenAiProvider({
     apiKey: process.env.OPENAI_API_KEY ?? "injected-by-the-environment",
     baseUrl: process.env.AI_BASE_URL ?? "https://api.openai.com/v1",
     visionModel: process.env.AI_MODEL_VISION ?? "gpt-4.1",
@@ -108,7 +108,7 @@ describe.skipIf(!live)("reading real labels with the real model", () => {
 });
 
 describe.skipIf(!live)("the sommelier with the real model", () => {
-  const provider = createOpenAiProvider({
+  const provider = createEvaluationOpenAiProvider({
     apiKey: process.env.OPENAI_API_KEY ?? "injected-by-the-environment",
     baseUrl: process.env.AI_BASE_URL ?? "https://api.openai.com/v1",
     visionModel: "unused",
@@ -256,7 +256,7 @@ describe.skipIf(!live)("the sommelier with the real model", () => {
 describe.skipIf(process.env.LIVE_AI !== "1")(
   "a wine's profile and value with the real model",
   () => {
-    const provider = createOpenAiProvider({
+    const provider = createEvaluationOpenAiProvider({
       apiKey: process.env.OPENAI_API_KEY ?? "injected-by-the-environment",
       baseUrl: process.env.AI_BASE_URL ?? "https://api.openai.com/v1",
       visionModel: "unused",

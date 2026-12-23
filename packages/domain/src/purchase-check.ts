@@ -97,8 +97,11 @@ export interface PurchaseRecognition {
   wine: PurchaseWine | null;
   /** How it was read: the label's printed text named a CELLR wine (no model), or the vision model read it. */
   source: "text" | "vision" | null;
-  /** Why there is no reading. "limit" / "budget": no more photos for now; the manual path always works. */
-  reason: "ai-off" | "ai-down" | "limit" | "budget" | "not-a-label" | null;
+  /**
+   * Why there is no reading. "limit" / "budget": no more photos for now; "consent": the person has not agreed to send
+   * the photo to the AI (./ai-consent, purpose `wine`), so nothing was sent. The manual path always works.
+   */
+  reason: "ai-off" | "ai-down" | "limit" | "budget" | "consent" | "not-a-label" | null;
   /** How legible the model found each field (only for a vision reading). */
   confidence: { producer: Confidence; name: Confidence; year: Confidence } | null;
   /** The reading is exactly one CELLR catalogue wine (its missing kind, country or region filled from it). */
