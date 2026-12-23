@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AddWishSchema, UpdateWishSchema } from "./wishlist";
+import { AddWishSchema, parseWishYear, UpdateWishSchema } from "./wishlist";
 
 const wineId = "11111111-1111-4111-8111-111111111111";
 
@@ -44,4 +44,9 @@ describe("changing a wish", () => {
   it("must change something", () => {
     expect(UpdateWishSchema.safeParse({}).success).toBe(false);
   });
+});
+
+it("reads a typed vintage: empty is any vintage, anything but a year from 1800 to 2100 is refused", () => {
+  expect([" ", "2016", "1800", "2100"].map(parseWishYear)).toEqual([null, 2016, 1800, 2100]);
+  expect(["16", "1799", "2101", "20x6"].map(parseWishYear)).toEqual(Array(4).fill(undefined));
 });

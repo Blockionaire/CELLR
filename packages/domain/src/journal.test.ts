@@ -4,6 +4,7 @@ import {
   journalEditHref,
   journalWineHref,
   journalTypes,
+  starBand,
   summarizeJournal,
   topRated,
   type JournalEntry,
@@ -130,4 +131,8 @@ describe("editing an entry", () => {
   it("a deleted bottle whose wine is still in the cellar: the wine's page", () => {
     expect(link({ bottleId: null, editable: false })).toBe("/cellar/v1");
   });
+});
+
+it("names a half-star band by the stars it holds", () => {
+  expect([0, 7, 8, 9].map(starBand)).toEqual(["0.5–0.9", "4–4.4", "4.5–4.9", "5"]);
 });

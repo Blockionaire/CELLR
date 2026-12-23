@@ -81,6 +81,12 @@ export function summarizeJournal(
   };
 }
 
+/** A half-star band of the distribution, in words: "4–4.4", "4.5–4.9", and "5" on its own. */
+export const starBand = (index: number): string => {
+  const from = (index + 1) / 2;
+  return index === 9 ? "5" : `${from}–${(from + 0.4).toFixed(1)}`;
+};
+
 /**
  * What the Home card says about my ratings: how many different wines I rated and the mean over them (one point
  * per wine, like the taste profile), in stars.
