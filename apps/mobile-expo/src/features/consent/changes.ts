@@ -1,0 +1,95 @@
+import type { Me } from "@cellr/domain";
+import type { QueryClient } from "@tanstack/react-query";
+import type { ApiClient } from "../../api/client";
+import {
+  changeConsent,
+  settleUnsure,
+  wineConsentOf,
+  type ConsentAudience,
+  type UnsureWithdrawals,
+} from "../../api/consent";
+import { meKey } from "../../api/keys";
+import { meReader } from "../../scan/consent-gate";
+import { createWriteRunner, type WriteResult } from "../places/writes";
+
+/**
+ * GIVING AND WITHDRAWING THE WINE CONSENT (WP3): what a tap on "Allow" or "Withdraw" does, in plain TypeScript so the
+ * tests (and residue.test.ts) run exactly this.
+ *
+ * - One change at a time, never resent by the app (the one write runner, api/write-runner.ts). A grant that was
+ *   refused (409: the text changed, the record moved on, not yet) is not repeated: `GET /me` is read again, and the
+ *   person sees the consent as it is now and decides.
+ * - After every failure, `GET /me` is read again: the cache is never trusted about consent after a refusal.
+ * - A withdrawal counts from the tap: from then on no label photo goes (UnsureWithdrawals), until an answer settles
+ *   it. A certain refusal settles it (nothing changed); no answer leaves it unsure, and the screen says so.
+ * - Only for the account the screen was shown to (`ConsentAudience`, api/consent.ts), and an answer is put in the
+ *   cache only while that person is still signed in.
+ */
+export interface ConsentChanger {
+  busy(): boolean;
+  /** Agrees to the text of `version` (the one on screen), as seen at `revision`. */
+  allow(version: string, revision: number): Promise<WriteResult<Me>>;
+  withdraw(): Promise<WriteResult<Me>>;
+}
+
+export function createConsentChanger(deps: {
+  api: ApiClient;
+  client: QueryClient;
+  unsure: UnsureWithdrawals;
+  audience: ConsentAudience;
+  /** Whether the screen that asked is still there. */
+  current: () => boolean;
+}): ConsentChanger {
+  const { api, client, unsure, audience } = deps;
+  const { userId } = audience;
+  const key = meKey(userId);
+  /** Fetched again, whatever is on its way being cancelled first (an answer from before the change is not it). */
+  const reread = async () => {
+    await client.cancelQueries({ queryKey: key });
+    await client.invalidateQueries({ queryKey: key });
+  };
+  const runner = createWriteRunner({ refresh: reread, current: deps.current });
+  /** After a failure: `GET /me` itself, now, for this person only (never the cache's word about consent). */
+  const readAgain = meReader({ api, client, currentUser: audience.currentUser });
+  const lookAgain = () =>
+    void readAgain(userId)
+      .then((me) => {
+        if (me) settleUnsure(unsure, userId, wineConsentOf(me));
+      })
+      .catch(() => undefined);
+  /** The answer, while it is still this person's. */
+  const keep = (me: Me) => {
+    if (audience.currentUser() === userId && me.userId === userId) client.setQueryData(key, me);
+  };
+
+  return {
+    busy: runner.busy,
+
+    async allow(version, revision) {
+      const result = await runner.run(() =>
+        changeConsent(api, { given: true, version, revision }, audience),
+      );
+      if (result.status === "done") {
+        unsure.set(userId, false); // decided again, and the server kept it
+        keep(result.value);
+      } else if (result.status === "failed") lookAgain();
+      return result;
+    },
+
+    async withdraw() {
+      if (runner.busy()) return { status: "refused" };
+      unsure.set(userId, true);
+      const result = await runner.run(() => changeConsent(api, { given: false }, audience));
+      if (result.status === "done") {
+        unsure.set(userId, false);
+        keep(result.value);
+      } else if (result.status === "failed") {
+        // certain: nothing changed, consent is as it was; no answer: it may have gone through, so it stays unsure
+        if (!result.uncertain) unsure.set(userId, false);
+        lookAgain();
+      }
+      // dropped (signed out meanwhile): it stays unsure for this person, who never sees it settled here
+      return result;
+    },
+  };
+}

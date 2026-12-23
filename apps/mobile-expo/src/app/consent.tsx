@@ -1,13 +1,4 @@
-import { useTranslations } from "use-intl";
-import { ComingSoon } from "../ui/coming-soon";
-import { Screen } from "../ui/screen";
+import { ConsentScreen } from "../features/consent/consent-screen";
 
-/** Label reading (WP3): what a scan sends and to whom, asked before the first scan and withdrawable here. */
-export default function ConsentScreen() {
-  const t = useTranslations("mobile.consent.comingSoon");
-  return (
-    <Screen edges={["bottom"]}>
-      <ComingSoon body={t("body")} icon="text.viewfinder" title={t("title")} />
-    </Screen>
-  );
-}
+/** Label reading (WP3): what a scan sends and to whom, and the person's choice (features/consent). */
+export default ConsentScreen;

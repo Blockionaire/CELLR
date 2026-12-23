@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Alert, RefreshControl, View } from "react-native";
+import { wineConsentOf } from "../../api/consent";
 import { APP_NAME } from "../../config/app-name";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
@@ -11,6 +12,8 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { consentStatusText } from "../consent/copy";
+import { useUnsureWithdrawal } from "../consent/hooks";
 import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { LoadFailed, Section } from "./parts";
@@ -38,6 +41,7 @@ function Profile({ scope }: { scope: AccountScope }) {
   const { locale } = useLocaleChoice();
   const { signingOut, signOut } = useSignOut(scope.runtime);
   const { me, household } = scope;
+  const unsureWithdrawal = useUnsureWithdrawal(scope);
 
   const openLegal = async (doc: LegalDoc) => {
     try {
@@ -123,6 +127,7 @@ function Profile({ scope }: { scope: AccountScope }) {
         <ListRow
           icon="text.viewfinder"
           onPress={() => router.push("/consent")}
+          subtitle={consentStatusText(t, wineConsentOf(data), unsureWithdrawal, locale)}
           title={t("mobile.profile.labelReading")}
         />
       </Section>

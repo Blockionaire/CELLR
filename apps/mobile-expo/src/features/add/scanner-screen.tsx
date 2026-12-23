@@ -30,6 +30,9 @@ import {
 import { AddedDone } from "./done";
 import { useAddScope, useMounted, type AddScope } from "./hooks";
 import { ScanReview } from "./scan-review";
+import { ConsentPanel } from "../consent/consent-panel";
+import { useWineConsent } from "../consent/hooks";
+import type { Runtime } from "../../runtime";
 
 /**
  * SCAN A LABEL, SAVE ONE BOTTLE, PLACE IT (WP5; the proof's flow, unchanged in what it does: scan/flow.ts). The
@@ -168,7 +171,7 @@ function Start({
         label={t("scan.choosePhoto")}
         onPress={() => onStart("library")}
       />
-      {/* Until WP3 asks for consent (scan/consent-gate.ts), the web's own notice of where the photo goes. */}
+      {/* The web's own notice of where the photo goes; consent itself is asked before the first photo is sent. */}
       <Text tone="ink2" variant="small">
         {t("scan.privacy")}
       </Text>
@@ -182,6 +185,26 @@ function Start({
         onPress={onByHand}
       />
     </View>
+  );
+}
+
+/** The consent prompt of a scan (features/consent): for the person the photo is for. */
+function ScanConsent(props: {
+  runtime: Runtime;
+  userId: string;
+  t: Translate;
+  onAllowed: () => void;
+  onDecline: () => void;
+}) {
+  const control = useWineConsent(props.runtime, props.userId, props.t);
+  return (
+    <ConsentPanel
+      control={control}
+      mode="scan"
+      onAllowed={props.onAllowed}
+      onDecline={props.onDecline}
+      t={props.t}
+    />
   );
 }
 
@@ -259,12 +282,15 @@ function Draft(props: {
       {draft.busy === "reading" ? <Loading label={t("scan.reading")} /> : null}
 
       {draft.consentNeeded && !draft.busy ? (
-        <Card>
-          <Text>{t("mobile.add.consent.needed")}</Text>
-          <Button label={t("mobile.add.consent.open")} onPress={() => router.push("/consent")} />
-          {/* Back from the consent screen: the kept photo is read, after the gate is asked again. */}
-          <Button kind="secondary" label={t("scan.tryAgain")} onPress={() => void flow.read()} />
-        </Card>
+        // Asked here, over the photo just taken: "Allow" reads this photo (the gate is asked again first), "Not
+        // now" ends the scan and leads to adding by hand.
+        <ScanConsent
+          onAllowed={() => void flow.read()}
+          onDecline={() => void flow.discard().then(() => router.replace("/add"))}
+          runtime={scope.runtime}
+          t={t}
+          userId={draft.userId}
+        />
       ) : null}
 
       {!result && !draft.busy && draft.error ? (

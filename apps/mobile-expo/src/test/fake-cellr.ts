@@ -1,5 +1,8 @@
 import {
+  AI_CONSENT_VERSIONS,
+  aiConsentViews,
   slotsFor,
+  type AiConsentRecord,
   type AddBottlesResult,
   type BottleView,
   type CatalogSearchHit,
@@ -157,7 +160,18 @@ export function fakeCellr() {
   const roles = new Map<string, "owner" | "member">(); // "user@household", or "user" for all → role (owner unless set)
   const emails = new Map<string, string>(); // user id → e-mail address
   const deletedUsers = new Set<string>();
+  /**
+   * AI consent (#294): off, the server sends no `aiConsent` and reads every label (a server from before it); on,
+   * `GET /me` answers each person's own consent, `PATCH /me { aiConsent }` changes it by the server's rules, and a
+   * scan without a current wine consent answers reason "consent" (the photo kept, nothing sent).
+   */
+  let consentOn = false;
+  const consents = new Map<string, AiConsentRecord>(); // user id → wine record
+  const wineCurrent = (userId: string) =>
+    aiConsentViews([...(consents.has(userId) ? [consents.get(userId)!] : [])]).wine.current;
   const requests: SentRequest[] = [];
+  /** The people whose scan was refused for consent (nothing went to the AI). */
+  const consentRefusals: string[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
 
@@ -376,7 +390,56 @@ export function fakeCellr() {
     households: [...(belongs.get(userId) ?? [])]
       .filter((id) => households.has(id))
       .map((id) => summary(userId, id)),
+    ...(consentOn
+      ? { aiConsent: aiConsentViews(consents.has(userId) ? [consents.get(userId)!] : []) }
+      : {}),
   });
+
+  /** `PATCH /me { aiConsent }` by the server's rules (server/households/service.ts, migration 0082). */
+  const changeConsent = (userId: string, patch: Record<string, unknown>) => {
+    if (!consentOn) return error(400, "VALIDATION");
+    if (Object.keys(patch).length !== 1)
+      return error(400, "VALIDATION", "Change your choice about the AI on its own.");
+    const change = patch.aiConsent as {
+      purpose: string;
+      given: boolean;
+      version?: string;
+      revision?: number;
+    };
+    if (change.purpose !== "wine") return error(400, "VALIDATION");
+    const record = consents.get(userId);
+    const revision = record?.revision ?? 0;
+    const at = new Date(Date.UTC(2026, 11, 22, 10, next++)).toISOString();
+    if (change.given) {
+      if (change.version !== AI_CONSENT_VERSIONS.wine)
+        return error(
+          409,
+          "CONFLICT",
+          "The text about the AI has changed. Read it again and choose.",
+        );
+      if (change.revision !== revision)
+        return error(
+          409,
+          "CONFLICT",
+          "Your choice about the AI changed in the meantime. Look at it again and choose.",
+        );
+      consents.set(userId, {
+        purpose: "wine",
+        version: change.version,
+        givenAt: at,
+        withdrawnAt: null,
+        revision: revision + 1,
+      });
+    } else
+      consents.set(userId, {
+        purpose: "wine",
+        version: record?.version ?? null,
+        givenAt: record?.givenAt ?? null,
+        withdrawnAt: at,
+        revision: revision + 1,
+      });
+    return jsonResponse(200, meOf(userId));
+  };
 
   /** A household is gone: nobody is in it, and it is nobody's active one. */
   const drop = (householdId: string) => {
@@ -434,6 +497,8 @@ export function fakeCellr() {
   function personRoute(userId: string, method: string, path: string, body: unknown) {
     if (method === "GET" && path === "/me") return jsonResponse(200, meOf(userId));
     if (method === "PATCH" && path === "/me") {
+      if ((body as Record<string, unknown>).aiConsent !== undefined)
+        return changeConsent(userId, body as Record<string, unknown>);
       const { displayName } = body as { displayName?: string };
       if (displayName !== undefined) names.set(userId, displayName.trim());
       return jsonResponse(200, meOf(userId));
@@ -651,8 +716,11 @@ export function fakeCellr() {
       const imageId = id("image");
       const answer: ScanResult = {
         image: { id: imageId, blurColor: null, width: 1600, height: 1200 },
-        ...h.scan(imageId),
+        ...(consentOn && !wineCurrent(userId)
+          ? { outcome: "unread", facts: null, matches: [], reason: "consent", labelCorners: null }
+          : h.scan(imageId)),
       };
+      if (consentOn && !wineCurrent(userId)) consentRefusals.push(userId);
       return jsonResponse(200, answer);
     }
 
@@ -810,6 +878,18 @@ export function fakeCellr() {
     fetch,
     requests,
     household,
+    /** Switches AI consent on (#294): see `consentOn`. */
+    askConsent() {
+      consentOn = true;
+    },
+    /** The person's wine consent record, as stored; set it to arrange a test. */
+    consentOf: (userId: string) => consents.get(userId) ?? null,
+    setConsent(userId: string, record: AiConsentRecord | null) {
+      if (record) consents.set(userId, record);
+      else consents.delete(userId);
+    },
+    /** Every scan refused for consent, by person. */
+    consentRefusals,
     /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
       join(userId, h.id);
