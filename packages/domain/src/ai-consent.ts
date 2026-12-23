@@ -62,6 +62,12 @@ export interface AiConsentView {
    * only while that is still the revision, so a consent that arrives late cannot undo a withdrawal.
    */
   revision: number;
+  /**
+   * The database's consent generation when this was read (migration 0082), the same for every purpose; null when the
+   * server cannot record a consent yet. A consent sends it back with the revision: after a backup is restored it
+   * changes, and every consent read before is refused (409), even one naming a revision that matches again.
+   */
+  generation: string | null;
 }
 
 export type AiConsents = Readonly<Record<AiConsentPurpose, AiConsentView>>;
@@ -69,9 +75,12 @@ export type AiConsents = Readonly<Record<AiConsentPurpose, AiConsentView>>;
 export function aiConsentView(
   purpose: AiConsentPurpose,
   record: AiConsentRecord | null,
-  requiredVersion: string = AI_CONSENT_VERSIONS[purpose],
+  {
+    generation = null,
+    requiredVersion = AI_CONSENT_VERSIONS[purpose],
+  }: { generation?: string | null; requiredVersion?: string } = {},
 ): AiConsentView {
-  const base = { purpose, requiredVersion };
+  const base = { purpose, requiredVersion, generation };
   if (!record)
     return {
       ...base,
@@ -100,9 +109,12 @@ export function aiConsentView(
 }
 
 /** Every purpose's view from a person's records (a purpose without one: never asked). */
-export function aiConsentViews(records: readonly AiConsentRecord[]): AiConsents {
+export function aiConsentViews(
+  records: readonly AiConsentRecord[],
+  generation: string | null = null,
+): AiConsents {
   const of = (purpose: AiConsentPurpose) =>
-    aiConsentView(purpose, records.find((r) => r.purpose === purpose) ?? null);
+    aiConsentView(purpose, records.find((r) => r.purpose === purpose) ?? null, { generation });
   return { wine: of("wine"), sommelier: of("sommelier") };
 }
 
@@ -115,10 +127,13 @@ export function hasCurrentAiConsent(
 }
 
 /**
- * `PATCH /me { aiConsent }`, on its own (no other field in the same request):
- * - `{ purpose, given: true, version, revision }` agrees to the text of `version`, as shown to the person, who saw
- *   the record at `revision` (GET /me; 0 when there was none). Kept only while both are still current, else 409.
- * - `{ purpose, given: false }` withdraws. Always kept, also twice, and also when nothing was given yet.
+ * `PATCH /me { aiConsent }`, on its own (no other field in the same request). Both forms name `userId`: the person
+ * the screen showed (GET /me `userId`). A request whose session is someone else (a tab still showing the person who
+ * was signed in before) is refused with 409 and changes nothing.
+ * - `{ purpose, given: true, version, revision, generation, userId }` agrees to the text of `version`, as shown to
+ *   the person, who saw the record at `revision` in `generation` (GET /me; revision 0 when there was none). Kept
+ *   only while all three are still current, else 409.
+ * - `{ purpose, given: false, userId }` withdraws. Always kept, also twice, and also when nothing was given yet.
  */
 export const AiConsentChangeSchema = z.discriminatedUnion("given", [
   z
@@ -127,8 +142,12 @@ export const AiConsentChangeSchema = z.discriminatedUnion("given", [
       given: z.literal(true),
       version: z.string().regex(AI_CONSENT_VERSION_PATTERN),
       revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      generation: z.uuid(),
+      userId: z.uuid(),
     })
     .strict(),
-  z.object({ purpose: z.enum(AI_CONSENT_PURPOSES), given: z.literal(false) }).strict(),
+  z
+    .object({ purpose: z.enum(AI_CONSENT_PURPOSES), given: z.literal(false), userId: z.uuid() })
+    .strict(),
 ]);
 export type AiConsentChange = z.infer<typeof AiConsentChangeSchema>;

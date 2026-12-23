@@ -86,6 +86,17 @@ export function createHouseholdRepository(db: Db): HouseholdRepository {
       return (data ?? []).flatMap((r) => toAiConsent(r) ?? []);
     },
 
+    async getAiConsentGeneration() {
+      const { data, error } = await db
+        .from("ai_consent_generation")
+        .select("generation")
+        .maybeSingle();
+      // before 20270101000082 nothing can be recorded either: no generation to name
+      if (error && isMissingTable(error)) return null;
+      if (error) throw mapDbError(error);
+      return data?.generation ?? null;
+    },
+
     async updateProfile(userId, patch: ProfilePatch) {
       const update: Tables["profiles"]["Update"] = {};
       if (patch.displayName !== undefined) update.display_name = patch.displayName;

@@ -211,8 +211,9 @@ export interface AiConsentWriteResult {
 /**
  * A person's consent to send data to the AI provider, per purpose (20270101000082): recorded by the server only, for
  * this request's person, never for anyone else, and only through public.set_ai_consent, which dates it in the
- * database. `give` keeps a consent only while the record is still at the revision the person saw (0: none yet), so a
- * consent that arrives late or twice cannot undo a withdrawal; `withdraw` is always kept. Null before the database
+ * database. `give` keeps a consent only while the record is still at the revision the person saw (0: none yet), in
+ * the generation they saw it in (a restored backup changes it), so a consent that arrives late or twice cannot undo
+ * a withdrawal; `withdraw` is always kept. Null before the database
  * step, so nothing is recorded that could not be kept.
  */
 export function aiConsentWrites(userId: string) {
@@ -220,13 +221,15 @@ export function aiConsentWrites(userId: string) {
     purpose: AiConsentPurpose,
     version: string | null,
     expectedRevision: number | null,
+    generation: string | null,
   ): Promise<AiConsentWriteResult | null> {
     const { data, error } = await writer().rpc("set_ai_consent", {
       p_user_id: userId,
       p_purpose: purpose,
-      // a withdrawal names no version and no revision (the function ignores the revision then)
+      // a withdrawal names no version, revision or generation (the function ignores the last two then)
       p_version: version as string,
       p_expected_revision: expectedRevision as number,
+      p_generation: generation as string,
     });
     if (error && (isMissingTable(error) || error.code === "PGRST202" || error.code === "42883"))
       return null;
@@ -236,9 +239,13 @@ export function aiConsentWrites(userId: string) {
     return { applied: row.applied === true, revision: Number(row.revision) };
   }
   return {
-    give: (purpose: AiConsentPurpose, version: string, seenRevision: number) =>
-      call(purpose, version, seenRevision),
-    withdraw: (purpose: AiConsentPurpose) => call(purpose, null, null),
+    give: (
+      purpose: AiConsentPurpose,
+      version: string,
+      seenRevision: number,
+      seenGeneration: string,
+    ) => call(purpose, version, seenRevision, seenGeneration),
+    withdraw: (purpose: AiConsentPurpose) => call(purpose, null, null, null),
   };
 }
 export type AiConsentWrites = ReturnType<typeof aiConsentWrites>;

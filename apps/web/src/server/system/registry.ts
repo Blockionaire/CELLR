@@ -1182,12 +1182,13 @@ const components = [
     status: "implemented",
     summary: "Profiles, households, members, invites, PINs, AI consent",
     responsibility:
-      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent: a consent is kept only while the record is at the revision the person saw, a withdrawal always (WP3, migration 0082).",
+      "Who someone is and which household they belong to: the base of every RLS policy. Also a person's own consent to send data to the AI provider, per purpose (wine recognition and information; the Sommelier), which only they read and only the server writes, through set_ai_consent, dated at the moment of the write: a consent is kept only while the record is at the revision the person saw and the database in the generation they saw it in (ai_consent_generation, replaced by ai_consent_after_restore after a restore, an owner-only step), a withdrawal always (WP3, migration 0082).",
     inputs: [],
     outputs: [],
     sources: [M + "20261010000002_identity_households.sql", M + "20270101000082_ai_consent.sql"],
     tables: [
       "account_pins",
+      "ai_consent_generation",
       "ai_consents",
       "household_invites",
       "household_members",
@@ -2305,8 +2306,9 @@ const edges: SystemEdge[] = [
     "svc-households",
     "data-identity",
     "data-read",
-    "the person's own AI consent (RLS: their row only)",
+    "the person's own AI consent (RLS: their row only) and the consent generation it is read in",
     web("server/households/repository.ts", '.from("ai_consents")'),
+    web("server/households/repository.ts", '.from("ai_consent_generation")'),
   ),
   edge(
     "svc-households",
