@@ -50,7 +50,7 @@ test.describe("security & routing", () => {
     expect(await res.json()).toEqual({
       error: { code: "UNAUTHENTICATED", message: "Please sign in to continue.", retryable: false },
     });
-    expect(res.headers()["cache-control"]).toBe("no-store");
+    expect(res.headers()["cache-control"]).toBe("private, no-store");
   });
 
   test("a cross-site POST is refused before anything happens", async ({ request }) => {

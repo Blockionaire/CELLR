@@ -224,7 +224,7 @@ const components = [
     status: "implemented",
     summary: "Session refresh, sign-in redirects, admin 404, CSP nonce",
     responsibility:
-      "Runs before every page request: refreshes the Supabase session cookie, redirects signed-out visitors, answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
+      "Runs before every page request: refreshes the Supabase session cookie (HttpOnly, and once written again with the same value for a browser whose cookies were written before they were HttpOnly), redirects signed-out visitors, answers /admin with a real 404 for non-admins and attaches a nonce-based Content-Security-Policy. A first layer, never the only check.",
     inputs: ["Every page request", "Session cookie"],
     outputs: ["Refreshed cookies", "CSP header", "Redirect or 404"],
     sources: [W + "proxy.ts", W + "lib/csp.ts", W + "lib/routes.ts"],
@@ -262,13 +262,28 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.40.5 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
-    sources: [W + "server/context.ts", W + "server/me.ts", W + "server/db/"],
+    sources: [
+      W + "server/context.ts",
+      W + "server/me.ts",
+      W + "server/db/",
+      W + "lib/session-cookies.ts",
+    ],
     env: ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"],
     packages: ["@supabase/supabase-js", "@supabase/ssr"],
     foundation: true,
+    risks: [
+      {
+        id: "R-SES-1",
+        severity: "low",
+        title:
+          "A late successful renewal for one account can overwrite a newer sign-in in the same browser",
+        detail:
+          "A page request that carried A's cookies and renewed A's session in the proxy can answer after the browser signed out or signed in as B; its Set-Cookie then writes A's renewed session over B's, as @supabase/ssr always did. A late answer without a renewal writes nothing, and a renewal Auth refused only clears. A browser applies the last Set-Cookie it receives, so the server cannot refuse it; after a sign-out the renewed session is ended (local scope), its refresh token no longer works, and its access token is valid until it expires (at most an hour). Not seen in practice; it needs two requests of one browser to cross.",
+      },
+    ],
   },
   {
     id: "composition-root",
@@ -2003,6 +2018,13 @@ const edges: SystemEdge[] = [
     "control",
     "validates and refreshes the session",
     web("proxy.ts", "getClaims"),
+  ),
+  edge(
+    "proxy",
+    "request-context",
+    "control",
+    "the same HttpOnly session cookie options",
+    web("proxy.ts", 'from "@/lib/session-cookies"'),
   ),
   edge(
     "admin-portal",
