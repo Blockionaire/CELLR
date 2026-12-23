@@ -238,11 +238,22 @@ describe("refusals about consent", () => {
       ),
     ).toBe("moved");
     expect(consentRefusal(conflict("Your choice about the AI can't be saved yet."))).toBe("notYet");
+    // by its code alone (409 PERSON_CHANGED), whatever the sentence; the sentence alone is an ordinary conflict
+    expect(consentRefusal(new ApiError("PERSON_CHANGED", "", false))).toBe("otherPerson");
+    expect(
+      consentRefusal(
+        new ApiError(
+          "PERSON_CHANGED",
+          "You are signed in as someone else now. Look at your choice about the AI again.",
+          false,
+        ),
+      ),
+    ).toBe("otherPerson");
     expect(
       consentRefusal(
         conflict("You are signed in as someone else now. Look at your choice about the AI again."),
       ),
-    ).toBe("otherPerson");
+    ).toBe("moved");
     expect(
       consentRefusal(new ApiError("CONSENT_REQUIRED", ERROR_MESSAGES.CONSENT_REQUIRED, false)),
     ).toBe("required");

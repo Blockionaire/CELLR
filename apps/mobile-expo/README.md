@@ -448,7 +448,7 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
   `aiConsent` alone, strict: a grant `{ purpose, given: true, version, revision, generation, userId }` with the
   version of the text shown, the revision and generation of the view the person saw and the account the screen was
   shown to; a withdrawal `{ purpose, given: false, userId }`), reads every refusal of one (`consentRefusal`: the
-  text changed, the record or generation moved on, not yet, signed in as someone else now, `CONSENT_REQUIRED`), and
+  text changed, the record or generation moved on, not yet, signed in as someone else now (`PERSON_CHANGED`), `CONSENT_REQUIRED`), and
   reads `GET /me`'s `aiConsent` by hand (anything it cannot read counts as no consent).
 - **Every request says this build knows about consent** (`x-cellr-ai-consent: 1`, `CONSENT_AWARE` in
   `api/client.ts`, also on the sign-out call and the picture requests). Without it the server treats the app as an
@@ -456,14 +456,13 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
 - **Every request names its person** (finding H5: `x-cellr-person: <user id>`, `PERSON_HEADER` in `api/client.ts`),
   built in the one place the headers are built and taken from the same session as the token: the session manager
   answers `person(accessToken)` for a token it issued in this generation, so a token and a person of two accounts
-  are never sent together. The server's refusal (a 409 "You are signed in as someone else now…") becomes
-  `PersonChangedError`: never retried, the scan and its photo are dropped (`scan/flow.ts`), and the runtime drops
-  what was kept for that person and reads `GET /me` again (`forgetPerson`, `api/query-cache.ts`). **The header's
-  name and the refusal are working assumptions** until #294 settles them; each lives in one constant.
+  are never sent together. The server's refusal, a 409 `PERSON_CHANGED` recognised by its code alone (never by its
+  sentence), becomes `PersonChangedError`: never retried, the scan and its photo are dropped (`scan/flow.ts`), and
+  the runtime drops what was kept for that person and reads `GET /me` again (`forgetPerson`, `api/query-cache.ts`).
 - **No generation, no choice.** A view whose `generation` is null means the server cannot record a choice yet: the
   screen says so ("Your choice about the AI can't be saved yet.") and sends nothing, neither a grant nor a withdrawal;
   the scanner offers adding by hand.
-- **Signed in as someone else now** (409): everything the app holds of the person the screen was shown to is dropped
+- **Signed in as someone else now** (409 `PERSON_CHANGED`, also for a `userId` the strict `PATCH /me` refuses): everything the app holds of the person the screen was shown to is dropped
   (every query key starts with the person) and `GET /me` is read again for whoever is signed in.
 - **The gate** reads `GET /me` afresh before every photo (also "Try again" and "Read it again"), for the person the
   photo is for, in the session it was asked in. Only a current consent lets the photo go; never asked, withdrawn,

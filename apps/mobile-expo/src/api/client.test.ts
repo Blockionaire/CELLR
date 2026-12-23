@@ -575,7 +575,7 @@ describe("with the real session manager (protocol T4)", () => {
   });
 });
 
-describe("the person header (H5; name and refusal still to be confirmed against #294)", () => {
+describe("the person header (H5)", () => {
   function realSession(refresh: Mock<(...args: [string]) => Promise<TokenSet>>) {
     const store = createTokenStore({
       storage: fakeStorage(),
@@ -587,8 +587,8 @@ describe("the person header (H5; name and refusal still to be confirmed against 
   }
   const OTHER_PERSON = {
     error: {
-      code: "CONFLICT",
-      message: "You are signed in as someone else now. Look at your choice about the AI again.",
+      code: "PERSON_CHANGED",
+      message: "You are signed in as someone else now. Look again before you carry on.",
       retryable: false,
     },
   };
@@ -640,17 +640,20 @@ describe("the person header (H5; name and refusal still to be confirmed against 
     const failure = await api.post("/scans", {}).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(PersonChangedError);
     expect(failure).toBeInstanceOf(ApiError);
-    expect(failure).toMatchObject({ code: "CONFLICT", retryable: false });
+    expect(failure).toMatchObject({ code: "PERSON_CHANGED", retryable: false });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(onPersonChanged).toHaveBeenCalledTimes(1);
     expect(onPersonChanged).toHaveBeenCalledWith("user-a");
   });
 
-  it("another 409 is an ordinary conflict", async () => {
+  it("another 409 is an ordinary conflict, also one with the old sentence: only the code counts", async () => {
     const onPersonChanged = vi.fn();
     const fetch = vi.fn<Fetch>(async () =>
       jsonResponse(409, {
-        error: { code: "CONFLICT", message: "That spot was just taken. Pick another." },
+        error: {
+          code: "CONFLICT",
+          message: "You are signed in as someone else now. Look at your choice about the AI again.",
+        },
       }),
     );
     const failure = await createApiClient({

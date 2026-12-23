@@ -418,7 +418,7 @@ export function fakeCellr() {
     if (change.userId !== userId)
       return error(
         409,
-        "CONFLICT",
+        "PERSON_CHANGED",
         "You are signed in as someone else now. Look at your choice about the AI again.",
       );
     if (consentGeneration === null)
@@ -892,14 +892,9 @@ export function fakeCellr() {
     const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
     const userId = token ? tokens.get(token) : undefined;
     if (!userId) return error(401, "UNAUTHENTICATED");
-    // The central person check (H5, working assumption until #294 settles it): a request made for someone else
-    // than the session's user is refused before anything is done.
-    if (person !== null && person !== userId)
-      return error(
-        409,
-        "CONFLICT",
-        "You are signed in as someone else now. Look at your choice about the AI again.",
-      );
+    // The central person check (H5): a request made for someone else than the session's user is refused before
+    // anything is done.
+    if (person !== null && person !== userId) return error(409, "PERSON_CHANGED");
     aware = sentAware; // read by the route below, before anything is awaited
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;

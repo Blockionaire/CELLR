@@ -168,7 +168,8 @@ export async function changeConsent(
 /**
  * Why the server refused a consent change or an AI step, if it was about consent: "changed" (the text changed),
  * "moved" (the record or the generation changed since the person looked), "notYet" (the server cannot keep it yet),
- * "otherPerson" (the session is someone else's now: what the app holds of the person the screen showed is dropped),
+ * "otherPerson" (409 PERSON_CHANGED, by its code: the session is someone else's now, and what the app holds of the
+ * person the screen showed is dropped),
  * "required" (403 CONSENT_REQUIRED). After any of them the consent is read again (never trusted from the cache), and
  * the person decides again; nothing is resent by itself.
  */
@@ -177,6 +178,7 @@ export type ConsentRefusal = "changed" | "moved" | "notYet" | "otherPerson" | "r
 export function consentRefusal(error: unknown): ConsentRefusal | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code === "CONSENT_REQUIRED") return "required";
+  if (error.code === "PERSON_CHANGED") return "otherPerson";
   switch (knownMessage(error.serverMessage)) {
     case "aiConsentChanged":
       return "changed";
@@ -184,8 +186,6 @@ export function consentRefusal(error: unknown): ConsentRefusal | null {
       return "moved";
     case "aiConsentNotYet":
       return "notYet";
-    case "aiConsentOtherPerson":
-      return "otherPerson";
     default:
       // another 409 on a consent change: something moved; read it again
       return error.code === "CONFLICT" ? "moved" : null;

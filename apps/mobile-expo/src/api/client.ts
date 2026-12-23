@@ -1,4 +1,4 @@
-import { AI_CONSENT_CLIENT_HEADER, knownMessage, type ErrorCode } from "@cellr/domain";
+import { AI_CONSENT_CLIENT_HEADER, type ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
 import type { MultipartBody } from "./multipart";
 
@@ -61,26 +61,19 @@ export const CONSENT_AWARE: Readonly<Record<string, string>> = { [AI_CONSENT_CLI
 /**
  * The person header (finding H5): which signed-in user this request is made for, by its user id. The server refuses a
  * request whose header names someone else than the session's user, and without the header it sends no personal
- * history to the AI provider. WORKING NAME: to be confirmed against #294 (feat/ai-consent-enforcement), the one place
- * to change it.
+ * history to the AI provider. Its refusal is a 409 PERSON_CHANGED (PersonChangedError).
  */
 export const PERSON_HEADER = "x-cellr-person";
 
 /**
- * The server's refusal of a person header that names someone else (H5): a 409 with this known sentence. WORKING
- * ASSUMPTION, to be confirmed against #294 together with the header's name; it is the sentence the strict
- * `PATCH /me` already sends when its `userId` is not the session's.
- */
-const PERSON_REFUSAL = { code: "CONFLICT", message: "aiConsentOtherPerson" } as const;
-
-/**
- * The server says the request was made for someone else than the session's user (H5): the session changed under
- * the screen. Never retried: what the request was for is dropped, and the session's data and consent are read again
+ * The server says the request was made for someone else than the session's user (409 PERSON_CHANGED, H5): the
+ * person header, or a `userId` in the body (the strict `PATCH /me`), names another account. Recognised by its code
+ * alone. The session changed under the screen. Never retried: what the request was for is dropped, and the session's data and consent are read again
  * (`onPersonChanged`).
  */
 export class PersonChangedError extends ApiError {
   constructor(message: string) {
-    super(PERSON_REFUSAL.code, message, false);
+    super("PERSON_CHANGED", message, false);
     this.name = "PersonChangedError";
   }
 }
@@ -332,10 +325,7 @@ export function createApiClient(options: {
         };
       } | null
     )?.error;
-    if (
-      error?.code === PERSON_REFUSAL.code &&
-      knownMessage(error.message ?? "") === PERSON_REFUSAL.message
-    ) {
+    if (error?.code === "PERSON_CHANGED") {
       onPersonChanged?.(session.person?.(accessToken) ?? null);
       throw new PersonChangedError(error.message ?? "");
     }
