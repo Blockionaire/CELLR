@@ -583,7 +583,7 @@ What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_g
    request: without it, it is answered as an older build (`ai-off`, the reload sentence) and its consent screen
    would never be offered by a refusal. It also sends `x-cellr-person: <userId>` (whose screens a request was put
    together for, `packages/domain/src/client-person.ts`) with every request, as the web does from step 2: a mismatch
-   with the session is refused with 409 `CONFLICT` before anything runs, and without the header the Sommelier
+   with the session is refused with 409 `PERSON_CHANGED` before anything runs, and without the header the Sommelier
    answers the question alone, without the conversation so far.
 
 Steps 1 and 2 may go in one deployment once 0082 is applied; step 2 never before step 1 on the same target. Step 3

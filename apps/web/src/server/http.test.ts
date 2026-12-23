@@ -432,7 +432,7 @@ describe("route wrappers: the person a client's screens belong to (x-cellr-perso
       const res = await authed(run)(get({ "x-cellr-person": person }), ctxFor());
       expect(res.status).toBe(409);
       expect((await res.json()).error).toMatchObject({
-        code: "CONFLICT",
+        code: "PERSON_CHANGED",
         message: "You are signed in as someone else now. Look at your choice about the AI again.",
       });
     }

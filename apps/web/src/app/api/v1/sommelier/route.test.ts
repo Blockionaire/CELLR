@@ -124,7 +124,7 @@ describe("POST /api/v1/sommelier", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
       error: {
-        code: "CONFLICT",
+        code: "PERSON_CHANGED",
         message: "You are signed in as someone else now. Look at your choice about the AI again.",
       },
     });

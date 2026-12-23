@@ -77,14 +77,14 @@ describe("saying whose screens a request was put together for", () => {
     // B signed in elsewhere in this browser: the server refuses what this tab sends for A
     respond(409, {
       error: {
-        code: "CONFLICT",
+        code: "PERSON_CHANGED",
         message: "You are signed in as someone else now. Look at your choice about the AI again.",
       },
     });
     await expect(api.post("/sommelier", { messages: [] })).rejects.toMatchObject({
-      code: "CONFLICT",
+      code: "PERSON_CHANGED",
     });
-    await expect(api.get("/me")).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(api.get("/me")).rejects.toMatchObject({ code: "PERSON_CHANGED" });
     expect(other).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(["sommelier", "chat"])).toBeUndefined();
     expect(clientHeaders()["x-cellr-person"]).toBeUndefined();

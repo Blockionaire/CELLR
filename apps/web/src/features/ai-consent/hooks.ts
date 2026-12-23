@@ -1,13 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  aiConsentView,
-  knownMessage,
-  type AiConsentPurpose,
-  type AiConsentView,
-  type Me,
-} from "@cellr/domain";
+import { aiConsentView, type AiConsentPurpose, type AiConsentView, type Me } from "@cellr/domain";
 import { meKey, useMe } from "@/features/account/hooks";
 import { api, ApiError } from "@/lib/api";
 
@@ -15,11 +9,12 @@ type Change =
   | { given: true; version: string; revision: number; generation: string; userId: string }
   | { given: false; userId: string };
 
-/** The server refused a change because the session is someone else now (another account signed in meanwhile). */
+/**
+ * The server refused a change because the session is someone else now (another account signed in meanwhile): 409
+ * `PERSON_CHANGED`, recognised by its code.
+ */
 export const isOtherPersonError = (error: unknown) =>
-  error instanceof ApiError &&
-  error.code === "CONFLICT" &&
-  knownMessage(error.serverMessage) === "aiConsentOtherPerson";
+  error instanceof ApiError && error.code === "PERSON_CHANGED";
 
 /** A refusal of an AI feature for lack of consent (403 CONSENT_REQUIRED). */
 export const isConsentRequired = (error: unknown) =>

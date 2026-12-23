@@ -80,16 +80,11 @@ export function clientHeaders(): Record<string, string> {
 }
 
 /**
- * The server refused a request put together for someone else (409, `aiConsentOtherPerson`): nothing of theirs may
- * stay on screen. Call it with the response's error, for a call that does not go through `api`.
+ * The server refused a request put together for someone else (409 `PERSON_CHANGED`, recognised by its code): nothing
+ * of theirs may stay on screen. Call it with the response's error, for a call that does not go through `api`.
  */
 export function noticeOtherPerson(error: ApiError, sentFor: string | undefined): void {
-  if (
-    sentFor &&
-    error.code === "CONFLICT" &&
-    knownMessage(error.serverMessage) === "aiConsentOtherPerson"
-  )
-    onOtherPerson();
+  if (sentFor && error.code === "PERSON_CHANGED") onOtherPerson();
 }
 
 async function request<T>(

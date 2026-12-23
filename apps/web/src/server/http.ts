@@ -8,7 +8,6 @@ import {
   ERROR_HTTP_STATUS,
   forOlderClient,
   isDomainError,
-  OTHER_PERSON_MESSAGE,
   type ApiErrorBody,
 } from "@cellr/domain";
 import { requireContext, type RequestContext } from "./context";
@@ -239,10 +238,8 @@ export function uuidParam(value: string): string {
  * reload or update, since such a client shows the server's own words for a code it does not know and has no card to
  * agree with. The refusal itself stands: nothing is sent to the AI either way.
  *
- * A client that says whose screens it shows (`x-cellr-person`, packages/domain/src/client-person.ts) is refused with
- * 409 `CONFLICT` when that is not the verified session, before the route runs: a tab put together for someone
- * else (another account signed in on the same browser since) never acts for the person signed in now. A
- * precondition only: what the request may do is decided by the session, as without the header.
+ * What the client says it was put together for is checked next (`clientPreconditions`), after the session is verified
+ * and before the route runs.
  */
 export function authed<P = Record<string, never>>(
   handler: (args: { request: Request; params: P; ctx: RequestContext }) => Promise<unknown>,
@@ -255,9 +252,7 @@ export function authed<P = Record<string, never>>(
       // The exemption holds only for a request its token resolved. resolveSession never resolves a well-formed
       // bearer by cookies; this keeps the exemption honest should that ever change.
       if (viaToken && ctx.via !== "bearer") throw new DomainError("FORBIDDEN");
-      const person = request.headers.get(CLIENT_PERSON_HEADER);
-      if (person !== null && person !== ctx.userId)
-        throw new DomainError("CONFLICT", OTHER_PERSON_MESSAGE);
+      clientPreconditions(request, ctx);
       const result = await handler({ request, params: await context.params, ctx });
       return toResponse(
         knowsConsent(request) || result instanceof Response ? result : forOlderClient(result),
@@ -270,6 +265,19 @@ export function authed<P = Record<string, never>>(
       );
     }
   };
+}
+
+/**
+ * What the client says its request was put together for, against the verified session: after the session, before
+ * the route, so a refusal here has done nothing. Preconditions only, never authorization: what the request may do is
+ * decided by the session, as without them. One check per header, each with its own code:
+ *
+ * - `x-cellr-person` (packages/domain/src/client-person.ts): the person whose screens it shows. Someone else than
+ *   the session (another account signed in on this browser or device since): 409 `PERSON_CHANGED`.
+ */
+function clientPreconditions(request: Request, ctx: RequestContext): void {
+  const person = request.headers.get(CLIENT_PERSON_HEADER);
+  if (person !== null && person !== ctx.userId) throw new DomainError("PERSON_CHANGED");
 }
 
 /** The client says it knows about AI consent: it shows the reason `consent` and asks for consent on a 403. */

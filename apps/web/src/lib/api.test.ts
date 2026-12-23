@@ -59,19 +59,20 @@ describe("api client", () => {
     expect(sent).toEqual([undefined, "person-a", "person-a", undefined, undefined]);
     expect(clientHeaders()).toEqual({ "x-cellr-ai-consent": "1" });
   });
-  it("starts over when the server says someone else is signed in now, only then", async () => {
+  it("starts over when the server says someone else is signed in now (by its code, never its sentence), only then", async () => {
     const otherPerson = vi.fn();
     const unbind = bindClientPerson(() => "person-a", otherPerson);
     const other = "You are signed in as someone else now. Look at your choice about the AI again.";
-    respond(409, { error: { code: "CONFLICT", message: "custom" } });
+    // another 409, even with the same sentence: not this
+    respond(409, { error: { code: "CONFLICT", message: other } });
     await expect(api.get("/x")).rejects.toMatchObject({ code: "CONFLICT" });
     expect(otherPerson).not.toHaveBeenCalled();
-    respond(409, { error: { code: "CONFLICT", message: other } });
-    await expect(api.post("/sommelier", {})).rejects.toMatchObject({ code: "CONFLICT" });
+    respond(409, { error: { code: "PERSON_CHANGED", message: other } });
+    await expect(api.post("/sommelier", {})).rejects.toMatchObject({ code: "PERSON_CHANGED" });
     expect(otherPerson).toHaveBeenCalledTimes(1);
     unbind();
     // a request that said nobody (not bound): the screen shows the error, nothing else happens
-    await expect(api.get("/x")).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(api.get("/x")).rejects.toMatchObject({ code: "PERSON_CHANGED" });
     expect(otherPerson).toHaveBeenCalledTimes(1);
   });
   it("returns undefined for 204", async () => {
