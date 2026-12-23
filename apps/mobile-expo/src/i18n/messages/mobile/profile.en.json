@@ -59,7 +59,7 @@
       "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
     },
     "staysTitle": "What stays",
-    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was. Notes from before CELLR recorded who wrote them stay, unless it is certain you wrote them. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
+    "stays": "Bottles, wines and places in households you share stay, with a drawn bottle where your photo was. Notes from before {app} recorded who wrote them stay, unless it is certain you wrote them. Deleted data can remain in a backup for a while: the privacy policy says how long. Nothing of yours stays on this iPhone.",
     "blockingTitle": "Sort this out first",
     "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
     "sortOut": "Go to {household}",

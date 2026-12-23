@@ -59,7 +59,7 @@
       "unknown": "{household}: dat konden we nu niet controleren. De server controleert het als je verwijdert."
     },
     "staysTitle": "Wat blijft",
-    "stays": "Flessen, wijnen en plekken in huishoudens die je deelt blijven, met een getekende fles waar je foto stond. Notities van voordat CELLR bijhield wie ze schreef blijven staan, tenzij zeker is dat jij ze schreef. Verwijderde gegevens kunnen nog een tijd in een back-up staan: het privacybeleid zegt hoe lang. Op deze iPhone blijft niets van je over.",
+    "stays": "Flessen, wijnen en plekken in huishoudens die je deelt blijven, met een getekende fles waar je foto stond. Notities van voordat {app} bijhield wie ze schreef blijven staan, tenzij zeker is dat jij ze schreef. Verwijderde gegevens kunnen nog een tijd in een back-up staan: het privacybeleid zegt hoe lang. Op deze iPhone blijft niets van je over.",
     "blockingTitle": "Regel dit eerst",
     "blockingBody": "Je bent de enige eigenaar van een huishouden waar nog anderen in zitten. Haal hen weg, of verwijder het huishouden, en kom dan hier terug.",
     "sortOut": "Naar {household}",
