@@ -10,7 +10,9 @@ import type { PhotoFiles } from "./flow";
  *
  * The folders are a second line, not the first: expo-image-picker 58 writes into `<caches>/ImagePicker` only when
  * the cache path does not end with a slash, and straight into `<caches>` when it does (MediaHandler.swift,
- * `generateUrl`). The registry knows every file either way.
+ * `generateUrl`). The registry knows every file either way, but only in memory: after the app was killed between a
+ * photo and its deletion, the sweep is the only line, so it also deletes photos lying loose in the cache directory
+ * (device/photo-file-system.ts). A launch whose last wipe did not finish runs it again (auth/cleanup-record.ts).
  */
 
 /** What the registry needs from the device (device/photo-file-system.ts). All may throw. */

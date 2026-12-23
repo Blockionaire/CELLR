@@ -20,7 +20,7 @@ import {
   useText,
   type AccountScope,
 } from "./hooks";
-import { householdNameMatches, leaveBlock } from "./model";
+import { householdNameMatches, leaveBlock, needsSettling } from "./model";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
 import { LoadFailed, WriteFailed } from "./parts";
@@ -50,6 +50,15 @@ function Household({ scope, id }: { scope: AccountScope; id: string }) {
   const t = useText();
   const router = useRouter();
   const detail = useHousehold(scope, id);
+  const settle = useAccountWrite(scope);
+
+  /** A removal went through but settling the active household did not, and this screen started again since. */
+  async function finishSettling() {
+    const result = await settle.run(() =>
+      settleActive({ api: scope.api, client: settle.client, userId: scope.userId }),
+    );
+    if (result.status === "done" && settle.current()) router.back();
+  }
 
   if (detail.data === undefined)
     return (
@@ -65,6 +74,17 @@ function Household({ scope, id }: { scope: AccountScope; id: string }) {
           <Card>
             <Text variant="title">{t("mobile.profile.household.goneTitle")}</Text>
             <Text tone="ink2">{t("mobile.profile.household.goneBody")}</Text>
+            {needsSettling(scope.me.data, id) ? (
+              <>
+                <Text tone="ink2">{t("mobile.profile.household.settleBody")}</Text>
+                {settle.error ? <WriteFailed error={settle.error} t={t} /> : null}
+                <Button
+                  busy={settle.busy}
+                  label={t("common.retry")}
+                  onPress={() => void finishSettling()}
+                />
+              </>
+            ) : null}
             <Button kind="secondary" label={t("common.back")} onPress={() => router.back()} />
           </Card>
         ) : (
