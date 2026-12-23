@@ -3964,6 +3964,7 @@ export type Database = {
       pin_attempt_begin: {
         Args: { p_email: string; p_source: string };
         Returns: {
+          attempt: string;
           email: string;
           outcome: string;
           pin_hash: string;
@@ -3971,7 +3972,7 @@ export type Database = {
         }[];
       };
       pin_attempt_finish: {
-        Args: { p_ok: boolean; p_pin_hash: string; p_user: string };
+        Args: { p_attempt: string; p_ok: boolean; p_pin_hash: string };
         Returns: boolean;
       };
       pin_change_allowed: { Args: { p_session: string; p_user: string }; Returns: boolean };

@@ -73,7 +73,8 @@ export function PinSection({ email }: { email: string | null }) {
               email={email}
               confirmed={status.data.confirmed}
               onDone={() => {
-                queryClient.setQueryData(pinKey, { ready: true, enabled: true, confirmed: true });
+                // The change used this session's proof up: another change asks for a code first.
+                queryClient.setQueryData(pinKey, { ready: true, enabled: true, confirmed: false });
                 setOpen(false);
                 toast.show(t("saved"));
               }}

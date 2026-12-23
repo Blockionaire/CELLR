@@ -19,6 +19,13 @@ create table auth.users (
   created_at        timestamptz default now(),
   email_confirmed_at timestamptz
 );
+-- GoTrue's sign-in sessions (the session_id of an access token), only the columns migrations read.
+create table auth.sessions (
+  id         uuid primary key,
+  user_id    uuid not null references auth.users on delete cascade,
+  created_at timestamptz default now(),
+  not_after  timestamptz
+);
 -- Same lookup order as GoTrue's auth.uid(): modern JSON claims first, legacy single claim as fallback.
 create function auth.uid() returns uuid language sql stable as $$
   select coalesce(

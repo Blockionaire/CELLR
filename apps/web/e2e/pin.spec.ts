@@ -75,7 +75,7 @@ test.describe("sign-in PIN", () => {
     await context.close();
   });
 
-  test("five wrong tries switch the PIN off; an email without a PIN answers the same", async ({
+  test("five wrong tries lock the PIN; an email without a PIN answers the same", async ({
     page,
     request,
   }) => {
@@ -96,14 +96,20 @@ test.describe("sign-in PIN", () => {
     expect(((await nobody.json()) as { error: { code: string } }).error.code).toBe("PIN_INVALID");
 
     for (let i = 0; i < 5; i++) expect((await tryPin(email, "000111")).status()).toBe(422);
-    // Off now: even the right PIN no longer works, and the email code is the way back in.
+    // Locked now: the row stays (five failures), even the right PIN no longer works, the person sees it locked, and the
+    // email code is the way back in (a new PIN replaces the locked one).
     expect((await tryPin(email, PIN)).status()).toBe(422);
     expect(
       await sql(
-        "select 1 from public.account_pins p join auth.users u on u.id = p.user_id where u.email = $1",
+        "select p.failed from public.account_pins p join auth.users u on u.id = p.user_id where u.email = $1",
         [email],
       ),
-    ).toHaveLength(0);
+    ).toEqual([{ failed: 5 }]);
+    const status = (await (await page.request.get("/api/v1/me/pin")).json()) as {
+      enabled: boolean;
+      locked?: boolean;
+    };
+    expect(status).toMatchObject({ enabled: false, locked: true });
   });
 
   test("after a PIN sign-in, changing the PIN needs an emailed code first", async ({ page }) => {

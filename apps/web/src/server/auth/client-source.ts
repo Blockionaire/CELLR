@@ -15,7 +15,9 @@ import { isOnVercel } from "@/server/env";
  * The address is reduced to what one caller cannot vary at will: an IPv4 address whole, an IPv6 address to its /64
  * (one connection usually holds a whole /64). On Vercel without a usable header, every such request shares one
  * bucket, so a missing or broken header is not a way around the budget. The database stores only a salted hash of the
- * result, for two days at most.
+ * result, with a salt per UTC day: the hourly clean-up deletes that salt within an hour after its day ends, so a hash
+ * can be tied to an address only during its own day and up to an hour after it. The hashed counts themselves go within
+ * an hour after they are a day old: at most two days and an hour after their day began.
  */
 export function clientSource(request: Request, onVercel: boolean = isOnVercel()): string | null {
   if (!onVercel) return null;

@@ -79,12 +79,12 @@ const proofArgs = (userId: string, proof: SignInProof) => ({
   p_session: proof.sessionId ?? NOBODY,
 });
 
-/** Five tries counted (`pin_attempt_begin` lets no more through): the PIN can no longer be used. */
+/** Five finished wrong attempts lock the PIN (migration 0083): the row stays, and it is never checked again. */
 const LOCKED_AT = 5;
 
 /**
- * Is there a usable PIN for this person (and can there be one yet)? `locked`: there is one, but five tries are
- * counted and it was not switched off (the fifth attempt never finished), so it can never be used; a new PIN replaces
+ * Is there a usable PIN for this person (and can there be one yet)? `locked`: there is one, but five wrong attempts
+ * finished (or were left open) and locked it, so it can never be used; only a new PIN set with an e-mail code replaces
  * it. With a proof: may this session set or change it now, without confirming an e-mail code first (`confirmed`)?
  */
 export async function pinStatus(userId: string, proof?: SignInProof): Promise<PinStatus> {
@@ -156,10 +156,11 @@ export async function spendPinStepUp(userId: string, step: "code" | "confirm"): 
 /**
  * Checks a PIN, in three steps that every attempt takes, whatever the account (migration 0083):
  *  1. `pin_attempt_begin` spends the anonymous budgets (per source, and global) before anything is looked up, then
- *     counts this attempt against the person's PIN BEFORE it is checked, so parallel guesses cannot pass five;
+ *     reserves this attempt (its own id) against the person's PIN BEFORE it is checked, so parallel guesses cannot
+ *     pass five;
  *  2. one scrypt: against the stored hash, or against a fixed decoy when there is nothing to check;
- *  3. `pin_attempt_finish`, which says yes only for a right PIN whose hash is still the one checked (not changed or
- *     removed meanwhile); wrong: the attempt stays counted, and at five the PIN is off.
+ *  3. `pin_attempt_finish` for that attempt, which says yes only for a right PIN whose hash is still the one checked
+ *     (not changed or removed meanwhile) and not locked; wrong: one more failure, and the fifth locks the PIN.
  * Right: a one-time sign-in token for that person, made only after that yes, and only for the same person (`linkFor`).
  * Wrong, or no PIN for that email, or the account changed hands since the check: null.
  * A used-up budget is RATE_LIMITED, decided before the lookup, so it says nothing about the account. Any database
@@ -180,12 +181,13 @@ export async function checkPin(
   if (!row) throw refused({ code: "no_outcome" });
   if (row.outcome === "limited")
     throw new DomainError("RATE_LIMITED", undefined, { retryable: true });
-  const checking = row.outcome === "check" && row.user_id && row.pin_hash ? row : null;
+  const checking =
+    row.outcome === "check" && row.user_id && row.pin_hash && row.attempt ? row : null;
 
   const right = await verifyPin(pin, checking?.pin_hash ?? DECOY_HASH);
 
   const finished = await db.rpc("pin_attempt_finish", {
-    p_user: checking?.user_id ?? NOBODY,
+    p_attempt: checking?.attempt ?? NOBODY,
     p_pin_hash: checking?.pin_hash ?? DECOY_HASH,
     p_ok: right && checking !== null,
   });

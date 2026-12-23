@@ -97,6 +97,14 @@ export async function startMockSupabase({
     return rows[0] ?? null;
   }
 
+  // As GoTrue: a sign-in starts a session (auth.sessions, which migration 0083's PIN change checks); a refresh keeps it.
+  async function signIn(user) {
+    const session = sessionFor(user);
+    const sessionId = refresh.get(session.refresh_token).sessionId;
+    await db.query("insert into auth.sessions (id, user_id) values ($1, $2)", [sessionId, user.id]);
+    return session;
+  }
+
   // As GoTrue: a code and a magic-link token both sign in as "otp" (amr); a refresh keeps the session id and that time.
   function sessionFor(user, kept = null) {
     const now = Math.floor(Date.now() / 1000);
@@ -186,7 +194,7 @@ export async function startMockSupabase({
         if (!email || !["magiclink", "email"].includes(body.type))
           return goTrueError(res, 403, "otp_expired", "Email link is invalid or has expired");
         links.delete(String(body.token_hash)); // single use
-        return json(res, 200, sessionFor(await findUser(email)));
+        return json(res, 200, await signIn(await findUser(email)));
       }
       const email = String(body.email ?? "")
         .trim()
@@ -197,7 +205,7 @@ export async function startMockSupabase({
       }
       codes.delete(email); // single use
       const user = await findUser(email);
-      return json(res, 200, sessionFor(user));
+      return json(res, 200, await signIn(user));
     }
 
     if (req.method === "POST" && path === "/token") {
@@ -250,7 +258,12 @@ export async function startMockSupabase({
         : goTrueError(res, 404, "user_not_found", "User not found");
     }
 
-    if (req.method === "POST" && path === "/logout") return json(res, 204);
+    if (req.method === "POST" && path === "/logout") {
+      // ends the caller's session, as GoTrue does for the local scope
+      const sessionId = callerOf(req)?.claims?.session_id;
+      if (sessionId) await db.query("delete from auth.sessions where id = $1", [sessionId]);
+      return json(res, 204);
+    }
     if (req.method === "GET" && path === "/user") {
       // As GoTrue: the user behind a valid session token we signed (still existing), else 401. The admin check
       // confirms the session this way.

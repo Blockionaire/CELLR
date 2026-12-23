@@ -42,8 +42,8 @@ const begin = (outcome: string, extra: Record<string, unknown> = {}) =>
   answers.set("pin_attempt_begin", () => ({
     data: [
       outcome === "check"
-        ? { outcome, user_id: "u1", email: "a@b.co", pin_hash: STORED, ...extra }
-        : { outcome, user_id: null, email: null, pin_hash: null },
+        ? { outcome, user_id: "u1", email: "a@b.co", pin_hash: STORED, attempt: "att-1", ...extra }
+        : { outcome, user_id: null, email: null, pin_hash: null, attempt: null },
     ],
     error: null,
   }));
@@ -68,7 +68,7 @@ describe("checkPin", () => {
     });
     expect(calls).toEqual([
       { fn: "pin_attempt_begin", args: { p_email: "a@b.co", p_source: "v4:192.0.2.1" } },
-      { fn: "pin_attempt_finish", args: { p_user: "u1", p_pin_hash: STORED, p_ok: true } },
+      { fn: "pin_attempt_finish", args: { p_attempt: "att-1", p_pin_hash: STORED, p_ok: true } },
     ]);
     expect(getUserById).toHaveBeenCalledWith("u1");
     expect(generateLink).toHaveBeenCalledWith({ type: "magiclink", email: "a@b.co" });
@@ -138,7 +138,7 @@ describe("checkPin", () => {
     await expect(checkPin("x@b.co", "482916", null)).resolves.toBeNull();
     expect(calls.map((c) => c.fn)).toEqual(["pin_attempt_begin", "pin_attempt_finish"]);
     expect(calls[1]!.args).toMatchObject({
-      p_user: "00000000-0000-0000-0000-000000000000",
+      p_attempt: "00000000-0000-0000-0000-000000000000",
       p_ok: false,
     });
     expect(generateLink).not.toHaveBeenCalled();

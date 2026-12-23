@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NativePinSessionSchema } from "@cellr/domain";
+import { baseHeaders } from "@/server/http-response";
 
 // POST /api/v1/auth/pin as a browser and a native client meet it. The route, the auth service and the auth gateway are
-// the real ones. Stand-ins: the PIN store (five wrong tries in a row and the PIN is gone, as migration 0083's
+// the real ones. Stand-ins: the PIN store (five wrong tries in a row lock the PIN, as migration 0083's
 // pin_attempt_begin and pin_attempt_finish do; their budgets and races are tested against Postgres in
 // supabase/tests/99_pin_attempts.test.sql and scripts/db-pin-concurrency.sh), and the two Supabase clients the gateway
 // uses: the stateless one, which exchanges the token and hands the session back, and the cookie client, which writes
 // the browser's session into cookies only after the session was found to be the right person's.
+// The caching every API answer carries (server/http-response.ts), whatever its exact value.
+const NO_STORE = baseHeaders().get("Cache-Control");
+
 const fake = vi.hoisted(() => {
   const pins = new Map<string, { pin: string; failed: number }>();
   const cookieWrites: string[] = [];
@@ -33,10 +37,9 @@ const fake = vi.hoisted(() => {
     checkPin: vi.fn(async (email: string, pin: string, source: string | null) => {
       void source; // which source each call had is read from the mock's calls
       const row = pins.get(email);
-      if (!row) return null;
+      if (!row || row.failed >= 5) return null; // none, or locked: never checked again
       if (row.pin !== pin) {
         row.failed += 1;
-        if (row.failed >= 5) pins.delete(email);
         return null;
       }
       row.failed = 0;
@@ -149,7 +152,7 @@ describe("POST /api/v1/auth/pin", () => {
     it("gets the session in the body, no-store, and never a cookie", async () => {
       const res = await call(NATIVE);
       expect(res.status).toBe(200);
-      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("cache-control")).toBe(NO_STORE);
       expect(res.headers.get("set-cookie")).toBeNull();
       expect(NativePinSessionSchema.parse(await res.json())).toEqual({
         access_token: "access.jwt.x",
@@ -189,7 +192,7 @@ describe("POST /api/v1/auth/pin", () => {
       fake.setExchange(async () => ({ data: { session: null }, error: null }));
       const res = await call(NATIVE);
       expect(res.status).toBe(500);
-      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("cache-control")).toBe(NO_STORE);
       expect((await res.json()).error).toMatchObject({ code: "INTERNAL", retryable: true });
     });
 
@@ -201,7 +204,7 @@ describe("POST /api/v1/auth/pin", () => {
 
       expect(native.status).toBe(429);
       expect(native).toEqual(browser);
-      expect(native.headers).toContainEqual(["cache-control", "no-store"]);
+      expect(native.headers).toContainEqual(["cache-control", NO_STORE]);
     });
 
     it("an invalid body is a validation error, before any PIN is checked", async () => {
@@ -211,7 +214,7 @@ describe("POST /api/v1/auth/pin", () => {
         { email: "a@b.co", pin: "12" },
       ]) {
         const res = await call(NATIVE, body);
-        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(res.headers.get("cache-control")).toBe(NO_STORE);
         expect((await res.json()).error.code).toBe("VALIDATION");
       }
       expect(fake.checkPin).not.toHaveBeenCalled();
@@ -232,7 +235,7 @@ describe("POST /api/v1/auth/pin", () => {
       ]) {
         const res = await call({ ...NATIVE, ...extra });
         expect(res.status, JSON.stringify(extra)).toBe(403);
-        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(res.headers.get("cache-control")).toBe(NO_STORE);
         expect(res.headers.get("set-cookie")).toBeNull();
       }
       expect(fake.checkPin).not.toHaveBeenCalled();
@@ -267,7 +270,7 @@ describe("POST /api/v1/auth/pin", () => {
     it("signs in through the cookie client and answers { ok: true }, no-store", async () => {
       const res = await call(BROWSER);
       expect(res.status).toBe(200);
-      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("cache-control")).toBe(NO_STORE);
       expect(await res.json()).toEqual({ ok: true });
       // exchanged where no cookie can be written, then the checked session handed to the cookie client
       expect(fake.createClient).toHaveBeenCalledTimes(1);
@@ -329,7 +332,7 @@ describe("POST /api/v1/auth/pin", () => {
       expect(native.status).toBe(422);
     });
 
-    it("five wrong tries in a row switch the PIN off, counted across both clients", async () => {
+    it("five wrong tries in a row lock the PIN, counted across both clients", async () => {
       const wrong = { email: "a@b.co", pin: "111222" };
       for (const headers of [BROWSER, NATIVE, BROWSER, NATIVE]) {
         expect((await call(headers, wrong)).status).toBe(422);
@@ -347,7 +350,7 @@ describe("POST /api/v1/auth/pin", () => {
       const wrong = { email: "a@b.co", pin: "111222" };
       for (let i = 0; i < 4; i++) await call(NATIVE, wrong);
       expect((await call(BROWSER, wrong)).status).toBe(422);
-      expect(fake.pins.has("a@b.co")).toBe(false);
+      expect(fake.pins.get("a@b.co")?.failed).toBe(5);
     });
   });
 

@@ -157,13 +157,20 @@ For someone who has set a PIN on an earlier sign-in (with the code, on the web o
 ### 3.1.2 Set, change or remove the PIN
 
 `GET /api/v1/me/pin` answers `{ ready, enabled, locked?, confirmed }`. `confirmed`: may this session set or change the
-PIN now. `locked`: there is a PIN, but five tries are counted and it no longer works.
+PIN now. `locked`: there is a PIN, but five wrong tries finished and it no longer works; it stays locked until a new
+PIN replaces it.
 
 1. `PUT /api/v1/me/pin` `{ pin }` sets or changes it (a locked one too) only for a session that holds a proof of an
-   email code. Otherwise **403** `REAUTH_REQUIRED`, and nothing changes (`pin_set` checks and writes in one statement).
+   email code. Otherwise **403** `REAUTH_REQUIRED`, and nothing changes. `pin_set` checks and writes in one
+   transaction: it uses the proof up (one proof, one change), compares its expiry with the clock after the proof's row
+   is locked, and requires the session to still exist in Supabase Auth (`auth.sessions`; a signed-out session's proof
+   is worth nothing). **A lost answer** (the request was sent, no answer came) means the change may or may not have
+   been saved, and the proof is gone either way: the next `PUT` answers `REAUTH_REQUIRED`. The client then asks for a
+   new code and says plainly why: the last change may not have been saved, so a new code is needed to set the PIN.
 2. A proof is a record this server made, for the session's `session_id` and the person, valid 10 minutes
    (`private.pin_proofs`): when it verified the code of a sign-in itself (`POST /api/v1/auth/otp/verify`, the web; for
-   the session id of the token Auth issued for that code), or a step-up (3). Nothing is inferred from the token:
+   the session id of the token Auth issued for that code), or a step-up (3). It allows one change. Nothing is inferred
+   from the token:
    Supabase Auth names an email-code sign-in and a PIN sign-in both `otp` in its `amr`. A session without a proof is
    asked for a code once more, which is always safe. The native app verifies its sign-in code with Supabase Auth
    itself (S1), so this server never sees it: a native session confirms a code once before its first PIN.
