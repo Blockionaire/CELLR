@@ -37,7 +37,7 @@ import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
 import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
-import { createPersonRecovery } from "./auth/person-recovery";
+import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { fetchStats } from "./api/stats";
 import { fetchTasteProfile, saveTastePreferences } from "./api/taste";
@@ -57,6 +57,7 @@ import { createCellarWrites } from "./features/cellar/actions";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
+import { errorText } from "./features/cellar/errors";
 import { createConsentChanger } from "./features/consent/changes";
 import { createAiConsentGate, meReader, settleFromAnswers } from "./scan/consent-gate";
 import { fetchPinStatus, savePin } from "./features/security/api";
@@ -157,13 +158,18 @@ function launch(
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
-  // As runtime.ts wires it: a refusal of the person header starts over for the verified person.
-  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
+  // As runtime.ts wires it: a refusal of the person header starts over for the verified person, and every
+  // household write names the household the screens show, a refusal of it reading GET /me again (R-NAT-7).
+  let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
+    household: async () => undefined,
+  });
   const api = createApiClient({
     baseUrl: BASE,
     session,
     fetch,
     onPersonChanged: (userId) => void recoverPerson(userId),
+    expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    onHouseholdChanged: () => void recoverPerson.household(),
   });
 
   let shot = 0;
@@ -1026,6 +1032,93 @@ describe("adding bottles (WP5): a scan or an add of household A never lands in h
     expect(server.adds()).toEqual([]);
     expect([...a.bottles, ...second.bottles]).toEqual([]);
     expect(app.scans.get()).toBeNull();
+  });
+
+  // R-NAT-7: a switch made on the web or on another device, which the app has not heard of yet.
+  const activeIn = (app: ReturnType<typeof launch>) =>
+    app.queryClient.getQueryData<{ activeHouseholdId: string | null }>(meKey("user-a"))
+      ?.activeHouseholdId;
+
+  it("switched elsewhere: the scan's save is refused before anything, sent once, and the scan goes after GET /me", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    await app.scan.start("user-a", "camera");
+    expect(app.scans.get()?.result).not.toBeNull();
+    server.switchElsewhere("user-a", second);
+    const before = server.requests.length;
+    await app.scan.save();
+    await vi.waitFor(() => expect(app.scans.get()).toBeNull());
+    expect([...a.bottles, ...second.bottles]).toEqual([]);
+    expect(a.adds.size + second.adds.size).toBe(0); // no key recorded: refused before the add
+    const asked = server.requests.slice(before);
+    // the save named the household the scan began in; one GET /me follows; nothing is sent again by itself
+    expect(asked.map((r) => `${r.method} ${r.path}`)).toEqual(["POST /bottles", "GET /me"]);
+    expect(asked[0]!.household).toBe(a.id);
+    expect(asked[1]!.household).toBeNull();
+    expect(activeIn(app)).toBe(second.id);
+    expect(app.disk.files.size).toBe(0);
+  });
+
+  it("switched elsewhere: the photo upload is refused, nothing is read, and the scan goes after GET /me", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    server.switchElsewhere("user-a", second);
+    const before = server.requests.length;
+    await app.scan.start("user-a", "camera");
+    await vi.waitFor(() => expect(app.scans.get()).toBeNull());
+    const asked = server.requests.slice(before);
+    expect(asked.map((r) => `${r.method} ${r.path}`)).toEqual(["POST /scans", "GET /me"]);
+    expect(asked[0]!.household).toBe(a.id);
+    expect(app.disk.files.size).toBe(0);
+    expect(activeIn(app)).toBe(second.id);
+  });
+
+  it("switched elsewhere: an add by hand is refused with its own sentence, kept to try again, never resent; the next names the new household", async () => {
+    const { app, server, a, second } = await aWithTwoHouseholds();
+    const add = createManualAdd({
+      api: app.api,
+      newKey: () => "20000000-0000-4000-8000-000000000002",
+      current: () => app.session.getSnapshot().userId === "user-a",
+    });
+    add.chooseWine({ kind: "existing", wine: WINE_A });
+    server.switchElsewhere("user-a", second);
+    const before = server.requests.length;
+    const details = { year: 2019, quantity: 2, priceCents: 1500, purchasedAt: null };
+    expect(await add.save(details, null)).toBe("failed");
+    expect(errorText(add.get().error)).toEqual({ key: "HOUSEHOLD_CHANGED" });
+    expect(add.get().uncertain).toBe(false); // certain: nothing was done
+    expect(add.get().wine).not.toBeNull(); // what was chosen stays
+    await vi.waitFor(() => expect(activeIn(app)).toBe(second.id));
+    expect(server.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+      "POST /bottles",
+      "GET /me",
+    ]);
+    expect([...a.bottles, ...second.bottles]).toEqual([]);
+    // the next write is meant for the household now shown
+    await createPlace(app.api, { label: "Rack two", kind: "rack", rows: 1, cols: 1 });
+    expect(server.requests.at(-1)).toMatchObject({ path: "/storage", household: second.id });
+  });
+
+  it("a switch on purpose names no household, and the next write names the new one", async () => {
+    const { app, server, second } = await aWithTwoHouseholds();
+    server.belongTo("user-a", second);
+    const me = await setActiveHousehold(app.api, second.id);
+    expect(server.requests.at(-1)).toMatchObject({ path: "/households/active", household: null });
+    afterSwitch(app.queryClient, "user-a", me);
+    await createPlace(app.api, { label: "New rack", kind: "rack", rows: 1, cols: 1 });
+    expect(server.requests.at(-1)).toMatchObject({ path: "/storage", household: second.id });
+  });
+
+  it("no household yet (onboarding): nothing is named, and nothing is refused for it", async () => {
+    const w = world();
+    w.server.person("user-n", "access-n");
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(5, { accessToken: "access-n", userId: "user-n" }));
+    await app.queryClient.fetchQuery({
+      queryKey: meKey("user-n"),
+      queryFn: () => fetchMe(app.api),
+    });
+    await app.api.post("/households", { name: "Mine" }).catch(() => undefined);
+    for (const r of w.server.requests) expect(r.household).toBeNull();
   });
 
   it("an add by hand whose answer comes after A signed out and B signed in lands nowhere", async () => {

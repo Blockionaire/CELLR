@@ -118,11 +118,13 @@ export const moveBottle = (
   api: ApiClient,
   bottleId: string,
   to: Spot,
+  options?: RequestOptions,
 ): Promise<BottleActionResult> =>
-  api.patch<BottleActionResult>(`/bottles/${encodeURIComponent(bottleId)}`, {
-    action: "move",
-    to,
-  });
+  api.patch<BottleActionResult>(
+    `/bottles/${encodeURIComponent(bottleId)}`,
+    { action: "move", to },
+    options,
+  );
 
 /** The spots of a place that hold no bottle, shelf by shelf, front to back. */
 export function freeSpots(unit: RackUnit): Spot[] {

@@ -506,7 +506,15 @@ export function createBatchFlow(deps: {
     if (current?.id === batch.id && foreign(current)) void dropBatch(current);
     if (store.get()?.id !== batch.id) throw new BatchGoneError();
   };
-  const requestFor = (batch: Batch): RequestOptions => ({ beforeSend: () => ensure(batch) });
+  /**
+   * Every request of a batch: stopped before it leaves when the batch is gone, and naming the household the batch
+   * began in (api/household-header.ts), so that the server refuses it rather than saving it in another one.
+   */
+  const meantFor = (batch: Batch) => (batch.householdId ? { household: batch.householdId } : {});
+  const requestFor = (batch: Batch): RequestOptions => ({
+    beforeSend: () => ensure(batch),
+    ...meantFor(batch),
+  });
 
   const itemOf = (batch: Batch, key: string): BatchItem | null =>
     store.get()?.id === batch.id ? (store.get()!.items.find((i) => i.key === key) ?? null) : null;
@@ -605,6 +613,7 @@ export function createBatchFlow(deps: {
       const send = (id: string | null) =>
         scanLabel(api, photo, (uri) => files.read(uri), {
           session: id ? { sessionId: id, sessionItem: key } : null,
+          ...meantFor(batch),
           beforeSend: () => {
             ensure(batch);
             if (itemOf(batch, key)?.dropped !== false) throw new BatchGoneError();
@@ -979,7 +988,7 @@ export function createBatchFlow(deps: {
       for (const item of batch.items) await files.forget(urisOf(item));
       if (batch.sessionId && batch.items.length > 0) {
         try {
-          await completeScanSession(api, batch.sessionId, sessionSummaryOf(batch));
+          await completeScanSession(api, batch.sessionId, sessionSummaryOf(batch), meantFor(batch));
         } catch {
           // best effort: a batch that is not closed expires by itself; nothing of the person's depends on it
         }

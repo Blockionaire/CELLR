@@ -71,6 +71,15 @@ describe("what deleting the account does to each household (the server's rule)",
   it("does not guess about a household whose members could not be read", () => {
     expect(plan.unknown.map((h) => h.id)).toEqual(["offline"]);
   });
+
+  it("has nothing in the way for an account with no household at all (from onboarding)", () => {
+    expect(deletionPlan(ME, [], () => undefined)).toEqual({
+      deleted: [],
+      left: [],
+      blocking: [],
+      unknown: [],
+    });
+  });
 });
 
 describe("confirming with the e-mail address", () => {

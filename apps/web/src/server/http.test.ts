@@ -27,6 +27,19 @@ vi.mock("./db/session-writes", () => ({
   },
 }));
 
+// Stands in for the cellar repository of the household check: the active household of the person, by the services'
+// own rule (ACTIVE, unless a test says otherwise).
+const ACTIVE = "3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f";
+const OTHER = "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d";
+const { activeHousehold } = vi.hoisted(() => ({
+  activeHousehold: vi.fn<(userId: string) => Promise<{ id: string; currency: string } | null>>(
+    async () => ({ id: "3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f", currency: "EUR" }),
+  ),
+}));
+vi.mock("./cellar/repository", () => ({
+  createCellarRepository: vi.fn(() => ({ getActiveHousehold: activeHousehold })),
+}));
+
 import {
   authed,
   checkOrigin,
@@ -534,5 +547,94 @@ describe("route wrappers: the person a client's screens belong to (x-cellr-perso
     } finally {
       sessionWrite.written = false;
     }
+  });
+});
+
+describe("route wrappers: the household a write is meant for (x-cellr-household)", () => {
+  const ctxFor = () => ({ params: Promise.resolve({}) });
+  const native = (headers: Record<string, string> = {}) =>
+    new Request("https://cellr.test/api/v1/bottles", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer abc.def.ghi",
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: "{}",
+    });
+  const refused = async (res: Response, status: number, code: string) => {
+    expect(res.status).toBe(status);
+    expect((await res.json()).error.code).toBe(code);
+  };
+
+  it("no header (the web, an older app build): the route runs, and nothing extra is read", async () => {
+    activeHousehold.mockClear();
+    const run = vi.fn(async () => ({ ok: true }));
+    expect((await authed(run)(native(), ctxFor())).status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(activeHousehold).not.toHaveBeenCalled();
+  });
+
+  it("the active household: the route runs, after one read of the active household for this person", async () => {
+    activeHousehold.mockClear();
+    const run = vi.fn(async () => ({ ok: true }));
+    expect((await authed(run)(native({ "x-cellr-household": ACTIVE }), ctxFor())).status).toBe(200);
+    expect(
+      (await authed(run)(native({ "x-cellr-household": ACTIVE.toUpperCase() }), ctxFor())).status,
+    ).toBe(200);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(activeHousehold).toHaveBeenCalledTimes(2);
+    expect(activeHousehold).toHaveBeenCalledWith("u1");
+  });
+
+  it("another household (switched elsewhere since), or none: 409, before the route runs", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    await refused(
+      await authed(run)(native({ "x-cellr-household": OTHER }), ctxFor()),
+      409,
+      "HOUSEHOLD_CHANGED",
+    );
+    activeHousehold.mockResolvedValueOnce(null);
+    await refused(
+      await authed(run)(native({ "x-cellr-household": ACTIVE }), ctxFor()),
+      409,
+      "HOUSEHOLD_CHANGED",
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("not a household id: 422, before anything is read", async () => {
+    activeHousehold.mockClear();
+    const run = vi.fn(async () => ({ ok: true }));
+    for (const value of ["", "h1", ACTIVE.slice(1), `${ACTIVE},${OTHER}`]) {
+      await refused(
+        await authed(run)(native({ "x-cellr-household": value }), ctxFor()),
+        422,
+        "VALIDATION",
+      );
+    }
+    expect(run).not.toHaveBeenCalled();
+    expect(activeHousehold).not.toHaveBeenCalled();
+  });
+
+  it("a request for someone else is refused as that first, whatever household it names", async () => {
+    activeHousehold.mockClear();
+    const run = vi.fn(async () => ({ ok: true }));
+    await refused(
+      await authed(run)(native({ "x-cellr-person": "u2", "x-cellr-household": OTHER }), ctxFor()),
+      409,
+      "PERSON_CHANGED",
+    );
+    expect(activeHousehold).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("a failed read of the active household refuses the request too (never runs it unchecked)", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    activeHousehold.mockRejectedValueOnce(
+      new DomainError("INTERNAL", undefined, { retryable: true }),
+    );
+    expect((await authed(run)(native({ "x-cellr-household": ACTIVE }), ctxFor())).status).toBe(500);
+    expect(run).not.toHaveBeenCalled();
   });
 });

@@ -135,8 +135,11 @@ function fakeApi() {
     complete: async (_body: unknown): Promise<unknown> => ({ status: "completed" }),
   };
   let generation = 1;
+  /** The household each request named (api/household-header.ts), in order. */
+  const households: (string | null | undefined)[] = [];
   const run = async (method: string, path: string, body: unknown, options?: RequestOptions) => {
     options?.beforeSend?.();
+    households.push(options?.household);
     calls.push({ method, path, body });
     if (method === "POST" && path === "/scan-sessions") return handlers.start();
     if (method === "GET" && path.endsWith("/items")) return handlers.items(path.split("/")[2]!);
@@ -154,6 +157,7 @@ function fakeApi() {
     postMultipart: vi.fn(async (path: string, body: MultipartBody, options?: RequestOptions) => {
       options?.beforeSend?.();
       const fields = fieldsOf(body);
+      households.push(options?.household);
       calls.push({ method: "POST", path, body: fields });
       return handlers.scan(fields);
     }),
@@ -162,6 +166,7 @@ function fakeApi() {
     api,
     calls,
     handlers,
+    households,
     scans: () =>
       calls.filter((c) => c.path === "/scans").map((c) => c.body as Record<string, string>),
     adds: () =>
@@ -795,6 +800,27 @@ describe("a missing year is never guessed", () => {
       [key(1), null],
       [key(2), null],
     ]);
+  });
+});
+
+describe("every request names the batch's own household", () => {
+  it("the batch start, each photo, the wine, the adds and the completion", async () => {
+    const ctx = setup();
+    ctx.handlers.scan = async () => unknownWine();
+    await ctx.shoot(2);
+    await ctx.flow.save();
+    await ctx.flow.end();
+    expect(ctx.calls.map((c) => c.path)).toEqual([
+      "/scan-sessions",
+      "/scans",
+      "/scans",
+      "/wines",
+      "/bottles",
+      "/wines",
+      "/bottles",
+      `/scan-sessions/${SESSION}/complete`,
+    ]);
+    expect(new Set(ctx.households)).toEqual(new Set([HOME]));
   });
 });
 

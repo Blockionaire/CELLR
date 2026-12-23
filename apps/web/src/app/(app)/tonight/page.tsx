@@ -27,7 +27,16 @@ export default async function TonightPage({
     getPageMe().catch(() => null),
   ]);
   return (
-    <ClientMessages namespaces={["aiConsent.sommelier", "reserved", "sommelier", "tonight"]}>
+    <ClientMessages
+      namespaces={[
+        "aiConsent.sommelier",
+        "purchaseCheck.entryBody",
+        "purchaseCheck.entryTitle",
+        "reserved",
+        "sommelier",
+        "tonight",
+      ]}
+    >
       <TonightScreen hasBottles={home.bottleCount > 0} ask={question} me={me ?? undefined} />
     </ClientMessages>
   );

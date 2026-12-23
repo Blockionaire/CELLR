@@ -23,7 +23,15 @@ export default async function SommelierPage() {
     getPageMe().catch(() => null),
   ]);
   return (
-    <ClientMessages namespaces={["aiConsent.sommelier", "reserved", "sommelier"]}>
+    <ClientMessages
+      namespaces={[
+        "aiConsent.sommelier",
+        "purchaseCheck.entryBody",
+        "purchaseCheck.entryTitle",
+        "reserved",
+        "sommelier",
+      ]}
+    >
       <SommelierScreen
         hasBottles={(home?.bottleCount ?? 0) > 0}
         conversation={conversation}

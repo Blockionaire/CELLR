@@ -238,6 +238,12 @@ export function createScanFlow(deps: {
     if (store.get()?.id === draft.id && foreign(draft)) drop(draft);
     if (store.get()?.id !== draft.id) throw new DraftGoneError();
   };
+  /**
+   * The household a step of this draft is meant for (api/household-header.ts): the one the scan began in, also when
+   * the screens have moved on meanwhile, so that the server refuses it rather than saving it elsewhere.
+   */
+  const meantFor = (draft: ScanDraft) =>
+    draft.householdId ? { household: draft.householdId } : {};
   /** Tells about a change, if the session that made it is still the current one. */
   const announce = (draft: ScanDraft, generation: number) => {
     if (api.generation() === generation) deps.changed?.(draft.userId);
@@ -282,6 +288,7 @@ export function createScanFlow(deps: {
         }
         try {
           const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
+            ...meantFor(draft),
             // After the file reads, after any wait for a token and before a retry: a scan cancelled meanwhile
             // sends nothing, and neither does one whose consent was withdrawn meanwhile.
             beforeSend: () => {
@@ -411,7 +418,7 @@ export function createScanFlow(deps: {
         async (draft) => {
           const generation = api.generation();
           /** Before every send of this save (also after a wait for a token): not for a draft that is gone. */
-          const current = { beforeSend: () => ensureCurrent(draft) };
+          const current = { beforeSend: () => ensureCurrent(draft), ...meantFor(draft) };
           const attempts = draft.attempts + 1;
           store.update(draft.id, { attempts });
           const choice = draft.choice!;
@@ -455,7 +462,7 @@ export function createScanFlow(deps: {
         (d) => Boolean(d.saved?.bottleIds[0]),
         async (draft) => {
           const generation = api.generation();
-          await moveBottle(api, draft.saved!.bottleIds[0]!, spot);
+          await moveBottle(api, draft.saved!.bottleIds[0]!, spot, meantFor(draft));
           // Also when the scan was left meanwhile (Done during a slow move): the cellar is told directly.
           announce(draft, generation);
           return { placed: { spot, label } };
