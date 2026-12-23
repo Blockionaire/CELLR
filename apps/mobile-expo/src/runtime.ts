@@ -3,7 +3,7 @@ import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
 import { queryClient, refreshAfterChange } from "./api/query-cache";
-import { createPersonRecovery } from "./auth/person-recovery";
+import { createPersonRecovery, type PersonRecovery } from "./auth/person-recovery";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
 import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-out";
@@ -95,7 +95,9 @@ export function createRuntime(config: AppConfig): Runtime {
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
   // Set once the scan flow exists, below: the client is made first.
-  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
+  let recoverPerson: PersonRecovery = Object.assign(async () => undefined, {
+    household: async () => undefined,
+  });
   const api = createApiClient({
     baseUrl: config.apiBaseUrl,
     session,
@@ -103,6 +105,11 @@ export function createRuntime(config: AppConfig): Runtime {
     // The server refused the person a request was made for (H5): start over for the verified person
     // (auth/person-recovery.ts).
     onPersonChanged: (userId) => void recoverPerson(userId),
+    // Every household write names the household the screens show; the server refuses it when that is no longer the
+    // active one (R-NAT-7, api/household-header.ts), and `GET /me` is then read again by the same recovery (one
+    // owner), after which a scan of the other household is dropped (scan/scope.ts) and the keyed screens start again.
+    expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    onHouseholdChanged: () => void recoverPerson.household(),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
   const camera = createCamera(photoFiles);

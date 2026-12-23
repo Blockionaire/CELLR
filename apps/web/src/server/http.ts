@@ -2,6 +2,7 @@ import "server-only";
 import { z, ZodError, type ZodType } from "zod";
 import {
   AI_CONSENT_CLIENT_HEADER,
+  CLIENT_HOUSEHOLD_HEADER,
   CLIENT_PERSON_HEADER,
   CONSENT_REQUIRED_OLDER_CLIENT,
   DomainError,
@@ -10,6 +11,7 @@ import {
   isDomainError,
   type ApiErrorBody,
 } from "@cellr/domain";
+import { createCellarRepository } from "./cellar/repository";
 import { requireContext, type RequestContext } from "./context";
 import { claimsBearer, parseBearer } from "./db/session";
 import { getTrustedDemoOrigins } from "./env";
@@ -274,7 +276,7 @@ export function authed<P = Record<string, never>>(
       // The exemption holds only for a request its token resolved. resolveSession never resolves a well-formed
       // bearer by cookies; this keeps the exemption honest should that ever change.
       if (viaToken && ctx.via !== "bearer") throw new DomainError("FORBIDDEN");
-      clientPreconditions(request, ctx);
+      await clientPreconditions(request, ctx);
       const result = await handler({ request, params: await context.params, ctx });
       return await sent(
         toResponse(
@@ -302,11 +304,25 @@ export function authed<P = Record<string, never>>(
  *
  * - `x-cellr-person` (packages/domain/src/client-person.ts): the person whose screens it shows. Someone else than
  *   the session (another account signed in on this browser or device since): 409 `PERSON_CHANGED`.
+ * - `x-cellr-household` (packages/domain/src/client-household.ts): on a write into the household, the household it
+ *   believes is active. Not a uuid: 422 `VALIDATION`. Another household than the active one by the services' own
+ *   rule (`getActiveHousehold`: the profile's pointer, else the first household), or none: 409 `HOUSEHOLD_CHANGED`.
+ *   One read, only when the header is sent.
+ *
+ * In that order: a request for someone else is refused as that, whatever household it names.
  */
-function clientPreconditions(request: Request, ctx: RequestContext): void {
+async function clientPreconditions(request: Request, ctx: RequestContext): Promise<void> {
   const person = request.headers.get(CLIENT_PERSON_HEADER);
   if (person !== null && person !== ctx.userId) throw new DomainError("PERSON_CHANGED");
+
+  const household = request.headers.get(CLIENT_HOUSEHOLD_HEADER);
+  if (household === null) return;
+  if (!householdId.safeParse(household).success) throw new DomainError("VALIDATION");
+  const active = await createCellarRepository(ctx.db).getActiveHousehold(ctx.userId);
+  if (active?.id !== household.toLowerCase()) throw new DomainError("HOUSEHOLD_CHANGED");
 }
+
+const householdId = z.uuid();
 
 /** The client says it knows about AI consent: it shows the reason `consent` and asks for consent on a 403. */
 const knowsConsent = (request: Request) => request.headers.get(AI_CONSENT_CLIENT_HEADER) === "1";

@@ -212,8 +212,16 @@ export function SourcesSection({
   const lang = localeOf(locale);
   const day = (iso: string) =>
     new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(iso));
+  // Each label by its own literal key, never the field as a key: the page of a wine then needs these four labels
+  // of the Koopcheck, not all of its texts (i18n/client-messages.ts).
   const fieldName = (field: WineSourcesView["characteristics"][number]["field"]) =>
-    field === "type" ? tCheck("type") : field === "countryCode" ? tCheck("country") : tCheck(field);
+    field === "type"
+      ? tCheck("type")
+      : field === "countryCode"
+        ? tCheck("country")
+        : field === "region"
+          ? tCheck("region")
+          : tCheck("appellation");
 
   return (
     <details

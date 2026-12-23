@@ -35,7 +35,6 @@ import { boughtTheWish, wineOfWish } from "../wishlist/writes";
 import { addErrorText, currencySymbol, type Translate } from "./copy";
 import {
   checkDetails,
-  currencySymbol,
   EMPTY_DETAILS,
   parseYear,
   type DetailsProblem,
