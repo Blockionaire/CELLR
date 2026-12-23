@@ -67,6 +67,7 @@ import { cardOnlyWords } from "@/server/sommelier/parts/check-words";
 import { sommelierAnswerLog } from "@/server/sommelier/parts/answer-log";
 import { logInfo } from "@/server/log";
 import type { AiErrorKind, AiUsage, LlmProvider } from "@/server/ai";
+import { sentNothing } from "@/server/ai/consent";
 import {
   parseSommelier,
   SOMMELIER_SCHEMA,
@@ -169,6 +170,8 @@ const STATUS: Record<
   invalid: "invalid_output",
   rate_limited: "rate_limited",
   budget: "budget_exhausted",
+  // only a refusal before the repair is recorded (the first attempt was sent); one that sent nothing is not
+  consent: "error",
 };
 
 /**
@@ -634,6 +637,9 @@ export function createSommelierService(deps: SommelierDeps) {
       // what to buy.)
       if (items.length === 0 && (!tonight || !deps.llm)) return nothing;
       if (!deps.llm) return withoutModel("ai-off");
+      // No consent to send the question and the cellar to the AI: the answer without it, nothing sent or spent.
+      if (deps.llm.mayUse && !(await deps.llm.mayUse("sommelier_chat")))
+        return items.length === 0 ? { ...nothing, reason: "consent" } : withoutModel("consent");
       try {
         await deps.spend();
       } catch (error) {
@@ -733,16 +739,22 @@ export function createSommelierService(deps: SommelierDeps) {
       });
       // The model call is paid for: the household is looked up inside the guarded promise, so neither reading it
       // nor writing the record can lose the answer.
-      await (async () =>
-        deps.recordUsage({
-          householdId: await deps.householdId(),
-          task: "sommelier_chat",
-          status: result.ok ? "ok" : STATUS[result.kind],
-          usage: result.usage,
-        }))().catch(() => {});
-      // The platform budget being used up reads to the person like any other limit.
+      if (!sentNothing(result))
+        await (async () =>
+          deps.recordUsage({
+            householdId: await deps.householdId(),
+            task: "sommelier_chat",
+            status: result.ok ? "ok" : STATUS[result.kind],
+            usage: result.usage,
+          }))().catch(() => {});
+      // The platform budget being used up reads to the person like any other limit; a consent withdrawn meanwhile
+      // says so.
       const why =
-        !result.ok && result.kind === "budget" ? ("limit" as const) : ("ai-down" as const);
+        !result.ok && result.kind === "budget"
+          ? ("limit" as const)
+          : !result.ok && result.kind === "consent"
+            ? ("consent" as const)
+            : ("ai-down" as const);
       const unanswered = async () =>
         items.length === 0 ? { ...nothing, reason: why } : withoutModel(why);
       if (!result.ok) return unanswered();

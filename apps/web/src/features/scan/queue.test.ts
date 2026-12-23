@@ -196,6 +196,60 @@ describe("the batch queue", () => {
     expect(read).toHaveBeenCalledTimes(4);
   });
 
+  it("no consent to read labels stops sending: the photos wait, kept, until the person resumes", async () => {
+    const { q, read, pending } = queue();
+    await q.add([photo(), photo(), photo()]);
+    pending[0]!.resolve(unread("consent"));
+    pending[1]!.resolve(unread("consent"));
+    await flush();
+    expect(q.paused).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready", "paused"]);
+    // the refused photos are kept for the manual path, and can be read once the person allows it
+    expect(canReadAgain(q.items[0]!)).toBe(true);
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2); // no retry by itself
+    expect(q.resume()).toBe(1);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("after a consent stop, reading one photo again first leaves the rest paused, and still resumable", async () => {
+    const { q, read, pending } = queue();
+    await q.add([photo(), photo(), photo(), photo()]);
+    pending[0]!.resolve(unread("consent"));
+    pending[1]!.resolve(unread("consent"));
+    await flush();
+    expect(q.items.map((i) => i.status)).toEqual(["ready", "ready", "paused", "paused"]);
+    expect(q.retry(q.items[0]!.id)).toBe(true);
+    // the two that were never sent still wait: the screen keeps offering to resume them
+    expect(q.items.map((i) => i.status)).toEqual(["reading", "ready", "paused", "paused"]);
+    expect(q.paused).toBe(true);
+    expect(q.resume()).toBe(2);
+    expect(q.paused).toBe(false);
+    expect(read).toHaveBeenCalledTimes(4); // two refused, the one read again, and one of the resumed (two at a time)
+    expect(q.retry(q.items[1]!.id)).toBe(true);
+    expect(q.items.filter((i) => i.status === "paused")).toHaveLength(0);
+  });
+
+  it("after a consent stop, resuming first and then reading the refused photos again sends every photo once", async () => {
+    const { q, read, pending } = queue();
+    await q.add([photo(), photo(), photo(), photo()]);
+    pending[0]!.resolve(unread("consent"));
+    pending[1]!.resolve(unread("consent"));
+    await flush();
+    expect(q.resume()).toBe(2);
+    expect(q.paused).toBe(false);
+    expect(q.retry(q.items[0]!.id)).toBe(true);
+    expect(q.retry(q.items[1]!.id)).toBe(true);
+    expect(q.items.filter((i) => i.status === "paused")).toHaveLength(0);
+    for (const p of pending.slice(2)) p.resolve(unread("ai-down"));
+    await flush();
+    for (const p of pending.slice(4)) p.resolve(unread("ai-down"));
+    await flush();
+    // the two refused ones twice (refused, then read again), the two that waited once
+    expect(read).toHaveBeenCalledTimes(6);
+  });
+
   it("an hourly limit refusing a photo pauses it with the rest, and says when the person can go on", async () => {
     const limit = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 600 };
     const refused = new Error("limit");

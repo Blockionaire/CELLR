@@ -39,14 +39,14 @@ describe("row mappers", () => {
     expect(
       toAiConsent({
         purpose: "wine",
-        text_version: "wine-2026-12-22",
+        text_version: "wine-2026-12-23",
         given_at: "2026-12-22T10:00:00Z",
         withdrawn_at: null,
         revision: 3,
       }),
     ).toEqual({
       purpose: "wine",
-      version: "wine-2026-12-22",
+      version: "wine-2026-12-23",
       givenAt: "2026-12-22T10:00:00Z",
       withdrawnAt: null,
       revision: 3,

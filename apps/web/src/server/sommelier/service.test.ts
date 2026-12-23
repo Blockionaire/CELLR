@@ -17,6 +17,7 @@ import {
   type StorageUnitView,
   type TonightView,
 } from "@cellr/domain";
+import { refusedForConsent } from "@/server/ai/consent";
 import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
 import { SOMMELIER_SCHEMA, SOMMELIER_SYSTEM } from "@/server/ai/prompts/sommelier";
 import { withMenuSchema } from "@/server/ai/prompts/sommelier-menu";
@@ -89,6 +90,8 @@ function setup(
     parts?: SommelierParts;
     /** The household's wine profiles (the `annotate` part); "fails" = they cannot be read. */
     profiles?: ReadonlyMap<string, InsightOutput> | "fails";
+    /** "no": the early check refuses; "during": it passes, but the attempt itself is refused (a withdrawal between). */
+    consent?: "no" | "during";
   } = {},
 ) {
   const items = options.items ?? [
@@ -104,9 +107,15 @@ function setup(
     tasteRead: 0,
     tonightTaste: [] as Array<TasteContext | null>,
     profilesAsked: [] as string[][],
+    consentChecks: [] as string[],
   };
   const llm: LlmProvider = {
+    mayUse: async (task) => {
+      state.consentChecks.push(task);
+      return options.consent !== "no";
+    },
     async generateObject<T>(request: GenerateObjectRequest<T>) {
+      if (options.consent) return refusedForConsent<T>("");
       state.requests.push(request as GenerateObjectRequest<unknown>);
       const usage = { model: "chat-model", tokensIn: 600, tokensOut: 80, latencyMs: 900 };
       const answer = options.answer ?? { answer: "Open the Margaux.", bottle_refs: [] };
@@ -320,6 +329,23 @@ describe("asking the sommelier", () => {
     expect(answer).toMatchObject({ source: "basic", basic: "pairing", reason: "ai-off" });
     expect(state.tonightAsked).toEqual([{ dish: null, occasion: "guests" }]);
     expect(state.usage).toHaveLength(0);
+  });
+
+  it("without consent for the Sommelier: the plain answer, saying why; nothing is sent, spent or recorded", async () => {
+    for (const consent of ["no", "during"] as const) {
+      const { service, state } = setup({ consent });
+      const answer = await service.ask(ask("What goes with steak?"));
+      expect(answer, consent).toMatchObject({
+        source: "basic",
+        basic: "pairing",
+        reason: "consent",
+      });
+      expect(answer.bottles.length, consent).toBe(2);
+      expect(state.consentChecks, consent).toEqual(["sommelier_chat"]);
+      expect(state.requests, consent).toHaveLength(0);
+      expect(state.usage, consent).toHaveLength(0);
+      expect(state.spent, consent).toBe(consent === "no" ? 0 : 1);
+    }
   });
 
   it("with no dish in the question, suggests what is ready to open, then what you love", async () => {

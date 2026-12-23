@@ -12,6 +12,7 @@ import {
   type RawExtraction,
   type TasteTasting,
 } from "@cellr/domain";
+import { refusedForConsent } from "@/server/ai/consent";
 import type { GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
 import type { WineTraitsRow } from "./repository";
 import { createPurchaseCheckService, type PurchaseCheckDeps } from "./service";
@@ -80,6 +81,8 @@ function setup(
     /** What CELLR knows about a catalogue wine (WI-04), or how reading it fails; missing = not wired. */
     knowledge?: PurchaseCheckDeps["knowledge"];
     locale?: string;
+    /** "no": the early check refuses; "during": it passes, but the attempt itself is refused (a withdrawal between). */
+    consent?: "no" | "during";
   } = {},
 ) {
   const state = {
@@ -89,9 +92,15 @@ function setup(
     lookups: [] as string[][],
     traitReads: [] as string[][],
     prepared: 0,
+    consentChecks: [] as string[],
   };
   const llm: LlmProvider = {
+    mayUse: async (task) => {
+      state.consentChecks.push(task);
+      return options.consent !== "no";
+    },
     async generateObject<T>(request: GenerateObjectRequest<T>) {
+      if (options.consent) return refusedForConsent<T>("");
       state.requests.push(request as GenerateObjectRequest<unknown>);
       const usage = { model: "vision-model", tokensIn: 900, tokensOut: 70, latencyMs: 1200 };
       const answer = options.answer ?? raw();
@@ -250,6 +259,27 @@ describe("Koopcheck: recognising the bottle in the shop", () => {
     expect(
       await setup({ answer: raw({ is_wine_label: false }) }).service.recognize({ photo }),
     ).toMatchObject({ reason: "not-a-label", wine: null });
+  });
+
+  it("without consent for wine recognition: nothing is sent, spent or recorded; the manual path stays", async () => {
+    for (const consent of ["no", "during"] as const) {
+      const { service, state } = setup({ consent });
+      expect(await service.recognize({ photo })).toMatchObject({ wine: null, reason: "consent" });
+      expect(state.consentChecks).toEqual(["purchase_check"]);
+      expect(state.requests).toHaveLength(0);
+      expect(state.usage).toHaveLength(0);
+      expect(state.spent).toBe(consent === "no" ? 0 : 1); // "during": refused after the allowance was taken
+    }
+  });
+
+  it("the printed text naming a catalogue wine still works without consent: no AI is involved", async () => {
+    const { service, state } = setup({ consent: "no", text: [catalogue()] });
+    const result = await service.recognize({
+      photo,
+      labelText: "CHÂTEAU EXAMPLE\nGRAND VIN\n2019",
+    });
+    expect(result).toMatchObject({ source: "text", catalog: true });
+    expect(state.requests).toHaveLength(0);
   });
 
   it("a photo that is not a usable image is refused before anything is spent", async () => {

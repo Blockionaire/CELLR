@@ -126,19 +126,23 @@ function world(
     buy: [],
     used_taste: false,
   };
-  const provider = createOpenAiProvider(env, (async () => {
-    fetched += 1;
-    const attempt = attempts.shift();
-    if (!attempt) throw new Error("no more attempts");
-    if (attempt === "hangs") {
-      // The abort fires when the attempt's wait is over: what the deadline left it, at most its own timeout.
-      const request = requests.at(-1)!;
-      clock.t += Math.min(request.timeoutMs, request.timeLeftMs?.() ?? Infinity);
-      throw timedOut();
-    }
-    clock.t += attempt.takes ?? 0;
-    return reply(attempt.answer === "valid" ? valid : "not json");
-  }) as unknown as typeof fetch);
+  const provider = createOpenAiProvider(
+    env,
+    (async () => {
+      fetched += 1;
+      const attempt = attempts.shift();
+      if (!attempt) throw new Error("no more attempts");
+      if (attempt === "hangs") {
+        // The abort fires when the attempt's wait is over: what the deadline left it, at most its own timeout.
+        const request = requests.at(-1)!;
+        clock.t += Math.min(request.timeoutMs, request.timeLeftMs?.() ?? Infinity);
+        throw timedOut();
+      }
+      clock.t += attempt.takes ?? 0;
+      return reply(attempt.answer === "valid" ? valid : "not json");
+    }) as unknown as typeof fetch,
+    async () => true,
+  ); // every attempt allowed: the deadline is what is tested
   const llm: LlmProvider = {
     generateObject<T>(request: GenerateObjectRequest<T>) {
       requests.push(request as GenerateObjectRequest<unknown>);

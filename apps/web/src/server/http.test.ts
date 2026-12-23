@@ -18,14 +18,19 @@ vi.mock("./context", async () => {
 });
 
 // Whether this request wrote a session cookie (server/db/session-writes.ts); false unless a test says otherwise.
-const sessionWrite = vi.hoisted(() => ({ written: false }));
+// `asked` counts how often an answer was checked for one (each answer that went through sent()).
+const sessionWrite = vi.hoisted(() => ({ written: false, asked: 0 }));
 vi.mock("./db/session-writes", () => ({
-  sessionWrittenThisRequest: async () => sessionWrite.written,
+  sessionWrittenThisRequest: async () => {
+    sessionWrite.asked++;
+    return sessionWrite.written;
+  },
 }));
 
 import {
   authed,
   checkOrigin,
+  confirmsPerson,
   created,
   errorResponse,
   imageResponse,
@@ -415,5 +420,119 @@ describe("route wrappers: who is exempt from the origin check", () => {
       expect((await open(run)(native(authorization), ctxFor())).status).toBe(403);
     }
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("route wrappers: clients from before consent was asked", () => {
+  const ctxFor = () => ({ params: Promise.resolve({}) });
+  const get = (headers: Record<string, string> = {}) =>
+    new Request("https://cellr.test/x", { headers });
+  const unread = async () => ({ result: { outcome: "unread", reason: "consent" } });
+  const refused = async () => {
+    throw new DomainError("CONSENT_REQUIRED");
+  };
+
+  it("a client that knows consent gets the reason and the 403 as they are", async () => {
+    const knows = { "x-cellr-ai-consent": "1" };
+    expect(await (await authed(unread)(get(knows), ctxFor())).json()).toEqual({
+      result: { outcome: "unread", reason: "consent" },
+    });
+    const res = await authed(refused)(get(knows), ctxFor());
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatchObject({
+      code: "CONSENT_REQUIRED",
+      message: ERROR_MESSAGES.CONSENT_REQUIRED,
+    });
+  });
+
+  it("an older client hears the AI is off, and a 403 that says to reload or update", async () => {
+    expect(await (await authed(unread)(get(), ctxFor())).json()).toEqual({
+      result: { outcome: "unread", reason: "ai-off" },
+    });
+    const res = await authed(refused)(get({ "x-cellr-ai-consent": "0" }), ctxFor());
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatchObject({
+      code: "CONSENT_REQUIRED",
+      message: expect.stringMatching(/Reload the page, or update the app/),
+    });
+  });
+
+  it("other refusals, and answers without the reason, are the same for every client", async () => {
+    const other = await authed(async () => {
+      throw new DomainError("CONFLICT");
+    })(get(), ctxFor());
+    expect((await other.json()).error.message).toBe(ERROR_MESSAGES.CONFLICT);
+    expect(await (await authed(async () => ({ reason: "limit" }))(get(), ctxFor())).json()).toEqual(
+      { reason: "limit" },
+    );
+  });
+});
+
+describe("route wrappers: the person a client's screens belong to (x-cellr-person)", () => {
+  const ctxFor = () => ({ params: Promise.resolve({}) });
+  const get = (headers: Record<string, string> = {}) =>
+    new Request("https://cellr.test/x", { headers });
+
+  it("the signed-in person, or no header (a client from before): the route runs", async () => {
+    const run = vi.fn(async ({ request }: { request: Request }) => ({
+      confirmed: confirmsPerson(request),
+    }));
+    expect(await (await authed(run)(get({ "x-cellr-person": "u1" }), ctxFor())).json()).toEqual({
+      confirmed: true,
+    });
+    expect(await (await authed(run)(get(), ctxFor())).json()).toEqual({ confirmed: false });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("someone else (another account signed in since, in this browser): 409, before the route runs", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    for (const person of ["u2", "", "U1"]) {
+      const res = await authed(run)(get({ "x-cellr-person": person }), ctxFor());
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatchObject({
+        code: "PERSON_CHANGED",
+        message: "You are signed in as someone else now. Look at your choice about the AI again.",
+      });
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("is checked against the verified session, the bearer of a native client too", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    const native = (person: string) =>
+      new Request("https://cellr.test/x", {
+        headers: { authorization: "Bearer abc.def.ghi", "x-cellr-person": person },
+      });
+    expect((await authed(run)(native("u1"), ctxFor())).status).toBe(200);
+    expect((await authed(run)(native("u2"), ctxFor())).status).toBe(409);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal in a request that also renewed the session is private, no-store, like every answer", async () => {
+    const run = vi.fn(async () => ({ ok: true }));
+    sessionWrite.written = true;
+    try {
+      // the refusal and the older-client answers each go through sent(), which marks a renewed cookie no-store
+      const before = sessionWrite.asked;
+      const answers = [
+        authed(run)(get({ "x-cellr-person": "u2", "x-cellr-ai-consent": "1" }), ctxFor()),
+        authed(run)(get({ "x-cellr-person": "u2" }), ctxFor()), // an older client, refused as well
+        authed(async () => {
+          throw new DomainError("CONSENT_REQUIRED");
+        })(get({ "x-cellr-person": "u1" }), ctxFor()), // the older client's 403
+        authed(async () => imageResponse(new Uint8Array([1])))(get(), ctxFor()), // passed through as is
+      ] as const;
+      const [changed, olderChanged, olderConsent, image] = await Promise.all(answers);
+      expect(sessionWrite.asked - before).toBe(4);
+      expect([changed.status, olderChanged.status, olderConsent.status, image.status]).toEqual([
+        409, 409, 403, 200,
+      ]);
+      for (const res of [changed, olderChanged, olderConsent, image])
+        expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+      expect((await changed.json()).error.code).toBe("PERSON_CHANGED");
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      sessionWrite.written = false;
+    }
   });
 });

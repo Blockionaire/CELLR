@@ -8,7 +8,7 @@ import {
   type SommelierAnswer,
   type TonightView,
 } from "@cellr/domain";
-import { createOpenAiProvider } from "@/server/ai/openai";
+import { createEvaluationOpenAiProvider } from "@/server/ai/evaluation";
 import { costOf, priceOf } from "@/server/ai/pricing";
 import type { AiResult, GenerateObjectRequest, LlmProvider } from "@/server/ai/types";
 import { aggregateInventory, buildTonight } from "@/server/cellar/service";
@@ -92,7 +92,8 @@ export function paidModel(options: {
   const llm: LlmProvider = options.estimate
     ? estimating(ai, meter)
     : metered(
-        options.provider ?? createOpenAiProvider({ ...ai, apiKey: env.OPENAI_API_KEY!.trim() }),
+        options.provider ??
+          createEvaluationOpenAiProvider({ ...ai, apiKey: env.OPENAI_API_KEY!.trim() }),
         meter,
         Math.round(options.maxUsd * 1e6),
         { reserve: (request) => reservationFor(ai, request), ledger: options.ledger ?? null },
