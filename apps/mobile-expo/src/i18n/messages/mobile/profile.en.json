@@ -32,6 +32,7 @@
   "household": {
     "goneTitle": "This household isn't there any more",
     "goneBody": "It was deleted, or you are no longer in it.",
+    "settleBody": "Opening one of your other households did not finish. Try again to finish it.",
     "removeHint": "Removes {name} from this household, after you confirm",
     "removed": "{name} was removed.",
     "left": "You left {household}.",
