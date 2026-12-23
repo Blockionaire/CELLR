@@ -19,6 +19,16 @@ describe("api client", () => {
     expect(init).toMatchObject({ method: "POST", credentials: "same-origin", body: '{"a":1}' });
     expect((init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
   });
+  it("says on every request that it asks for AI consent itself, JSON, a photo or none", async () => {
+    respond(200, {});
+    await api.post("/x", { a: 1 });
+    const form = new FormData();
+    form.set("photo", new Blob(["x"]));
+    await api.post("/scans", form);
+    await api.get("/x");
+    for (const [, init] of vi.mocked(fetch).mock.calls)
+      expect((init?.headers as Record<string, string>)["x-cellr-ai-consent"]).toBe("1");
+  });
   it("returns undefined for 204", async () => {
     respond(204);
     expect(await api.delete("/x")).toBeUndefined();

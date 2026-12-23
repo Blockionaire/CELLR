@@ -1,4 +1,9 @@
-import { knownMessage, type ErrorCode, type KnownKey } from "@cellr/domain";
+import {
+  AI_CONSENT_CLIENT_HEADER,
+  knownMessage,
+  type ErrorCode,
+  type KnownKey,
+} from "@cellr/domain";
 
 /** The error keys a screen's translator must know: one per code, plus the known server sentences. */
 export type ErrorKey = `errors.${ErrorCode | "network"}` | `errors.known.${KnownKey}`;
@@ -27,17 +32,17 @@ async function request<T>(
   headers?: Record<string, string>,
 ): Promise<T> {
   let response: Response;
+  // this client asks for consent itself: the server may answer `reason: "consent"` and a 403 CONSENT_REQUIRED
+  // (packages/domain/src/ai-consent.ts, AI_CONSENT_CLIENT_HEADER)
+  const sent = { ...headers, [AI_CONSENT_CLIENT_HEADER]: "1" };
   try {
-    const init: RequestInit = { method, credentials: "same-origin" };
+    const init: RequestInit = { method, credentials: "same-origin", headers: sent };
     if (signal) init.signal = signal;
     if (body instanceof FormData) {
       init.body = body; // the browser adds the multipart boundary itself
-      if (headers) init.headers = headers;
     } else if (body !== undefined) {
-      init.headers = { ...headers, "content-type": "application/json" };
+      init.headers = { ...sent, "content-type": "application/json" };
       init.body = JSON.stringify(body);
-    } else if (headers) {
-      init.headers = headers;
     }
     response = await fetch(`/api/v1${path}`, init);
   } catch (error) {

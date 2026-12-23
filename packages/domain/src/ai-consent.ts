@@ -154,3 +154,38 @@ export const AiConsentChangeSchema = z.discriminatedUnion("given", [
     .strict(),
 ]);
 export type AiConsentChange = z.infer<typeof AiConsentChangeSchema>;
+
+// ---- Clients from before consent was asked -------------------------------------------------------------------
+
+/**
+ * Sent, as `1`, by a client that knows about consent: it shows the reason `consent` and answers a 403
+ * `CONSENT_REQUIRED` with the consent card (the web from this change on, and the iPhone app once it shows the card).
+ * Tabs that were already open and app builds from before do not send it; for them the server answers what they
+ * already understand (`forOlderClient`).
+ */
+export const AI_CONSENT_CLIENT_HEADER = "x-cellr-ai-consent";
+
+/** The 403's sentence for an older client, which shows the server's own words for a code it does not know. */
+export const CONSENT_REQUIRED_OLDER_CLIENT =
+  "This uses the AI, which needs your permission first. Reload the page, or update the app, to choose.";
+
+/**
+ * An answer as an older client understands it: every `reason: "consent"` (a scan, a purchase check or a Sommelier
+ * answer without the AI, because the person has not allowed it) becomes `"ai-off"`, which those clients already
+ * explain ("the AI is off, fill it in yourself"). Only plain objects and arrays are looked into; nothing else
+ * changes, and the value given is not modified.
+ */
+export function forOlderClient<T>(body: T): T {
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(walk);
+    if (value === null || typeof value !== "object") return value;
+    // only what is written out as JSON object by object: a Date, a Response or a class instance is left as it is
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(value))
+      out[key] = key === "reason" && v === "consent" ? "ai-off" : walk(v);
+    return out;
+  };
+  return walk(body) as T;
+}

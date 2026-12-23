@@ -494,6 +494,26 @@ What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_g
   current consent) must not be deployed before 0082 is applied on the same target: without the table, nobody could
   give consent, and every AI feature would stay on its manual path.
 
+**Rollout of the enforcement, in this order** (each step with the owner's go; staging first, then production):
+
+1. **0082 on the target** (the steps below), then **#276** (this pull request) deployed. Nothing is refused yet.
+2. **The enforcement (#294) deployed.** From then on every AI call needs a current consent. The new web asks for it
+   (the consent card), and sends `x-cellr-ai-consent: 1` with every request
+   (`packages/domain/src/ai-consent.ts`, `AI_CONSENT_CLIENT_HEADER`). What happens to clients from before:
+   - **Web tabs that were already open** run the old code until they reload. They do not send the header, so the
+     server answers them as they understand: a photo that was not read for lack of consent says `reason: "ai-off"`
+     ("fill it in yourself"), and a 403 `CONSENT_REQUIRED` says "Reload the page, or update the app, to choose."
+     Their own error rule shows that sentence for a code it does not know. A reload brings the card.
+   - **App builds from before** get the same answers: nothing breaks, and the AI features stay on their manual path
+     until the build that asks for consent is installed.
+3. **The app build that asks for consent** (#298) is released. It must send `x-cellr-ai-consent: 1` with every API
+   request: without it, it is answered as an older build (`ai-off`, the reload sentence) and its consent screen
+   would never be offered by a refusal.
+
+Steps 1 and 2 may go in one deployment once 0082 is applied; step 2 never before step 1 on the same target. Step 3
+needs step 2 live (an app that sends the header to a server without the enforcement is answered as before: it never
+sees a consent refusal there).
+
 **Before you start.** The pull request is approved; a recent backup of the target is checked
 (`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261230000080` (0080,
 #273) as the last version applied remotely. **Anything else: stop.** 0080 goes first; with 0082 already applied, or

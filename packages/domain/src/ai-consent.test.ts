@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  AI_CONSENT_CLIENT_HEADER,
+  CONSENT_REQUIRED_OLDER_CLIENT,
+  forOlderClient,
   AI_CONSENT_PURPOSES,
   AI_CONSENT_VERSION_PATTERN,
   AI_CONSENT_VERSIONS,
@@ -163,5 +166,33 @@ describe("AI consent", () => {
     expect(UpdateProfileSchema.safeParse({ aiConsent: change, locale: "nl" }).success).toBe(false);
     expect(UpdateProfileSchema.safeParse({ displayName: "Sam", locale: "nl" }).success).toBe(true);
     expect(UpdateProfileSchema.safeParse({ aiConsent: true }).success).toBe(false);
+  });
+});
+
+describe("an answer for a client from before consent was asked", () => {
+  it("says the AI is off wherever it would say consent, at any depth, and changes nothing else", () => {
+    const body = {
+      result: { outcome: "unread", reason: "consent", wine: null },
+      items: [{ reason: "consent" }, { reason: "limit" }, { reason: null }],
+      note: "consent",
+      at: new Date("2026-12-23T10:00:00Z").toISOString(),
+    };
+    const copy = structuredClone(body);
+    expect(forOlderClient(body)).toEqual({
+      result: { outcome: "unread", reason: "ai-off", wine: null },
+      items: [{ reason: "ai-off" }, { reason: "limit" }, { reason: null }],
+      note: "consent",
+      at: body.at,
+    });
+    expect(body).toEqual(copy);
+    expect(forOlderClient(null)).toBeNull();
+    const when = new Date("2026-12-23T10:00:00Z");
+    expect(forOlderClient({ when }).when).toBe(when);
+    expect(forOlderClient(undefined)).toBeUndefined();
+  });
+
+  it("the header a client that knows consent sends, and the sentence the others get with a 403", () => {
+    expect(AI_CONSENT_CLIENT_HEADER).toBe("x-cellr-ai-consent");
+    expect(CONSENT_REQUIRED_OLDER_CLIENT).toMatch(/Reload the page, or update the app/);
   });
 });
