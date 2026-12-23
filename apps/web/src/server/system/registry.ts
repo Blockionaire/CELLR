@@ -2053,7 +2053,7 @@ const edges: SystemEdge[] = [
     expo("scan/flow.ts", "CreateWineSchema.safeParse("),
     expo("auth/pin-sign-in.ts", "NativePinSessionSchema.safeParse("),
     expo("features/security/pin-choice.ts", "isGuessablePin(pin)"),
-    expo("device/camera.ts", 'import { IMAGE_LIMITS } from "@cellr/domain"'),
+    expo("device/camera.ts", 'import { AVATAR_EDGE, IMAGE_LIMITS } from "@cellr/domain"'),
     expo("features/places/model.ts", "STORAGE_TEMPLATES[DEFAULT_TEMPLATE_FOR_KIND[kind]]"),
     expo("features/places/copy.ts", "knownMessage(error.serverMessage)"),
     expo("features/cellar/list.ts", "sortItems(applyFilters(found, choice.filters), choice.sort)"),
