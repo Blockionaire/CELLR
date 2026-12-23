@@ -5,6 +5,7 @@ import { fetchMe } from "../../api/cellar";
 import type { ApiClient } from "../../api/client";
 import { fetchHome, fetchReminders } from "../../api/home";
 import { homeKey, meKey, remindersKey } from "../../api/keys";
+import type { SessionManager } from "../../auth/session";
 import { getRuntime } from "../../runtime";
 import { useSession } from "../../ui/use-session";
 
@@ -21,6 +22,8 @@ export interface HomeScope {
   /** `GET /me` itself (the root layout reads the same answer), for its loading and error states. */
   me: UseQueryResult<Me>;
   key: string;
+  /** Where pictures come from: the API origin, and the session that hands out the token for their header. */
+  pictures: { session: SessionManager; base: string };
 }
 
 export function useHomeScope(): HomeScope | null {
@@ -44,6 +47,7 @@ export function useHomeScope(): HomeScope | null {
     displayName: me.data?.displayName ?? null,
     me,
     key: `${userId}:${householdId ?? "none"}`,
+    pictures: { session: ready.session, base: ready.config.apiBaseUrl },
   };
 }
 

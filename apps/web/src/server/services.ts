@@ -90,7 +90,7 @@ import { createScanSessionService } from "@/server/scan-sessions/service";
 import { createPushRepository } from "@/server/push/repository";
 import { createPushService } from "@/server/push/service";
 import { verifiedCellarWrites } from "@/server/privileged/cellar-writes";
-import { profileWrites, serverCalls } from "@/server/privileged/server-calls";
+import { aiConsentWrites, profileWrites, serverCalls } from "@/server/privileged/server-calls";
 import { createSmartCellarRepository } from "@/server/smart-cellar/repository";
 import { createSmartCellarService, toUnitView } from "@/server/smart-cellar/service";
 import { createTasteRepository } from "@/server/taste/repository";
@@ -152,6 +152,8 @@ export function servicesFor(ctx: RequestContext) {
     userId: ctx.userId,
     email: ctx.email,
     afterDelete: purgeBottleArtFiles,
+    // the person's AI consent is written by the server for them alone (20270101000082)
+    aiConsent: aiConsentWrites(ctx.userId),
   });
   // profiles and valuations are written by the server for this person (0079); the rest is read as them
   const insightsRepo = createInsightsRepository(ctx.db, profileWrites(ctx.userId));

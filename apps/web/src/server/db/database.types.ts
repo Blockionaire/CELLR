@@ -88,6 +88,56 @@ export type Database = {
         };
         Relationships: [];
       };
+      ai_consent_generation: {
+        Row: {
+          changed_at: string;
+          generation: string;
+          singleton: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          changed_at?: string;
+          generation?: string;
+          singleton?: boolean;
+        };
+        Update: {
+          changed_at?: string;
+          generation?: string;
+          singleton?: boolean;
+        };
+        Relationships: [];
+      };
+      ai_consents: {
+        Row: {
+          given_at: string | null;
+          purpose: string;
+          revision: number;
+          text_version: string | null;
+          updated_at: string;
+          user_id: string;
+          withdrawn_at: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          given_at?: string | null;
+          purpose: string;
+          revision?: number;
+          text_version?: string | null;
+          updated_at?: string;
+          user_id: string;
+          withdrawn_at?: string | null;
+        };
+        Update: {
+          given_at?: string | null;
+          purpose?: string;
+          revision?: number;
+          text_version?: string | null;
+          updated_at?: string;
+          user_id?: string;
+          withdrawn_at?: string | null;
+        };
+        Relationships: [];
+      };
       ai_usage: {
         Row: {
           at: string;
@@ -3558,6 +3608,13 @@ export type Database = {
         Args: { p_daily: number; p_estimate: number; p_monthly: number; p_task: string };
         Returns: string;
       };
+      ai_consent_after_restore: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          generation: string;
+          withdrawn: number;
+        }[];
+      };
       app_rate_limit_retry_after: {
         Args: { p_bucket: string; p_scan_limit?: number; p_user: string };
         Returns: number;
@@ -4110,6 +4167,19 @@ export type Database = {
       scan_sessions_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       send_friend_request: { Args: { p_user: string }; Returns: string };
       send_friend_request_as_user: { Args: { p_actor: string; p_user: string }; Returns: string };
+      set_ai_consent: {
+        Args: {
+          p_expected_revision: number;
+          p_generation: string;
+          p_purpose: string;
+          p_user_id: string;
+          p_version: string;
+        };
+        Returns: {
+          applied: boolean;
+          revision: number;
+        }[];
+      };
       shared_wine_profile: {
         Args: { p_language: string; p_vintage_id: string };
         Returns: {

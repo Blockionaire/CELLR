@@ -7,7 +7,7 @@ import "server-only";
 /** Every API response is private and uncacheable. */
 export function baseHeaders(extra?: HeadersInit): Headers {
   const h = new Headers(extra);
-  h.set("Cache-Control", "no-store");
+  h.set("Cache-Control", "private, no-store"); // some of these answers set or clear the session cookies
   h.set("X-Content-Type-Options", "nosniff");
   return h;
 }

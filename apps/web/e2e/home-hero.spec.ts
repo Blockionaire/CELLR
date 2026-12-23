@@ -332,7 +332,7 @@ test.describe("Home's Tonight hero", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(served.status()).toBe(200);
-    expect(served.headers()["cache-control"]).toBe("no-store");
+    expect(served.headers()["cache-control"]).toBe("private, no-store");
 
     const asked: string[] = [];
     page.on("request", (r) => {
