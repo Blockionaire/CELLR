@@ -1,0 +1,223 @@
+import type { CellarView, HistoryView, VintageDetail, WineSummary } from "@cellr/domain";
+import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import { fetchCellar, fetchHistory, fetchVintage } from "../../api/cellar";
+import { createApiClient, type Fetch } from "../../api/client";
+import { withWriteFaults } from "../../api/faults";
+import { cellarKey, historyKey, wineKey } from "../../api/keys";
+import { createSessionManager } from "../../auth/session";
+import { createTokenStore } from "../../auth/token-store";
+import { ENVIRONMENTS } from "../../config/env";
+import { fakeCellr } from "../../test/fake-cellr";
+import { deferred, fakeStorage, settle, tokens } from "../../test/fakes";
+import { bottleToOpen, createCellarWrites, settledOpen } from "./actions";
+import { createWriteRunner } from "./write";
+
+/**
+ * THE CELLAR'S WRITES OVER THE REAL CLIENT (plan WP4, "refetch after open and tasting"): the session manager, API
+ * client and query cache as runtime.ts wires them, against the in-memory stand-in for CELLR's API.
+ */
+
+const WINE: WineSummary = {
+  id: "wine-a",
+  producer: "Domaine Fictif",
+  name: "Cuvée Alpha",
+  type: "red",
+  countryCode: "FR",
+  region: null,
+};
+const VINTAGE = "vintage-wine-a:2019";
+
+async function stack() {
+  const server = fakeCellr();
+  const h = server.household("Household A", [WINE]);
+  h.units.push({ id: "rack-a", label: "Rack A", kind: "rack", rows: 2, cols: 2 });
+  for (const [n, col] of [
+    [1, 1],
+    [2, 2],
+  ] as const)
+    h.bottles.push({
+      id: `bottle-${n}`,
+      wineId: WINE.id,
+      year: 2019,
+      imageId: null,
+      locationId: "rack-a",
+      row: 1,
+      col,
+    });
+  server.member("user-a", h, "access-1");
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const session = createSessionManager({
+    store: createTokenStore({
+      storage: fakeStorage(),
+      environment: "local",
+      environments: ENVIRONMENTS,
+      binding: "local|a|b",
+    }),
+    refresh: async () => tokens(2),
+    now: () => 5_000,
+  });
+  await session.restore();
+  await session.adopt(tokens(1));
+  const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
+  const { fetch, faults } = withWriteFaults(network);
+  const api = createApiClient({ baseUrl: "http://192.168.1.20:3000", session, fetch });
+  const writes = createCellarWrites({ api, queryClient, userId: "user-a" });
+
+  /** The screens that are open: the list, the wine and History, each watching its answer. */
+  const watch = <T>(queryKey: QueryKey, queryFn: () => Promise<T>) => {
+    const observer = new QueryObserver(queryClient, { queryKey, queryFn });
+    observer.subscribe(() => {});
+    return observer;
+  };
+  const list = watch(cellarKey("user-a", h.id), () => fetchCellar(api));
+  const wine = watch(wineKey("user-a", h.id, VINTAGE), () => fetchVintage(api, VINTAGE));
+  const history = watch(historyKey("user-a", h.id), () => fetchHistory(api));
+  await vi.waitFor(() =>
+    expect([list, wine, history].every((o) => o.getCurrentResult().isSuccess)).toBe(true),
+  );
+  const data = {
+    list: () => list.getCurrentResult().data as CellarView,
+    wine: () => wine.getCurrentResult().data as VintageDetail,
+    history: () => history.getCurrentResult().data as HistoryView,
+  };
+  return { server, h, session, api, queryClient, writes, faults, network, data };
+}
+
+const settledAll = (queryClient: QueryClient) =>
+  vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+describe("the cellar's writes", () => {
+  it("after opening a bottle, the list, the wine and History show it without a manual refresh", async () => {
+    const s = await stack();
+    expect(s.data.list().bottleCount).toBe(2);
+    expect(s.data.history().items).toEqual([]);
+
+    const result = await s.writes.open("bottle-1");
+    await settledAll(s.queryClient);
+
+    expect(result.previous).toEqual({ locationId: "rack-a", row: 1, col: 1 });
+    expect(s.data.list().bottleCount).toBe(1);
+    expect(s.data.wine().bottles.map((b) => b.id)).toEqual(["bottle-2"]);
+    expect(s.data.wine().opened.map((b) => b.id)).toEqual(["bottle-1"]);
+    expect(s.data.history().items).toMatchObject([{ bottleId: "bottle-1", vintageId: VINTAGE }]);
+  });
+
+  it("after a tasting note, the wine and History show it; removing it takes it away again", async () => {
+    const s = await stack();
+    await s.writes.open("bottle-1");
+    await s.writes.saveTasting("bottle-1", {
+      score: 8,
+      descriptors: ["fruity"],
+      note: "Lovely with dinner",
+    });
+    await settledAll(s.queryClient);
+    expect(s.data.wine().tastings).toMatchObject([
+      { bottleId: "bottle-1", score: 8, note: "Lovely with dinner", mine: true },
+    ]);
+    expect(s.data.history().items[0]).toMatchObject({ myScore: 8 });
+
+    expect(await s.writes.deleteTasting("bottle-1")).toEqual({ deleted: true });
+    await settledAll(s.queryClient);
+    expect(s.data.wine().tastings).toEqual([]);
+  });
+
+  it("Undo puts the bottle back in its spot; a second Undo changes nothing", async () => {
+    const s = await stack();
+    const { previous } = await s.writes.open("bottle-1");
+    await s.writes.restore("bottle-1", previous);
+    await s.writes.restore("bottle-1", previous);
+    await settledAll(s.queryClient);
+    expect(s.h.bottles.find((b) => b.id === "bottle-1")).toMatchObject({
+      status: "in_cellar",
+      locationId: "rack-a",
+      row: 1,
+      col: 1,
+    });
+    expect(s.data.list().bottleCount).toBe(2);
+  });
+
+  it("a favourite and an edit are sent as the new values, and the wine shows them", async () => {
+    const s = await stack();
+    await s.writes.setFavorite(WINE.id, true);
+    await s.writes.setFavorite(WINE.id, true);
+    await s.writes.updateWine(WINE.id, { region: "Bordeaux" });
+    await settledAll(s.queryClient);
+    expect(s.data.wine().wine).toMatchObject({ favorite: true, region: "Bordeaux" });
+    expect(s.data.list().items[0]).toMatchObject({ favorite: true });
+    const puts = s.server.requests.filter((r) => r.method === "PUT");
+    expect(puts.map((r) => r.body)).toEqual([{ favorite: true }, { favorite: true }]);
+  });
+
+  it("an open whose answer was lost, tried again by the person, opens ONE bottle and says it went through", async () => {
+    const s = await stack();
+    const runner = createWriteRunner<unknown>();
+    s.faults.dropNextWriteResponse();
+    expect(await runner.run(() => s.writes.open("bottle-1"), settledOpen)).toMatchObject({
+      status: "failed",
+      uncertain: true,
+    });
+    // Nothing is sent again by itself.
+    await settle();
+    const opens = () =>
+      s.server.requests.filter((r) => r.method === "PATCH" && r.path === "/bottles/bottle-1");
+    expect(opens()).toHaveLength(1);
+
+    expect(await runner.run(() => s.writes.open("bottle-1"), settledOpen)).toMatchObject({
+      status: "done",
+      repeated: true,
+    });
+    expect(opens()).toHaveLength(2);
+    expect(s.h.bottles.filter((b) => b.status === "opened").map((b) => b.id)).toEqual(["bottle-1"]);
+  });
+
+  it("an open that went through counts as done when the refresh after it fails, and is not sent again", async () => {
+    const s = await stack();
+    const runner = createWriteRunner<unknown>();
+    vi.spyOn(s.queryClient, "invalidateQueries").mockRejectedValueOnce(new Error("refresh failed"));
+    expect(await runner.run(() => s.writes.open("bottle-1"), settledOpen)).toMatchObject({
+      status: "done",
+      repeated: false,
+    });
+    const opens = s.server.requests.filter(
+      (r) => r.method === "PATCH" && r.path === "/bottles/bottle-1",
+    );
+    expect(opens).toHaveLength(1);
+  });
+
+  it("an answer that arrives after the session changed hands refreshes nothing", async () => {
+    const s = await stack();
+    const gate = deferred<void>();
+    s.network.mockImplementationOnce(async (input, init) => {
+      const response = await s.server.fetch(input, init);
+      await gate.promise;
+      return response;
+    });
+    const opening = s.writes.open("bottle-1").catch((error: unknown) => error);
+    await settle();
+    await s.session.wipe();
+    const before = s.server.requests.length;
+    gate.resolve();
+    expect(await opening).toMatchObject({ name: "SignedOutError" });
+    await settle();
+    expect(s.server.requests.slice(before)).toEqual([]);
+  });
+});
+
+describe("which bottle is opened", () => {
+  const [first, second] = [{ id: "first" }, { id: "second" }];
+
+  it("is the chosen one, else the first", () => {
+    expect(bottleToOpen([first, second], "second", null)).toBe(second);
+    expect(bottleToOpen([first, second], null, null)).toBe(first);
+    expect(bottleToOpen([], null, null)).toBeNull();
+  });
+
+  it("stays the bottle of an uncertain attempt when the list no longer has it", () => {
+    expect(bottleToOpen([second], null, first)).toBe(first);
+    expect(bottleToOpen([second], "first", first)).toBe(first);
+  });
+});

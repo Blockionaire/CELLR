@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { wipeKeychainOnFreshInstall } from "../auth/install-marker";
-import { installMarkerFile } from "./install-marker-file";
+import { cleanedMarkerFile, installMarkerFile } from "./install-marker-file";
 
 /** The app's documents directory, as expo-file-system sees it; `createWorks` false is iOS answering no. */
 const disk = vi.hoisted(() => ({ files: new Set<string>(), createWorks: true }));
@@ -57,5 +57,26 @@ describe("the install marker file", () => {
     );
     expect(clearAll).toHaveBeenCalledTimes(1);
     expect(await installMarkerFile.exists()).toBe(false); // the next launch deletes again
+  });
+});
+
+describe("the cleaned marker file", () => {
+  it("is its own empty file next to the install marker", async () => {
+    await cleanedMarkerFile.write();
+    expect([...disk.files]).toEqual(["documents/cellr-cleaned"]);
+    expect(await installMarkerFile.exists()).toBe(false);
+    expect(await cleanedMarkerFile.exists()).toBe(true);
+  });
+
+  it("removes the file synchronously, before its promise is returned", () => {
+    disk.files.add("documents/cellr-cleaned");
+    disk.files.add("documents/cellr-installed");
+    void cleanedMarkerFile.remove();
+    expect([...disk.files]).toEqual(["documents/cellr-installed"]);
+  });
+
+  it("does not count as written when the file is not there afterwards", async () => {
+    disk.createWorks = false;
+    await expect(cleanedMarkerFile.write()).rejects.toThrow("cleaned marker could not be written");
   });
 });

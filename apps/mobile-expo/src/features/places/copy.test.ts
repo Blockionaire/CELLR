@@ -1,0 +1,142 @@
+import type { PlacedBottle } from "@cellr/domain";
+import { createTranslator, type IntlError } from "use-intl/core";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../../api/client";
+import { SignedOutError } from "../../auth/tokens";
+import { catalog } from "../../i18n/catalog";
+import type { Locale } from "../../i18n/locale";
+import { errorText, problemText, spotLabel, whereLabel, type Translate } from "./copy";
+
+/** The real catalogue, failing on any missing or broken message, as the phone would show it. */
+function translator(locale: Locale): Translate {
+  const t = createTranslator({
+    locale,
+    messages: catalog[locale],
+    onError: (error: IntlError) => {
+      throw error;
+    },
+  });
+  return t as unknown as Translate;
+}
+const en = translator("en");
+const nl = translator("nl");
+
+const bottle: PlacedBottle = {
+  bottleId: "b1",
+  vintageId: "v1",
+  producer: "Domaine Fictif",
+  wineName: "Cuvée Alpha",
+  type: "red",
+  year: 2019,
+  region: null,
+  countryCode: "FR",
+  row: 2,
+  col: 5,
+  image: null,
+};
+
+describe("what VoiceOver reads for a spot", () => {
+  it("says the shelf, the spot and whether it is free, in English and Dutch", () => {
+    expect(spotLabel(en, { row: 2, col: 5, bottle: null })).toBe("Shelf 2, spot 5: free");
+    expect(spotLabel(nl, { row: 2, col: 5, bottle: null })).toBe("Plank 2, plek 5: vrij");
+  });
+
+  it("names the wine on a taken spot", () => {
+    expect(spotLabel(en, { row: 2, col: 5, bottle })).toBe(
+      "Shelf 2, spot 5: Domaine Fictif · Cuvée Alpha 2019",
+    );
+    expect(spotLabel(nl, { row: 2, col: 5, bottle })).toBe(
+      "Plank 2, plek 5: Domaine Fictif · Cuvée Alpha 2019",
+    );
+  });
+
+  it("marks the spot of the bottle being moved", () => {
+    expect(spotLabel(en, { row: 2, col: 5, bottle }, "b1")).toBe(
+      "Shelf 2, spot 5: this bottle, now",
+    );
+    expect(spotLabel(en, { row: 2, col: 5, bottle }, "other")).toContain("Cuvée Alpha");
+  });
+
+  it("says where a bottle is, or that it has no place", () => {
+    expect(whereLabel(en, { unit: "Rack", row: 1, col: 3 })).toBe("Rack · shelf 1 · spot 3");
+    expect(whereLabel(nl, null)).toBe("geen plek");
+  });
+});
+
+describe("what a failure says", () => {
+  it("translates the server's refusals the web knows: not the owner, bottles still in it, a taken spot", () => {
+    const owner = new ApiError(
+      "FORBIDDEN",
+      "Only the household's owner can delete a place.",
+      false,
+    );
+    expect(errorText(en, owner)).toBe("Only the household's owner can delete a place.");
+    expect(errorText(nl, owner)).toBe(
+      "Alleen de eigenaar van het huishouden kan een plek verwijderen.",
+    );
+    const full = new ApiError(
+      "CONFLICT",
+      "There are still bottles in it. Move them out first.",
+      false,
+    );
+    expect(errorText(nl, full)).toBe("Er liggen nog flessen in. Haal ze er eerst uit.");
+    const taken = new ApiError("CONFLICT", "That spot was just taken. Pick another.", false);
+    expect(errorText(nl, taken)).toBe("Die plek is net bezet. Kies een andere.");
+  });
+
+  it("has the network's own sentence, and the code's for an answer without one", () => {
+    expect(errorText(nl, new ApiError("NETWORK", "", true))).toBe(
+      "We konden CELLR niet bereiken. Controleer je verbinding en probeer opnieuw.",
+    );
+    expect(errorText(en, new ApiError("FORBIDDEN", "", false))).toBe(
+      "You don't have access to that.",
+    );
+    expect(errorText(en, new Error("bug"))).toBe(
+      "Something went wrong on our side. Please try again.",
+    );
+  });
+
+  it("keeps a server sentence it does not know as the server wrote it", () => {
+    expect(errorText(nl, new ApiError("CONFLICT", "Something new from the server.", false))).toBe(
+      "Something new from the server.",
+    );
+  });
+
+  it("says nothing when the session ended: the screen is going away", () => {
+    expect(errorText(en, new SignedOutError())).toBeNull();
+  });
+
+  it("words a check that failed on the phone", () => {
+    expect(problemText(nl, { kind: "known", key: "giveName" })).toBe("Geef het een naam.");
+    expect(problemText(en, { kind: "nameTaken", name: "Garage" })).toBe(
+      "You already have a place called “Garage”. Give this one another name.",
+    );
+    expect(problemText(en, { kind: "invalid" })).toContain("doesn't look right");
+  });
+});
+
+describe("the places' own words", () => {
+  it("exist in both languages, the app's name filled in", () => {
+    for (const t of [en, nl]) {
+      for (const key of [
+        "mobile.places.loading",
+        "mobile.places.failed",
+        "mobile.places.manage",
+        "mobile.places.view.map",
+        "mobile.places.view.list",
+        "mobile.places.picker.hint",
+        "mobile.places.picker.notPlaced",
+        "mobile.places.picker.full",
+        "mobile.places.list.noneFree",
+        "mobile.places.list.takenHint",
+        "mobile.places.place.goneTitle",
+        "mobile.places.edit.deleteNote",
+        "mobile.places.move.reloadedTaken",
+      ])
+        expect(t(key)).not.toBe(key);
+      expect(t("mobile.places.move.uncertain")).toContain("CELLR");
+      expect(t("mobile.places.place.size", { rows: 1, cols: 8 })).toMatch(/1 .+ 8 /);
+      expect(t("mobile.places.list.free", { spots: "1–4, 6" })).toContain("1–4, 6");
+    }
+  });
+});

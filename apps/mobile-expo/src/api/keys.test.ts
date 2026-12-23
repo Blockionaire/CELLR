@@ -15,6 +15,7 @@ const BUILT: readonly (readonly unknown[])[] = [
   keys.cellarKey(U, H),
   keys.cellarKey(U, H, "red"),
   keys.wineKey(U, H, "vintage-1"),
+  keys.wineInsightKey(U, H, "vintage-1"),
   keys.historyKey(U, H),
   keys.catalogKey(U, H, "rioja"),
   keys.racksKey(U, H),

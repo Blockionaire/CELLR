@@ -1,0 +1,118 @@
+import { countryName, WINE_COUNTRIES, type VintageDetail, type WineDetail } from "@cellr/domain";
+import { useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { Button } from "../../ui/button";
+import type { CellarWrites } from "./actions";
+import { checkText } from "./errors";
+import { winePatch, wineFormOf, type WineForm } from "./forms";
+import { useWrite } from "./hooks";
+import { Chip, ChipGroup } from "../../ui/chip";
+import { Field } from "../../ui/field";
+import { Sheet } from "../../ui/sheet";
+import { Notice } from "../../ui/states";
+import { useErrorText, wordError } from "./parts";
+
+/**
+ * EDIT THE WINE: its name, region, country and appellation, as the web's sheet has them (`PATCH /wines/:id`, for a
+ * wine the household added itself; the page offers it only for those). Only what changed is sent, checked with the
+ * domain's schema first. The purchase and a bottle's year are the web's for now (README, "WP4").
+ */
+export function EditSheet({
+  detail,
+  writes,
+  onClose,
+  onSaved,
+}: {
+  detail: VintageDetail;
+  writes: CellarWrites;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const t = useTranslations("editWine");
+  const tAdd = useTranslations("addBottle");
+  const tVintage = useTranslations("vintage");
+  const tErrors = useTranslations("errors");
+  const tCellar = useTranslations("mobile.cellar");
+  const locale = useLocale();
+  const errorMessage = useErrorText();
+  const wine: WineDetail = detail.wine;
+  const [form, setForm] = useState<WineForm>(() => wineFormOf(wine));
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useWrite<WineDetail>();
+  const busy = save.state.status === "pending";
+  const countries = [
+    ...new Set([...(wine.countryCode ? [wine.countryCode] : []), ...WINE_COUNTRIES]),
+  ];
+
+  const submit = async () => {
+    if (busy) return;
+    const checked = winePatch(wine, form);
+    if (!checked.ok) {
+      setProblem(wordError(checkText(checked.message), tErrors));
+      return;
+    }
+    setProblem(null);
+    if (checked.patch === null) {
+      onSaved(tCellar("edit.nothing"));
+      return;
+    }
+    const { patch } = checked;
+    const outcome = await save.run(() => writes.updateWine(wine.id, patch));
+    if (outcome.status === "done") onSaved(t("saved"));
+  };
+
+  return (
+    <Sheet
+      footer={<Button busy={busy} label={t("save")} onPress={() => void submit()} />}
+      onClose={onClose}
+      open
+      subtitle={wine.name}
+      title={t("title")}
+    >
+      <Field
+        autoCapitalize="words"
+        autoComplete="off"
+        label={tAdd("nameLabel")}
+        onChange={(name) => setForm((f) => ({ ...f, name }))}
+        value={form.name}
+      />
+      <Field
+        autoCapitalize="words"
+        autoComplete="off"
+        label={tAdd("regionLabel")}
+        onChange={(region) => setForm((f) => ({ ...f, region }))}
+        placeholder={tAdd("regionPlaceholder")}
+        value={form.region}
+      />
+      <ChipGroup title={tAdd("countryLabel")}>
+        <Chip
+          label={tAdd("countryNone")}
+          onPress={() => setForm((f) => ({ ...f, countryCode: "" }))}
+          selected={form.countryCode === ""}
+        />
+        {countries.map((code) => (
+          <Chip
+            key={code}
+            label={countryName(code, locale) ?? code}
+            onPress={() => setForm((f) => ({ ...f, countryCode: code }))}
+            selected={form.countryCode === code}
+          />
+        ))}
+      </ChipGroup>
+      <Field
+        autoComplete="off"
+        label={tVintage("appellation")}
+        onChange={(appellation) => setForm((f) => ({ ...f, appellation }))}
+        value={form.appellation}
+      />
+
+      {problem ? <Notice message={problem} /> : null}
+      {save.state.status === "failed" ? (
+        <Notice
+          message={errorMessage(save.state.error)}
+          note={save.state.uncertain ? tCellar("save.uncertain") : null}
+        />
+      ) : null}
+    </Sheet>
+  );
+}

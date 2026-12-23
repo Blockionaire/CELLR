@@ -1,3 +1,4 @@
+import { createCleanupRecord, type CleanedMarker } from "./cleanup-record";
 import type { InstallMarker } from "./install-marker";
 import type { TokenStore } from "./token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "./tokens";
@@ -46,13 +47,21 @@ import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "
  * 7. NO RESTART ADVICE THAT COULD OPEN THE LAST ACCOUNT. When the marker could not be taken away and the Keychain may
  *    still hold the ended session, a restart could open it again: the errors say so (`restartIsSafe` false), and the
  *    sign-in screen tells the person to keep trying instead (ui/copy.ts). In every other case a restart is safe: the
- *    next launch deletes before it reads, or the Keychain holds nothing old.
+ *    next launch deletes before it reads, or the Keychain holds nothing old. A cleaner that failed while its debt
+ *    could not be recorded (rule 8) is such a case too: a restart would forget it.
+ * 8. A FAILED CLEANER OUTLIVES A RESTART. Every wipe records, synchronously and before it starts (a sign-out already
+ *    in `markEnding`), that its cleaners are owed: the "cleaned" marker is taken away (auth/cleanup-record.ts). It is
+ *    written back only once every cleaner has run. At launch, before the Keychain is read and before any sign-in, a
+ *    missing marker (a kill halfway, a cleaner that failed, a fresh install, an upgrade, a marker that cannot be
+ *    read) runs every cleaner again; while one still fails, no stored session is restored and rule 4 keeps the next
+ *    person out, with the report and "Try again". A launch waits for that at most `wipeWaitMs`; work that is late
+ *    goes on as a wipe that every sign-in waits for (rule 5).
  *
  * What these rules do not cover: a marker delete that fails and the app killed before the queued Keychain delete (a
- * restart then opens the ended session; while the app runs, rule 7 applies); a power loss in the moment after the
- * marker delete, before iOS has made it durable; and a cleaner's failure is remembered for this launch only: after a
- * restart the next sign-in is let in, with any file that cleaner could not delete still in the app's cache folder,
- * where no screen shows it (README, "Before a public release").
+ * restart then opens the ended session; while the app runs, rule 7 applies); a power loss in the moment after a
+ * marker delete, before iOS has made it durable; and a file that a cleaner finds only through the memory of the
+ * launch that wrote it (a photo the registry knew of outside the camera modules' folders) is not found by the run
+ * after a restart.
  *
  * supabase-js must not renew on its own: two renewers for one refresh token is how a session gets ended by accident.
  * `autoRefreshToken: false` stops only its timer. A client that kept a session would still renew it by itself inside
@@ -159,6 +168,8 @@ export function createSessionManager(options: {
   beforeFirstRead?: () => Promise<void>;
   /** The install marker that `beforeFirstRead` checks: taken away by every wipe, written back once it is safe. */
   installMarker?: Pick<InstallMarker, "remove" | "write">;
+  /** The "cleaned" marker (rule 8). Without it, a failed cleaner is remembered for this launch only. */
+  cleanedMarker?: CleanedMarker;
   /** Run on every wipe, after the Keychain item is gone: query caches, the Auth client, anything household-scoped. */
   cleaners?: readonly Cleaner[];
   /** Seconds since the epoch. */
@@ -171,6 +182,7 @@ export function createSessionManager(options: {
     refresh,
     beforeFirstRead,
     installMarker,
+    cleanedMarker,
     cleaners = [],
     wipeWaitMs = WIPE_WAIT_MS,
   } = options;
@@ -211,6 +223,8 @@ export function createSessionManager(options: {
    * again (rule 7). Cleared once a removal works or the Keychain holds nothing old.
    */
   let markerStuck = false;
+  /** Rule 8: the cleaner debt on disk. */
+  const record = createCleanupRecord(cleanedMarker);
 
   const listeners = new Set<() => void>();
   const tell = () => {
@@ -277,7 +291,7 @@ export function createSessionManager(options: {
     }
   };
   /** Rule 7: what the error tells the person about restarting. */
-  const restartIsSafe = () => !markerStuck;
+  const restartIsSafe = () => !markerStuck && !(uncleaned && record.unrecorded());
   const incomplete = (failures: readonly unknown[]) =>
     new WipeIncompleteError(failures, restartIsSafe());
   /**
@@ -349,6 +363,7 @@ export function createSessionManager(options: {
     inflight = null;
     holder = null;
     const taking = takeMarkerAway();
+    const debt = record.owe(); // rule 8: on disk before anything is cleared
     const previous = wiping;
     const tracked = track(
       (async () => {
@@ -357,6 +372,7 @@ export function createSessionManager(options: {
         const failures = await inOrder(() => clearOrDoubt(taking));
         const cleaning = await runCleaners();
         reporting(() => (uncleaned = cleaning.length > 0));
+        if (cleaning.length === 0) await record.settle(debt);
         failures.push(...cleaning);
         if (failures.length > 0) throw incomplete(failures);
       })(),
@@ -418,8 +434,10 @@ export function createSessionManager(options: {
           return found;
         });
         if (uncleaned && owner === generation) {
+          const debt = record.owe(); // again: the first one may not have reached the disk
           const cleaning = await runCleaners(owner);
           if (owner === generation) reporting(() => (uncleaned = cleaning.length > 0));
+          if (cleaning.length === 0 && owner === generation) await record.settle(debt);
           failures.push(...cleaning);
         }
         if (failures.length > 0) throw incomplete(failures);
@@ -444,6 +462,35 @@ export function createSessionManager(options: {
       within: <T>(work: Promise<T>): Promise<T> => Promise.race([work, late]),
       stop: () => clearTimeout(timer),
     };
+  };
+
+  /**
+   * Rule 8, at launch: every cleaner runs again when an earlier launch may owe one. Tracked as a wipe, so a sign-in
+   * waits for it; the launch waits at most `wipeWaitMs`. Answers whether nothing is owed now.
+   */
+  const cleanAtLaunch = async (): Promise<boolean> => {
+    if (!cleanedMarker) return true;
+    const owner = generation;
+    const run = track(
+      (async () => {
+        if (!(await record.owedAtLaunch())) return;
+        const debt = record.owe();
+        reporting(() => (uncleaned = true));
+        const cleaning = await runCleaners(owner);
+        if (owner !== generation) return; // a wipe came meanwhile: it runs every cleaner itself
+        reporting(() => (uncleaned = cleaning.length > 0));
+        if (cleaning.length === 0) await record.settle(debt);
+      })(),
+    );
+    const clock = deadline();
+    try {
+      await clock.within(run);
+    } catch {
+      // Late, or failed: the signed-out screen says so (`wipeIncomplete`), and a sign-in waits for it.
+    } finally {
+      clock.stop();
+    }
+    return !uncleaned;
   };
 
   const signIn = async (next: TokenSet, before: Promise<void> | null, wipesAtAsk: number) => {
@@ -562,6 +609,7 @@ export function createSessionManager(options: {
       restoring ??= (async () => {
         const started = generation;
         let stored: TokenSet | null = null;
+        const cleaned = await cleanAtLaunch(); // rule 8: before anything is read
         try {
           // The fresh-install wipe goes through the same queue as every other Keychain access.
           stored = await inOrder(async () => {
@@ -571,7 +619,7 @@ export function createSessionManager(options: {
               reporting(() => (freshWipePending = true)); // the signed-out screen says so, and offers to try again
               throw error;
             }
-            return store.load();
+            return cleaned ? store.load() : null; // a cleaner still owed: no session is opened over it
           });
         } catch {
           stored = null; // unreadable now; nothing is deleted, the next launch tries again
@@ -622,7 +670,9 @@ export function createSessionManager(options: {
     epoch: () => generation,
     wipe,
     markEnding() {
-      if (tokens) void takeMarkerAway(); // its failure is seen by the wipe that follows (rule 7)
+      if (!tokens) return;
+      void takeMarkerAway(); // its failure is seen by the wipe that follows (rule 7)
+      record.owe(); // rule 8: a kill before the wipe leaves the cleaners owed
     },
     wipeIncomplete: isIncomplete,
     finishWipe,

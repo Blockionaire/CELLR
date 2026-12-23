@@ -1,17 +1,26 @@
 import type { RackUnit } from "@cellr/domain";
-import { Pressable, ScrollView, View } from "react-native";
-import { useTranslations } from "use-intl";
-import { bottleAt, type Spot } from "../../api/bottles";
+import { View } from "react-native";
+import type { Spot } from "../../api/bottles";
+import { Button } from "../../ui/button";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { useText } from "./hooks";
+import type { Cell } from "./model";
+import { SpotList } from "./spot-list";
+import { SpotMap } from "./spot-map";
+import { usePlaceView, ViewToggle } from "./view-toggle";
 
 /**
- * THE PLACE PICKER: where a bottle goes. The interface WP5 (adding a bottle) builds on and WP6 (Places) makes
- * complete (docs/mobile/NATIVE-APP-PLAN.md §3). For now it is the proof's flat grid: every place of the household
- * with its rows and spots, a free spot tappable, a taken one not. The data is `GET /racks` (api/bottles.ts
- * `fetchRacks`, key `racksKey` in api/keys.ts), fetched by the screen that shows the picker, so that the screen can
- * reload it after a 409 and show its own loading and error states.
+ * THE PLACE PICKER: where a bottle goes. Used by the scanner after a save (src/app/scan.tsx), by Places to move a
+ * bottle (features/places/move-screen.tsx), and by WP5 (adding a bottle) and WP4 (a wine's bottles) next
+ * (docs/mobile/NATIVE-APP-PLAN.md §3). Every place of the household with its shelves and spots, as a map or as a
+ * list (the list first while VoiceOver is on); a free spot can be tapped, a taken one is read ("Shelf 2, spot 5:
+ * Producer · Wine 2019"), never tapped.
+ *
+ * The data is `GET /racks` (api/places.ts `fetchRacks`, key `racksKey`), fetched by the screen that shows the
+ * picker, so that the screen reloads it after a 409 and shows its own loading, empty and error states. The picker
+ * sends nothing itself: the screen does, one write at a time.
  */
 export interface PlacePickerProps {
   /** The household's places and what sits in each spot. */
@@ -20,91 +29,78 @@ export interface PlacePickerProps {
   disabled?: boolean;
   /** A free spot was tapped. `label` is the place's name, for the message that follows. */
   onPick: (spot: Spot, label: string) => void;
+  /** The bottle being placed, when it has a spot already: that spot is marked "this bottle, now". */
+  currentBottleId?: string | null;
+  /**
+   * "Not placed yet": a choice for no place at all (an add that leaves the bottle without one, a bottle taken off its
+   * spot). Shown only when given. `label` replaces the words "Not placed yet".
+   */
+  notPlaced?: { onPick: () => void; label?: string; selected?: boolean } | undefined;
 }
 
-export function PlacePicker({ units, disabled = false, onPick }: PlacePickerProps) {
-  return (
-    <View style={{ gap: space.lg }}>
-      {units.map((unit) => (
-        <Unit
-          disabled={disabled}
-          key={unit.id}
-          onPick={(spot) => onPick(spot, unit.label)}
-          unit={unit}
-        />
-      ))}
-    </View>
-  );
-}
-
-/** 36 points a spot and 4 more on each side to touch: 44, Apple's minimum. */
-const SPOT = 36;
-const REACH = 4;
-
-function Unit({
-  unit,
-  disabled,
+export function PlacePicker({
+  units,
+  disabled = false,
   onPick,
-}: {
-  unit: RackUnit;
-  disabled: boolean;
-  onPick: (spot: Spot) => void;
-}) {
+  currentBottleId = null,
+  notPlaced,
+}: PlacePickerProps) {
   const styles = useStyles();
-  const t = useTranslations("mobile.places.picker");
-  const rows = Array.from({ length: unit.rows }, (_, i) => i + 1);
-  const cols = Array.from({ length: unit.cols }, (_, i) => i + 1);
+  const t = useText();
+  const [view, setView] = usePlaceView();
+  const hint = t("mobile.places.picker.hint");
   return (
-    <View style={styles.unit}>
-      <Text weight="medium">
-        {unit.label}{" "}
-        <Text tone="ink2" variant="small">
-          {t("free", { count: unit.free })}
-        </Text>
-      </Text>
-      <ScrollView contentContainerStyle={styles.scroller} horizontal>
-        <View style={styles.grid}>
-          {rows.map((row) => (
-            <View key={row} style={styles.gridRow}>
-              {cols.map((col) => {
-                const taken = bottleAt(unit, row, col) !== null;
-                return (
-                  <Pressable
-                    accessibilityLabel={t(taken ? "spotTaken" : "spotFree", { row, col })}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: disabled || taken }}
-                    disabled={disabled || taken}
-                    hitSlop={REACH}
-                    key={col}
-                    onPress={() => onPick({ locationId: unit.id, row, col })}
-                    style={({ pressed }) => [
-                      styles.spot,
-                      taken ? styles.spotTaken : null,
-                      pressed ? styles.spotPressed : null,
-                    ]}
-                  />
-                );
-              })}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+    <View style={styles.picker}>
+      {units.length > 0 ? <ViewToggle onChange={setView} t={t} value={view} /> : null}
+      {units.map((unit) => {
+        const pick = (cell: Cell) =>
+          onPick({ locationId: unit.id, row: cell.row, col: cell.col }, unit.label);
+        return (
+          <View key={unit.id} style={styles.unit}>
+            <Text accessibilityRole="header" weight="medium">
+              {unit.label}{" "}
+              <Text tone="ink2" variant="small">
+                {unit.free === 0
+                  ? t("mobile.places.picker.full")
+                  : t("mobile.places.picker.free", { count: unit.free })}
+              </Text>
+            </Text>
+            {view === "map" ? (
+              <SpotMap
+                canTap={(cell) => cell.bottle === null}
+                currentBottleId={currentBottleId}
+                disabled={disabled}
+                hint={hint}
+                onTap={pick}
+                t={t}
+                unit={unit}
+              />
+            ) : (
+              <SpotList
+                currentBottleId={currentBottleId}
+                disabled={disabled}
+                freeHint={hint}
+                onFree={pick}
+                t={t}
+                unit={unit}
+              />
+            )}
+          </View>
+        );
+      })}
+      {notPlaced ? (
+        <Button
+          disabled={disabled || notPlaced.selected === true}
+          kind="secondary"
+          label={notPlaced.label ?? t("mobile.places.picker.notPlaced")}
+          onPress={notPlaced.onPick}
+        />
+      ) : null}
     </View>
   );
 }
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(() => ({
+  picker: { gap: space.lg },
   unit: { gap: space.sm },
-  scroller: { padding: REACH },
-  grid: { gap: REACH * 2 },
-  gridRow: { flexDirection: "row", gap: REACH * 2 },
-  spot: {
-    width: SPOT,
-    height: SPOT,
-    borderRadius: SPOT / 2,
-    borderWidth: 1.5,
-    borderColor: colors.accentFg,
-  },
-  spotTaken: { backgroundColor: colors.raised, borderColor: colors.hairline },
-  spotPressed: { backgroundColor: colors.accent },
 }));

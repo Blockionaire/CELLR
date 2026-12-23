@@ -1,0 +1,178 @@
+import type { PlacedBottle, RackUnit, RackView } from "@cellr/domain";
+import { describe, expect, it } from "vitest";
+import {
+  checkNewPlace,
+  checkRename,
+  fillShare,
+  findBottle,
+  holdsBottles,
+  placeNamed,
+  runs,
+  shelfSummaries,
+  shelvesOf,
+  templateFor,
+  uniqueName,
+  wineLine,
+} from "./model";
+
+const bottle = (id: string, row: number | null, col: number | null): PlacedBottle => ({
+  bottleId: id,
+  vintageId: `vintage-${id}`,
+  producer: "Domaine Fictif",
+  wineName: `Cuvée ${id}`,
+  type: "red",
+  year: 2019,
+  region: null,
+  countryCode: "FR",
+  row,
+  col,
+  image: null,
+});
+
+const unit = (over: Partial<RackUnit> = {}): RackUnit => {
+  const rows = over.rows ?? 2;
+  const cols = over.cols ?? 3;
+  const bottles = over.bottles ?? [];
+  return {
+    id: "rack-1",
+    label: "Rack",
+    kind: "rack",
+    rows,
+    cols,
+    capacity: rows * cols,
+    used: bottles.length,
+    free: rows * cols - bottles.length,
+    bottles,
+    ...over,
+  };
+};
+
+describe("a place as a map", () => {
+  it("has every shelf and spot, top to bottom and left to right, with the bottle that lies there", () => {
+    const shelves = shelvesOf(unit({ bottles: [bottle("a", 1, 2), bottle("b", 2, 3)] }));
+    expect(shelves).toHaveLength(2);
+    expect(shelves.map((cells) => cells.map((c) => `${c.row}:${c.col}`))).toEqual([
+      ["1:1", "1:2", "1:3"],
+      ["2:1", "2:2", "2:3"],
+    ]);
+    expect(shelves[0]![1]!.bottle?.bottleId).toBe("a");
+    expect(shelves[1]![2]!.bottle?.bottleId).toBe("b");
+    expect(shelves.flat().filter((c) => c.bottle === null)).toHaveLength(4);
+  });
+
+  it("draws a 30 by 30 place, 900 spots, without searching the bottles once per spot", () => {
+    const bottles = Array.from({ length: 450 }, (_, i) =>
+      bottle(`b${i}`, Math.floor(i / 30) + 1, (i % 30) + 1),
+    );
+    const big = unit({ rows: 30, cols: 30, bottles });
+    const started = performance.now();
+    const shelves = shelvesOf(big);
+    expect(performance.now() - started).toBeLessThan(50);
+    expect(shelves.flat()).toHaveLength(900);
+    expect(shelves.flat().filter((c) => c.bottle)).toHaveLength(450);
+  });
+
+  it("reads a shelf as its bottles and its free spots in runs", () => {
+    const [first, second] = shelfSummaries(unit({ cols: 8, bottles: [bottle("a", 1, 5)] }));
+    expect(first!.taken.map((c) => c.col)).toEqual([5]);
+    expect(runs(first!.free)).toBe("1–4, 6–8");
+    expect(runs(second!.free)).toBe("1–8");
+  });
+
+  it("writes runs of spot numbers short, whatever their order", () => {
+    expect(runs([])).toBe("");
+    expect(runs([3])).toBe("3");
+    expect(runs([7, 1, 2, 3, 5, 8, 2])).toBe("1–3, 5, 7–8");
+  });
+
+  it("says how full a place is, from 0 to 1", () => {
+    expect(fillShare({ used: 0, capacity: 20 })).toBe(0);
+    expect(fillShare({ used: 5, capacity: 20 })).toBe(0.25);
+    expect(fillShare({ used: 25, capacity: 20 })).toBe(1);
+    expect(fillShare({ used: 0, capacity: 0 })).toBe(0);
+  });
+
+  it("names a bottle as the web's racks do, NV for a wine without a year", () => {
+    expect(wineLine(bottle("a", 1, 1))).toBe("Domaine Fictif · Cuvée a 2019");
+    expect(wineLine({ ...bottle("a", 1, 1), year: null })).toBe("Domaine Fictif · Cuvée a NV");
+  });
+
+  it("finds a bottle on its spot, without a place, or gone from the cellar", () => {
+    const view: RackView = {
+      units: [unit({ bottles: [bottle("a", 1, 1)] })],
+      unplaced: [bottle("b", null, null)],
+    };
+    expect(findBottle(view, "a")).toMatchObject({ kind: "placed", unit: { id: "rack-1" } });
+    expect(findBottle(view, "b")).toMatchObject({ kind: "unplaced", bottle: { bottleId: "b" } });
+    expect(findBottle(view, "c")).toEqual({ kind: "gone" });
+  });
+});
+
+describe("a new place, from a template", () => {
+  it("starts with the size of the kind's own template, the web's starting grids", () => {
+    expect(templateFor("fridge")).toEqual({ rows: 5, cols: 4 });
+    expect(templateFor("rack")).toEqual({ rows: 5, cols: 8 });
+    expect(templateFor("cabinet")).toEqual({ rows: 4, cols: 6 });
+    expect(templateFor("shelving")).toEqual({ rows: 4, cols: 6 });
+    expect(templateFor("wall")).toEqual({ rows: 6, cols: 6 });
+    expect(templateFor("other")).toEqual({ rows: 4, cols: 6 });
+  });
+
+  it("gets a free name: the second wine fridge is “Wine fridge 2”, whatever the case", () => {
+    expect(uniqueName("Wine fridge", [])).toBe("Wine fridge");
+    expect(uniqueName("Wine fridge", [{ label: "wine fridge" }])).toBe("Wine fridge 2");
+    expect(uniqueName("Wine fridge", [{ label: "Wine fridge" }, { label: "Wine fridge 2" }])).toBe(
+      "Wine fridge 3",
+    );
+  });
+
+  it("is checked as the server checks it, and against the other places' names", () => {
+    expect(checkNewPlace({ label: " Cellar ", kind: "rack", rows: 5, cols: 8 }, [])).toEqual({
+      ok: true,
+      place: { label: "Cellar", kind: "rack", rows: 5, cols: 8 },
+    });
+    expect(checkNewPlace({ label: "  ", kind: "rack", rows: 5, cols: 8 }, [])).toEqual({
+      ok: false,
+      problem: { kind: "known", key: "giveName" },
+    });
+    expect(checkNewPlace({ label: "Cellar", kind: "rack", rows: 31, cols: 8 }, [])).toEqual({
+      ok: false,
+      problem: { kind: "invalid" },
+    });
+    expect(
+      checkNewPlace({ label: "cellar", kind: "rack", rows: 5, cols: 8 }, [{ label: "Cellar" }]),
+    ).toEqual({ ok: false, problem: { kind: "nameTaken", name: "cellar" } });
+  });
+
+  it("finds the place a lost create made by its exact name", () => {
+    const units = [{ label: "Wine fridge" }, { label: "Wine fridge 2" }];
+    expect(placeNamed(units, " Wine fridge 2 ")).toBe(units[1]);
+    expect(placeNamed(units, "wine fridge")).toBeNull();
+  });
+});
+
+describe("renaming and deleting a place", () => {
+  const units = [
+    { id: "p1", label: "Kitchen" },
+    { id: "p2", label: "Garage" },
+  ];
+
+  it("sends nothing for the name it already has, and refuses an empty or taken one", () => {
+    expect(checkRename(units[0]!, " Kitchen ", units)).toEqual({ ok: "unchanged" });
+    expect(checkRename(units[0]!, "Cellar", units)).toEqual({ ok: true, label: "Cellar" });
+    expect(checkRename(units[0]!, " ", units)).toEqual({
+      ok: false,
+      problem: { kind: "known", key: "giveName" },
+    });
+    expect(checkRename(units[0]!, "garage", units)).toEqual({
+      ok: false,
+      problem: { kind: "nameTaken", name: "garage" },
+    });
+    expect(checkRename(units[0]!, "kitchen", units)).toEqual({ ok: true, label: "kitchen" });
+  });
+
+  it("knows a place with bottles in it cannot be deleted, as the server refuses it", () => {
+    expect(holdsBottles({ used: 0 })).toBe(false);
+    expect(holdsBottles({ used: 1 })).toBe(true);
+  });
+});
