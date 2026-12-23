@@ -83,6 +83,8 @@ export const KNOWN_MESSAGES = {
   "We couldn't find that place.": "placeMissing",
   "We couldn't find that wine.": "wineMissing",
   "We couldn't finish deleting your account. Try again.": "deleteAccountFailed",
+  "Deleting your account isn't finished yet: part of it is done. Try again to finish it.":
+    "deleteAccountUnfinished",
   "We couldn't save that.": "saveFailed",
   "You already have a place with that name.": "placeExists",
   "You already have a wine with that name from this producer.": "wineExists",

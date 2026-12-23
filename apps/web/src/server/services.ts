@@ -4,8 +4,10 @@ import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
 import { createAnalyticsRepository } from "@/server/analytics/repository";
 import { createAnalyticsService } from "@/server/analytics/service";
+import { removeAccountContent } from "@/server/account/content";
 import { createAccountService } from "@/server/account/service";
 import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
+import { createAccountContentStore } from "@/server/privileged/account-content";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
 import { createAuthGateway } from "@/server/auth/gateway";
 import { createAuthService } from "@/server/auth/service";
@@ -97,6 +99,13 @@ import { createTasteRepository } from "@/server/taste/repository";
 import { createTasteService } from "@/server/taste/service";
 import { createWishlistRepository } from "@/server/wishlist/repository";
 import { createWishlistService } from "@/server/wishlist/service";
+
+/**
+ * How long one account deletion request spends taking the person's content out (server/account/content.ts) before it
+ * answers "not finished yet, try again": well inside the iPhone app's 20-second wait and the route's maxDuration,
+ * with room for the steps after it (the last check and deleting the sign-in).
+ */
+export const ACCOUNT_CONTENT_BUDGET_MS = 10_000;
 
 /**
  * Composition root. Routes and Server Components get services from here, never repositories.
@@ -350,14 +359,20 @@ export function servicesFor(ctx: RequestContext) {
       email: ctx.email,
       me: () => households.me(),
       household: (id) => households.getHousehold(id),
-      purgePhotos: (id) => images.purge(id),
+      // by my id, with the service role (migration 0085); within the app's 20-second wait, with room for the rest
+      removeContent: async () => {
+        const store = createAccountContentStore();
+        if (!store) return "unfinished";
+        return removeAccountContent(store, ctx.userId, { budgetMs: ACCOUNT_CONTENT_BUDGET_MS });
+      },
+      contentLeft: async () =>
+        (await createAccountContentStore()?.ready(ctx.userId)) ?? { ready: false, stuck: [] },
       purgeAvatar: () => avatars.purge(),
       purgeBottlePhotos: async () => {
         await purgeBottlePhotos(ctx.userId);
         // the 2D pictures of households that went with the account
         await purgeBottleArtFiles().catch(() => {});
       },
-      deleteHousehold: (id) => households.deleteHousehold(id),
       leaveHousehold: (id) => households.removeMember(id, ctx.userId),
       canDelete: canDeleteAccounts,
       deleteUser: deleteAuthUser,
