@@ -3347,24 +3347,24 @@
   },
   "aiConsent": {
     "wine": {
-      "version": "wine-2026-12-22",
+      "version": "wine-2026-12-23",
       "name": "Wine recognition and wine information",
       "title": "Let the AI help with your wines?",
-      "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate what a bottle is worth, CELLR sends this to OpenAI, the AI company it works with:",
+      "intro": "To read a label, recognise a bottle in a shop, write a wine profile or estimate a value, CELLR sends this to OpenAI, the AI company it works with:",
       "sent1": "the label photo you take or choose for a scan",
-      "sent2": "the photo of a bottle you take in a shop, for a purchase check",
-      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation and your currency, and for a profile only your household sees, what your household paid on average per bottle",
-      "outro": "For a profile and a value estimate OpenAI also searches the web. Your name and email address are not sent. Without this you can still fill wines in yourself, and label text this device reads goes only to CELLR."
+      "sent2": "the photo of a bottle in a shop, for a purchase check",
+      "sent3": "for a wine profile or a value estimate: the wine’s producer, name, vintage, type, region, country and appellation as filled in, your currency, and for a profile only your household sees, what your household paid on average per bottle",
+      "outro": "For a profile or a value estimate OpenAI also searches the web. A photo goes with all that is in it; your account details (name, email address) do not. Without this you fill wines in yourself, and label text this device reads goes only to CELLR."
     },
     "sommelier": {
-      "version": "sommelier-2026-12-22",
+      "version": "sommelier-2026-12-23",
       "name": "The Sommelier",
       "title": "Let the AI answer as your Sommelier?",
       "intro": "To answer you, the Sommelier sends this to OpenAI, the AI company CELLR works with:",
       "sent1": "your question and the conversation so far",
-      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, where they are stored, when to drink them, and bottles kept for an occasion",
+      "sent2": "your household’s cellar: the wines and vintages, how many bottles, ratings and favourites, the names you gave your storage places and where in them the bottles lie, when to drink them, and how many bottles are kept for an occasion and for which date (not what the occasion is called)",
       "sent3": "your taste, from your ratings and what you said you like, and what you add yourself, such as a budget, guests or a menu",
-      "outro": "No prices you paid are sent, and no name or email address unless you type it in a question. Without this the Sommelier still answers, straight from your cellar."
+      "outro": "No prices you paid are sent. CELLR does not add your account details, such as your name or email address; what you type in a question or in the name of a place goes as you typed it. Without this the Sommelier still answers, straight from your cellar."
     },
     "allow": "Allow",
     "decline": "Not now",
