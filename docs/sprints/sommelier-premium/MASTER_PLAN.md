@@ -108,8 +108,16 @@ conversations/[id]` (delete with the household); `POST /sommelier` takes an opti
 `sommelier-screen.tsx` (1,044 lines) is split: `chat/` (composer, message list, answer, start screen, waiting),
 `history/` (panel, list, search, row menu, rename, delete) and the screen that composes them. Desktop: a
 collapsible history panel beside the conversation, the composer docked at the foot of the conversation pane (this
-is what ends the 48 px jump of handover item 4). Phone: the history is a sheet from the left edge; the composer
-stays above the bottom bar. Design System 2.0 tokens and primitives only; motion in CSS with the existing tokens.
+is what ends the 48 px jump of handover item 4). Phone: the history is a sheet; the composer stays above the
+bottom bar. Design System 2.0 tokens and primitives only; motion in CSS with the existing tokens.
+
+As built in pull request C (details: `HISTORY-UI.md`), with two deviations from the paragraph above:
+
+- The phone's history is the existing `Sheet` (from the bottom, the native dialog, drag to close), not a new
+  drawer from the left edge: no new primitive, the same gesture as every other sheet of the app, and the list is
+  under the thumb.
+- `history/` is new in C; the `chat/` split of `sommelier-screen.tsx` moves to D, where those parts are redrawn
+  anyway. C touches the chat only where a conversation of the history differs from the one kept conversation.
 
 ## 5. Pull requests
 

@@ -95,7 +95,9 @@ export const api = {
   /** `signal` lets the caller cancel a request that a newer one has replaced (search as you type). */
   get: <T>(path: string, options?: { signal?: AbortSignal }) =>
     request<T>("GET", path, undefined, options?.signal),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  /** `signal`: as for get (a search sent as a POST, so its words are not in an address). */
+  post: <T>(path: string, body?: unknown, options?: { signal?: AbortSignal }) =>
+    request<T>("POST", path, body ?? {}, options?.signal),
   /** Sends files (a photo); everything else goes as JSON. */
   upload: <T>(path: string, form: FormData, method: "POST" | "PUT" = "POST") =>
     request<T>(method, path, form),
@@ -117,7 +119,8 @@ export const api = {
       undefined,
       options?.ifMatch ? { "if-match": `"${options.ifMatch}"` } : undefined,
     ),
-  delete: <T = void>(path: string) => request<T>("DELETE", path),
+  /** `body`: for a delete that has to say what it means (every conversation: `{ confirm }`). */
+  delete: <T = void>(path: string, body?: unknown) => request<T>("DELETE", path, body),
 };
 
 /**
