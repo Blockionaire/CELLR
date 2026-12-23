@@ -30,7 +30,7 @@ $$;
 grant execute on function test.consent_row(int, text) to public;
 
 do $$
-declare h1 uuid; code text; first_withdrawal timestamptz; old_gen uuid; restored record;
+declare h1 uuid; code text; first_withdrawal timestamptz; old_gen uuid; restored record; result text;
 begin
   perform test.mk_users(4);
   -- users 1 and 2 share a household; user 3 is a stranger; user 4 is used for the "no row yet" cases
@@ -88,8 +88,10 @@ begin
     test.consent(1, 'wine', 'wine-2026-12-22', 1) = 'false:2'
     and test.consent_row(1, 'wine') = 'wine-2026-12-22|true|true|2');
   select withdrawn_at into first_withdrawal from public.ai_consents where user_id = test.uid(1) and purpose = 'wine';
+  -- (the call first, as its own statement: see "the moment of a write" below)
+  result := test.consent(1, 'wine', null, null);
   perform test.rec('a withdrawal delivered twice keeps the first moment but still moves the revision on',
-    test.consent(1, 'wine', null, null) = 'true:3'
+    result = 'true:3'
     and (select withdrawn_at = first_withdrawal from public.ai_consents where user_id = test.uid(1) and purpose = 'wine'));
   perform test.rec('...so the consent from before it is still not kept',
     test.consent(1, 'wine', 'wine-2026-12-22', 2) = 'false:3');
@@ -112,15 +114,20 @@ begin
     test.consent(4, 'sommelier', null, null) = 'true:2');
   perform test.rec('...and is dated no earlier than that consent',
     (select withdrawn_at = given_at from public.ai_consents where user_id = test.uid(4) and purpose = 'sommelier'));
+  -- Each write is its own statement, read back by the next: in one expression the read (a subquery that does not
+  -- depend on the call) is an InitPlan, which Postgres runs before the call, so it would see the row as it was.
+  result := test.consent(2, 'sommelier', null, null);
   perform test.rec('a withdrawal is dated when it is written, not when its transaction began',
-    test.consent(2, 'sommelier', null, null) = 'true:1'
+    result = 'true:1'
     and (select withdrawn_at > now() from public.ai_consents where user_id = test.uid(2) and purpose = 'sommelier'));
+  result := test.consent(2, 'sommelier', 'sommelier-2026-12-22', 1);
   perform test.rec('...and a consent too',
-    test.consent(2, 'sommelier', 'sommelier-2026-12-22', 1) = 'true:2'
+    result = 'true:2'
     and (select given_at > now() and withdrawn_at is null from public.ai_consents
           where user_id = test.uid(2) and purpose = 'sommelier'));
+  result := test.consent(4, 'sommelier', 'sommelier-2026-12-22', 2);
   perform test.rec('a consent after a withdrawal dated later is never dated before it',
-    test.consent(4, 'sommelier', 'sommelier-2026-12-22', 2) = 'true:3'
+    result = 'true:3'
     and (select given_at >= now() + interval '1 hour' from public.ai_consents
           where user_id = test.uid(4) and purpose = 'sommelier'));
   -- (users 2 and 4 now have a sommelier record of their own; the cases below use wine, or user 3)
