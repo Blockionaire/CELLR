@@ -331,7 +331,7 @@ export function getHealthEnv(): HealthEnv {
 /**
  * Who may scan a batch here, and the scan allowance per plan (CELLR_BULK_SCAN: open | premium;
  * CELLR_BULK_SCAN_INTRO_BATCHES; CELLR_SCAN_ALLOWANCE_FREE / CELLR_SCAN_ALLOWANCE_PREMIUM). Unset changes nothing:
- * batch scanning open to everyone, 40 readings an hour. The rule and its reasons: lib/scan-bulk-gate.ts.
+ * batch scanning open to everyone, 200 readings an hour. The rule and its reasons: lib/scan-bulk-gate.ts.
  */
 export function getScanGate(): ScanGate {
   return scanGateIn(process.env);
