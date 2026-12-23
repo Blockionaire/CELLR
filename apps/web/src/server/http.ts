@@ -4,6 +4,7 @@ import { DomainError, ERROR_HTTP_STATUS, isDomainError, type ApiErrorBody } from
 import { requireContext, type RequestContext } from "./context";
 import { claimsBearer, parseBearer } from "./db/session";
 import { getTrustedDemoOrigins } from "./env";
+import { sessionWrittenThisRequest } from "./db/session-writes";
 import { baseHeaders, jsonResponse } from "./http-response";
 import { logError } from "./log";
 
@@ -164,7 +165,7 @@ export function imageResponse(
     // access can be taken away (a profile photo, once someone leaves the household) is never kept at all: every
     // showing asks the server, so a revoked viewer or the next account on the same browser can't see it from cache.
     "Cache-Control": options.noStore
-      ? "no-store"
+      ? "private, no-store"
       : options.changes
         ? "private, no-cache"
         : "private, max-age=31536000, immutable",
@@ -176,6 +177,27 @@ export function imageResponse(
 }
 
 type RouteContext<P> = { params: Promise<P> };
+
+/**
+ * An answer that carries a session cookie written in this request (a refresh, a sign-in, a sign-out) is never cached,
+ * an image's included; an answer without one keeps its own Cache-Control. JSON answers are private, no-store anyway.
+ */
+async function sent(response: Response): Promise<Response> {
+  if (!(await sessionWrittenThisRequest())) return response;
+  try {
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  } catch {
+    // headers that cannot be changed (a redirect, a fetched answer): the same answer, copied
+    const copy = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: new Headers(response.headers),
+    });
+    copy.headers.set("Cache-Control", "private, no-store");
+    return copy;
+  }
+}
 
 /** Handler results: a Response is passed through, `undefined` becomes 204, anything else is JSON 200. */
 function toResponse(result: unknown): Response {
@@ -198,9 +220,9 @@ export function open<P = Record<string, never>>(
   return async (request, context) => {
     try {
       checkOrigin(request);
-      return toResponse(await handler({ request, params: await context.params }));
+      return await sent(toResponse(await handler({ request, params: await context.params })));
     } catch (error) {
-      return errorResponse(error);
+      return sent(errorResponse(error));
     }
   };
 }
@@ -230,9 +252,9 @@ export function authed<P = Record<string, never>>(
       // The exemption holds only for a request its token resolved. resolveSession never resolves a well-formed
       // bearer by cookies; this keeps the exemption honest should that ever change.
       if (viaToken && ctx.via !== "bearer") throw new DomainError("FORBIDDEN");
-      return toResponse(await handler({ request, params: await context.params, ctx }));
+      return await sent(toResponse(await handler({ request, params: await context.params, ctx })));
     } catch (error) {
-      return errorResponse(error);
+      return sent(errorResponse(error));
     }
   };
 }

@@ -5,16 +5,21 @@ const store = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   writes: [] as { name: string; value: string; options: Record<string, unknown> }[],
   request: new Map<string, string>(),
+  cookies: {} as object,
 }));
-vi.mock("next/headers", () => ({
-  headers: async () => ({ get: (name: string) => store.request.get(name) ?? null }),
-  cookies: async () => ({
+const newRequest = () => {
+  store.cookies = {
     getAll: () => [...store.jar].map(([name, value]) => ({ name, value })),
     set: (name: string, value: string, options: Record<string, unknown>) => {
       store.writes.push({ name, value, options });
       store.jar.set(name, value);
     },
-  }),
+  };
+};
+vi.mock("next/headers", () => ({
+  headers: async () => ({ get: (name: string) => store.request.get(name) ?? null }),
+  // one object for the whole request, as Next's cookies() answers
+  cookies: async () => store.cookies,
 }));
 vi.mock("@/server/env", () => ({
   getServerEnv: () => ({
@@ -24,6 +29,7 @@ vi.mock("@/server/env", () => ({
 }));
 
 const { createCookieClient } = await import("./clients");
+const { sessionWrittenThisRequest } = await import("./session-writes");
 
 const b64 = (text: string) => Buffer.from(text).toString("base64url");
 const USER = {
@@ -64,6 +70,7 @@ const jwt = () =>
 beforeEach(() => {
   store.jar.clear();
   store.writes.length = 0;
+  newRequest();
   store.request = new Map([
     ["x-forwarded-proto", "https"],
     ["host", "cellr.example"],
@@ -82,6 +89,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("createCookieClient", () => {
+  it("notes a session write for this request only, so its answer is sent private, no-store", async () => {
+    const db = await createCookieClient();
+    expect(await sessionWrittenThisRequest()).toBe(false);
+    await db.auth.setSession({ access_token: jwt(), refresh_token: "refresh-1" });
+    expect(await sessionWrittenThisRequest()).toBe(true);
+    newRequest(); // the next request starts with nothing written
+    expect(await sessionWrittenThisRequest()).toBe(false);
+  });
+
   it("writes the session cookies HttpOnly when a session is set (sign-in)", async () => {
     const db = await createCookieClient();
     const { error } = await db.auth.setSession({ access_token: jwt(), refresh_token: "refresh-1" });

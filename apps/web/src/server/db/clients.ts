@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { sessionCookieOptions, withEveryChunk } from "@/lib/session-cookies";
 import { getServerEnv } from "@/server/env";
 import type { Database } from "./database.types";
+import { noteSessionWrite } from "./session-writes";
 
 export type Db = SupabaseClient<Database>;
 
@@ -28,6 +29,7 @@ export async function createCookieClient(): Promise<Db> {
         try {
           for (const { name, value, options } of withEveryChunk(list, store.getAll()))
             store.set(name, value, options);
+          noteSessionWrite(store); // the answer then goes out as private, no-store (server/http.ts)
         } catch {
           // Called from a Server Component, where cookies are read-only. The proxy refreshes sessions.
         }

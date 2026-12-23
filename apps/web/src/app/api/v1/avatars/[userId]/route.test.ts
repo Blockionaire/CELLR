@@ -24,7 +24,7 @@ describe("GET /api/v1/avatars/{userId}", () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(file).toHaveBeenCalledWith(USER);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.get("Content-Type")).toBe("image/jpeg");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
