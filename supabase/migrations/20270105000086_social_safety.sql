@@ -341,6 +341,8 @@ begin
    where (s.owner = p_actor and s.friend = p_user) or (s.owner = p_user and s.friend = p_actor);
   delete from public.wine_recommendations r
    where (r.sender = p_actor and r.recipient = p_user) or (r.sender = p_user and r.recipient = p_actor);
+  delete from private.recommendation_sends s
+   where (s.sender_id = p_actor and s.recipient_id = p_user) or (s.sender_id = p_user and s.recipient_id = p_actor);
   return 'blocked';
 end $$;
 

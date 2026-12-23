@@ -163,4 +163,4 @@ An app that gets no answer cannot know whether a recommendation arrived. `POST /
 an optional `key`, a random id the app makes for one submission. Sent again with the same key, each friend who already has
 it gets nothing new and no second notice, and it counts as sent. Whoever missed it still gets it. For this
 `private.recommendation_sends` keeps, for 7 days, the sender, the recipient, the key and the recommendation's id: no text
-and no wine. Deleting either account deletes the row. Without a key everything is as before.
+and no wine. A block between the two, or deleting either account, deletes the row. Without a key everything is as before.

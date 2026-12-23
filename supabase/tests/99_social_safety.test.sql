@@ -250,6 +250,12 @@ begin
   perform test.su();
   perform test.rec('the delivery notes go after 7 days, not before', (select count(*) from private.recommendation_sends where recipient_id = test.uid(9)) = 0
     and (select count(*) from private.recommendation_sends) = 3);
+  insert into private.recommendation_sends (sender_id, recipient_id, key) values (test.uid(1), test.uid(9), k);
+  perform test.as_service();
+  perform public.block_person(test.uid(1), test.uid(3));
+  perform test.su();
+  perform test.rec('a block deletes the delivery notes between the two, both ways, and no others',
+    (select array_agg(recipient_id) from private.recommendation_sends) = array[test.uid(9)]);
   delete from public.friendships where test.uid(9) in (requester, addressee);
 
   -- ---- the budget ---------------------------------------------------------------------------------------------------

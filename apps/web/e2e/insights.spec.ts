@@ -382,6 +382,8 @@ test.describe("where a bottle came from and what it is kept for", () => {
     await page.getByRole("dialog").getByLabel("Keeping it for a special moment?").fill("");
     await page.getByRole("dialog").getByRole("radio", { name: "Not saying" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    // the sheet closes once the server has saved it: leaving before that would race the save
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.goto("/");
     await expect(page.getByTestId("reminders")).toHaveCount(0);
   });
