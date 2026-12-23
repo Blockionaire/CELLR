@@ -58,8 +58,8 @@ function table(name: string) {
       return q;
     },
     eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
-    not: (c: string) => (filters.push((r) => r[c] != null), q),
-    in: (c: string, vs: unknown[]) => {
+    not: (column: string) => (filters.push((r) => r[column] != null), q),
+    in: (_column: string, vs: unknown[]) => {
       if (name !== "wine_bottle_art") return q;
       tables.calls.push(`ids ${vs.join(",")}`);
       if (tables.fail.remove) return Promise.resolve({ error: { message: "down" } });

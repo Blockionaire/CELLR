@@ -70,14 +70,18 @@ export function createOwnContentRepository(ctx: RequestContext): OwnContentRepos
     },
 
     async unlinkImages(householdId, ids) {
-      for (const side of ["front_image_id", "back_image_id"] as const) {
-        const { error } = await db
-          .from("bottles")
-          .update({ [side]: null })
-          .eq("household_id", householdId)
-          .in(side, ids);
-        if (error) throw mapDbError(error);
-      }
+      const front = await db
+        .from("bottles")
+        .update({ front_image_id: null })
+        .eq("household_id", householdId)
+        .in("front_image_id", ids);
+      if (front.error) throw mapDbError(front.error);
+      const back = await db
+        .from("bottles")
+        .update({ back_image_id: null })
+        .eq("household_id", householdId)
+        .in("back_image_id", ids);
+      if (back.error) throw mapDbError(back.error);
     },
 
     async removeFiles(paths) {
