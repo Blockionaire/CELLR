@@ -443,7 +443,7 @@ export function ScanReview({
           <p className="mt-1 text-body text-ink-2">{status.body}</p>
           {/* Nothing was sent: the wine is filled in below, or the person allows the AI for the next photo. */}
           {outcome === "unread" && result.reason === "consent" && (
-            <WineConsentCard className="mt-3" />
+            <WineConsentCard refused className="mt-3" />
           )}
           {unsure && outcome !== "unread" && (
             <p className="mt-2 text-small text-ink">{t("hardToRead")}</p>

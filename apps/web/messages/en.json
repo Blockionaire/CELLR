@@ -3367,6 +3367,7 @@
       "outro": "No prices you paid are sent. CELLR does not add your account details, such as your name or email address; what you type in a question or in the name of a place goes as you typed it. Without this the Sommelier still answers, straight from your cellar."
     },
     "allow": "Allow",
+    "allowedNow": "It is allowed now. Try again to go on.",
     "decline": "Not now",
     "saved": "Your choice is saved.",
     "sectionTitle": "The AI",

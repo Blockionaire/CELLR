@@ -72,11 +72,13 @@ export function AboutSection({
   const upgrade = out !== null ? profileUpgrade(out, view?.insight?.generatedAt ?? null) : "none";
   const action = upgrade === "fill" ? "complete" : upgrade === "replace" ? "refresh" : "research";
 
+  // The consent card stays while the profile is asked again after "Allow" (it says the choice is saved), and after
+  // "Not now" (it offers to allow it); it goes once the profile came.
   async function ask() {
     setFailure(null);
-    setNeedsConsent(false);
     try {
       await generate.mutateAsync();
+      setNeedsConsent(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") setNeedsConsent(true);
       else setFailure(errorMessage(e, (k) => te(k), ERROR_MESSAGES));
@@ -138,8 +140,8 @@ export function AboutSection({
           )}
           {needsConsent && (
             <WineConsentCard
+              refused
               onAnswer={(given) => {
-                setNeedsConsent(false);
                 if (given) void ask();
               }}
             />
@@ -366,9 +368,9 @@ export function WorthSection({
 
   async function lookup() {
     setLookupError(null);
-    setNeedsConsent(false);
     try {
       await valuate.mutateAsync();
+      setNeedsConsent(false);
     } catch (e) {
       if (e instanceof ApiError && e.code === "CONSENT_REQUIRED") return setNeedsConsent(true);
       setLookupError(
@@ -428,8 +430,8 @@ export function WorthSection({
           )}
           {needsConsent && (
             <WineConsentCard
+              refused
               onAnswer={(given) => {
-                setNeedsConsent(false);
                 if (given) void lookup();
               }}
             />

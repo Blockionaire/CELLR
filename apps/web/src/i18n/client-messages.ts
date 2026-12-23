@@ -51,9 +51,11 @@ export const SHARED_MESSAGES: readonly string[] = [
   // the card asking consent for wine information (a profile and a value on the page of a wine; also scanning and the
   // Koopcheck): only its own purpose's text, the Sommelier's and the profile's travel with their pages
   "aiConsent.allow",
+  "aiConsent.allowedNow",
   "aiConsent.decline",
   "aiConsent.details",
   "aiConsent.offNote",
+  "aiConsent.saved",
   "aiConsent.statusOutdated",
   "aiConsent.wine",
   "bottleExtras",

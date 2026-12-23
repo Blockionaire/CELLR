@@ -66,6 +66,8 @@ export function useAiConsent(purpose: AiConsentPurpose) {
   return {
     view,
     loading: me.isPending,
+    /** `GET /me` is being read (again): what `view` says may be about to change. */
+    fetching: me.isFetching,
     /** Allowed now, as far as the cached record says: the server may send data for this purpose. */
     current: view?.current === true,
     give: (version: string) =>
@@ -78,7 +80,8 @@ export function useAiConsent(purpose: AiConsentPurpose) {
             generation: view.generation,
             userId,
           }),
-    decline: () => (!userId ? Promise.reject(notYet()) : save.mutateAsync({ given: false, userId })),
+    decline: () =>
+      !userId ? Promise.reject(notYet()) : save.mutateAsync({ given: false, userId }),
     refresh: () => queryClient.invalidateQueries({ queryKey: meKey }),
     pending: save.isPending,
     error: save.error,
