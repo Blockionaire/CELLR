@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  artWine,
   durations,
   fonts,
+  hero,
   labelPaper,
   maison,
   noir,
@@ -27,6 +29,7 @@ type Rgba = readonly [number, number, number, number];
 
 function colour(text: string): Rgba {
   const value = text.trim().toLowerCase();
+  if (value === "transparent") return [0, 0, 0, 0];
   const hex = /^#([0-9a-f]{6})$/.exec(value);
   if (hex) {
     const n = parseInt(hex[1]!, 16);
@@ -88,6 +91,14 @@ describe("the design tokens match the web's stylesheet", () => {
     const [light, dark] = skins(kebab(key));
     expect(light).toBe(dark);
     expect(colour(value)).toEqual(colour(light));
+  });
+
+  it.each(Object.entries(hero))("the hero's %s is the web's", (key, value) => {
+    expect(colour(value)).toEqual(colour(declaration(`hero-${key}`)));
+  });
+
+  it.each(Object.entries(artWine))("the wine stage's %s is the web's", (key, value) => {
+    expect(colour(value)).toEqual(colour(declaration(`art-wine-${key}`)));
   });
 
   it.each(Object.entries(radii).filter(([key]) => key !== "pill"))(
