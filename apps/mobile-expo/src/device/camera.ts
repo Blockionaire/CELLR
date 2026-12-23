@@ -2,7 +2,7 @@ import { IMAGE_LIMITS } from "@cellr/domain";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import type { LocalPhoto } from "../api/scan";
-import type { Camera, PhotoSource } from "../scan/flow";
+import { PermissionDeniedError, type Camera, type PhotoSource } from "../scan/flow";
 import type { PhotoFileRegistry } from "../scan/photo-files";
 
 /**
@@ -39,7 +39,8 @@ export function createCamera(registry: PhotoFileRegistry): Camera {
       // iOS's own picker runs outside the app and needs no permission to pick one photo.
       const permission =
         source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : { granted: true };
-      if (!permission.granted) return null;
+      // Refused (now or before): said as such, so the screen can lead to Settings instead of seeming to do nothing.
+      if (!permission.granted) throw new PermissionDeniedError(source);
 
       const options: ImagePicker.ImagePickerOptions = {
         mediaTypes: ["images"],

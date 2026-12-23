@@ -2,8 +2,79 @@
   "title": "Profile",
   "security": "Sign-in and security",
   "labelReading": "Label reading",
-  "comingSoon": {
-    "title": "Your account",
-    "body": "Your name, households, language, and deleting your account are coming to the app. Until then, {app} on the web has them."
+  "loadFailed": "That didn't load.",
+  "settingsSection": "Settings",
+  "helpSection": "Help and legal",
+  "tryAgain": "Try again",
+  "sameAgain": "It may have been saved already. Trying again does the same once more, nothing twice.",
+  "version": "{app} version {version}",
+  "name": {
+    "hint": "Change the name your household sees"
+  },
+  "language": {
+    "note": "{app} speaks this language on this iPhone until you sign out, and your profile keeps it for the web.",
+    "notSaved": "The app speaks it now, but your profile didn't get it, so the web may still show the other language."
+  },
+  "legal": {
+    "privacy": "Privacy policy",
+    "terms": "Terms of use",
+    "support": "Support",
+    "hint": "Opens the page in a browser inside the app",
+    "failed": "That page didn't open. Check your connection and try again."
+  },
+  "households": {
+    "switched": "{household} is now your household.",
+    "switchHint": "Makes {household} the household you see everywhere in the app",
+    "switchNote": "Switching shows only that household's cellar, places and bottles everywhere in the app.",
+    "addNote": "It becomes the household you see in the app. You can switch back under Your households.",
+    "addUncertain": "It may have gone through. Trying again first looks for it, so no second household is made."
+  },
+  "household": {
+    "goneTitle": "This household isn't there any more",
+    "goneBody": "It was deleted, or you are no longer in it.",
+    "removeHint": "Removes {name} from this household, after you confirm",
+    "removed": "{name} was removed.",
+    "left": "You left {household}.",
+    "shareAgain": "Share a new code",
+    "deleteBody": "This removes every bottle, rating, note, photo and place in {household}, for everyone in it, at once. It cannot be undone.",
+    "deleteUncertain": "It may have been deleted already. Trying again finishes it, or finds it gone.",
+    "deleted": "{household} was deleted."
+  },
+  "feedback": {
+    "uncertain": "It may have reached us anyway. Sending it again could send it twice."
+  },
+  "deleteAccount": {
+    "row": "Delete my account",
+    "rowBody": "Deletes your account and what is only yours, at once.",
+    "rowHint": "Shows what is deleted and what stays, before anything happens",
+    "screenTitle": "Delete account",
+    "intro": "Your account is deleted at once, here in the app. It cannot be undone, and there is no waiting period.",
+    "goesTitle": "What is deleted",
+    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library.",
+    "plan": {
+      "deleted": "{household} is deleted too, with all its bottles, places and photos: only you are in it.",
+      "left": "You leave {household}. It stays, with its cellar.",
+      "blocking": "{household} can't be left like this: you are its only owner and others are still in it.",
+      "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
+    },
+    "staysTitle": "What stays",
+    "stays": "Households you share with others stay, with their cellars: the bottles and label photos you added there stay with that household. Nothing of yours stays on this iPhone.",
+    "blockingTitle": "Sort this out first",
+    "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
+    "sortOut": "Go to {household}",
+    "sortOutHint": "Opens {household}, where you can remove its members or delete it",
+    "blockedBy": "Your account was not deleted. You are the only owner of {households}, which still has other people in it. Remove them or delete the household first.",
+    "when": "Type your email address to confirm. Your account is then deleted at once, and you are signed out on this iPhone.",
+    "yourAddress": "Your address: {email}",
+    "noEmail": "This account has no email address, so it can't be confirmed here. Contact Support to have it deleted.",
+    "uncertain": "The connection dropped, so we couldn't tell whether your account was deleted. Check again once you're online. If you would rather stop now, sign out of this iPhone: if it was deleted, nothing else is left to do; if not, you can sign in again and delete it here.",
+    "checking": "Checking whether your account was deleted…",
+    "checkAgain": "Check again",
+    "signOutHere": "Sign out of this iPhone",
+    "stillThere": "Your account is still there: it was not deleted. If deleting stopped halfway, trying again finishes it.",
+    "deletedTitle": "Your account has been deleted",
+    "deletedBody": "Everything that was only yours is gone, and nothing of your account is left on this iPhone.",
+    "endedTitle": "You've been signed out",
+    "endedBody": "Your account was deleted, or its sign-in ended. Nothing of it is left on this iPhone. If you sign in again and your cellar is still there, it was not deleted: you can delete it from Profile."
   }
 }

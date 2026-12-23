@@ -2,8 +2,79 @@
   "title": "Profiel",
   "security": "Inloggen en beveiliging",
   "labelReading": "Etiketten lezen",
-  "comingSoon": {
-    "title": "Je account",
-    "body": "Je naam, huishoudens, taal en het verwijderen van je account komen naar de app. Tot die tijd vind je ze in {app} op het web."
+  "loadFailed": "Dat is niet geladen.",
+  "settingsSection": "Instellingen",
+  "helpSection": "Hulp en juridisch",
+  "tryAgain": "Probeer opnieuw",
+  "sameAgain": "Misschien is het al opgeslagen. Opnieuw proberen doet hetzelfde nog een keer, niets dubbel.",
+  "version": "{app} versie {version}",
+  "name": {
+    "hint": "Wijzig de naam die je huishouden ziet"
+  },
+  "language": {
+    "note": "{app} spreekt deze taal op deze iPhone tot je uitlogt, en je profiel bewaart hem voor het web.",
+    "notSaved": "De app spreekt hem nu, maar je profiel heeft hem niet gekregen, dus het web toont misschien nog de andere taal."
+  },
+  "legal": {
+    "privacy": "Privacybeleid",
+    "terms": "Gebruiksvoorwaarden",
+    "support": "Hulp",
+    "hint": "Opent de pagina in een browser in de app",
+    "failed": "Die pagina ging niet open. Controleer je verbinding en probeer opnieuw."
+  },
+  "households": {
+    "switched": "{household} is nu je huishouden.",
+    "switchHint": "Maakt {household} het huishouden dat je overal in de app ziet",
+    "switchNote": "Na het wisselen zie je overal in de app alleen de kelder, plekken en flessen van dat huishouden.",
+    "addNote": "Het wordt het huishouden dat je in de app ziet. Terugwisselen kan bij Je huishoudens.",
+    "addUncertain": "Misschien is het gelukt. Opnieuw proberen zoekt er eerst naar, zodat er geen tweede huishouden bij komt."
+  },
+  "household": {
+    "goneTitle": "Dit huishouden is er niet meer",
+    "goneBody": "Het is verwijderd, of je zit er niet meer in.",
+    "removeHint": "Verwijdert {name} uit dit huishouden, nadat je het bevestigt",
+    "removed": "{name} is verwijderd.",
+    "left": "Je hebt {household} verlaten.",
+    "shareAgain": "Een nieuwe code delen",
+    "deleteBody": "Dit verwijdert meteen elke fles, beoordeling, notitie, foto en plek in {household}, voor iedereen die erin zit. Het kan niet ongedaan worden gemaakt.",
+    "deleteUncertain": "Misschien is het al verwijderd. Opnieuw proberen maakt het af, of ziet dat het al weg is.",
+    "deleted": "{household} is verwijderd."
+  },
+  "feedback": {
+    "uncertain": "Misschien is het toch bij ons aangekomen. Opnieuw versturen kan het dubbel versturen."
+  },
+  "deleteAccount": {
+    "row": "Mijn account verwijderen",
+    "rowBody": "Verwijdert meteen je account en wat alleen van jou is.",
+    "rowHint": "Laat zien wat er wordt verwijderd en wat blijft, voordat er iets gebeurt",
+    "screenTitle": "Account verwijderen",
+    "intro": "Je account wordt meteen verwijderd, hier in de app. Het kan niet ongedaan worden gemaakt, en er is geen wachttijd.",
+    "goesTitle": "Wat wordt verwijderd",
+    "goes": "Je inlog, je naam en profielfoto, je favorieten, beoordelingen en proefnotities, je gesprekken met de Sommelier, de feedback die je stuurde, en de flesfoto's die je met de wijnbibliotheek deelde.",
+    "plan": {
+      "deleted": "{household} wordt ook verwijderd, met alle flessen, plekken en foto's: alleen jij zit erin.",
+      "left": "Je verlaat {household}. Het blijft bestaan, met de kelder.",
+      "blocking": "{household} kun je zo niet achterlaten: je bent de enige eigenaar en er zitten nog anderen in.",
+      "unknown": "{household}: dat konden we nu niet controleren. De server controleert het als je verwijdert."
+    },
+    "staysTitle": "Wat blijft",
+    "stays": "Huishoudens die je met anderen deelt blijven bestaan, met hun kelders: de flessen en etiketfoto's die je daar toevoegde blijven bij dat huishouden. Op deze iPhone blijft niets van je over.",
+    "blockingTitle": "Regel dit eerst",
+    "blockingBody": "Je bent de enige eigenaar van een huishouden waar nog anderen in zitten. Haal hen weg, of verwijder het huishouden, en kom dan hier terug.",
+    "sortOut": "Naar {household}",
+    "sortOutHint": "Opent {household}, waar je de leden kunt weghalen of het huishouden kunt verwijderen",
+    "blockedBy": "Je account is niet verwijderd. Je bent de enige eigenaar van {households}, waar nog anderen in zitten. Haal hen eerst weg of verwijder het huishouden.",
+    "when": "Typ je e-mailadres ter bevestiging. Je account wordt dan meteen verwijderd, en je wordt uitgelogd op deze iPhone.",
+    "yourAddress": "Je adres: {email}",
+    "noEmail": "Dit account heeft geen e-mailadres, dus hier kan het niet worden bevestigd. Neem contact op via Hulp om het te laten verwijderen.",
+    "uncertain": "De verbinding viel weg, dus we weten niet of je account is verwijderd. Controleer het opnieuw zodra je online bent. Wil je nu stoppen, log dan uit op deze iPhone: is het verwijderd, dan hoef je verder niets te doen; zo niet, dan kun je opnieuw inloggen en het hier verwijderen.",
+    "checking": "We controleren of je account is verwijderd…",
+    "checkAgain": "Opnieuw controleren",
+    "signOutHere": "Uitloggen op deze iPhone",
+    "stillThere": "Je account bestaat nog: het is niet verwijderd. Stopte het verwijderen halverwege, dan maakt opnieuw proberen het af.",
+    "deletedTitle": "Je account is verwijderd",
+    "deletedBody": "Alles wat alleen van jou was is weg, en op deze iPhone is niets van je account achtergebleven.",
+    "endedTitle": "Je bent uitgelogd",
+    "endedBody": "Je account is verwijderd, of de inlog is beëindigd. Op deze iPhone is er niets van achtergebleven. Log je opnieuw in en staat je kelder er nog, dan is het niet verwijderd: je kunt het verwijderen via Profiel."
   }
 }
