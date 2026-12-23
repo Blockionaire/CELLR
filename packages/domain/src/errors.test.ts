@@ -5,6 +5,7 @@ import {
   ERROR_HTTP_STATUS,
   ERROR_MESSAGES,
   isDomainError,
+  parseRateLimitInfo,
 } from "./errors";
 
 describe("DomainError", () => {
@@ -42,5 +43,32 @@ describe("error contract", () => {
         /\b(500|404|403|401|exception|null|undefined|sql|postgres|supabase|jwt)\b/i,
       );
     }
+  });
+});
+
+describe("rate limit details", () => {
+  const info = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 120 };
+  it("travel with a RATE_LIMITED error", () => {
+    expect(
+      new DomainError("RATE_LIMITED", undefined, { retryable: true, limit: info }).limit,
+    ).toEqual(info);
+    expect(new DomainError("RATE_LIMITED").limit).toBeNull();
+  });
+  it("are read back from a body only when well formed", () => {
+    expect(parseRateLimitInfo(info)).toEqual(info);
+    expect(parseRateLimitInfo({ ...info, retryAfterSeconds: null })).toEqual({
+      ...info,
+      retryAfterSeconds: null,
+    });
+    for (const bad of [
+      null,
+      "uploads",
+      { ...info, name: "Up loads" },
+      { ...info, max: 0 },
+      { ...info, windowSeconds: 1.5 },
+      { ...info, retryAfterSeconds: -1 },
+      { ...info, retryAfterSeconds: "soon" },
+    ])
+      expect(parseRateLimitInfo(bad), JSON.stringify(bad)).toBeNull();
   });
 });

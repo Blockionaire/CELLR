@@ -1,11 +1,12 @@
 "use client";
 
 import { motion } from "motion/react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatVintage, MAX_BOTTLES_PER_ADD, type StorageUnitView } from "@cellr/domain";
 import { WineConsentCard } from "@/features/ai-consent/wine";
 import { LabelImage } from "@/features/cellar/label-image";
+import { resumeClock } from "@/lib/limit-message";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { CheckIcon, MinusIcon, PlusIcon } from "@/ui/icons";
@@ -120,6 +121,7 @@ export interface WorkspaceActions {
 export function BulkWorkspace({
   items,
   paused,
+  resumeAt = null,
   notices,
   adding,
   actions,
@@ -134,6 +136,8 @@ export function BulkWorkspace({
   items: readonly QueueItem[];
   /** The scan limit or budget stopped the batch (or it was restored): unsent photos wait for "Read them now". */
   paused: boolean;
+  /** When an hourly limit stopped the batch: the moment (ms) the person can go on, if known. */
+  resumeAt?: number | null;
   /** Lines above the list: the batch was restored, the phone is offline. */
   notices?: ReactNode;
   /** The id of the photo being added right now by "Add all reviewed" (its row shows it), or null. */
@@ -153,6 +157,7 @@ export function BulkWorkspace({
   onDiscard: () => void;
 }) {
   const t = useTranslations("scan");
+  const locale = useLocale();
   const o = overview(items);
   const unsent = o.paused;
   const [menu, setMenu] = useState<string | null>(null);
@@ -276,7 +281,11 @@ export function BulkWorkspace({
           role="status"
           className="flex flex-col gap-2 rounded-card bg-raised p-3 ring-1 ring-hairline"
         >
-          <p className="text-small text-ink">{t("series.paused", { count: unsent })}</p>
+          <p className="text-small text-ink">
+            {resumeAt === null
+              ? t("series.paused", { count: unsent })
+              : t("series.pausedLimit", { count: unsent, time: resumeClock(resumeAt, locale) })}
+          </p>
           <Button
             size="sm"
             variant="secondary"

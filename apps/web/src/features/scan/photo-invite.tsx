@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -22,7 +22,8 @@ import {
   type PickedPhoto,
 } from "@/features/cellar/bottle-photo";
 import { track } from "@/lib/analytics";
-import { api, ApiError, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage, limitOf } from "@/lib/api";
+import { limitMessage } from "@/lib/limit-message";
 import { UnreadablePhotoError } from "@/lib/photo";
 import { Button } from "@/ui/button";
 import { CloseIcon } from "@/ui/icons";
@@ -438,6 +439,11 @@ export function arrivedOutcome(
 export function useSendKeptPhotos() {
   const send = useSendBottlePhoto();
   const te = useTranslations();
+  const locale = useLocale();
+  const limitText = (e: unknown) => {
+    const limit = limitOf(e);
+    return limit ? limitMessage(limit, te, locale) : null;
+  };
   const t = useTranslations("bottlePhoto");
   const refusal = useRefusalText();
   return async (added: AddBottlesResult, files: File[]): Promise<SendResult> => {
@@ -470,7 +476,7 @@ export function useSendKeptPhotos() {
             ? t("unreadable")
             : e instanceof TooSmallPhotoError
               ? t("tooSmall")
-              : (refusal(e) ?? errorMessage(e, (k) => te(k), ERROR_MESSAGES)),
+              : (refusal(e) ?? limitText(e) ?? errorMessage(e, (k) => te(k), ERROR_MESSAGES)),
       };
     }
   };

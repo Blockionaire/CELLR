@@ -756,6 +756,16 @@ describe("actions, and when an answer was counted", () => {
     const answer: SommelierAnswer = { ...ADVICE, interactive: partOf([TIGNANELLO], false) };
     const html = render(<Answer answer={answer} interactive={{ ...TURN, older: true }} />);
     expect(html).not.toContain("interactive-counted");
+    // Its place is kept (an empty line, hidden from a screen reader): the answer does not move when the line comes.
+    expect(html).toContain('<p aria-hidden="true" class="px-1 text-caption text-ink-2">\u00a0</p>');
+  });
+
+  it("keeps no place for a moment the browser could not show either", () => {
+    const part = { ...partOf([TIGNANELLO], false), countedAt: "yesterday" };
+    const html = render(
+      <Answer answer={{ ...ADVICE, interactive: part }} interactive={{ ...TURN, older: true }} />,
+    );
+    expect(html).not.toContain('<p aria-hidden="true" class="px-1 text-caption text-ink-2">');
   });
 
   it("the stock line is the counted stock", () => {
