@@ -59,7 +59,7 @@
       "unknown": "{household}: dat konden we nu niet controleren. De server controleert het als je verwijdert."
     },
     "staysTitle": "Wat blijft",
-    "stays": "Huishoudens die je met anderen deelt blijven bestaan, met hun kelders: de flessen, plekken en wensen die je daar toevoegde blijven bij dat huishouden, zonder je naam. Een fles waarvan jij de foto maakte, krijgt de getekende fles van CELLR. Op deze iPhone blijft niets van je over.",
+    "stays": "Huishoudens die je met anderen deelt blijven bestaan, met hun kelders: de flessen, plekken en wensen die je daar toevoegde blijven bij dat huishouden, zonder je naam. Een fles waarvan jij de foto maakte, krijgt de getekende fles van {app}. Op deze iPhone blijft niets van je over.",
     "blockingTitle": "Regel dit eerst",
     "blockingBody": "Je bent de enige eigenaar van een huishouden waar nog anderen in zitten. Haal hen weg, of verwijder het huishouden, en kom dan hier terug.",
     "sortOut": "Naar {household}",

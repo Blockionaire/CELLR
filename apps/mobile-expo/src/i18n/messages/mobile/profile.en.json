@@ -59,7 +59,7 @@
       "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
     },
     "staysTitle": "What stays",
-    "stays": "Households you share with others stay, with their cellars: the bottles, places and wishes you added there stay with that household, without your name. A bottle whose photo you took shows CELLR's drawn bottle instead. Nothing of yours stays on this iPhone.",
+    "stays": "Households you share with others stay, with their cellars: the bottles, places and wishes you added there stay with that household, without your name. A bottle whose photo you took shows {app}'s drawn bottle instead. Nothing of yours stays on this iPhone.",
     "blockingTitle": "Sort this out first",
     "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
     "sortOut": "Go to {household}",

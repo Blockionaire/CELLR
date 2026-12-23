@@ -112,19 +112,21 @@ export const toBottle = (r: {
   openedAt: r.opened_at,
 });
 
-export const IMAGE_REF_COLUMNS = "id, blur_color, width, height, texture_path";
+export const IMAGE_REF_COLUMNS = "id, blur_color, width, height, texture_path, created_by";
 export const toImageRef = (r: {
   id: string;
   blur_color: string | null;
   width: number | null;
   height: number | null;
   texture_path: string | null;
+  created_by?: string | null;
 }): ImageRef => ({
   id: r.id,
   blurColor: r.blur_color,
   width: r.width,
   height: r.height,
   texture: r.texture_path !== null,
+  addedBy: r.created_by ?? null,
 });
 
 const TASTING_COLUMNS =
