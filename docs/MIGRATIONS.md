@@ -581,11 +581,24 @@ What 0082 changes: two new tables, `public.ai_consents` and `public.ai_consent_g
      until the build that asks for consent is installed.
 3. **The app build that asks for consent** (#298) is released. It must send `x-cellr-ai-consent: 1` with every API
    request: without it, it is answered as an older build (`ai-off`, the reload sentence) and its consent screen
-   would never be offered by a refusal.
+   would never be offered by a refusal. It also sends `x-cellr-person: <userId>` (whose screens a request was put
+   together for, `packages/domain/src/client-person.ts`) with every request, as the web does from step 2: a mismatch
+   with the session is refused with 409 `CONFLICT` before anything runs, and without the header the Sommelier
+   answers the question alone, without the conversation so far.
 
 Steps 1 and 2 may go in one deployment once 0082 is applied; step 2 never before step 1 on the same target. Step 3
 needs step 2 live (an app that sends the header to a server without the enforcement is answered as before: it never
 sees a consent refusal there).
+
+**Rolling back once the enforcement is live.** Never roll a target back to a deployment without the enforcement (one
+from before #294) while the AI can be reached there: that build sends photos and cellars to the AI without asking
+anyone, including people who said no. **Switch the AI off on that target first:** remove `OPENAI_API_KEY` from that
+target's environment (that environment only, never Production and Preview together) and redeploy, so that
+`getLlmProvider` (`apps/web/src/server/ai/index.ts`) has no provider and every AI feature takes its manual path. Check
+that a label photo now answers `reason: "ai-off"`; only then roll back. Put the key back only once a deployment with
+the enforcement is live again. Removing and restoring the key are credential changes: each needs the owner's go. A
+rollback that stays on a build with the enforcement (a later fix reverted) needs none of this. 0082 itself is never
+rolled back (expand only, §2); an older app build needs nothing either, since the server refuses for it.
 
 **Before you start.** The pull request is approved; a recent backup of the target is checked
 (`BACKUP-RECOVERY.md`). On each target `pnpm exec supabase migration list --linked` shows `20261230000080` (0080,
