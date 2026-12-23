@@ -3,6 +3,7 @@ import { getAiEnv } from "@/server/env";
 import { holdAiBudget } from "@/server/privileged/ai-budget";
 import { withBudget } from "./budget";
 import { attemptGate, withConsent, type ConsentCheck } from "./consent";
+import { createEvaluationOpenAiProvider } from "./evaluation";
 import { planCall } from "./models";
 import { createOpenAiProvider } from "./openai";
 import type { LlmProvider } from "./types";
@@ -24,6 +25,20 @@ export function getLlmProvider(consent: ConsentCheck): LlmProvider | null {
       holdAiBudget,
     ),
     gate,
+  );
+}
+
+/**
+ * EVALUATION ONLY (scripts/scan-eval): the configured AI behind the platform budget, for fixtures that are nobody's
+ * data, so with no person's consent to ask (./evaluation.ts). Never for a request of the app: that is `getLlmProvider`.
+ */
+export function getEvaluationLlmProvider(): LlmProvider | null {
+  const env = getAiEnv();
+  if (!env.apiKey) return null;
+  return withBudget(
+    createEvaluationOpenAiProvider({ ...env, apiKey: env.apiKey }),
+    (request) => planCall(env, request),
+    holdAiBudget,
   );
 }
 
