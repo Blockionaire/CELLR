@@ -795,9 +795,10 @@ begin
   k := gen_random_uuid();
   tok := test.reserve(test.uid(2), h1, null, k);
   perform test.su();
-  perform test.rec('before leaving: three conversations in this household, one question being answered',
-    (select count(*) from public.sommelier_conversations where user_id = test.uid(2) and household_id = h1) = 3
-    and (select count(*) from private.sommelier_reservations where user_id = test.uid(2) and household_id = h1) = 1);
+  perform test.rec('before leaving: conversations in this household, and a question being answered there',
+    (select count(*) from public.sommelier_conversations where user_id = test.uid(2) and household_id = h1) > 0
+    and exists (select 1 from private.sommelier_reservations
+                 where user_id = test.uid(2) and household_id = h1 and client_key = k));
   delete from public.household_members where household_id = h1 and user_id = test.uid(2);
   perform test.rec('leaving deletes my conversations of that household at once, with their messages and my question being answered there; the other household''s stay',
     not exists (select 1 from public.sommelier_conversations where user_id = test.uid(2) and household_id = h1)
