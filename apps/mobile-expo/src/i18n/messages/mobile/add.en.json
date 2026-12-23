@@ -1,7 +1,79 @@
 {
   "title": "Add a bottle",
-  "comingSoon": {
-    "title": "Add a bottle by hand",
-    "body": "Searching the catalogue and adding a bottle without a label photo is coming to the app. Until then, scan its label."
+  "byHand": "Add it by hand",
+  "byHandHint": "Search the catalogue, or type the wine in yourself.",
+  "camera": {
+    "denied": "{app} may not use the camera. Allow it in Settings, or choose a photo instead.",
+    "settings": "Open Settings",
+    "failed": "The photo could not be prepared. Try again."
+  },
+  "scan": {
+    "pending": "The last bottle may already be saved. Finish or discard that scan first.",
+    "one": "One bottle per scan. More of the same wine? Add them by hand.",
+    "saveAgain": "Try saving again",
+    "discard": "Discard this scan",
+    "discardTitle": "Discard this scan?",
+    "discardBody": "The bottle may already be saved: check the cellar. If you scan it again, {app} cannot tell that it is the same bottle.",
+    "keep": "Keep it",
+    "discardConfirm": "Discard"
+  },
+  "read": {
+    "uncertain": "The photo may have reached {app} already. Reading it again can count as another scan and keep the photo twice.",
+    "again": "Read it again",
+    "confirmTitle": "Read this photo again?",
+    "notNow": "Not now",
+    "confirm": "Read again"
+  },
+  "consent": {
+    "needed": "Before a label photo is read, {app} asks your permission.",
+    "open": "Continue"
+  },
+  "saveRetryNote": "It may have been saved already. Trying again cannot add a second bottle: it is sent with the same key.",
+  "saved": {
+    "replayed": "The first try had gone through: trying again added nothing a second time.",
+    "replayedDifferent": "These bottles had already been added, as shown here. Nothing was added or changed now."
+  },
+  "where": {
+    "loading": "Loading your places…",
+    "saving": "Adding…",
+    "placing": "Placing…",
+    "chosen": "Goes to: {where}",
+    "placed": "Placed in {where}.",
+    "reloaded": "The places were reloaded: pick another free spot.",
+    "placeUncertain": "It may have been placed already. Tap the same spot again: placing a bottle twice is harmless."
+  },
+  "limit": {
+    "until": "That is a lot in a short time. You can try again at {time}. Nothing you did is lost.",
+    "later": "That is a lot in a short time. Try again in a little while. Nothing you did is lost."
+  },
+  "offline": "You're offline. What you entered is kept: try again when you are back online.",
+  "search": {
+    "limited": "That was a lot of searching. Search resumes by itself in a moment; meanwhile you can add the wine yourself.",
+    "offline": "{app} can't be reached right now. What you typed is kept.",
+    "error": "Search isn't working right now. What you typed is kept.",
+    "local": "Searching your own wines only.",
+    "record": "External source · {provider}"
+  },
+  "fields": {
+    "country": "Choose a country",
+    "dateHint": "Year-month-day, like {example}. Optional.",
+    "dateError": "Enter a day that has been, like {example}.",
+    "today": "Today",
+    "quantityError": "From 1 to {max} bottles.",
+    "quantityValue": "{count, plural, one {# bottle} other {# bottles}}",
+    "field": "{field}, {source}"
+  },
+  "leave": {
+    "done": "Done",
+    "saving": "Leave (saving continues)",
+    "kept": "Leave (the scan is kept)",
+    "uncertainTitle": "Leave this add?",
+    "uncertainBody": "The bottles may already be saved: check the cellar. If you add them again, {app} cannot tell that they are the same bottles.",
+    "stay": "Stay",
+    "leave": "Leave"
+  },
+  "debug": {
+    "title": "Drop the next write's answer",
+    "note": "Debug (development builds only): the server does the next save or move, the phone hears \"offline\"."
   }
 }

@@ -1,0 +1,144 @@
+import { knownMessage } from "@cellr/domain";
+import { ApiError } from "../../api/client";
+import type { SessionManager } from "../../auth/session";
+import { SessionEndedError, SignedOutError } from "../../auth/tokens";
+
+/**
+ * DELETING THE ACCOUNT, INSIDE THE APP (App Store guideline 5.1.1(v); docs/mobile/NATIVE-APP-PLAN.md §4). The
+ * server does the work in one request (`DELETE /me { email }`, server/account/service.ts). This decides what the
+ * phone does around it, so that nobody stays signed in to a deleted account and nobody is left wondering:
+ *
+ * 1. BEFORE IT IS SENT, the install marker is taken away (`markEnding`, auth/session.ts rule 3): if the app is killed
+ *    while the server deletes, the next launch deletes the stored session before it reads it, instead of opening a
+ *    deleted account. The price: after a refusal, the next launch is signed out (the session manager has no way to
+ *    put the marker back without a wipe; README, "Profile").
+ * 2. DELETED (2xx): the whole device is wiped through the session manager, as a sign-out does (the Keychain item,
+ *    every cleaner: the answers, the scan, the photo files, the image caches). The guard then shows the sign-in
+ *    screen. Not `POST /auth/sign-out`: the server has ended this token's session already.
+ * 3. REFUSED with a reason (409 only owner of a shared household, 422 the address, 403 switched off here, 429, and
+ *    "We couldn't finish deleting your account"): certain, the sign-in still exists. Shown in the server's words;
+ *    the person may try again.
+ * 4. NO ANSWER (the connection dropped, a server error): it may have happened. The phone then asks Supabase Auth to
+ *    renew the session, once, at once. Deleting the account deletes its sessions, so a refused renewal means the
+ *    sign-in is gone: the session manager wipes the device, and the person is told. A renewal that works means the
+ *    account is still there: the person may try again (the server carries on where it stopped). No answer to that
+ *    either: the screen says so plainly, and offers to check again or to sign out of this iPhone. Nothing is resent
+ *    behind the person's back.
+ * 5. The session ending meanwhile (a 401 whose renewal was refused): the sign-in is gone; the device is wiped already.
+ */
+
+export type DeletionState =
+  | { step: "idle" }
+  | { step: "sending" }
+  /** Certain: the account is still there. `error` says why (the CONFLICT names the households to sort out). */
+  | { step: "refused"; error: unknown }
+  /** No answer, and no way to check yet (offline). */
+  | { step: "uncertain"; error: unknown }
+  | { step: "checking" }
+  /** Checked after no answer: the sign-in still works, so the account is still there. */
+  | { step: "stillThere" }
+  /** Deleted, and this device wiped. `wipeIncomplete`: part of the wipe failed (the sign-in screen says so too). */
+  | { step: "deleted"; wipeIncomplete: boolean }
+  /** The sign-in stopped working while deleting or checking: signed out, and the account is most likely gone. */
+  | { step: "ended"; wipeIncomplete: boolean };
+
+export interface AccountDeletion {
+  state(): DeletionState;
+  subscribe(listener: () => void): () => void;
+  /** Sends the deletion, once; after no answer, checks once. Refused (answers the current state) while busy or done. */
+  delete(email: string): Promise<DeletionState>;
+  /** After no answer: checks again whether the sign-in still works. */
+  check(): Promise<DeletionState>;
+}
+
+const sessionGone = (error: unknown): boolean =>
+  error instanceof SignedOutError || error instanceof SessionEndedError;
+
+/** No answer, a cut-off one or a server error: the deletion may have gone through. */
+function mayHaveHappened(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return !sessionGone(error);
+  if (error.code === "NETWORK") return true;
+  // "We couldn't finish deleting your account. Try again.": the server says the sign-in was not deleted.
+  return error.code === "INTERNAL" && knownMessage(error.serverMessage) !== "deleteAccountFailed";
+}
+
+export function createAccountDeletion(deps: {
+  /** `DELETE /me { email }` (api/me.ts). */
+  send: (email: string) => Promise<void>;
+  session: Pick<SessionManager, "markEnding" | "wipe" | "finishWipe" | "renew" | "epoch">;
+}): AccountDeletion {
+  const { session } = deps;
+  let state: DeletionState = { step: "idle" };
+  const listeners = new Set<() => void>();
+  const set = (next: DeletionState): DeletionState => {
+    state = next;
+    for (const listener of [...listeners]) listener();
+    return next;
+  };
+  const busy = () =>
+    state.step === "sending" ||
+    state.step === "checking" ||
+    state.step === "deleted" ||
+    state.step === "ended";
+
+  /** Wipes this device for the session `started`, or, when that one ended by itself, makes sure its wipe finished. */
+  async function wipeFor(started: number): Promise<boolean> {
+    try {
+      if (session.epoch() === started) await session.wipe();
+      else await session.finishWipe();
+      return false;
+    } catch {
+      return true; // WipeIncompleteError: the signed-out screen says so as well (useWipeIncomplete)
+    }
+  }
+
+  /** The session manager ended the session (a refused renewal) and wiped: make sure that wipe finished. */
+  async function ended(): Promise<DeletionState> {
+    let wipeIncomplete = false;
+    try {
+      await session.finishWipe();
+    } catch {
+      wipeIncomplete = true;
+    }
+    return set({ step: "ended", wipeIncomplete });
+  }
+
+  async function check(): Promise<DeletionState> {
+    if (state.step !== "uncertain") return state;
+    const { error } = state;
+    set({ step: "checking" });
+    try {
+      await session.renew();
+      return set({ step: "stillThere" });
+    } catch (renewal) {
+      if (sessionGone(renewal)) return ended();
+      return set({ step: "uncertain", error }); // Auth not reached either: still unknown
+    }
+  }
+
+  return {
+    state: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    check,
+    async delete(email) {
+      if (busy()) return state;
+      const started = session.epoch();
+      session.markEnding(); // rule 1: a launch after a kill from here on opens no account
+      set({ step: "sending" });
+      try {
+        await deps.send(email);
+      } catch (error) {
+        if (sessionGone(error)) return ended();
+        if (!mayHaveHappened(error)) return set({ step: "refused", error });
+        set({ step: "uncertain", error });
+        return check();
+      }
+      return set({ step: "deleted", wipeIncomplete: await wipeFor(started) });
+    },
+  };
+}

@@ -4,7 +4,7 @@ import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
 import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
-import { ApiError, createApiClient, MAX_UPLOAD_BYTES, type Fetch } from "./client";
+import { ApiError, createApiClient, MAX_UPLOAD_BYTES, retrySeconds, type Fetch } from "./client";
 import { encodeMultipart } from "./multipart";
 
 const BASE = "http://192.168.1.20:3000";
@@ -258,6 +258,52 @@ describe("a call to /api/v1", () => {
     expect(fetch).not.toHaveBeenCalled();
     gate.resolve("access-2"); // the renewal finishes later; nothing breaks
     await settle();
+  });
+});
+
+describe("a refusal by a limit (429)", () => {
+  const limited = (limit?: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests.",
+          retryable: true,
+          ...(limit ? { limit } : {}),
+        },
+      }),
+      { status: 429, headers: { "content-type": "application/json", ...headers } },
+    );
+
+  it("carries how long to wait when the body says so (error.limit.retryAfterSeconds)", async () => {
+    const fetch = vi.fn<Fetch>(async () =>
+      limited({ name: "catalog_search", max: 30, windowSeconds: 60, retryAfterSeconds: 42 }),
+    );
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const error = await api.get("/catalog/search?q=ab").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 42 });
+  });
+
+  it("else from a Retry-After header in seconds, else not at all", async () => {
+    const header = vi.fn<Fetch>(async () => limited(undefined, { "retry-after": "15" }));
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch: header }).get("/me"),
+    ).rejects.toMatchObject({ retryAfterSeconds: 15 });
+    const none = vi.fn<Fetch>(async () => limited());
+    await expect(
+      createApiClient({ baseUrl: BASE, session: fakeSession(), fetch: none }).get("/me"),
+    ).rejects.toMatchObject({ retryAfterSeconds: null });
+  });
+
+  it("takes only a believable number of seconds", () => {
+    expect(retrySeconds(30)).toBe(30);
+    expect(retrySeconds("30")).toBe(30);
+    expect(retrySeconds(0)).toBeNull();
+    expect(retrySeconds(-5)).toBeNull();
+    expect(retrySeconds(86_401)).toBeNull();
+    expect(retrySeconds("Wed, 21 Oct 2026 07:28:00 GMT")).toBeNull();
+    expect(retrySeconds(null)).toBeNull();
   });
 });
 

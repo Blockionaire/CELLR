@@ -1,5 +1,24 @@
 {
   "title": "Welkom bij {app}",
-  "body": "Je kelder hoort bij een huishouden, dat je kunt delen met de mensen met wie je woont. Je hebt er nog geen: maak er een aan, of word lid met een uitnodigingscode, in {app} op het web. Kom daarna hier terug.",
-  "checkAgain": "Opnieuw kijken"
+  "loading": "Je account wordt gecontroleerd…",
+  "checkAgain": "Opnieuw kijken",
+  "checkAgainHint": "Elders een huishouden aangemaakt of lid geworden? Dit kijkt opnieuw.",
+  "age": {
+    "title": "Eerst één vraag",
+    "body": "{app} gaat over wijn en is daarom alleen voor mensen van 18 jaar en ouder.",
+    "confirm": "Ik ben 18 jaar of ouder",
+    "required": "Bevestig dat je 18 jaar of ouder bent om verder te gaan.",
+    "notKept": "{app} bewaart dit antwoord nog niet, dus misschien vragen we het later opnieuw.",
+    "under": "Jonger dan 18? Dan is {app} nog niet voor jou. Je kunt hieronder uitloggen."
+  },
+  "household": {
+    "existingTitle": "Je huishoudens",
+    "existingBody": "Hier hoor je al bij. Open er een, of begin of word lid van een ander hieronder.",
+    "open": "{name} openen",
+    "createUncertain": "We kregen geen antwoord van {app}, dus je huishouden is misschien al aangemaakt. Opnieuw proberen kijkt dat eerst na en kan geen tweede maken.",
+    "joinUncertain": "We kregen geen antwoord van {app}, dus misschien ben je al lid. Opnieuw proberen kijkt dat eerst na.",
+    "codeInvalid": "Die code werkt niet. Misschien is hij verkeerd getypt, verlopen of al zo vaak gebruikt als mag. Controleer hem, of vraag wie je heeft uitgenodigd om een nieuwe.",
+    "alreadyMember": "Je hoort al bij {name}, dus de code is niet gebruikt.",
+    "notOpened": "{name} staat klaar, maar {app} kon het nog niet openen."
+  }
 }

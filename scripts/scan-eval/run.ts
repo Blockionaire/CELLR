@@ -204,7 +204,9 @@ async function main() {
         "see eval/scan/README.md.",
     );
 
-  const provider = getLlmProvider();
+  // An operator's own evaluation, run by hand on photos they chose (eval/scan/README.md): no person of the app is
+  // involved, so there is no consent of theirs to check (server/ai/consent.ts gates the app's requests).
+  const provider = getLlmProvider(async () => true);
   if (!provider)
     skip(
       `${photos.length} photos found, but OPENAI_API_KEY is not set in the environment. ` +
