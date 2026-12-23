@@ -115,3 +115,12 @@ export function ratingInsights(
     overTime: periods.length >= 2 ? periods : null,
   };
 }
+
+/** Whether there is anything to say yet; otherwise a client says kindly what would unlock it. */
+export const hasRatingInsights = (i: RatingInsights): boolean =>
+  i.byType.length > 0 ||
+  i.favouriteRegions.length > 0 ||
+  i.favouriteGrapes.length > 0 ||
+  i.oftenVsBest !== null ||
+  i.discovery !== null ||
+  i.overTime !== null;

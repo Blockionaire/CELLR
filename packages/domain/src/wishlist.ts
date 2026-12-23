@@ -55,3 +55,12 @@ export interface WishlistView {
   /** False until the database step that creates the list has been run; the screen then says so kindly. */
   ready: boolean;
 }
+
+/** The vintage of a wish as it was typed: a year, null for any vintage (left empty), undefined when it is no year. */
+export function parseWishYear(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  if (!/^\d{4}$/.test(trimmed)) return undefined;
+  const year = Number(trimmed);
+  return year >= 1800 && year <= 2100 ? year : undefined;
+}

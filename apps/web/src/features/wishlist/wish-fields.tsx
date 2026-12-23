@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { parseMoneyToCents } from "@cellr/domain";
+import { parseMoneyToCents, parseWishYear } from "@cellr/domain";
 import { Field } from "@/ui/field";
 import { Textarea } from "@/ui/textarea";
 
@@ -43,12 +43,7 @@ export function useWishFields(
   );
   const [submitted, setSubmitted] = useState(false);
 
-  const year: number | null | undefined =
-    yearText === ""
-      ? null
-      : /^\d{4}$/.test(yearText) && Number(yearText) >= 1800 && Number(yearText) <= 2100
-        ? Number(yearText)
-        : undefined;
+  const year = parseWishYear(yearText);
   const maxPriceCents = price.trim() === "" ? null : parseMoneyToCents(price);
   const values: WishValues = { year, note: note.trim() === "" ? null : note.trim(), maxPriceCents };
   const valid = year !== undefined && maxPriceCents !== undefined;

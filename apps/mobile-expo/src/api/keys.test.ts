@@ -22,6 +22,10 @@ const BUILT: readonly (readonly unknown[])[] = [
   keys.storageKey(U, H),
   keys.membersKey(U, H),
   keys.invitesKey(U, H),
+  keys.wishlistKey(U, H),
+  keys.journalKey(U, H),
+  keys.tasteKey(U, H),
+  keys.statsKey(U, H),
 ];
 
 describe("the query keys", () => {
