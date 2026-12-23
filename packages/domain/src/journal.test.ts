@@ -4,6 +4,8 @@ import {
   journalEditHref,
   journalWineHref,
   journalTypes,
+  keptJournalType,
+  starBand,
   summarizeJournal,
   topRated,
   type JournalEntry,
@@ -106,6 +108,14 @@ describe("search, filter and order", () => {
     expect(filterJournal(all, { type: "white" })).toEqual([blanc]);
     expect(journalTypes(all).sort()).toEqual(["red", "white"]);
   });
+  it("drops the chosen kind with its last tasting, so the list is never narrowed to nothing unseen", () => {
+    expect(keptJournalType("white", journalTypes(all))).toBe("white");
+    const left = all.filter((e) => e.type !== "white");
+    const type = keptJournalType("white", journalTypes(left));
+    expect(type).toBeNull();
+    expect(filterJournal(left, { type })).toHaveLength(left.length);
+    expect(keptJournalType(null, [])).toBeNull();
+  });
 });
 
 describe("editing an entry", () => {
@@ -130,4 +140,8 @@ describe("editing an entry", () => {
   it("a deleted bottle whose wine is still in the cellar: the wine's page", () => {
     expect(link({ bottleId: null, editable: false })).toBe("/cellar/v1");
   });
+});
+
+it("names a half-star band by the stars it holds", () => {
+  expect([0, 7, 8, 9].map(starBand)).toEqual(["0.5–0.9", "4–4.4", "4.5–4.9", "5"]);
 });

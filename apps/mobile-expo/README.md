@@ -17,12 +17,12 @@ here was built with EAS, and no Expo project, account or credential belongs to i
 Routes are files in `src/app` (Expo Router). The root layout (`src/app/_layout.tsx`) loads the fonts, restores the
 session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.Protected`):
 
-| Guard                                   | Shows                                                                                          |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Signed out                              | `sign-in`                                                                                      |
-| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)  |
-| Signed in, with a household             | The tabs, and above them `scan` and `consent` (modal), `add`, `wine/[vintageId]` and `history` |
-| Session being restored, `me` being read | A cover, so no guarded screen flashes                                                          |
+| Guard                                   | Shows                                                                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Signed out                              | `sign-in`                                                                                                                                                          |
+| Signed in, no household yet             | `onboarding` (WP7: the 18+ confirmation, a name and a household; "Home and onboarding" below)                                                                      |
+| Signed in, with a household             | The tabs, and above them `scan` and `consent` (modal), `add`, `wine/[vintageId]`, `history`, `wishlist`, `wishlist/add`, `ratings`, `taste-profile` and `insights` |
+| Session being restored, `me` being read | A cover, so no guarded screen flashes                                                                                                                              |
 
 The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
 it opens the `scan` modal. The offline banner sits above the tab bar.
@@ -30,15 +30,16 @@ it opens the `scan` modal. The offline banner sits above the tab bar.
 Who builds what (`docs/mobile/NATIVE-APP-PLAN.md` §3), each in its own files, so packages can run in parallel without
 touching one another's:
 
-| Package | Routes                                   | Own files                                                                                | Copy (`src/i18n/messages/mobile/`) |
-| ------- | ---------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------- |
-| WP1     | `sign-in`, `(tabs)/profile/security`     | `src/auth/**`, `src/features/security/**`                                                | `security.*`                       |
-| WP3     | `consent`                                | `src/features/consent/**`                                                                | `consent.*`                        |
-| WP4     | `(tabs)/cellar/**`, `wine/**`, `history` | `src/features/cellar/**`, `src/api/{cellar,wines,tastings}.ts`                           | `cellar.*`                         |
-| WP5     | `scan`, `add`                            | `src/scan/**`, `src/features/add/**`, `src/api/{scan,bottles,catalog}.ts`                | `add.*`                            |
-| WP6     | `(tabs)/places/**`                       | `src/features/places/**` (`PlacePicker` is there), `src/api/places.ts`                   | `places.*`                         |
-| WP7     | `(tabs)/index`, `onboarding/**`          | `src/features/{home,onboarding}/**`, `src/api/home.ts`                                   | `home.*`, `onboarding.*`           |
-| WP8     | `(tabs)/profile/**` (not `security`)     | `src/features/account/**` (`useSignOut` is there), `src/api/{me,households,feedback}.ts` | `profile.*`                        |
+| Package | Routes                                                | Own files                                                                                             | Copy (`src/i18n/messages/mobile/`) |
+| ------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| WP1     | `sign-in`, `(tabs)/profile/security`                  | `src/auth/**`, `src/features/security/**`                                                             | `security.*`                       |
+| WP3     | `consent`                                             | `src/features/consent/**`                                                                             | `consent.*`                        |
+| WP4     | `(tabs)/cellar/**`, `wine/**`, `history`              | `src/features/cellar/**`, `src/api/{cellar,wines,tastings}.ts`                                        | `cellar.*`                         |
+| WP5     | `scan`, `add`                                         | `src/scan/**`, `src/features/add/**`, `src/api/{scan,bottles,catalog}.ts`                             | `add.*`                            |
+| WP6     | `(tabs)/places/**`                                    | `src/features/places/**` (`PlacePicker` is there), `src/api/places.ts`                                | `places.*`                         |
+| WP7     | `(tabs)/index`, `onboarding/**`                       | `src/features/{home,onboarding}/**`, `src/api/home.ts`                                                | `home.*`, `onboarding.*`           |
+| WP8     | `(tabs)/profile/**` (not `security`)                  | `src/features/account/**` (`useSignOut` is there), `src/api/{me,households,feedback}.ts`              | `profile.*`                        |
+| My wine | `wishlist/**`, `ratings`, `taste-profile`, `insights` | `src/features/{mine,wishlist,ratings,taste,insights}/**`, `src/api/{wishlist,journal,taste,stats}.ts` | `mine.*`                           |
 
 Shared, and changed only on purpose: `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`, `src/ui/`, `src/api/keys.ts`,
 `src/i18n/` (except a package's own copy files) and `src/config/`. `app.config.ts` is WP9's once WP0 is merged.
@@ -91,8 +92,8 @@ The interfaces a package plugs into:
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 
 The cellar, a wine's page and History (WP4), adding a bottle (WP5: the scanner, the review after a scan and add by
-hand), Places (WP6), Home and onboarding (WP7) and Profile (WP8) are built, each described below, in English and
-Dutch. The other areas show what is coming, in English and Dutch.
+hand), Places (WP6), Home and onboarding (WP7), Profile (WP8) and the wishlist, ratings, taste profile and Insights
+are built, each described below, in English and Dutch. The other areas show what is coming, in English and Dutch.
 
 ## What it does
 
@@ -261,18 +262,19 @@ both are refreshed after a bottle changes). What it shows, by the web's own rule
 | Part                 | What, and where it leads                                                                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The day and greeting | "Tuesday 22 December", "Good evening, Sam": by the phone's clock, read again every minute. The active household's name under it.                                                |
-| Figures              | "12 bottles · 5 wines · €340 paid": leads to **Cellar**. Not shown for an empty cellar.                                                                                         |
+| Figures              | "12 bottles · 5 wines · €340 paid": leads to **Insights**, as on the web. Not shown for an empty cellar.                                                                        |
 | Tonight              | One bottle from the server's suggestions (never one past its window) with why: its phase, its window, how many are left. **View bottle** opens it; **Something else** walks on. |
 | Needs your attention | A bottle opened in the last three days nobody has rated ("How was the …?"), the reminders ("In 3 days"), and "3 bottles without a place", which leads to **Places**.            |
 | Time to open         | The pressing bottles first, then those at their best, up to eight; a word for one past its window. Each opens its wine.                                                         |
 | Recently added       | The five newest; **See all** leads to **Cellar**. For an empty cellar instead: "Your cellar starts here.", **Scan your first bottle** and **Add a bottle**.                     |
 | Opened lately        | The last three, with when ("yesterday") and the stars given, or "Rate it". Each opens its wine.                                                                                 |
+| Your ratings         | "4 wines rated · average 4.2 ★", or what the journal is for: leads to **My ratings**. Shown once something was opened or rated.                                                 |
 | Space                | "28 of 40 spots taken", when the household has places: leads to **Places**.                                                                                                     |
 
 Loading, "You're offline" (nothing reached the server and the phone has no connection) or what went wrong, each
 with **Try again**; a failed refresh keeps what is shown, with a line that it may be out of date; pull to refresh.
 Reminders that cannot be read are left out quietly, as on the web. Left out on purpose: the Sommelier's "Help me
-choose" (v1.1), the ways into Insights (analytics) and Ratings, friend requests and the bottle-photo invitation.
+choose" (v1.1), friend requests and the bottle-photo invitation.
 Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app's own.
 
 **Onboarding** (`features/onboarding/steps.ts`) asks, in this order:
@@ -365,16 +367,16 @@ The Profile tab (`src/app/(tabs)/profile/`: thin route files; the screens and th
 `src/features/account/`). The behaviour and the words are the web's Profile (`apps/web/src/features/account/*`, the
 `profile`, `feedback`, `onboarding` and `errors` messages); what only the app says is in `mobile/profile.*.json`.
 
-| Screen                   | What                                                                                                                                                                                                                                                              |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `profile/index`          | Name and e-mail; the active household and "Your households"; language, sign-in and security (WP1), label reading (WP3); feedback, privacy policy, terms and support; sign out; under "Danger zone", **Delete my account**; the app's version. Pull to refresh.    |
-| `profile/name`           | `PATCH /me { displayName }`.                                                                                                                                                                                                                                      |
-| `profile/language`       | English or Dutch: the app switches at once (`useLocaleChoice`) and `PATCH /me { locale }` saves it in the profile. When saving fails the app keeps the language and offers to save it again.                                                                      |
-| `profile/households`     | Every household with my role and its size; **Switch** makes another active (`PUT /households/active`).                                                                                                                                                            |
-| `profile/add-household`  | Start one (`POST /households`) or join one with a code (`POST /households/join`); it becomes the active one, as on the web.                                                                                                                                       |
-| `profile/household?id=`  | Any of my households (`GET /households/:id`): members, owners first. Owner: an invite code through the iOS share sheet (`POST /households/:id/invites`), removing someone, deleting the household (its name typed). Anyone: leaving, unless that would strand it. |
-| `profile/feedback`       | `POST /feedback`: a category, the person's words, optionally where and a coarse device line ("iPhone · iOS app") they tick.                                                                                                                                       |
-| `profile/delete-account` | Deleting the account, complete in the app (below).                                                                                                                                                                                                                |
+| Screen                   | What                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profile/index`          | Name and e-mail; the active household and "Your households"; "Your wine" (Wishlist, My ratings, Taste profile, Insights); language, sign-in and security (WP1), label reading (WP3); feedback, privacy policy, terms and support; sign out; under "Danger zone", **Delete my account**; the app's version. Pull to refresh. |
+| `profile/name`           | `PATCH /me { displayName }`.                                                                                                                                                                                                                                                                                                |
+| `profile/language`       | English or Dutch: the app switches at once (`useLocaleChoice`) and `PATCH /me { locale }` saves it in the profile. When saving fails the app keeps the language and offers to save it again.                                                                                                                                |
+| `profile/households`     | Every household with my role and its size; **Switch** makes another active (`PUT /households/active`).                                                                                                                                                                                                                      |
+| `profile/add-household`  | Start one (`POST /households`) or join one with a code (`POST /households/join`); it becomes the active one, as on the web.                                                                                                                                                                                                 |
+| `profile/household?id=`  | Any of my households (`GET /households/:id`): members, owners first. Owner: an invite code through the iOS share sheet (`POST /households/:id/invites`), removing someone, deleting the household (its name typed). Anyone: leaving, unless that would strand it.                                                           |
+| `profile/feedback`       | `POST /feedback`: a category, the person's words, optionally where and a coarse device line ("iPhone · iOS app") they tick.                                                                                                                                                                                                 |
+| `profile/delete-account` | Deleting the account, complete in the app (below).                                                                                                                                                                                                                                                                          |
 
 - **The legal pages** (privacy policy, terms, support) open in the in-app browser (`expo-web-browser`) at the
   configured API origin, which is the web app's, with the paths of PR #278 (`/privacy`, `/terms`, `/support`) and
@@ -439,6 +441,42 @@ confirmed by typing the account's e-mail address, as `DELETE /me` asks.
   says the account is still there and deleting finishes on the server; the next renewal is refused and signs the
   person out. That Supabase Auth refuses the refresh token of a deleted user, and that iOS sends a body with
   `DELETE`, is how the platforms are documented, not yet seen on a device.
+
+### Wishlist, my ratings, taste profile and Insights
+
+Four screens over the tabs (thin route files in `src/app`; the screens in `src/features/{wishlist,ratings,taste,insights}/`,
+what they share in `src/features/mine/`). Behaviour and words are the web's (`apps/web/src/features/{wishlist,ratings,taste,stats}`;
+the `wishlist`, `ratings`, `taste` and `insightsPage` messages); what only the app says is in `mobile/mine.*.json`. The
+web's rules that are plain calculation moved to `packages/domain` (`stats.ts`, `journal.ts`, `taste.ts`, `wishlist.ts`,
+`rating-insights.ts`) and both clients use them.
+
+**The ways in**: Profile, under "Your wine", has all four. Home's figures lead to Insights and its "Your ratings" row to
+My ratings; the taste profile leads to the ratings and back.
+
+| Screen          | What                                                                                                                                                                                                                                                                                                                                              |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wishlist`      | `GET /wishlist`: each wine with its vintage or any, the most it should cost, how many are in the cellar and a note. **Edit** (`PATCH /wishlist/:id`) in a sheet; **Remove** (`DELETE`) at once, with **Undo**; **Bought it** opens add by hand with the wine and vintage filled in, and once those bottles are saved the wish comes off the list. |
+| `wishlist/add`  | The add flow's own catalogue search or by hand (`features/add/which-wine.tsx`), then vintage, highest price and a note: `POST /wishlist`, after `POST /wines` for a wine the household does not know.                                                                                                                                             |
+| `ratings`       | `GET /tastings/mine`: the numbers, the best wines, how the stars fall, what the ratings say (from `GET /taste-profile`) and every tasting, to search, order and narrow. An entry opens its wine; **Edit rating** opens the wine page's tasting sheet in place.                                                                                    |
+| `taste-profile` | `GET /taste-profile`: my answers and the trend of my ratings on four gauges, the kinds, regions and grapes I rate highly, all or per kind of wine. **Edit** saves every answer at once (`PUT /taste-profile/preferences`).                                                                                                                        |
+| `insights`      | `GET /stats`: what is in the cellar, spent and worth, the value by month, when it is ready, what was drunk and loved. `GET /cellar` only feeds the timeline of windows; the page is whole without it.                                                                                                                                             |
+
+- **Writes** go through the one write runner and are tried again only by the person. None of these routes takes an
+  idempotency key (`features/wishlist/writes.ts`). After an add or an Undo whose answer was lost, the wishlist itself is
+  read: it went through only when the wish there has the same wine, vintage, note and highest price; another member's
+  wish for that wine is a refusal. Other details are sent only after that check; when there is a wish for the first try's
+  wine and vintage by then, whatever its note says, the screen says so and keeps what was typed. An add stays with the screen, person and household it began in, checked
+  before each of its requests; an edit and a removal stay with the household. An edit sends only the fields that were
+  changed. A removal that finds nothing is done.
+- **Data**: the kinds `wishlist`, `journal`, `taste` and `stats` in `src/api/keys.ts` are keyed by person and household,
+  are fetched again after a bottle changed, and go with the rest at sign-out and at a household switch.
+- **States**: loading, empty with one next step, offline, failed with **Try again**, and stale over what was there.
+  When only the taste read fails, My ratings shows a line in place of what the ratings say.
+- **Charts** are drawn with react-native-svg and plain views in the theme's colours. For VoiceOver each row or column
+  is an element with its figures in words, and the value over time is one adjustable element: swipe up or down
+  through the months. Columns become rows at large text sizes. Nothing animates.
+- **Left out**: "Not buying it? Save to wishlist" after a scan (the scanner's files were being changed elsewhere), a
+  scan button in the wishlist's add flow, and ways in from the Cellar tab.
 
 ### AI consent (WP3)
 
@@ -922,7 +960,7 @@ the environment's sign-up list that has never signed in. On the web, as A (the h
 code under Profile. Do it once in English and once in Dutch, once in light and once in dark mode.
 
 1. **Home.** Sign in as A. Home shows the day, "Good …, A", the household's name and "x bottles · y wines". Tap the
-   figures: **Cellar**. Back on Home, "… bottles without a place" leads to **Places**; a wine under "Time to open",
+   figures: **Insights**. Back on Home, "… bottles without a place" leads to **Places**; a wine under "Time to open",
    "Recently added" or "Opened lately" opens that wine. Pull down: it refreshes.
 2. **Offline.** With airplane mode on, pull down: Home stays, with a line that it may be out of date. Close the app
    from the app switcher, open it again still offline: "You're offline" and **Try again**.
@@ -1034,6 +1072,29 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
 12. **VoiceOver.** Every row and button reads what it does; the destructive buttons say what they remove.
 
 Write down per step: worked or not, and anything unexpected.
+
+### Device test: Wishlist, my ratings, taste profile and Insights
+
+Not run yet. The same set-up (Expo Go, a non-production environment): account A with bottles, some opened and rated,
+and account B in another household. Once in English and once in Dutch, once in light and once in dark mode.
+
+1. **The ways in.** Profile, "Your wine": each of the four rows opens its screen. Home: the figures open Insights,
+   "Your ratings" opens My ratings.
+2. **Wishlist.** Add a wine from the search with a vintage, a price and a note, and one by hand. Both show, also on the
+   web. Add the first again: "already on your wishlist". Edit it; remove it; **Undo** brings it back.
+3. **Bought it.** On a wish, **Bought it**: add by hand opens with the wine and vintage filled in. Save a bottle: it is
+   in the cellar and the wish is gone. Do it again but leave before saving: the wish stays.
+4. **A lost answer** (development build): with **Drop the next write's answer** on, add a wish, then add it again: there
+   is one such wish. Once more, but change the vintage before the second tap: it says the first one is on your wishlist,
+   and your text stays.
+5. **My ratings.** The numbers match the web's. Search, order and pick a kind of wine. Open an entry's wine; go back;
+   **Edit rating**, change the stars: the list and the numbers follow.
+6. **Taste profile.** **Edit** the answers and save: the gauges follow, and the web shows the same.
+7. **Insights.** Every figure and chart matches the web's page for the same household.
+8. **Offline.** Airplane mode, pull down on each: what was there stays, with a line that it may be out of date.
+9. **VoiceOver and text size.** On Insights every row reads its figures; on the value line, swipe up and down goes
+   through the months. At the largest text size nothing is cut off.
+10. **Nothing left behind.** Sign out, sign in as B: none of A's wishes, ratings, answers or figures.
 
 ### Device test: AI consent (WP3)
 
