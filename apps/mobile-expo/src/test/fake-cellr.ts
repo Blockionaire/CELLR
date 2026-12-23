@@ -658,12 +658,7 @@ export function fakeCellr() {
         const kind = value ? "value" : "profile";
         if (kind === "profile" && stored.insight) return jsonResponse(200, stored);
         if (consentOn && !wineCurrent(userId)) return error(403, "CONSENT_REQUIRED");
-        if (kind === "value" && stored.nextValuationAt)
-          return error(
-            409,
-            "CONFLICT",
-            `A new value can be looked up from ${stored.nextValuationAt}.`,
-          );
+        if (kind === "value" && stored.nextValuationAt) return error(409, "CONFLICT");
         aiCalls.push(`${kind} ${vintageId}`);
         const answer = h.ai(kind);
         return answer

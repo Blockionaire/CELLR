@@ -71,7 +71,7 @@ export function WorthSection({
           {t("valueAgainFrom", { day: formatDay(view.nextValuationAt, locale) })}
         </Text>
       )}
-      <AskOutcome ask={ask} context={context} notFound={t("valueNotFound")} />
+      <AskOutcome ask={ask} context={context} />
       <Button
         kind="secondary"
         label={t(view.myValueCents === null ? "valueSet" : "valueChange")}

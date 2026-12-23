@@ -253,8 +253,11 @@ messages); what only the app says is in `mobile/places.*.json`.
   have reused without the AI: the app cannot know that beforehand, so it is stricter than it has to be.
 - **An AI answer can take longer than the app waits.** An ask is never sent again by itself. After a lost or late
   answer the app reads the _stored_ one every 6 seconds (up to 2.5 minutes for a profile, one minute for a value) and
-  shows it when it is there. After that it says that it may still come, and leaves asking again to the person. That
-  the server finishes its work after the phone stopped waiting is assumed from how it is hosted, not tried on a device.
+  shows it when it is there. After that it says that it may still come, and leaves asking again to the person;
+  their next tap first reads the stored answer once more, shows it when it is there, and sends nothing when it cannot
+  be read. The ask is held outside the page (`insight-asks.ts`, one per person, household, vintage and kind): a page
+  that is left and opened again shows the ask under way instead of offering a second paid one. It goes with every
+  wipe, and with the app itself: after a restart the page shows what is stored. That the server finishes its work after the phone stopped waiting is assumed from how it is hosted, not tried on a device.
 - **The household's own value** is a `PUT` of an amount or nothing, without the AI, and counts for more than any
   estimate. What a value rests on and how it is worded is one piece of logic with the web
   (`packages/domain/src/insights.ts`: `valueBasisOf`, `valueWordsOf`, `profileAction`).

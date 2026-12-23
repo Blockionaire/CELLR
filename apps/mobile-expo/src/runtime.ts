@@ -10,6 +10,7 @@ import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-ou
 import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gateway";
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
+import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
 import { createCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
@@ -42,6 +43,8 @@ export interface Runtime {
   unsureWithdrawals: UnsureWithdrawals;
   /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
   consentGate: AiConsentGate;
+  /** The asks for a wine's profile or value under way: one per wine, whichever page shows it. */
+  insightAsks: InsightAsks;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -63,6 +66,7 @@ export function createRuntime(config: AppConfig): Runtime {
     binding: config.binding,
   });
   const scans = createScanStore();
+  const insightAsks = createInsightAsks();
   // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({
     storage: keychainStorage,
@@ -76,7 +80,14 @@ export function createRuntime(config: AppConfig): Runtime {
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
     installMarker: installMarkerFile,
     cleanedMarker: cleanedMarkerFile,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
+    cleaners: wipeCleaners({
+      queryClient,
+      scans,
+      photoFiles,
+      imageCache,
+      unsureWithdrawals,
+      insightAsks,
+    }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
@@ -118,7 +129,10 @@ export function createRuntime(config: AppConfig): Runtime {
     api,
     session,
     client: queryClient,
-    dropScan: (userId) => (scans.get()?.userId === userId ? scan.discard() : undefined),
+    dropScan: (userId) => {
+      insightAsks.clear();
+      return scans.get()?.userId === userId ? scan.discard() : undefined;
+    },
   });
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
   // Keychain from the launch before (scan/consent-gate.ts).
@@ -145,6 +159,7 @@ export function createRuntime(config: AppConfig): Runtime {
     scan,
     unsureWithdrawals,
     consentGate,
+    insightAsks,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),

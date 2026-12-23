@@ -53,6 +53,7 @@ import { fetchPinStatus, savePin } from "./features/security/api";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
+import { createInsightAsks } from "./features/cellar/insight-asks";
 import { createScanStore } from "./scan/store";
 import { fakeCellr, type FakeCellr } from "./test/fake-cellr";
 import {
@@ -125,6 +126,7 @@ function launch(
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   const scans = createScanStore();
+  const insightAsks = createInsightAsks();
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
   // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
@@ -135,7 +137,14 @@ function launch(
     store,
     refresh,
     now: () => 5_000,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
+    cleaners: wipeCleaners({
+      queryClient,
+      scans,
+      photoFiles,
+      imageCache,
+      unsureWithdrawals,
+      insightAsks,
+    }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
