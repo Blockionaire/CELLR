@@ -46,6 +46,15 @@ export const PRODUCTION_HOST_SHA256: ProductionHosts = {
 };
 export type Environment = (typeof ENVIRONMENTS)[number];
 
+/**
+ * The one switch of the friends area (friends, sharing, recommendations; src/features/friends): `on` or `off`. What
+ * friends write and share with each other is user-generated content (App Store guideline 1.2), and the server cannot
+ * yet block a person, take a report or filter text (docs/mobile/STORE-SUBMISSION.md §7, "Friends"). So a production
+ * build that does not say otherwise has it off, and every other build has it on. eas.json also writes `off` out in the
+ * production profile.
+ */
+const FRIENDS_SWITCH = ["on", "off"] as const;
+
 export interface AppConfig {
   environment: Environment;
   /** Origin of the CELLR API, without a trailing slash; `/api/v1` is appended by the API client. */
@@ -54,6 +63,8 @@ export interface AppConfig {
   supabasePublishableKey: string;
   /** What a stored session is bound to: a token is never used against another environment (contract §3.2). */
   binding: string;
+  /** Whether this build has the friends area at all: its screens, its rows and its requests. */
+  friends: boolean;
 }
 
 export type ConfigResult = { ok: true; config: AppConfig } | { ok: false; problems: string[] };
@@ -63,6 +74,8 @@ export interface RawEnv {
   EXPO_PUBLIC_API_BASE_URL: string | undefined;
   EXPO_PUBLIC_SUPABASE_URL: string | undefined;
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: string | undefined;
+  /** `on` or `off`; unset is off in production and on elsewhere. */
+  EXPO_PUBLIC_CELLR_FRIENDS?: string | undefined;
 }
 
 /** The role a legacy Supabase key (a JWT) names in its payload, or null when the key is not such a JWT. */
@@ -187,6 +200,11 @@ export function parseConfig(raw: RawEnv, options: ParseOptions = {}): ConfigResu
       `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ${refused}. Only the publishable key may ship in a client.`,
     );
 
+  const friendsValue = raw.EXPO_PUBLIC_CELLR_FRIENDS?.trim() || null;
+  const friends = FRIENDS_SWITCH.find((v) => v === friendsValue) ?? null;
+  if (friendsValue && !friends)
+    problems.push(`EXPO_PUBLIC_CELLR_FRIENDS must be one of: ${FRIENDS_SWITCH.join(", ")}.`);
+
   if (problems.length > 0 || !environment || !apiBaseUrl || !supabaseUrl || !key)
     return { ok: false, problems };
   return {
@@ -197,6 +215,7 @@ export function parseConfig(raw: RawEnv, options: ParseOptions = {}): ConfigResu
       supabaseUrl,
       supabasePublishableKey: key,
       binding: `${environment}|${apiBaseUrl}|${supabaseUrl}`,
+      friends: friends ? friends === "on" : environment !== "production",
     },
   };
 }
@@ -209,6 +228,7 @@ export function readConfig(): ConfigResult {
       EXPO_PUBLIC_API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL,
       EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      EXPO_PUBLIC_CELLR_FRIENDS: process.env.EXPO_PUBLIC_CELLR_FRIENDS,
     },
     { development: __DEV__ },
   );

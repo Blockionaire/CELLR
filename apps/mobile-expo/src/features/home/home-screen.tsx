@@ -30,6 +30,7 @@ import { useAccessToken } from "../cellar/hooks";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
 import { BottlePortrait } from "../cellar/portrait";
+import { FriendsOnHome, useFriendsWaiting } from "../friends/entry";
 import { errorText } from "../places/copy";
 import {
   figures,
@@ -49,10 +50,10 @@ import { homeModel, type HomeModel } from "./model";
 /**
  * HOME (WP7), dressed as the web's Home on a phone (apps/web/src/features/home/home-screen.tsx): the day and the
  * greeting, the cellar in one line, tonight's bottle in the deep-wine card with the bottle standing taller than it,
- * a bottle opened lately to rate, what is coming up, the bottles to open standing on the page, the newest additions
+ * what waits from friends (features/friends/entry.tsx, in builds with that area), a bottle opened lately to rate, what is coming up, the bottles to open standing on the page, the newest additions
  * as a shelf of pictures and what was opened lately; each leads to its tab or screen. From `GET /home` and
  * `GET /reminders`, pulled down to refresh. The rules of what shows are in model.ts, the words in copy.ts. Without
- * what v1 leaves out: the Sommelier's "Help me choose", Insights, Ratings, friends and the bottle-photo invitation.
+ * what v1 leaves out: the Sommelier's "Help me choose", Insights, Ratings and the bottle-photo invitation.
  */
 export function HomeScreen() {
   const scope = useHomeScope();
@@ -78,12 +79,14 @@ function Home({ scope }: { scope: HomeScope }) {
   const styles = useStyles();
   const home = useHome(scope);
   const reminders = useReminders(scope);
+  const friends = useFriendsWaiting(scope);
   const accessToken = useAccessToken(scope.pictures.session, scope.userId);
   const pictures: Pictures = { base: scope.pictures.base, accessToken };
   const refresh = () => {
     void scope.me.refetch();
     void home.refetch();
     void reminders.refetch();
+    friends.refetch();
   };
 
   const header = (
@@ -139,6 +142,7 @@ function Home({ scope }: { scope: HomeScope }) {
       {home.error ? (
         <StaleNote message={errorText(t, home.error)} stale={t("mobile.home.stale")} />
       ) : null}
+      <FriendsOnHome scope={scope} waiting={friends} />
       <HomeBody model={model} now={Date.parse(home.data.generatedAt)} pictures={pictures} t={t} />
     </Screen>
   );

@@ -18,6 +18,7 @@ import {
   type WineSummary,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
+import { fakeFriends } from "./fake-friends";
 import { jsonResponse } from "./fakes";
 import { parseMultipart, partBytes } from "./parse-multipart";
 
@@ -49,7 +50,8 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `DELETE /me { email }` wants the account's own address (422), is refused while the person is the only owner of a
  *   household others are still in (409, the server's sentence), and otherwise deletes the households only they were
  *   in, leaves the others and ends every session of theirs (server/account/service.ts); `DELETE /households/:id` is
- *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403).
+ *   the owner's (403); `DELETE /households/:id/members/:userId` is leaving with my own id, else the owner's (403);
+ * - friends, sharing and recommendations: fake-friends.ts.
  *
  * So the tests prove what the CLIENT does (one key per add, kept across retries; the right routes; the bearer). That
  * the real server keeps these rules is proven by its own tests (server/cellar/service.test.ts,
@@ -160,6 +162,7 @@ export function fakeCellr() {
   const requests: SentRequest[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
+  const friends = fakeFriends(id);
 
   const household = (name: string, wines: WineSummary[] = []): FakeHousehold => {
     const h: FakeHousehold = {
@@ -801,6 +804,8 @@ export function fakeCellr() {
     if (!userId) return error(401, "UNAUTHENTICATED");
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;
+    const forFriends = friends.route(userId, method, path, body, url.searchParams);
+    if (forFriends) return forFriends;
     const active = activeOf(userId);
     if (!active) return error(404, "NOT_FOUND", "Create or join a household first.");
     return route(households.get(active)!, userId, method, path, body, url.searchParams);
@@ -810,6 +815,7 @@ export function fakeCellr() {
     fetch,
     requests,
     household,
+    friends,
     /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
       join(userId, h.id);

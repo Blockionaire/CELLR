@@ -4,6 +4,8 @@ import cellarEn from "./messages/mobile/cellar.en.json";
 import cellarNl from "./messages/mobile/cellar.nl.json";
 import consentEn from "./messages/mobile/consent.en.json";
 import consentNl from "./messages/mobile/consent.nl.json";
+import friendsEn from "./messages/mobile/friends.en.json";
+import friendsNl from "./messages/mobile/friends.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
 import homeNl from "./messages/mobile/home.nl.json";
 import onboardingEn from "./messages/mobile/onboarding.en.json";
@@ -31,7 +33,7 @@ import type { Locale } from "./locale";
  *   add         Scan and add by hand (WP5)      places    Places and the place picker (WP6)
  *   home        Home (WP7)                      onboarding  Onboarding (WP7)
  *   profile     Profile and account (WP8)       security  PIN sign-in and security (WP1)
- *   consent     AI consent (WP3)
+ *   consent     AI consent (WP3)                friends   Friends, sharing, recommendations
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -48,6 +50,7 @@ const en = {
   ...webEn,
   mobile: withAppName({
     shell: shellEn,
+    friends: friendsEn,
     home: homeEn,
     onboarding: onboardingEn,
     cellar: cellarEn,
@@ -65,6 +68,7 @@ const nl: Messages = {
   ...webNl,
   mobile: withAppName({
     shell: shellNl,
+    friends: friendsNl,
     home: homeNl,
     onboarding: onboardingNl,
     cellar: cellarNl,

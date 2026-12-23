@@ -11,6 +11,7 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { FriendsEntry } from "../friends/entry";
 import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
@@ -88,6 +89,7 @@ function Profile({ scope }: { scope: AccountScope }) {
           title={data.displayName ?? t("profile.unnamed")}
         />
         <ListRow icon="envelope" subtitle={t("profile.emailLabel")} title={data.email ?? "—"} />
+        <FriendsEntry scope={scope} />
       </Section>
 
       <Section variant="group" title={t("profile.householdSection")}>

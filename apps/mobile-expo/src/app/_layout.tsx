@@ -9,6 +9,7 @@ import { useTranslations } from "use-intl";
 import { fetchMe } from "../api/cellar";
 import { meKey } from "../api/keys";
 import { dropOtherHouseholds, queryClient } from "../api/query-cache";
+import { friendsOn } from "../features/friends/switch";
 import { I18nProvider } from "../i18n/provider";
 import { getRuntime, type Runtime } from "../runtime";
 import { AppErrorBoundary } from "../ui/error-boundary";
@@ -30,7 +31,9 @@ void SplashScreen.preventAutoHideAsync();
  * - signed out: only the sign-in screen, which also shows the restoring state and a configuration problem;
  * - signed in without a household yet: only onboarding;
  * - signed in with a household: the tabs (Home, Cellar, Scan, Places, Profile), and over them the scanner (a modal),
- *   adding by hand, a wine, history and the label-reading consent.
+ *   adding by hand, a wine, history and the label-reading consent; and, only in builds with the friends area
+ *   (config/env.ts, EXPO_PUBLIC_CELLR_FRIENDS), Friends and a friend's page. They are over the tabs because they are
+ *   reached from Home, from Profile and from a wine, and keep the web's addresses.
  * Signing out takes every signed-in screen away with what is on it.
  *
  * Only WP0 and WP-SDK edit this file (docs/mobile/NATIVE-APP-PLAN.md §3). A package that needs a new stack screen
@@ -105,6 +108,7 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
   const theme = useTheme();
   const { colors } = theme;
   const t = useTranslations("mobile");
+  const tFriends = useTranslations("friends");
   const overTabs = useStackHeader();
   return (
     <ThemeProvider value={navigationTheme(theme)}>
@@ -123,6 +127,13 @@ function Navigation({ signedIn, needsHousehold, opening }: Guards) {
               name="consent"
               options={{ ...overTabs, presentation: "modal", title: t("consent.title") }}
             />
+            <Stack.Protected guard={friendsOn()}>
+              <Stack.Screen
+                name="friends/index"
+                options={{ ...overTabs, title: tFriends("title") }}
+              />
+              <Stack.Screen name="friends/[userId]" options={{ ...overTabs, title: "" }} />
+            </Stack.Protected>
           </Stack.Protected>
           <Stack.Protected guard={signedIn && needsHousehold}>
             <Stack.Screen name="onboarding" />

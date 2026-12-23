@@ -212,6 +212,9 @@ question in App Store Connect is **unverified** until the owner opens the form.
 | Violence                | All                                                | None                            | —                                                                                                                                                                                                          |
 | Chance-Based Activities | Gambling; Simulated Gambling; Contests; Loot Boxes | No / None                       | None                                                                                                                                                                                                       |
 
+The User-Generated Content answer is for a build without the friends area, as production is today (§7, gate 27). With
+it on, people see what others wrote, and the answer is Yes.
+
 Expected rating: **18+** (frequent alcohol references). The plan's note stands: the Dutch legal reading is
 **unverified**.
 
@@ -312,6 +315,28 @@ One row per step from this file and plan §4 to §6. Owner: **A** = agent, **O**
 | 24  | Copyright line and content rights                                          | needs owner                | O         | The rights holder's name; whether the catalogue's data needs a content-rights answer   |
 | 25  | EAS project and each build                                                 | needs owner                | O         | Plan §5, steps 5 to 8; every build approved beforehand                                 |
 | 26  | Device run on the build                                                    | needs build                | O         | Plan §5, step 9                                                                        |
+| 27  | Friends area off in production until guideline 1.2 is met                  | done (off), needs owner    | O, then A | Decide on the server part ("Friends", below); build it; then switch the area on        |
+
+### Friends (gate 27): why it is off, and what turns it on
+
+The friends area (`apps/mobile-expo/src/features/friends`) shows a person what other people wrote: account names,
+display names, tasting notes and a word with a recommendation. That is user-generated content, for which
+[guideline 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) asks four things.
+State of the code on 2026-12-23:
+
+| Guideline 1.2 asks for                                | Today                                                                                                                                                                                                                   | Missing                                                                                             |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A method for filtering objectionable material         | Lengths and characters are checked (an account name's alphabet, 500 characters for a recommendation). `private.review_text_has_link` (migration 0062) filters community reviews only                                    | A check of display names, account names and recommendation notes; what friends see of tasting notes |
+| A way to report offensive content, and timely answers | The app's **Report** on a person, a request and a recommendation sends `POST /feedback` with who and what it is about, for `/admin/feedback`. `community_review_reports` (migration 0052) covers community reviews only | A report route of its own, a queue with a state, and who answers within 24 hours                    |
+| The ability to block abusive users                    | Removing a friend stops all sharing both ways and hides their recommendations; nobody can browse people, only find an exact account name or code. Someone removed or declined can ask again at once                     | Blocking: no route and no table                                                                     |
+| Published contact information                         | The support page of #278, linked from Profile                                                                                                                                                                           | The page live (gate 13)                                                                             |
+
+The switch is `EXPO_PUBLIC_CELLR_FRIENDS` (`apps/mobile-expo/src/config/env.ts`): unset, it is off in a production
+build and on in every other; `eas.json` writes `off` in the production profile and `on` in the preview one, and
+`src/config/env.test.ts` fails when either changes. Off, the screens are not in the app's stack, nothing leads to
+them and none of their requests is made. Before it goes on: the missing column is built and tested, the age rating's
+User-Generated Content (§4) and App Privacy (§3: other user content now reaches friends) are answered again, and the
+review notes (§5) say where reporting and blocking are.
 
 ## 8. What only a build or the owner can settle
 

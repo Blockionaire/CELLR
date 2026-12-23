@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   formatVintage,
+  matchesFriendFilter,
   placeLine,
   tasteHeadline,
   type FriendCellarWine,
@@ -302,17 +303,13 @@ function TasteTab({ taste }: { taste: FriendTaste | null }) {
   );
 }
 
-const matches = (q: string, ...parts: Array<string | null | number>) => {
-  const needle = q.trim().toLowerCase();
-  return !needle || parts.some((p) => p !== null && String(p).toLowerCase().includes(needle));
-};
-
 function RatingsTab({ ratings }: { ratings: FriendRating[] }) {
   const t = useTranslations("friends");
   const locale = useLocale();
   const [q, setQ] = useState("");
   const shown = useMemo(
-    () => ratings.filter((r) => matches(q, r.producer, r.wine, r.year, r.region, r.note)),
+    () =>
+      ratings.filter((r) => matchesFriendFilter(q, r.producer, r.wine, r.year, r.region, r.note)),
     [ratings, q],
   );
   if (ratings.length === 0) return <NotShared text={t("ratingsEmpty")} />;
@@ -396,7 +393,7 @@ function CellarTab({ wines, racks }: { wines: FriendCellarWine[]; racks: FriendR
   const [view, setView] = useState<"list" | "racks">("list");
   const [q, setQ] = useState("");
   const shown = useMemo(
-    () => wines.filter((w) => matches(q, w.producer, w.wine, w.year, w.region)),
+    () => wines.filter((w) => matchesFriendFilter(q, w.producer, w.wine, w.year, w.region)),
     [wines, q],
   );
   const placed = racks.filter((r) => r.rows > 0 && r.cols > 0);

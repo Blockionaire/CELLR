@@ -24,6 +24,8 @@ session, reads `GET /api/v1/me` and chooses one of three guarded groups (`Stack.
 | Signed in, with a household             | The tabs, and above them `scan` and `consent` (modal), `add`, `wine/[vintageId]` and `history` |
 | Session being restored, `me` being read | A cover, so no guarded screen flashes                                                          |
 
+Builds with the friends area ("Friends", below) also have `friends/**` above the tabs.
+
 The tabs (`src/app/(tabs)/_layout.tsx`): Home, Cellar, Scan, Places, Profile. Scan is not a screen of its own: tapping
 it opens the `scan` modal. The offline banner sits above the tab bar.
 
@@ -39,6 +41,7 @@ touching one another's:
 | WP6     | `(tabs)/places/**`                       | `src/features/places/**` (`PlacePicker` is there), `src/api/places.ts`                   | `places.*`                         |
 | WP7     | `(tabs)/index`, `onboarding/**`          | `src/features/{home,onboarding}/**`, `src/api/home.ts`                                   | `home.*`, `onboarding.*`           |
 | WP8     | `(tabs)/profile/**` (not `security`)     | `src/features/account/**` (`useSignOut` is there), `src/api/{me,households,feedback}.ts` | `profile.*`                        |
+| Friends | `friends/**`                             | `src/features/friends/**`, `src/api/friends.ts`                                          | `friends.*`                        |
 
 Shared, and changed only on purpose: `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`, `src/ui/`, `src/api/keys.ts`,
 `src/i18n/` (except a package's own copy files) and `src/config/`. `app.config.ts` is WP9's once WP0 is merged.
@@ -271,7 +274,8 @@ both are refreshed after a bottle changes). What it shows, by the web's own rule
 Loading, "You're offline" (nothing reached the server and the phone has no connection) or what went wrong, each
 with **Try again**; a failed refresh keeps what is shown, with a line that it may be out of date; pull to refresh.
 Reminders that cannot be read are left out quietly, as on the web. Left out on purpose: the Sommelier's "Help me
-choose" (v1.1), the ways into Insights (analytics) and Ratings, friend requests and the bottle-photo invitation.
+choose" (v1.1), the ways into Insights (analytics) and Ratings and the bottle-photo invitation.
+What waits from friends shows in builds with the friends area ("Friends", below).
 Hermes has no `Intl.RelativeTimeFormat`, so "3 days ago" is a message of the app's own.
 
 **Onboarding** (`features/onboarding/steps.ts`) asks, in this order:
@@ -438,6 +442,31 @@ confirmed by typing the account's e-mail address, as `DELETE /me` asks.
   person out. That Supabase Auth refuses the refresh token of a deleted user, and that iOS sends a body with
   `DELETE`, is how the platforms are documented, not yet seen on a device.
 
+### Friends, sharing and recommendations
+
+The web's `/friends` and `/friends/[userId]`, over the tabs at the same addresses (`src/features/friends/`), on the
+existing `friends/*`, `sharing`, `recommendations/*` and `me/handle` routes. People reach it from **Profile**
+(Friends, under the account), from **Home** (a card, only when a request or a new recommendation waits) and from a
+wine (**Recommend to a friend**, only with at least one friend). The five tabs stay as they are.
+
+**One switch**, `EXPO_PUBLIC_CELLR_FRIENDS` ("Configuration", below), asked in one place (`switch.ts`): off, the
+screens are not in the stack, nothing leads to them and none of these requests is made. It is off in the production
+profile until App Store guideline 1.2 is met (`docs/mobile/STORE-SUBMISSION.md` §7, gate 27).
+
+- **Rules shared with the web** (names, the code's spacing, what waits, the filter, equal sharing choices) are in
+  `packages/domain/src/friends.ts`, which both import. The app's own are in `model.ts`, its built sentences in
+  `copy.ts`.
+- **Writes** go through the app's write runner (`writes.ts`), one at a time and never resent by the app. After a lost
+  answer the screen says what a repeat does: nothing twice, except a recommendation, which could be sent twice. "Not
+  there any more" fetches the lists again; after a lost answer it means that try did it.
+- **Whose data it is.** Every answer is keyed on the person, in memory only, and goes at sign-out. When a friend is
+  removed, or the server says we are no longer friends, what they shared is dropped at once and never shown as an
+  older version. A person found by search stays in that card and is not cached.
+- **Seen.** Showing the recommendations marks them seen; "New" stays until the screen closes.
+- **Report**, on a person, a request and a recommendation: the server has no route for it, so it is sent as feedback
+  (`POST /feedback`) with the lines the sheet shows. It says that it removes and blocks nobody. **Not there:**
+  blocking a person and filtering text, which the server does not offer.
+
 ### Against the contract as written
 
 - **Renewal** is done by this client's session manager, not by supabase-js. Two renewers for one single-use refresh
@@ -456,7 +485,7 @@ confirmed by typing the account's e-mail address, as `DELETE /me` asks.
 
 ## Configuration
 
-Four variables inlined into the bundle, named here and never valued in the repository. Everything prefixed
+Five variables inlined into the bundle, named here and never valued in the repository. Everything prefixed
 `EXPO_PUBLIC_` is readable by anyone who has the app, so only public values belong in them.
 
 | Variable                               | What                                                                                                                                  |
@@ -465,6 +494,7 @@ Four variables inlined into the bundle, named here and never valued in the repos
 | `EXPO_PUBLIC_API_BASE_URL`             | The origin of the CELLR API of that environment (no path). `https`, except for `local`                                                |
 | `EXPO_PUBLIC_SUPABASE_URL`             | The Supabase project of the same environment                                                                                          |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key (public by design): `sb_publishable_…`, or a legacy key whose role is `anon`. Anything else is refused |
+| `EXPO_PUBLIC_CELLR_FRIENDS`            | `on` or `off`: whether this build has the friends area. Unset: off in `production`, on elsewhere. Any other value is refused          |
 
 The production guard works in both directions, on the SHA-256 of each URL's host in `PRODUCTION_HOST_SHA256`
 (`src/config/env.ts`). It holds hashes only, so no production host appears in this public repository.
@@ -495,7 +525,8 @@ and the install marker (`cellr-installed`) keep the proof's names: renaming eith
 stored session, or a phone that runs the proof is signed out and its old item is left behind. Renaming the cleaned
 marker (`cellr-cleaned`) only has the next launch run the cleaners once more.
 
-`eas.json` has three build profiles, each setting `CELLR_APP_VARIANT`: `development` (internal), `preview` (store,
+`eas.json` has three build profiles, each setting `CELLR_APP_VARIANT`, and `EXPO_PUBLIC_CELLR_FRIENDS` as `on` in
+`preview` and `off` in `production`: `development` (internal), `preview` (store,
 `EXPO_PUBLIC_CELLR_ENV=staging`) and `production` (store, `EXPO_PUBLIC_CELLR_ENV=production`). Each profile reads the
 other variables from the EAS environment of the same name. None of them has run: that needs the owner's Expo and
 Apple accounts.
@@ -688,6 +719,7 @@ The tests cover the token store, the single-flight renewal, sign-out and what it
 | Cellar writes            | `features/cellar/actions.test.ts`, over the real session, API client and query cache: after opening a bottle the list, the wine and History show it with no manual refresh; a tasting appears and goes; Undo puts it back in its spot; a favourite and an edit; a lost open answer, tried again, opens one bottle and says it went through; a late answer after a sign-out refreshes nothing. `write.test.ts`: one request at a time, no retry by itself, uncertain stays uncertain. `api/write-runner.test.ts`: the one runner, with each rule only one old runner had.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Cellar residue           | `residue.test.ts`: A's wine, stored value, History, tasting note and favourite are gone after a sign-out, a household switch and a 401 whose renewal is refused; A's late open lands nowhere on B's screens.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Cellar logic             | `list.test.ts` (search, filters, chips, 600 wines), `detail.test.ts`, `forms.test.ts`, `history.test.ts`, `image-source.test.ts`, `errors.test.ts`, `api/wines.test.ts` (routes and bodies the server's schemas accept), `i18n/display-names.test.ts` (every wine country named in both languages, as ICU names it).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Friends                  | `features/friends/model.test.ts` (finding, relations, the map and bars of a friend's page, a report's lines), `copy.test.ts` (sentences and every key, in English and Dutch), `writes.test.ts` (one at a time, lost answers, whose they are), `api/friends.test.ts` (routes and bodies the server's schemas accept), `config/env.test.ts` (the switch and `eas.json`), `residue.test.ts` (nothing of A's friends for B, removal, a late request)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 They use stand-ins for the Keychain, the files, Supabase Auth and CELLR's `/api/v1` (`src/test/fake-cellr.ts`, which
 keeps the server rules the client depends on: the bearer, one add per key, an existing wine, a harmless repeated
@@ -957,6 +989,27 @@ once in Dutch, once in light and once in dark mode, and once at the largest text
 12. **VoiceOver.** Every row and button reads what it does; the destructive buttons say what they remove.
 
 Write down per step: worked or not, and anything unexpected.
+
+### Device test: Friends
+
+Not run yet. The same set-up, with two accounts A and B on two phones, or B on the web. A build of the `preview`
+profile or Expo Go has the area; a `production` build must not.
+
+1. **Off.** With `EXPO_PUBLIC_CELLR_FRIENDS=off`: no Friends in Profile, nothing on Home, no Recommend on a wine.
+2. **Find.** As A: **Profile** → **Friends**. Choose an account name; share the code (the share sheet opens). Find B by
+   account name and by code; a wrong code says nobody was found. **Add friend**: "Request sent."
+3. **Answer.** As B: Home shows the request; accept it there. Both see each other under **Your friends**. Repeat with
+   a decline and with a withdrawal.
+4. **Share.** As B, set **Ratings and notes** to Chosen without A, **Save**. As A, open B: Ratings says B does not
+   share them. Tick A; pull to refresh as A: they show. Share the cellar: list and racks show, and no bottle can be
+   tapped.
+5. **Recommend.** As A, on a wine: **Recommend to a friend**, tick B, add a word, send. As B: Home names it, Friends
+   shows it as New; **Add to wishlist** puts it on the web's wishlist; **Dismiss** takes it away.
+6. **Remove.** As A, open B, then as B remove A. Pull to refresh as A: "not friends", and nothing of B stays on screen.
+7. **Report** a person and a recommendation: each arrives in the admin inbox with exactly the lines shown.
+8. **Offline** in every step: the banner, an error with a way to try again, nothing sent twice. **Sign out** as A, sign
+   in as B on the same phone: nothing of A's friends.
+9. **VoiceOver** and the largest text size: every person, wine and button is named; ticks say whether they are on.
 
 ### Troubleshooting
 
