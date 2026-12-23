@@ -15,7 +15,8 @@ import { deletionMessage, deletionOutcome } from "./copy";
 import { createAccountDeletion, type AccountDeletion, type DeletionState } from "./delete-account";
 import { useAccountScope, useAllHouseholds, useText, type AccountScope } from "./hooks";
 import { deletionPlan, emailMatches, type DeletionPlan } from "./model";
-import { Field, Section } from "./parts";
+import { Field } from "../../ui/field";
+import { Section } from "../../ui/section";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -106,18 +107,18 @@ function Form({
         <Text>{t("mobile.profile.deleteAccount.intro")}</Text>
       </View>
 
-      <Section title={t("mobile.profile.deleteAccount.goesTitle")}>
+      <Section variant="group" title={t("mobile.profile.deleteAccount.goesTitle")}>
         <Text>{t("mobile.profile.deleteAccount.goes")}</Text>
         <PlanLines plan={plan} t={t} />
       </Section>
 
-      <Section title={t("mobile.profile.deleteAccount.staysTitle")}>
+      <Section variant="group" title={t("mobile.profile.deleteAccount.staysTitle")}>
         <Text>{t("mobile.profile.deleteAccount.stays")}</Text>
       </Section>
 
       {plan.blocking.length > 0 ? <Blocking households={plan.blocking} t={t} /> : null}
 
-      <Section title={t("profile.dangerSection")} tone="danger">
+      <Section variant="group" title={t("profile.dangerSection")} tone="danger">
         <Text tone="ink2">{t("mobile.profile.deleteAccount.when")}</Text>
         {me.email ? (
           <>

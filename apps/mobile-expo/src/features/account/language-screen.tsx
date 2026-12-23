@@ -1,4 +1,4 @@
-import { AccessibilityInfo, View } from "react-native";
+import { AccessibilityInfo } from "react-native";
 import { meKey } from "../../api/keys";
 import { updateProfile } from "../../api/me";
 import { LOCALES, type Locale } from "../../i18n/locale";
@@ -6,10 +6,9 @@ import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
-import { makeStyles } from "../../ui/theme";
-import { space } from "../../ui/tokens";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
-import { Choice, WriteFailed } from "./parts";
+import { Choice, ChoiceGroup } from "../../ui/choice";
+import { WriteFailed } from "./parts";
 
 /**
  * THE LANGUAGE: English or Dutch, as on the web. The app switches at once (`useLocaleChoice`, i18n/provider.tsx)
@@ -25,7 +24,6 @@ export function LanguageScreen() {
 
 function Language({ scope }: { scope: AccountScope }) {
   const t = useText();
-  const styles = useStyles();
   const { locale, setLocale } = useLocaleChoice();
   const write = useAccountWrite(scope);
 
@@ -46,11 +44,7 @@ function Language({ scope }: { scope: AccountScope }) {
 
   return (
     <Screen edges={[]}>
-      <View
-        accessibilityLabel={t("profile.languageLabel")}
-        accessibilityRole="radiogroup"
-        style={styles.group}
-      >
+      <ChoiceGroup label={t("profile.languageLabel")}>
         {LOCALES.map((l) => (
           <Choice
             disabled={write.busy}
@@ -60,7 +54,7 @@ function Language({ scope }: { scope: AccountScope }) {
             selected={locale === l}
           />
         ))}
-      </View>
+      </ChoiceGroup>
       <Text tone="ink2" variant="small">
         {t("mobile.profile.language.note")}
       </Text>
@@ -78,7 +72,3 @@ function Language({ scope }: { scope: AccountScope }) {
     </Screen>
   );
 }
-
-const useStyles = makeStyles(() => ({
-  group: { gap: space.sm },
-}));

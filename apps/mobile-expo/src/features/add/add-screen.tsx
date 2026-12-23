@@ -14,6 +14,7 @@ import { useLocale } from "use-intl";
 import { refreshAfterChange } from "../../api/query-cache";
 import { EMPTY_FIELDS, fieldsProblem, newWineOf } from "../../scan/review";
 import { Button } from "../../ui/button";
+import { Stepper } from "../../ui/stepper";
 import { Card } from "../../ui/card";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
@@ -22,7 +23,6 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { whereLabel } from "../places/copy";
-import { Stepper } from "../places/form";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
@@ -448,7 +448,6 @@ function DetailsStep({
         label={t("addBottle.quantityLabel")}
         max={MAX_BOTTLES_PER_ADD}
         onChange={(quantity) => set({ quantity })}
-        t={t}
         value={details.quantity}
       />
       {problem === "quantity" ? (

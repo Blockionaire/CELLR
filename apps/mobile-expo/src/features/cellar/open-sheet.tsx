@@ -16,7 +16,9 @@ import type { Place } from "../../api/cellar";
 import { bottleToOpen, settledOpen, type CellarWrites } from "./actions";
 import { spotOf } from "./detail";
 import type { Write } from "./hooks";
-import { Notice, Sheet, useErrorText } from "./parts";
+import { Sheet } from "../../ui/sheet";
+import { Notice } from "../../ui/states";
+import { useErrorText } from "./parts";
 
 export interface Opened {
   bottleId: string;
