@@ -5,17 +5,23 @@ import {
   checkValuation,
   InsightOutputSchema,
   mergeInsight,
+  myValueText,
   nextValuationAt,
   PROFILE_VERSION,
+  profileAction,
   profileUpgrade,
   samePageKey,
   valuationKind,
+  valueBasisOf,
+  valueWordsOf,
   checkOrigin,
   currentValueCents,
   daysUntil,
   reminderWhen,
   type RawInsight,
   type RawValuation,
+  type Valuation,
+  type VintageInsightView,
 } from "./insights";
 
 const raw: RawInsight = {
@@ -269,6 +275,22 @@ describe("asking again for an older profile", () => {
       profileUpgrade(InsightOutputSchema.parse({ ...base, version: 3, confidence: "high" })),
     ).toBe("fill");
   });
+  it("offers to ask again only when that would change something", () => {
+    const at = (over: Record<string, unknown>) => ({
+      insight: {
+        output: InsightOutputSchema.parse({ ...base, ...over }),
+        model: "m",
+        generatedAt: "2026-06-01T00:00:00Z",
+      },
+    });
+    const later = new Date("2026-06-03T00:00:00Z");
+    expect(profileAction({ insight: null }, later)).toBeNull();
+    expect(profileAction(at({ version: 3, confidence: "high" }), later)).toBe("complete");
+    expect(profileAction(at({ version: 5, confidence: "low" }), later)).toBe("refresh");
+    const current = { version: PROFILE_VERSION, confidence: "high" };
+    expect(profileAction(at({ ...current, researched: false }), later)).toBe("research");
+    expect(profileAction(at({ ...current, researched: true }), later)).toBeNull();
+  });
 });
 
 describe("what a bottle is worth, with sources", () => {
@@ -378,5 +400,52 @@ describe("current value", () => {
     expect(currentValueCents({ ...view, myValueCents: null })).toBe(5000);
     expect(currentValueCents({ insight: null, myValueCents: null })).toBeNull();
     expect(currentValueCents({ insight: null, myValueCents: 0 })).toBe(0);
+  });
+
+  const page = (over: Partial<VintageInsightView>): VintageInsightView => ({
+    ready: true,
+    insight: null,
+    myValueCents: null,
+    currency: "EUR",
+    valuationsReady: true,
+    valuation: null,
+    valueHistory: [],
+    nextValuationAt: null,
+    ...over,
+  });
+  const from = (hosts: string[], over: Partial<Valuation> = {}): Valuation => ({
+    ...valuation,
+    sources: hosts.map((host) => ({
+      name: host,
+      url: `https://${host}/p/wine-2015`,
+    })),
+    ...over,
+  });
+  it("says what the value rests on, in the same order of trust, and words it", () => {
+    const market = from(["one.example", "two.example"]);
+    const shop = from(["one.example"]);
+    const range = { lowCents: 8000, highCents: 10000 };
+    const cases: Array<[VintageInsightView, ReturnType<typeof valueBasisOf>, unknown]> = [
+      [page({ ...view, valuation: market, myValueCents: 0 }), "own", { key: "valueMine" }],
+      [page({ ...view, valuation: market }), "market", { key: "valueRangeSourced", ...range }],
+      [page({ valuation: shop }), "offer", { key: "valueSingleShop", ...range }],
+      [
+        page({ valuation: { ...shop, highCents: 8000 } }),
+        "offer",
+        { key: "valueSingleOffer", priceCents: 8000 },
+      ],
+      [page(view), "ai", { key: "valueRange", lowCents: 4000, highCents: 6000 }],
+      [page({}), null, null],
+    ];
+    for (const [shown, basis, words] of cases) {
+      expect(valueBasisOf(shown)).toBe(basis);
+      expect(valueWordsOf(shown)).toEqual(words);
+    }
+  });
+  it("starts the form with your own value, as the language writes it", () => {
+    expect(myValueText(null, "nl")).toBe("");
+    expect(myValueText(2450, "nl")).toBe("24,50");
+    expect(myValueText(2450, "en")).toBe("24.50");
+    expect(myValueText(0, "en")).toBe("0.00");
   });
 });

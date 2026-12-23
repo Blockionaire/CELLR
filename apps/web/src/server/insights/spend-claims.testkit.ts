@@ -1,3 +1,4 @@
+import "server-only";
 import type { AiSpendClaims, AiSpendKey } from "@/server/privileged/ai-spend-claims";
 
 /**

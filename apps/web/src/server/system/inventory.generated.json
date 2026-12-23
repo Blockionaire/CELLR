@@ -1101,6 +1101,7 @@
     { "from": "server/images/", "to": "server/privileged/" },
     { "from": "server/insights/", "to": "server/ai/" },
     { "from": "server/insights/", "to": "server/db/" },
+    { "from": "server/insights/", "to": "server/privileged/" },
     { "from": "server/me.ts", "to": "server/context.ts" },
     { "from": "server/me.ts", "to": "server/services.ts" },
     { "from": "server/privileged/", "to": "server/admin/" },

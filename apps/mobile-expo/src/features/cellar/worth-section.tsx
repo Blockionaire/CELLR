@@ -1,0 +1,311 @@
+import {
+  currentValueCents,
+  formatDay,
+  formatMoney,
+  myValueText,
+  parseMoneyToCents,
+  valueBasisOf,
+  valueWordsOf,
+  type VintageInsightView,
+} from "@cellr/domain";
+import { useState } from "react";
+import { View } from "react-native";
+import { useLocale, useTranslations } from "use-intl";
+import { Button } from "../../ui/button";
+import { Field } from "../../ui/field";
+import { Section } from "../../ui/section";
+import { Sheet } from "../../ui/sheet";
+import { Notice } from "../../ui/states";
+import { Eyebrow, Text } from "../../ui/text";
+import { makeStyles } from "../../ui/theme";
+import { space } from "../../ui/tokens";
+import { AskOutcome, SourceLinks, useInsightAsk } from "./ai-ask";
+import { useWrite, type CellarContext } from "./hooks";
+import { useErrorText } from "./parts";
+
+/**
+ * WHAT A BOTTLE IS WORTH NOW, as the web's page: the household's own number if it gave one, else the latest value
+ * looked up on the web with the pages it came from, and how it moved. Looked up only for a tap, and at most once a
+ * month (the server's rule: `nextValuationAt`). One's own value needs no AI and no consent.
+ */
+export function WorthSection({
+  context,
+  vintageId,
+  title,
+  view,
+  averageCents,
+  onSaid,
+}: {
+  context: CellarContext;
+  vintageId: string;
+  /** The wine and its vintage, over the sheets. */
+  title: string;
+  view: VintageInsightView | undefined;
+  /** What the household paid per bottle on average. */
+  averageCents: number | null;
+  onSaid: (message: string) => void;
+}) {
+  const t = useTranslations("insights");
+  const tCellar = useTranslations("mobile.cellar");
+  const locale = useLocale();
+  const ask = useInsightAsk(context, vintageId, "value", view);
+  const [sheet, setSheet] = useState<"own" | "about" | null>(null);
+  if (!view?.ready) return null;
+  const looked = view.valuation !== null;
+  return (
+    <Section title={t("valueTitle")}>
+      <WorthFacts view={view} />
+      {currentValueCents(view) !== null ? (
+        <Button kind="quiet" label={tCellar("ai.aboutValue")} onPress={() => setSheet("about")} />
+      ) : null}
+      {!view.valuationsReady ? null : view.nextValuationAt === null ? (
+        <Button
+          busy={ask.busy}
+          icon="magnifyingglass"
+          kind={looked ? "quiet" : "secondary"}
+          label={ask.busy ? t("valueLooking") : t(looked ? "valueAgain" : "valueLookup")}
+          onPress={ask.ask}
+        />
+      ) : (
+        <Text tone="ink2" variant="caption">
+          {t("valueAgainFrom", { day: formatDay(view.nextValuationAt, locale) })}
+        </Text>
+      )}
+      <AskOutcome ask={ask} context={context} />
+      <Button
+        kind="secondary"
+        label={t(view.myValueCents === null ? "valueSet" : "valueChange")}
+        onPress={() => setSheet("own")}
+      />
+      {sheet === "own" ? (
+        <OwnValueSheet
+          context={context}
+          onClose={() => setSheet(null)}
+          onSaved={() => {
+            setSheet(null);
+            onSaid(t("valueSaved"));
+          }}
+          title={title}
+          view={view}
+          vintageId={vintageId}
+        />
+      ) : null}
+      {sheet === "about" ? (
+        <ValueSheet
+          averageCents={averageCents}
+          onClose={() => setSheet(null)}
+          title={title}
+          view={view}
+        />
+      ) : null}
+    </Section>
+  );
+}
+
+/** The value, what it rests on, its pages, when it was looked up and how it went. Looks nothing up. */
+function WorthFacts({ view }: { view: VintageInsightView }) {
+  const styles = useStyles();
+  const t = useTranslations("insights");
+  const locale = useLocale();
+  const money = (cents: number) => formatMoney(cents, view.currency, locale);
+  const worth = currentValueCents(view);
+  if (worth === null) return <Text tone="ink2">{t("valueNone")}</Text>;
+  const words = valueWordsOf(view);
+  const estimated = view.myValueCents === null;
+  const looked = estimated ? view.valuation : null;
+  const basis = looked ? looked.basis : estimated ? view.insight?.output.value?.basis : null;
+  return (
+    <>
+      <View accessible style={styles.worth}>
+        <Text variant="display">{money(worth)}</Text>
+        <Text tone="ink2">{t("perBottle")}</Text>
+      </View>
+      {words ? (
+        <Text tone="ink2" variant="small">
+          {words.key === "valueMine"
+            ? t("valueMine")
+            : words.key === "valueSingleOffer"
+              ? t("valueSingleOffer", { price: money(words.priceCents) })
+              : t(words.key, { low: money(words.lowCents), high: money(words.highCents) })}
+        </Text>
+      ) : null}
+      {basis ? <Text variant="small">{basis}</Text> : null}
+      {looked ? (
+        <View style={styles.group}>
+          {looked.sources.length > 0 ? (
+            <>
+              <Eyebrow accessibilityRole="header">{t("valueSources")}</Eyebrow>
+              <Text tone="ink2" variant="caption">
+                {t("valueSourcesNote")}
+              </Text>
+              <SourceLinks sources={looked.sources} />
+            </>
+          ) : (
+            <Text tone="ink2" variant="caption">
+              {t("valueNoSources")}
+            </Text>
+          )}
+          <Text tone="ink2" variant="caption">
+            {t("valueAsOf", { day: formatDay(looked.valuedAt, locale) })}
+          </Text>
+        </View>
+      ) : null}
+      {view.valueHistory.length > 1 ? (
+        <View style={styles.group}>
+          <Eyebrow accessibilityRole="header">{t("valueHistory")}</Eyebrow>
+          {[...view.valueHistory].reverse().map((point) => (
+            <View accessible key={point.valuedAt} style={styles.point}>
+              <Text tone="ink2" variant="small">
+                {formatDay(point.valuedAt, locale)}
+              </Text>
+              <Text variant="small">{money(point.cents)}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function OwnValueSheet({
+  context,
+  vintageId,
+  title,
+  view,
+  onClose,
+  onSaved,
+}: {
+  context: CellarContext;
+  vintageId: string;
+  title: string;
+  view: VintageInsightView;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const t = useTranslations("insights");
+  const tCellar = useTranslations("mobile.cellar");
+  const locale = useLocale();
+  const errorMessage = useErrorText();
+  const [text, setText] = useState(() => myValueText(view.myValueCents, locale));
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = useWrite<VintageInsightView>();
+  const busy = save.state.status === "pending";
+  const send = async (cents: number | null) => {
+    const outcome = await save.run(() => context.writes.saveMyValue(vintageId, cents));
+    if (outcome.status === "done") onSaved();
+  };
+  const submit = () => {
+    if (busy) return;
+    const cents = parseMoneyToCents(text);
+    if (cents === undefined) {
+      setProblem(t("valueError"));
+      return;
+    }
+    setProblem(null);
+    void send(cents);
+  };
+  return (
+    <Sheet
+      footer={
+        <>
+          <Button busy={busy} label={t("valueSave")} onPress={submit} />
+          {view.myValueCents !== null ? (
+            <Button
+              disabled={busy}
+              kind="quiet"
+              label={t("valueClear")}
+              onPress={() => void send(null)}
+            />
+          ) : null}
+        </>
+      }
+      onClose={onClose}
+      open
+      subtitle={title}
+      title={t("valueTitle")}
+    >
+      <Field
+        autoComplete="off"
+        error={problem}
+        hint={t("myValueHint")}
+        keyboardType="decimal-pad"
+        label={t("myValueLabel", { currency: view.currency })}
+        onChange={setText}
+        value={text}
+      />
+      {save.state.status === "failed" ? (
+        <Notice
+          message={errorMessage(save.state.error)}
+          note={save.state.uncertain ? tCellar("save.uncertain") : null}
+        />
+      ) : null}
+    </Sheet>
+  );
+}
+
+/** The web's own screen of the value: its kind and how it was reached, what was paid, what a value depends on. */
+function ValueSheet({
+  view,
+  title,
+  averageCents,
+  onClose,
+}: {
+  view: VintageInsightView;
+  title: string;
+  averageCents: number | null;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const locale = useLocale();
+  const t = useTranslations("valueDetail");
+  const tInsights = useTranslations("insights");
+  const kind = valueBasisOf(view);
+  const worth = currentValueCents(view);
+  const money = (cents: number) => formatMoney(cents, view.currency, locale);
+  const delta =
+    worth !== null && averageCents !== null && averageCents > 0
+      ? (worth - averageCents) / averageCents
+      : null;
+  const percent = new Intl.NumberFormat(locale, {
+    style: "percent",
+    signDisplay: "exceptZero",
+    maximumFractionDigits: 0,
+  });
+  return (
+    <Sheet onClose={onClose} open subtitle={title} title={tInsights("valueTitle")}>
+      {kind && worth !== null ? (
+        <View style={styles.group}>
+          <Eyebrow>{t(`kind.${kind}`)}</Eyebrow>
+          <Text variant="display">{money(worth)}</Text>
+          <Text tone="ink2">{t(`method.${kind}`)}</Text>
+        </View>
+      ) : null}
+      {averageCents !== null ? (
+        <View style={styles.group}>
+          <Eyebrow accessibilityRole="header">{t("paidTitle")}</Eyebrow>
+          <Text>{t("paidAverage", { price: money(averageCents) })}</Text>
+          {delta !== null && Math.round(delta * 100) !== 0 ? (
+            <Text tone="ink2" variant="small">
+              {`${percent.format(delta)} ${t(kind === "own" ? "diffOwn" : "diffEstimate")}`}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      <View style={styles.group}>
+        <Eyebrow accessibilityRole="header">{t("factorsTitle")}</Eyebrow>
+        {(["producer", "vintage", "rarity", "condition", "channel"] as const).map((key) => (
+          <Text key={key}>{`•  ${t(`factors.${key}`)}`}</Text>
+        ))}
+        <Text tone="ink2" variant="small">
+          {t("notAnOffer")}
+        </Text>
+      </View>
+    </Sheet>
+  );
+}
+
+const useStyles = makeStyles(() => ({
+  group: { gap: space.sm },
+  worth: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: space.sm },
+  point: { flexDirection: "row", justifyContent: "space-between", gap: space.md },
+}));

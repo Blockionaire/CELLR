@@ -134,7 +134,11 @@ const STATUS: Record<
 /** The person has not agreed to send this wine's facts to the AI (server/ai/consent.ts): nothing is sent or spent. */
 const consentRequired = () => new DomainError("CONSENT_REQUIRED");
 
-/** Someone else's request is still paying for this very answer. The person can look again; nothing was spent. */
+/**
+ * Someone else's request is still paying for this very answer. The person can look again; nothing was spent. Not a
+ * CONFLICT: the clients read that one as "looked up already". The app knows this by its sentence (`errors.known.beingAsked`)
+ * and goes on reading the stored answer (apps/mobile-expo/src/features/cellar/insight-ask.ts).
+ */
 const BEING_ASKED = "This is already being looked up. Look again in a minute.";
 const beingAsked = () => new DomainError("AI_UNAVAILABLE", BEING_ASKED, { retryable: true });
 const aiAway = () => new DomainError("AI_UNAVAILABLE", undefined, { retryable: true });
@@ -516,8 +520,9 @@ export function createInsightsService(deps: InsightsDeps) {
         if (history === null) throw new DomainError("INTERNAL", NOT_READY);
         return nextValuationAt(history.at(-1)?.valuedAt ?? null, now());
       };
-      const next = await standsUntil();
-      if (next) throw new DomainError("CONFLICT", `A new value can be looked up from ${next}.`);
+      // Only for a value that IS stored, never for one that is still being looked up (`beingAsked`). No sentence of its
+      // own: the clients read the wine again, which says from which day it can be (nextValuationAt).
+      if (await standsUntil()) throw new DomainError("CONFLICT");
       const locale = await deps.locale();
       // One request per household pays for it; whoever asked at the same moment gets the value it found.
       await payOnce(

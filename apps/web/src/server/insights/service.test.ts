@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DomainError,
+  ERROR_MESSAGES,
   InsightOutputSchema,
   PROFILE_VERSION,
   type Valuation,
@@ -342,7 +343,11 @@ describe("what a bottle is worth", () => {
       { repo: { ...base.repo, listValuations: vi.fn(async () => [recent]) } },
       answer(["https://shop.example/w"]),
     );
-    await expect(s.service.valuate("v1")).rejects.toMatchObject({ code: "CONFLICT" });
+    // no English sentence with a raw date: the code's own text, which every client has in both languages
+    await expect(s.service.valuate("v1")).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: ERROR_MESSAGES.CONFLICT,
+    });
     expect(s.llm.generateObject).not.toHaveBeenCalled();
   });
 

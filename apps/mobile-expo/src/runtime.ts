@@ -10,12 +10,18 @@ import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-ou
 import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gateway";
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
+import { createInsightAsks, type InsightAsks } from "./features/cellar/insight-asks";
 import { createCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
-import { createAiConsentGate, meReader, settleFromAnswers } from "./scan/consent-gate";
+import {
+  createAiConsentGate,
+  meReader,
+  settleFromAnswers,
+  type AiConsentGate,
+} from "./scan/consent-gate";
 import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
@@ -35,6 +41,10 @@ export interface Runtime {
   scan: ScanFlow;
   /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
   unsureWithdrawals: UnsureWithdrawals;
+  /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
+  consentGate: AiConsentGate;
+  /** The asks for a wine's profile or value under way: one per wine, whichever page shows it. */
+  insightAsks: InsightAsks;
   /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
   production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
@@ -56,6 +66,7 @@ export function createRuntime(config: AppConfig): Runtime {
     binding: config.binding,
   });
   const scans = createScanStore();
+  const insightAsks = createInsightAsks();
   // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
   const unsureWithdrawals = createUnsureWithdrawals({
     storage: keychainStorage,
@@ -69,7 +80,14 @@ export function createRuntime(config: AppConfig): Runtime {
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
     installMarker: installMarkerFile,
     cleanedMarker: cleanedMarkerFile,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
+    cleaners: wipeCleaners({
+      queryClient,
+      scans,
+      photoFiles,
+      imageCache,
+      unsureWithdrawals,
+      insightAsks,
+    }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
@@ -91,6 +109,16 @@ export function createRuntime(config: AppConfig): Runtime {
     onHouseholdChanged: () => void recoverPerson.household(),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
+  // A current AI consent, read afresh every time (WP3).
+  const consentGate = createAiConsentGate({
+    readMe: meReader({
+      api,
+      client: queryClient,
+      currentUser: () => session.getSnapshot().userId,
+    }),
+    unsure: unsureWithdrawals,
+    production,
+  });
   const scan = createScanFlow({
     api,
     store: scans,
@@ -100,16 +128,7 @@ export function createRuntime(config: AppConfig): Runtime {
     currentUser: () => session.getSnapshot().userId,
     // A scan belongs to the household active when it began (scan/scope.ts): never saved in another one.
     currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
-    // The one gate before a label photo is sent to be read: a current AI consent, read afresh every time (WP3).
-    consent: createAiConsentGate({
-      readMe: meReader({
-        api,
-        client: queryClient,
-        currentUser: () => session.getSnapshot().userId,
-      }),
-      unsure: unsureWithdrawals,
-      production,
-    }),
+    consent: consentGate,
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
     changed: (userId) => void refreshAfterChange(queryClient, userId),
   });
@@ -117,7 +136,10 @@ export function createRuntime(config: AppConfig): Runtime {
     api,
     session,
     client: queryClient,
-    dropScan: (userId) => (scans.get()?.userId === userId ? scan.discard() : undefined),
+    dropScan: (userId) => {
+      insightAsks.clear();
+      return scans.get()?.userId === userId ? scan.discard() : undefined;
+    },
   });
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
   // Keychain from the launch before (scan/consent-gate.ts).
@@ -143,6 +165,8 @@ export function createRuntime(config: AppConfig): Runtime {
     scans,
     scan,
     unsureWithdrawals,
+    consentGate,
+    insightAsks,
     production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),

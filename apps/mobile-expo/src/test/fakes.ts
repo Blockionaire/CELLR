@@ -3,6 +3,7 @@ import { createUnsureWithdrawals } from "../api/consent";
 import type { SecureStorage } from "../auth/token-store";
 import type { TokenSet } from "../auth/tokens";
 import { createPhotoFileRegistry, type PhotoFileSystem } from "../scan/photo-files";
+import { createInsightAsks } from "../features/cellar/insight-asks";
 import { createScanStore } from "../scan/store";
 import type { WipeParts } from "../wipe";
 
@@ -114,6 +115,7 @@ export function fakeWipeParts(queryClient: QueryClient) {
     photoFiles,
     imageCache,
     unsureWithdrawals,
+    insightAsks: createInsightAsks(),
   };
   return { parts, disk, photoFiles, imageCache, unsureWithdrawals };
 }
