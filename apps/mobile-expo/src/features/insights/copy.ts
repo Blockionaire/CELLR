@@ -1,0 +1,92 @@
+import { countryName, moneyComparison, placeLine, type StatsView } from "@cellr/domain";
+import type { Translate } from "../places/copy";
+
+/** INSIGHTS' WORDS that are built from data, checked in both languages by copy.test.ts. */
+
+/** Whole units, as the web's page writes amounts ("€1,240"). */
+export function wholeMoney(cents: number, currency: string, locale: string): string {
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(cents / 100);
+  } catch {
+    return String(Math.round(cents / 100));
+  }
+}
+
+const dayOne = (month: string) => new Date(`${month}-01T00:00:00Z`);
+
+/** "Dec". */
+export const shortMonth = (month: string, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(dayOne(month));
+
+/** "Dec 26". */
+export const monthAndYear = (month: string, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { month: "short", year: "2-digit", timeZone: "UTC" }).format(
+    dayOne(month),
+  );
+
+/** "+12.4%", "−3%": the sign is put there by hand, as Hermes may not know `signDisplay`. */
+export function gainPercent(share: number, locale: string): string {
+  const digits = new Intl.NumberFormat(locale, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  }).format(Math.abs(share));
+  const rounded = Math.round(share * 1000);
+  return rounded > 0 ? `+${digits}` : rounded < 0 ? `−${digits}` : digits;
+}
+
+export interface MoneyWords {
+  worth: string | null;
+  spent: string | null;
+  /** What it is worth against what was paid, or why that cannot be said. */
+  note: string;
+  tone: "ok" | "danger" | "ink2";
+  /** The gain as a share of what was paid, only over the very same bottles. */
+  gain: string | null;
+  /** The two totals may stand side by side as bars. */
+  comparable: boolean;
+}
+
+export function moneyWords(t: Translate, stats: StatsView, locale: string): MoneyWords {
+  const { money: m, currency } = stats;
+  const money = (cents: number) => wholeMoney(cents, currency, locale);
+  const { comparable, gainShare } = moneyComparison(m);
+  const note =
+    m.worthCents === null
+      ? t("insightsPage.noValues")
+      : m.gainCents === null
+        ? t("insightsPage.valuedNote", { count: m.valuedCount, total: stats.bottleCount })
+        : t(m.gainCents >= 0 ? "insightsPage.gainNote" : "insightsPage.lossNote", {
+            amount: money(Math.abs(m.gainCents)),
+            count: m.comparedCount,
+          });
+  return {
+    worth: m.worthCents === null ? null : money(m.worthCents),
+    spent: m.spentCents === null ? null : money(m.spentCents),
+    note,
+    tone: m.gainCents === null ? "ink2" : m.gainCents < 0 ? "danger" : "ok",
+    gain: gainShare === null ? null : gainPercent(gainShare, locale),
+    comparable,
+  };
+}
+
+/** "France", or "Not known". */
+export const countryLabel = (t: Translate, key: string, locale: string): string =>
+  key === "unknown" ? t("insightsPage.unknown") : (countryName(key, locale) ?? key);
+
+/** "Bourgogne, France" from the server's "Bourgogne|FR". */
+export function regionLabel(key: string, locale: string): string {
+  const [name, code] = key.split("|");
+  return placeLine(name ?? key, code ?? null, locale);
+}
+
+/** "2010s", "Before 1960", "NV". */
+export const decadeLabel = (t: Translate, key: string): string =>
+  key === "nv" || key === "older" ? t(`cellarFilters.bands.${key}`) : key;
+
+/** A share in whole percents, "40%". */
+export const percentOf = (count: number, total: number): string =>
+  `${total > 0 ? Math.round((count / total) * 100) : 0}%`;

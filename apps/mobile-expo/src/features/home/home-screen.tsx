@@ -36,6 +36,7 @@ import {
   greeting,
   openedWhen,
   phaseWord,
+  ratingsLine,
   reminderText,
   spaceLine,
   todayLine,
@@ -52,7 +53,7 @@ import { homeModel, type HomeModel } from "./model";
  * a bottle opened lately to rate, what is coming up, the bottles to open standing on the page, the newest additions
  * as a shelf of pictures and what was opened lately; each leads to its tab or screen. From `GET /home` and
  * `GET /reminders`, pulled down to refresh. The rules of what shows are in model.ts, the words in copy.ts. Without
- * what v1 leaves out: the Sommelier's "Help me choose", Insights, Ratings, friends and the bottle-photo invitation.
+ * what v1 leaves out: the Sommelier's "Help me choose", friends and the bottle-photo invitation.
  */
 export function HomeScreen() {
   const scope = useHomeScope();
@@ -151,6 +152,8 @@ function useLinks() {
     wine: (vintageId: string) =>
       router.push({ pathname: "/wine/[vintageId]", params: { vintageId } }),
     cellar: () => router.navigate("/cellar"),
+    insights: () => router.push("/insights"),
+    ratings: () => router.push("/ratings"),
     places: () => router.navigate("/places"),
     scan: () => router.push("/scan"),
     add: () => router.push("/add"),
@@ -306,6 +309,15 @@ function HomeBody({
         </Section>
       ) : null}
 
+      {model.ratings ? (
+        <ListRow
+          icon="star"
+          onPress={go.ratings}
+          subtitle={ratingsLine(t, model.ratings)}
+          title={t("home.ratingsTitle")}
+        />
+      ) : null}
+
       {model.space ? (
         <ListRow
           accessibilityHint={t("mobile.home.spaceHint")}
@@ -318,7 +330,7 @@ function HomeBody({
   );
 }
 
-/** The cellar in one line of type under the greeting: the way into Cellar, and it says so. */
+/** The cellar in one line of type under the greeting: the way into Insights, as on the web. */
 function Figures({ label, hint }: { label: string; hint: string }) {
   const go = useLinks();
   const styles = useStyles();
@@ -327,7 +339,7 @@ function Figures({ label, hint }: { label: string; hint: string }) {
       accessibilityHint={hint}
       accessibilityLabel={label}
       accessibilityRole="button"
-      onPress={go.cellar}
+      onPress={go.insights}
       style={({ pressed }) => [styles.figures, pressed ? styles.pressed : null]}
     >
       <Text style={styles.flex} tone="ink2">

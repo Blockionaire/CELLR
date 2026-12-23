@@ -1,0 +1,44 @@
+import {
+  AddWishSchema,
+  UpdateWishSchema,
+  type AddWish,
+  type UpdateWish,
+  type WishlistItem,
+  type WishlistView,
+} from "@cellr/domain";
+import type { ApiClient, RequestOptions } from "./client";
+
+/**
+ * THE WISHLIST: the wines a household would like to buy, through the web's /api/v1/wishlist routes. What is sent is
+ * checked with the domain's own schemas first.
+ *
+ * No route takes an idempotency key, and none needs one: a wish is one per wine and vintage in a household (a second
+ * `POST` is refused, "That wine is already on your wishlist."), a `PATCH` carries the values themselves, and a
+ * `DELETE` of a wish that is gone is a 404. What a repeat after a lost answer means is read in
+ * features/wishlist/writes.ts.
+ */
+
+const at = (id: string) => encodeURIComponent(id);
+
+/** `GET /wishlist`: every wish of the household; `ready` is false until the server's database keeps one. */
+export const fetchWishlist = (api: ApiClient, signal?: AbortSignal): Promise<WishlistView> =>
+  api.get<WishlistView>("/wishlist", signal ? { signal } : undefined);
+
+/** `POST /wishlist { wineId, year, note, maxPriceCents }`. */
+export const addWish = async (
+  api: ApiClient,
+  wish: AddWish,
+  options?: RequestOptions,
+): Promise<WishlistItem> => api.post<WishlistItem>("/wishlist", AddWishSchema.parse(wish), options);
+
+/** `PATCH /wishlist/:id { year, note, maxPriceCents }`. */
+export const updateWish = async (
+  api: ApiClient,
+  wishId: string,
+  patch: UpdateWish,
+): Promise<WishlistItem> =>
+  api.patch<WishlistItem>(`/wishlist/${at(wishId)}`, UpdateWishSchema.parse(patch));
+
+/** `DELETE /wishlist/:id`. */
+export const removeWish = (api: ApiClient, wishId: string): Promise<unknown> =>
+  api.delete<unknown>(`/wishlist/${at(wishId)}`);

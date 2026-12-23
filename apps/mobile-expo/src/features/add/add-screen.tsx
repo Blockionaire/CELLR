@@ -1,22 +1,26 @@
 import {
-  draftOrigins,
   MAX_BOTTLES_PER_ADD,
-  placeLine,
   todayLocal,
-  type DraftFields,
+  type AddBottlesResult,
+  type WishlistItem,
+  type WishlistView,
 } from "@cellr/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { Stack, usePreventRemove, useNavigation, useRouter } from "expo-router";
+import {
+  Stack,
+  useLocalSearchParams,
+  usePreventRemove,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { useLocale } from "use-intl";
+import { wishlistKey } from "../../api/keys";
 import { refreshAfterChange } from "../../api/query-cache";
-import { EMPTY_FIELDS, fieldsProblem, newWineOf } from "../../scan/review";
 import { Button } from "../../ui/button";
 import { Stepper } from "../../ui/stepper";
-import { Card } from "../../ui/card";
-import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
@@ -26,7 +30,9 @@ import { whereLabel } from "../places/copy";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
-import { addErrorText, type Translate } from "./copy";
+import { BoughtWish } from "../wishlist/bought";
+import { boughtTheWish, wineOfWish } from "../wishlist/writes";
+import { addErrorText, currencySymbol, type Translate } from "./copy";
 import {
   checkDetails,
   EMPTY_DETAILS,
@@ -35,10 +41,10 @@ import {
   type DetailsText,
 } from "./details";
 import { AddedDone } from "./done";
-import { NewWineFields, TextField, YearField } from "./fields";
-import { useAddScope, useMounted, useStore, useWineSearch, type AddScope } from "./hooks";
+import { TextField, YearField } from "./fields";
+import { useAddScope, useMounted, useStore, type AddScope } from "./hooks";
 import { createManualAdd, spotTaken, type ManualAddFlow, type Placement } from "./manual";
-import { fieldsOfRecord, type SearchHit, type SearchState } from "./search";
+import { useWhichWine, WhichWine } from "./which-wine";
 
 /**
  * ADD A BOTTLE BY HAND (WP5), as the web's "Add a bottle" (apps/web/src/features/cellar/add-bottle-flow.tsx): which
@@ -46,6 +52,9 @@ import { fieldsOfRecord, type SearchHit, type SearchState } from "./search";
  * or not placed yet), then done, with "Add another". The rules are in features/add/manual.ts (one key per add),
  * search.ts (debounced, stale answers cancelled) and details.ts (the checks before sending). Keyed by person and
  * household: another one starts it again, empty.
+ *
+ * "Bought it" on the wishlist opens it with `wish`: the wish's wine is chosen already and its vintage filled in, and
+ * once its bottles are saved the wish comes off the list (features/wishlist/bought.tsx), as on the web.
  */
 export function AddByHandScreen() {
   const scope = useAddScope();
@@ -55,31 +64,46 @@ export function AddByHandScreen() {
 
 type Step = "choose" | "new" | "details" | "where" | "done";
 
+/** The wish "Bought it" was tapped on, from the wishlist this person was just looking at; null: a plain add. */
+function useBoughtWish(scope: AddScope): WishlistItem | null {
+  const client = useQueryClient();
+  const { wish } = useLocalSearchParams<{ wish?: string }>();
+  // Read once: the wish leaves the list as soon as its bottles are saved.
+  const [found] = useState(() =>
+    wish && scope.householdId
+      ? (client
+          .getQueryData<WishlistView>(wishlistKey(scope.userId, scope.householdId))
+          ?.items.find((item) => item.id === wish) ?? null)
+      : null,
+  );
+  return found;
+}
+
 function AddByHand({ scope }: { scope: AddScope }) {
   const t = useText();
+  const wish = useBoughtWish(scope);
   const router = useRouter();
   const navigation = useNavigation();
   const client = useQueryClient();
   const mounted = useMounted();
-  const [flow] = useState<ManualAddFlow>(() =>
-    createManualAdd({
+  const [flow] = useState<ManualAddFlow>(() => {
+    const made = createManualAdd({
       api: scope.api,
       newKey: randomUUID,
       current: mounted,
       changed: () => void refreshAfterChange(client, scope.userId),
-    }),
-  );
+    });
+    if (wish) made.chooseWine({ kind: "existing", wine: wineOfWish(wish) });
+    return made;
+  });
   const add = useStore(flow);
-  const { search, state: found } = useWineSearch(scope);
-  const [step, setStep] = useState<Step>("choose");
-  const [fields, setFields] = useState<DraftFields>(EMPTY_FIELDS);
-  /** A record of an external source the new wine was started from: named above the fields, and sent along. */
-  const [record, setRecord] = useState<{
-    recordId: string;
-    provider: string;
-    start: DraftFields;
-  } | null>(null);
-  const [details, setDetails] = useState<DetailsText>(EMPTY_DETAILS);
+  const which = useWhichWine(scope);
+  const [step, setStep] = useState<Step>(wish ? "details" : "choose");
+  const [details, setDetails] = useState<DetailsText>(
+    wish && wish.year !== null ? { ...EMPTY_DETAILS, year: String(wish.year) } : EMPTY_DETAILS,
+  );
+  /** The save that bought the wish: a later "Add another" is another wine's. */
+  const [bought, setBought] = useState<AddBottlesResult | null>(null);
   const [problem, setProblem] = useState<DetailsProblem | null>(null);
 
   // Leaving while a save may have gone through: asked first, so nobody adds the bottles twice without knowing.
@@ -106,30 +130,9 @@ function AddByHand({ scope }: { scope: AddScope }) {
             ? t("addBottle.whereLabel")
             : t("addBottle.savedTitle");
 
-  const startNew = (start: DraftFields, from: typeof record) => {
-    setFields(start);
-    setRecord(from);
-    setStep("new");
-  };
-
-  const pick = (hit: SearchHit) => {
-    if (hit.kind === "wine") {
-      flow.chooseWine({ kind: "existing", wine: hit.wine });
-      return setStep("details");
-    }
-    const start = fieldsOfRecord(hit.hit);
-    startNew(start.fields, {
-      recordId: start.recordId,
-      provider: hit.hit.provider?.name ?? "",
-      start: start.fields,
-    });
-  };
-
   const another = () => {
     if (!flow.again()) return;
-    search.setInput("");
-    setFields(EMPTY_FIELDS);
-    setRecord(null);
+    which.clear();
     setDetails(EMPTY_DETAILS);
     setProblem(null);
     setStep("choose");
@@ -138,31 +141,17 @@ function AddByHand({ scope }: { scope: AddScope }) {
   return (
     <Screen edges={["bottom"]}>
       <Stack.Screen options={{ title }} />
-      {step === "choose" ? (
-        <Choose
-          found={found}
-          onInput={(text) => search.setInput(text)}
-          onNew={() => startNew({ ...EMPTY_FIELDS, name: found.input.trim() }, null)}
-          onPick={pick}
-          onRetry={() => search.retry()}
+      {step === "choose" || step === "new" ? (
+        <WhichWine
           onScan={() => router.replace("/scan")}
-          t={t}
-        />
-      ) : null}
-      {step === "new" ? (
-        <NewWine
-          fields={fields}
-          onBack={() => setStep("choose")}
-          onChange={setFields}
-          onContinue={(wine) => {
-            flow.chooseWine({
-              kind: "new",
-              wine: record?.recordId ? { ...wine, sourceRecordId: record.recordId } : wine,
-            });
+          onStep={setStep}
+          onWine={(wine) => {
+            flow.chooseWine(wine);
             setStep("details");
           }}
-          record={record}
+          step={step}
           t={t}
+          which={which}
         />
       ) : null}
       {step === "details" && add.wine ? (
@@ -189,10 +178,17 @@ function AddByHand({ scope }: { scope: AddScope }) {
           details={details}
           flow={flow}
           onBack={() => setStep("details")}
-          onSaved={() => setStep("done")}
+          onSaved={() => {
+            const { saved } = flow.get();
+            if (wish && bought === null) setBought(saved);
+            setStep("done");
+          }}
           scope={scope}
           t={t}
         />
+      ) : null}
+      {step === "done" && wish && bought && add.saved === bought && boughtTheWish(wish, bought) ? (
+        <BoughtWish scope={scope} t={t} wish={wish} />
       ) : null}
       {step === "done" && add.saved ? (
         <AddedDone
@@ -207,200 +203,7 @@ function AddByHand({ scope }: { scope: AddScope }) {
   );
 }
 
-// ---- Which wine ------------------------------------------------------------------------------------------------
-
-function Choose({
-  found,
-  onInput,
-  onPick,
-  onNew,
-  onRetry,
-  onScan,
-  t,
-}: {
-  found: SearchState;
-  onInput: (text: string) => void;
-  onPick: (hit: SearchHit) => void;
-  onNew: () => void;
-  onRetry: () => void;
-  onScan: () => void;
-  t: Translate;
-}) {
-  const styles = useStyles();
-  const locale = useLocale();
-  const typed = found.input.trim();
-  const sourceOf = (hit: SearchHit) =>
-    hit.kind === "record"
-      ? t("mobile.add.search.record", { provider: hit.hit.provider?.name ?? "" })
-      : hit.hit
-        ? t(`wineSearch.source.${hit.hit.source}`)
-        : null;
-  return (
-    <View style={styles.step}>
-      <TextField
-        autoCapitalize="words"
-        autoCorrect={false}
-        autoFocus
-        clearButtonMode="while-editing"
-        label={t("addBottle.searchLabel")}
-        onChange={onInput}
-        placeholder={t("addBottle.searchPlaceholder")}
-        returnKeyType="search"
-        value={found.input}
-      />
-      <SearchStatus found={found} onRetry={onRetry} t={t} />
-      {found.results.length > 0 ? (
-        <View accessibilityLabel={t("wineSearch.resultsTitle")} style={styles.results}>
-          {found.results.map((hit) => {
-            const wine = hit.kind === "wine" ? hit.wine : hit.hit;
-            const type = hit.kind === "wine" ? hit.wine.type : hit.hit.type;
-            const detail = [
-              sourceOf(hit),
-              type ? t(`wineTypes.${type}`) : null,
-              placeLine(wine.region, wine.countryCode, locale) || null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            const bottles = hit.hit?.bottles ?? 0;
-            return (
-              <ListRow
-                key={
-                  hit.kind === "wine" ? `w:${hit.wine.id}` : `r:${hit.hit.recordId ?? hit.hit.name}`
-                }
-                onPress={() => onPick(hit)}
-                subtitle={detail}
-                title={`${wine.producer} ${wine.name}`}
-                {...(bottles > 0 ? { value: t("addBottle.inCellar", { count: bottles }) } : {})}
-              />
-            );
-          })}
-        </View>
-      ) : null}
-      <Button
-        icon="plus"
-        kind="secondary"
-        label={typed ? t("addBottle.newWineFromQuery", { name: typed }) : t("addBottle.newWine")}
-        onPress={onNew}
-      />
-      <Button
-        accessibilityHint={t("addBottle.scanBody")}
-        icon="camera.viewfinder"
-        kind="quiet"
-        label={t("addBottle.scanTitle")}
-        onPress={onScan}
-      />
-    </View>
-  );
-}
-
-function SearchStatus({
-  found,
-  onRetry,
-  t,
-}: {
-  found: SearchState;
-  onRetry: () => void;
-  t: Translate;
-}) {
-  const text =
-    found.status === "loading"
-      ? t("wineSearch.searching")
-      : found.status === "ready"
-        ? found.results.length === 0
-          ? t("wineSearch.none", { query: found.input.trim() })
-          : `${t("wineSearch.count", { count: found.results.length })}${found.local ? ` · ${t("mobile.add.search.local")}` : ""}`
-        : found.status === "limited"
-          ? t("mobile.add.search.limited")
-          : found.status === "offline"
-            ? t("mobile.add.search.offline")
-            : found.status === "error"
-              ? t("mobile.add.search.error")
-              : null;
-  if (!text) return null;
-  const failed = found.status === "offline" || found.status === "error";
-  return (
-    <View>
-      <Text accessibilityLiveRegion="polite" tone={failed ? "danger" : "ink2"} variant="small">
-        {text}
-      </Text>
-      {failed ? <Button kind="quiet" label={t("wineSearch.retry")} onPress={onRetry} /> : null}
-    </View>
-  );
-}
-
-// ---- A new wine ------------------------------------------------------------------------------------------------
-
-function NewWine({
-  fields,
-  record,
-  onChange,
-  onContinue,
-  onBack,
-  t,
-}: {
-  fields: DraftFields;
-  record: { provider: string; start: DraftFields } | null;
-  onChange: (fields: DraftFields) => void;
-  onContinue: (wine: NonNullable<ReturnType<typeof newWineOf>>) => void;
-  onBack: () => void;
-  t: Translate;
-}) {
-  const styles = useStyles();
-  const [tried, setTried] = useState(false);
-  const wine = newWineOf(fields);
-  const problem = fieldsProblem(fields);
-  return (
-    <View style={styles.step}>
-      {record ? (
-        <Card>
-          <Text accessibilityRole="text" variant="small">
-            {t("addBottle.recordNotice", { provider: record.provider })}
-          </Text>
-        </Card>
-      ) : null}
-      <NewWineFields
-        fields={fields}
-        onChange={onChange}
-        origins={record ? draftOrigins(fields, record.start, "record") : null}
-        t={t}
-      />
-      {tried && problem ? (
-        <Text accessibilityLiveRegion="assertive" tone="danger" variant="small">
-          {problem === "producer"
-            ? t("errors.known.producer")
-            : problem === "name"
-              ? t("errors.known.wineName")
-              : problem === "type"
-                ? t("addBottle.typeRequired")
-                : t("errors.VALIDATION")}
-        </Text>
-      ) : null}
-      <Button
-        label={t("addBottle.continue")}
-        onPress={() => {
-          setTried(true);
-          if (wine) onContinue(wine);
-        }}
-      />
-      <Button kind="quiet" label={t("addBottle.back")} onPress={onBack} />
-    </View>
-  );
-}
-
 // ---- How many, and what they cost ------------------------------------------------------------------------------
-
-/** The currency's sign in the person's own format ("€"), or its code. */
-function currencySymbol(currency: string, locale: string): string {
-  try {
-    return (
-      new Intl.NumberFormat(locale, { style: "currency", currency })
-        .formatToParts(0)
-        .find((part) => part.type === "currency")?.value ?? currency
-    );
-  } catch {
-    return currency;
-  }
-}
 
 function DetailsStep({
   wineLine,
@@ -626,7 +429,6 @@ function Where({
 
 const useStyles = makeStyles(() => ({
   step: { gap: space.lg },
-  results: { gap: space.xxs },
   wine: { flexDirection: "row", alignItems: "center", gap: space.md, flexWrap: "wrap" },
   wineText: { flex: 1 },
   chosen: { gap: space.xs },

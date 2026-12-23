@@ -1,5 +1,10 @@
 import {
+  buildStats,
+  buildTasteProfile,
+  NO_PREFERENCES,
   slotsFor,
+  summarizeJournal,
+  type AddWish,
   type AddBottlesResult,
   type BottleView,
   type CatalogSearchHit,
@@ -8,14 +13,20 @@ import {
   type HistoryView,
   type HomeView,
   type HouseholdSummary,
+  type JournalView,
   type Me,
   type Reminder,
   type RackUnit,
   type RackView,
+  type SaveTastePreferences,
   type ScanResult,
+  type StatsView,
+  type TastePreferences,
+  type TasteProfileView,
   type TastingView,
   type VintageDetail,
   type WineSummary,
+  type WishlistItem,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
 import { jsonResponse } from "./fakes";
@@ -40,6 +51,9 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
  * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
+ * - the wishlist: one wish per wine and vintage in a household (409, "That wine is already on your wishlist."), and a
+ *   wish that is not there is 404; the ratings and the taste profile are the person's own; the taste profile, the
+ *   ratings' summary and the statistics are worked out by the domain, as the server does;
  * - households: a person may be signed in with none, and then every household route answers 404 "Create or join a
  *   household first." (server/services.ts); `POST /households` makes a new one every time it is called (no key) and
  *   makes it active when none is; `POST /households/join` answers a wrong, expired or used-up code alike
@@ -98,6 +112,9 @@ export interface FakeHousehold {
   favorites: Set<string>;
   /** What `GET /reminders` answers. */
   reminders: Reminder[];
+  wishes: Omit<WishlistItem, "inCellar">[];
+  /** By person: what they said about their taste. */
+  tastes: Map<string, TastePreferences>;
 }
 
 /** An invite code of a household, as `create_invite` keeps it. */
@@ -180,6 +197,8 @@ export function fakeCellr() {
       }),
       catalog: [],
       reminders: [],
+      wishes: [],
+      tastes: new Map(),
     };
     households.set(h.id, h);
     return h;
@@ -405,6 +424,96 @@ export function fakeCellr() {
     };
   };
 
+  const wishView = (h: FakeHousehold, wish: FakeHousehold["wishes"][number]): WishlistItem => ({
+    ...wish,
+    inCellar: h.bottles.filter((b) => inCellar(b) && b.wineId === wish.wineId).length,
+  });
+
+  /** A person's own tastings with their bottle and wine. */
+  const tasted = (h: FakeHousehold, userId: string) =>
+    h.tastings
+      .filter((t) => t.userId === userId)
+      .flatMap((t) => {
+        const bottle = h.bottles.find((b) => b.id === t.bottleId);
+        const wine = bottle && h.wines.find((w) => w.id === bottle.wineId);
+        return bottle && wine ? [{ t, bottle, wine }] : [];
+      });
+
+  const journal = (h: FakeHousehold, userId: string): JournalView => {
+    const mine = tasted(h, userId);
+    return {
+      ready: true,
+      truncated: false,
+      entries: mine.map(({ t, bottle, wine }) => ({
+        tastingId: `tasting-${userId}-${t.bottleId}`,
+        vintageId: vintageOf(bottle),
+        wineId: wine.id,
+        bottleId: t.bottleId,
+        editable: true,
+        wineAvailable: true,
+        producer: wine.producer,
+        wineName: wine.name,
+        year: bottle.year,
+        type: wine.type,
+        image: null,
+        score: t.score,
+        descriptors: t.descriptors,
+        note: t.note,
+        tastedAt: "2026-12-02T20:00:00Z",
+      })),
+      summary: summarizeJournal(mine.map(({ t, wine }) => ({ wineId: wine.id, score: t.score }))),
+    };
+  };
+
+  const taste = (h: FakeHousehold, userId: string): TasteProfileView =>
+    buildTasteProfile(
+      tasted(h, userId).map(({ t, bottle, wine }) => ({
+        wineId: wine.id,
+        vintageId: vintageOf(bottle),
+        producer: wine.producer,
+        wineName: wine.name,
+        year: bottle.year,
+        type: wine.type,
+        region: wine.region,
+        appellation: null,
+        score: t.score,
+        grapes: [],
+        structure: null,
+      })),
+      h.tastes.get(userId) ?? NO_PREFERENCES,
+    );
+
+  const stats = (h: FakeHousehold): StatsView => {
+    const wineOf = (b: FakeBottle) => {
+      const wine = h.wines.find((w) => w.id === b.wineId)!;
+      return {
+        vintageId: vintageOf(b),
+        wineId: wine.id,
+        producer: wine.producer,
+        wineName: wine.name,
+        type: wine.type,
+        year: b.year,
+        region: wine.region,
+        appellation: null,
+        countryCode: wine.countryCode,
+        priceCents: b.priceCents ?? null,
+      };
+    };
+    return buildStats({
+      bottles: h.bottles.filter(inCellar).map(wineOf),
+      opened: h.bottles
+        .filter((b) => b.openedAt)
+        .map((b) => ({ ...wineOf(b), openedAt: b.openedAt! })),
+      scores: h.tastings.flatMap((t) => {
+        const bottle = h.bottles.find((b) => b.id === t.bottleId);
+        return bottle && t.score !== null ? [{ vintageId: vintageOf(bottle), score: t.score }] : [];
+      }),
+      values: [],
+      currency: "EUR",
+      now: new Date("2026-12-22T18:00:00.000Z"),
+    });
+  };
+
   const searchOf = (h: FakeHousehold, q: string): CatalogSearchResponse => {
     const query = q.trim().toLowerCase();
     const holds = (x: { producer: string; name: string }) =>
@@ -597,6 +706,62 @@ export function fakeCellr() {
       if (!wine) return error(404, "NOT_FOUND");
       Object.assign(wine, body as Partial<WineSummary>);
       return jsonResponse(200, { ...wine, appellation: null, favorite: false });
+    }
+    if (method === "GET" && path === "/tastings/mine") return jsonResponse(200, journal(h, userId));
+    if (method === "GET" && path === "/taste-profile") return jsonResponse(200, taste(h, userId));
+    if (method === "PUT" && path === "/taste-profile/preferences") {
+      const { onboarded, ...answers } = body as SaveTastePreferences;
+      const before = h.tastes.get(userId)?.onboarded ?? false;
+      h.tastes.set(userId, { ...answers, onboarded: onboarded ?? before });
+      return jsonResponse(200, taste(h, userId));
+    }
+    if (method === "GET" && path === "/stats") return jsonResponse(200, stats(h));
+
+    const wished = (wineId: string, year: number | null, except?: string) =>
+      h.wishes.some((w) => w.wineId === wineId && w.year === year && w.id !== except);
+    const alreadyWished = () => error(409, "CONFLICT", "That wine is already on your wishlist.");
+    if (method === "GET" && path === "/wishlist")
+      return jsonResponse(200, {
+        ready: true,
+        currency: "EUR",
+        items: h.wishes.map((w) => wishView(h, w)),
+      });
+    if (method === "POST" && path === "/wishlist") {
+      const input = body as AddWish;
+      const wine = h.wines.find((w) => w.id === input.wineId);
+      if (!wine) return error(404, "NOT_FOUND", "We couldn't find that wine.");
+      if (wished(wine.id, input.year)) return alreadyWished();
+      const wish = {
+        id: id("wish"),
+        wineId: wine.id,
+        producer: wine.producer,
+        wineName: wine.name,
+        type: wine.type,
+        region: wine.region,
+        countryCode: wine.countryCode,
+        year: input.year,
+        note: input.note,
+        maxPriceCents: input.maxPriceCents,
+        addedAt: "2026-12-22T18:00:00.000Z",
+      };
+      h.wishes.unshift(wish);
+      return jsonResponse(201, wishView(h, wish));
+    }
+    const wishPath = /^\/wishlist\/([^/]+)$/.exec(path);
+    if (wishPath) {
+      const wish = h.wishes.find((w) => w.id === decodeURIComponent(wishPath[1]!));
+      if (!wish) return error(404, "NOT_FOUND");
+      if (method === "PATCH") {
+        const patch = body as Partial<Pick<WishlistItem, "year" | "note" | "maxPriceCents">>;
+        if (patch.year !== undefined && wished(wish.wineId, patch.year, wish.id))
+          return alreadyWished();
+        Object.assign(wish, patch);
+        return jsonResponse(200, wishView(h, wish));
+      }
+      if (method === "DELETE") {
+        h.wishes.splice(h.wishes.indexOf(wish), 1);
+        return new Response(null, { status: 204 });
+      }
     }
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
     if (method === "GET" && path === "/wines") return jsonResponse(200, h.wines);

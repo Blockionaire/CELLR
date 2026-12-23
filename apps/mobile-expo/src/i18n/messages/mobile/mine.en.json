@@ -1,0 +1,28 @@
+{
+  "section": "Your wine",
+  "stale": "What you see may be out of date. Pull down to try again.",
+  "sameAgain": "It may have gone through already. Trying again does the same once more, nothing twice.",
+  "wishlist": {
+    "row": "Wines your household would like to buy",
+    "loading": "Opening your wishlist…",
+    "failed": "Your wishlist couldn't be loaded",
+    "boughtHint": "Adds {wine} to your cellar and takes it off the wishlist"
+  },
+  "ratings": {
+    "loading": "Opening your ratings…",
+    "failed": "Your ratings couldn't be loaded",
+    "insightsFailed": "What your ratings say couldn't be loaded.",
+    "openHint": "Opens the wine"
+  },
+  "taste": {
+    "loading": "Opening your taste profile…",
+    "failed": "Your taste profile couldn't be loaded"
+  },
+  "insights": {
+    "row": "Your cellar in numbers",
+    "loading": "Counting your bottles…",
+    "failed": "Insights couldn't be loaded",
+    "wineHint": "Opens the wine",
+    "valueHint": "Swipe up or down to go through the months"
+  }
+}

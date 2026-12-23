@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { deferred, settle } from "../test/fakes";
-import { cellarKey, meKey, racksKey } from "./keys";
+import { cellarKey, meKey, racksKey, wishlistKey } from "./keys";
 import {
   createQueryCacheCleaner,
   dropOtherHouseholds,
   queryClient,
   refreshAfterChange,
+  refreshKinds,
 } from "./query-cache";
 
 describe("the query cache", () => {
@@ -113,5 +114,16 @@ describe("refreshing after a bottle was saved or placed", () => {
     expect(client.getQueryState(cellarKey("user-a", "house-a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(racksKey("user-a", "house-a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(cellarKey("user-b", "house-b"))?.isInvalidated).toBe(false);
+  });
+
+  it("refreshes only the kinds a smaller write changed, and only that person's", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    client.setQueryData(wishlistKey("user-a", "house-a"), { items: [] });
+    client.setQueryData(cellarKey("user-a", "house-a"), { items: [] });
+    client.setQueryData(wishlistKey("user-b", "house-b"), { items: [] });
+    await refreshKinds(client, "user-a", ["wishlist"]);
+    expect(client.getQueryState(wishlistKey("user-a", "house-a"))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(cellarKey("user-a", "house-a"))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(wishlistKey("user-b", "house-b"))?.isInvalidated).toBe(false);
   });
 });

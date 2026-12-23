@@ -1,26 +1,35 @@
-import type { CellarView, HomeView, Me, RackView, WineSummary } from "@cellr/domain";
+import type { CellarView, HomeView, WishlistItem, Me, RackView, WineSummary } from "@cellr/domain";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
 import { fetchHome, fetchReminders } from "./api/home";
+import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
   historyKey,
   homeKey,
+  journalKey,
   meKey,
   racksKey,
   remindersKey,
+  statsKey,
+  tasteKey,
   wineInsightKey,
   wineKey,
+  wishlistKey,
 } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
 import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/households";
 import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
-import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
+import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
 import type { LocalPhoto } from "./api/scan";
+import { fetchStats } from "./api/stats";
+import { fetchTasteProfile, saveTastePreferences } from "./api/taste";
+import { fetchWishlist } from "./api/wishlist";
+import { createWrite } from "./api/write-runner";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
@@ -1115,5 +1124,152 @@ describe("profile (WP8): another household, and deleting the account, leave noth
         ? `blocked by ${values?.households}`
         : key) as never;
     expect(deletionMessage(t, outcome, plan.blocking)).toBe("blocked by Household A");
+  });
+});
+
+describe("the wishlist, my ratings, the taste profile and Insights: nothing of A's after a sign-out, a switch or a late write", () => {
+  const WISH: Omit<WishlistItem, "inCellar"> = {
+    id: "wish-of-a",
+    wineId: WINE_A.id,
+    producer: WINE_A.producer,
+    wineName: WINE_A.name,
+    type: "red",
+    region: null,
+    countryCode: "FR",
+    year: 2016,
+    note: "Voor opa A",
+    maxPriceCents: 4000,
+    addedAt: "2026-12-20T10:00:00.000Z",
+  };
+  const TASTE = {
+    wineFocus: "red",
+    body: 4,
+    tannin: 5,
+    sweetness: 1,
+    acidity: null,
+    onboarded: true,
+  } as const;
+
+  /** What the four screens load, each under its own key. */
+  async function openAll(app: ReturnType<typeof launch>, userId: string) {
+    const me = await app.queryClient.fetchQuery({
+      queryKey: meKey(userId),
+      queryFn: () => fetchMe(app.api),
+      staleTime: 0,
+    });
+    const h = me.activeHouseholdId!;
+    const read = <T>(queryKey: readonly unknown[], queryFn: () => Promise<T>) =>
+      app.queryClient.fetchQuery({ queryKey, queryFn });
+    return {
+      householdId: h,
+      wishlist: await read(wishlistKey(userId, h), () => fetchWishlist(app.api)),
+      journal: await read(journalKey(userId, h), () => fetchJournal(app.api)),
+      taste: await read(tasteKey(userId, h), () => fetchTasteProfile(app.api)),
+      stats: await read(statsKey(userId, h), () => fetchStats(app.api)),
+    };
+  }
+
+  async function aWithEverything() {
+    const w = world();
+    w.a.bottles.push({
+      id: "bottle-opened",
+      wineId: WINE_A.id,
+      year: 2015,
+      imageId: null,
+      locationId: null,
+      row: null,
+      col: null,
+      status: "opened",
+      openedAt: "2026-12-02T20:00:00Z",
+    });
+    w.a.tastings.push({
+      userId: "user-a",
+      bottleId: "bottle-opened",
+      score: 9,
+      descriptors: [],
+      note: "Geheim van A",
+    });
+    w.a.tastes.set("user-a", TASTE);
+    w.a.wishes.push(WISH);
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const all = await openAll(app, "user-a");
+    expect(all.wishlist.items).toHaveLength(1);
+    expect(all.journal.entries).toHaveLength(1);
+    expect(all.taste.preferences.tannin).toBe(5);
+    expect(all.stats.openedCount).toBe(1);
+    expect(everything(app)).toMatch(/Geheim van A/);
+    return { ...w, app };
+  }
+
+  it("a sign-out leaves nothing, and B's four screens are B's", async () => {
+    const { app, a } = await aWithEverything();
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const b = await openAll(app, "user-b");
+    expect(b.wishlist.items).toEqual([]);
+    expect(b.journal.entries).toEqual([]);
+    expect(b.taste.preferences.tannin).toBeNull();
+    expect(b.stats.openedCount).toBe(0);
+    const held = everything(app);
+    for (const trace of ["Voor opa A", "Geheim van A", "Cuvée Alpha", a.id, "user-a"])
+      expect(held).not.toContain(trace);
+  });
+
+  it("another person of the same household sees the shared wishlist, never A's ratings or taste", async () => {
+    const { app, server, a } = await aWithEverything();
+    server.member("user-c", a, "access-c");
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-c", userId: "user-c" }));
+    const c = await openAll(app, "user-c");
+    expect(c.wishlist.items).toHaveLength(1);
+    expect(c.journal.entries).toEqual([]);
+    expect(c.taste.overview.tastings).toBe(0);
+    expect(everything(app)).not.toContain("Geheim van A");
+  });
+
+  it("another household: the answers of the first one go before the new one is shown", async () => {
+    const { app, server, a } = await aWithEverything();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    const { householdId } = await openAll(app, "user-a");
+    expect(householdId).toBe(second.id);
+    dropOtherHouseholds(app.queryClient, "user-a", second.id); // what the root layout does
+    for (const key of [wishlistKey, journalKey, tasteKey, statsKey]) {
+      expect(app.queryClient.getQueryData(key("user-a", a.id))).toBeUndefined();
+      expect(app.queryClient.getQueryData(key("user-a", second.id))).toBeDefined();
+    }
+  });
+
+  it("a bottle saved, opened or tasted refreshes all four (AFTER_BOTTLE_CHANGE)", async () => {
+    const { app, a } = await aWithEverything();
+    await refreshAfterChange(app.queryClient, "user-a");
+    for (const key of [wishlistKey, journalKey, tasteKey, statsKey])
+      expect(app.queryClient.getQueryState(key("user-a", a.id))?.isInvalidated).toBe(true);
+  });
+
+  it("taste answers saved by A whose answer comes after B signed in show and store nothing", async () => {
+    const { app, server } = await aWithEverything();
+    const answered = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await answered.promise;
+      return response;
+    });
+    const write = createWrite({
+      refresh: () => refreshKinds(app.queryClient, "user-a", ["taste"]),
+    });
+    const late = write.run(() => saveTastePreferences(app.api, { ...TASTE, body: 2 }));
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    answered.resolve();
+    expect(await late).toEqual({ status: "dropped" });
+    expect(write.state()).toEqual({ status: "idle" });
+    await openAll(app, "user-b");
+    expect(everything(app)).not.toContain("user-a");
   });
 });
