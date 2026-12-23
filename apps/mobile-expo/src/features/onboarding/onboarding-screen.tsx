@@ -7,6 +7,8 @@ import { useLocale, useTranslations } from "use-intl";
 import { fetchMe } from "../../api/cellar";
 import { meKey } from "../../api/keys";
 import { updateProfile } from "../../api/me";
+import { useRouter } from "expo-router";
+import { DELETE_ACCOUNT_ROUTES } from "../account/routes";
 import { useSignOut } from "../account/use-sign-out";
 import { getRuntime, type Runtime } from "../../runtime";
 import { Button } from "../../ui/button";
@@ -107,6 +109,7 @@ function Onboarding({ runtime, userId, me }: { runtime: Runtime; userId: string;
         label={signingOut ? t("mobile.shell.signingOut") : t("mobile.shell.signOut")}
         onPress={() => void signOut()}
       />
+      <DeleteAccountLink t={t} />
     </View>
   );
 
@@ -148,7 +151,24 @@ function Opening({ runtime }: { runtime: Runtime }) {
         label={signingOut ? t("mobile.shell.signingOut") : t("mobile.shell.signOut")}
         onPress={() => void signOut()}
       />
+      <DeleteAccountLink t={t} />
     </Screen>
+  );
+}
+
+/**
+ * Deleting the account, next to signing out: every signed-in person can reach it, also without a household, having
+ * declined the 18+ step or stopped halfway (App Store guideline 5.1.1(v); features/account/routes.ts).
+ */
+function DeleteAccountLink({ t }: { t: Translate }) {
+  const router = useRouter();
+  return (
+    <Button
+      accessibilityHint={t("mobile.profile.deleteAccount.rowHint")}
+      kind="quiet"
+      label={t("mobile.profile.deleteAccount.row")}
+      onPress={() => router.push(DELETE_ACCOUNT_ROUTES.onboarding)}
+    />
   );
 }
 
