@@ -6,6 +6,7 @@
   "failed": "Je kelder kon niet geladen worden.",
   "wineFailed": "Deze wijn kon niet geladen worden.",
   "historyFailed": "Je geschiedenis kon niet geladen worden.",
+  "historyEmptyAction": "Naar je kelder",
   "stale": "Dit kon niet ververst worden, dus het kan verouderd zijn.",
   "clearSearch": "Zoekopdracht wissen",
   "filters": "Filteren en sorteren",

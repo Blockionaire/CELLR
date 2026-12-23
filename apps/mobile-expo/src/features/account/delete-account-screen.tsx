@@ -136,8 +136,13 @@ function Form({
               value={typed}
             />
             {message ? (
-              <View accessibilityLiveRegion="assertive" accessible style={styles.gap}>
-                <Text tone={state.step === "stillThere" ? "ink" : "danger"}>{message}</Text>
+              <View accessible style={styles.gap}>
+                <Text
+                  accessibilityLiveRegion="assertive"
+                  tone={state.step === "stillThere" ? "ink" : "danger"}
+                >
+                  {message}
+                </Text>
               </View>
             ) : null}
             {state.step === "uncertain" ? (

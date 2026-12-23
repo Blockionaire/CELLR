@@ -19,7 +19,7 @@ import { Icon } from "../../ui/icon";
 import { Loading } from "../../ui/loading";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { fonts, MIN_TOUCH, radii, space, spacing, typeScale } from "../../ui/tokens";
 import { FilterSheet } from "./filter-sheet";
 import { useAccessToken, useCellarContext, type CellarContext } from "./hooks";
 import {
@@ -37,7 +37,8 @@ import {
 } from "./list";
 import { tintOf } from "../../ui/bottle";
 import { Chip } from "../../ui/chip";
-import { Notice } from "../../ui/states";
+import { EmptyState } from "../../ui/empty-state";
+import { LoadFailed, StaleNote } from "../../ui/states";
 import { PhaseLabel, useErrorText } from "./parts";
 import { WinePicture } from "./picture";
 
@@ -63,7 +64,6 @@ function CellarList({ context }: { context: CellarContext }) {
   const tFilters = useTranslations("cellarFilters");
   const tTypes = useTranslations("wineTypes");
   const tCellar = useTranslations("mobile.cellar");
-  const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const accessToken = useAccessToken(runtime.session, userId);
 
@@ -132,9 +132,12 @@ function CellarList({ context }: { context: CellarContext }) {
         {header}
         {failure ? (
           <View style={styles.centered}>
-            <Notice
-              action={{ label: tCommon("retry"), onPress: () => void refresh(), busy: pulling }}
-              message={`${tCellar("failed")} ${errorMessage(failure)}`}
+            <LoadFailed
+              error={failure}
+              message={errorMessage(failure)}
+              onRetry={() => void refresh()}
+              retrying={pulling}
+              title={tCellar("failed")}
             />
           </View>
         ) : (
@@ -157,21 +160,20 @@ function CellarList({ context }: { context: CellarContext }) {
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <ScrollView contentContainerStyle={styles.emptyPage} refreshControl={refreshControl}>
           {header}
-          <View style={styles.empty}>
-            <Icon name="wineglass" size={40} />
-            <Text style={styles.centerText} variant="headline">
-              {t("emptyTitle")}
-            </Text>
-            <Text style={styles.centerText} tone="ink2">
-              {t("emptyBody")}
-            </Text>
-            <Button
-              icon="camera.viewfinder"
-              label={t("emptyScan")}
-              onPress={() => router.push("/scan")}
-            />
-            <Button kind="secondary" label={t("emptyAction")} onPress={() => router.push("/add")} />
-          </View>
+          <EmptyState
+            action={
+              <>
+                <Button
+                  icon="camera.viewfinder"
+                  label={t("emptyScan")}
+                  onPress={() => router.push("/scan")}
+                />
+                <Button kind="quiet" label={t("emptyAction")} onPress={() => router.push("/add")} />
+              </>
+            }
+            body={t("emptyBody")}
+            title={t("emptyTitle")}
+          />
         </ScrollView>
       </SafeAreaView>
     );
@@ -276,7 +278,7 @@ function CellarList({ context }: { context: CellarContext }) {
 
       {cellar.error ? (
         <View style={styles.stale}>
-          <Notice message={`${tCellar("stale")} ${errorMessage(cellar.error)}`} tone="info" />
+          <StaleNote message={errorMessage(cellar.error)} stale={tCellar("stale")} />
         </View>
       ) : null}
 
@@ -288,19 +290,18 @@ function CellarList({ context }: { context: CellarContext }) {
         keyExtractor={(item) => item.vintageId}
         ListEmptyComponent={
           isNarrowed(choice) ? (
-            <View style={styles.empty}>
-              <Text style={styles.centerText} variant="title" serif>
-                {t("noMatchTitle")}
-              </Text>
-              <Text style={styles.centerText} tone="ink2">
-                {t("noMatchBody")}
-              </Text>
-              <Button
-                kind="secondary"
-                label={t("clearSearch")}
-                onPress={() => setChoice((c) => ({ ...c, query: "", filters: NO_FILTERS }))}
-              />
-            </View>
+            <EmptyState
+              action={
+                <Button
+                  kind="secondary"
+                  label={t("clearSearch")}
+                  onPress={() => setChoice((c) => ({ ...c, query: "", filters: NO_FILTERS }))}
+                />
+              }
+              body={t("noMatchBody")}
+              illustration={false}
+              title={t("noMatchTitle")}
+            />
           ) : undefined
         }
         maxToRenderPerBatch={10}
@@ -433,15 +434,7 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   pressed: { opacity: 0.75 },
   centered: { flex: 1, justifyContent: "center", padding: spacing.gutter },
-  centerText: { textAlign: "center" },
   emptyPage: { flexGrow: 1 },
-  empty: {
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: space.md,
-    padding: space.xl,
-  },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -461,7 +454,13 @@ const useStyles = makeStyles(({ colors }) => ({
     borderColor: colors.hairline,
     backgroundColor: colors.surface,
   },
-  searchInput: { flex: 1, minHeight: MIN_TOUCH, color: colors.ink, fontSize: 16 },
+  searchInput: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    color: colors.ink,
+    fontFamily: fonts.sans,
+    fontSize: typeScale.body.fontSize,
+  },
   filter: { borderWidth: 1, borderColor: colors.hairline, backgroundColor: colors.surface },
   badge: {
     position: "absolute",
