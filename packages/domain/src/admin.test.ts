@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AdminRateLimitUsageSchema,
+  summarizeRateLimits,
   budgetUse,
   isAdminUser,
   parseAdminAllowlist,
@@ -307,5 +309,38 @@ describe("database-first recognition paths", () => {
     expect(c?.fallbackRate.delta).toBeCloseTo(0.6 - 1);
     expect(c?.p50Ms.delta).toBeNull();
     expect(compareRecognitionPeriods(now, null)).toBeNull();
+  });
+});
+
+describe("per-person rate limits", () => {
+  const settings = [
+    { bucket: "scans", limit: 200, windowSeconds: 3600, source: "CELLR_SCAN_ALLOWANCE_FREE" },
+    { bucket: "uploads", limit: 500, windowSeconds: 3600, source: "code" },
+    { bucket: "events", limit: 120, windowSeconds: 60, source: "code" },
+  ];
+
+  it("reads the database's counts, numbers as text included", () => {
+    const usage = AdminRateLimitUsageSchema.parse([
+      { bucket: "app:scans", calls: "30", people: 2, busiest: 23 },
+    ]);
+    expect(usage[0]).toEqual({ bucket: "app:scans", calls: 30, people: 2, busiest: 23 });
+  });
+
+  it("puts each limit next to its use, and a limit nobody touched at zero", () => {
+    const rows = summarizeRateLimits(
+      settings,
+      [{ bucket: "app:scans", calls: 30, people: 2, busiest: 50 }],
+      3600,
+    );
+    expect(rows[0]).toMatchObject({ calls: 30, people: 2, busiest: 50, busiestShare: 0.25 });
+    expect(rows[1]).toMatchObject({ calls: 0, people: 0, busiest: 0, busiestShare: 0 });
+    expect(rows[0]?.source).toBe("CELLR_SCAN_ALLOWANCE_FREE");
+    expect(rows[1]?.source).toBe("code");
+  });
+
+  it("shows no use for a limit measured over another window, or when usage could not be read", () => {
+    const rows = summarizeRateLimits(settings, [], 3600);
+    expect(rows[2]).toMatchObject({ calls: null, busiestShare: null });
+    expect(summarizeRateLimits(settings, null, 3600).every((r) => r.calls === null)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ERROR_MESSAGES,
@@ -27,7 +27,8 @@ import {
   type BackLabelAttempt,
 } from "@/features/cellar/hooks";
 import { track } from "@/lib/analytics";
-import { api, ApiError, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage, limitOf } from "@/lib/api";
+import { limitMessage } from "@/lib/limit-message";
 import { UnreadablePhotoError, type PreparedPhoto } from "@/lib/photo";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -230,14 +231,19 @@ export function ScanScreen({
   const preview = stage.name === "reading" ? stage.preview : null;
   useEffect(() => () => (preview ? URL.revokeObjectURL(preview) : undefined), [preview]);
 
+  const locale = useLocale();
   const describe = useCallback(
-    (e: unknown) =>
-      e instanceof UnreadablePhotoError
+    (e: unknown) => {
+      // An hourly limit says which one, and when the person can go on.
+      const limit = limitOf(e);
+      if (limit) return limitMessage(limit, te, locale);
+      return e instanceof UnreadablePhotoError
         ? te("photo.unreadable")
         : e instanceof ApiError && e.code === "NETWORK"
           ? t("noConnection")
-          : errorMessage(e, (k) => te(k), ERROR_MESSAGES),
-    [t, te],
+          : errorMessage(e, (k) => te(k), ERROR_MESSAGES);
+    },
+    [t, te, locale],
   );
   const { mutateAsync: readLabel } = scan;
 
@@ -302,7 +308,9 @@ export function ScanScreen({
       if (e instanceof ApiError && e.code === "FORBIDDEN") return ta("premiumRequired");
       if (e instanceof ApiError && e.code === "CONFLICT")
         return ta("batchFull", { limit: SCAN_BATCH_LIMIT });
-      if (e instanceof ApiError && e.code === "RATE_LIMITED")
+      // RATE_LIMITED without a limit is the batch's own rule (this photo was read too often); an hourly limit
+      // says so in `describe` (the photo is not failed then: the batch waits, see queue.ts).
+      if (e instanceof ApiError && e.code === "RATE_LIMITED" && !e.limit)
         return ta("tooManyReadings", { limit: SCAN_ITEM_READINGS });
       if (e instanceof ApiError && e.code === SESSION_GONE) return ta("sessionEnded");
       return describe(e);
@@ -717,6 +725,7 @@ export function ScanScreen({
             <BulkWorkspace
               items={bulk.items}
               paused={bulk.paused}
+              resumeAt={bulk.resumeAt}
               notices={notices}
               adding={adding}
               actions={{
