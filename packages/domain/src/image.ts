@@ -47,6 +47,11 @@ export interface ImageRef {
   height: number | null;
   /** Whether a straightened picture of just the label exists (what the 3D bottle wears). */
   texture?: boolean;
+  /**
+   * Who in the household added the photo (their user id; null when not known): so another member can report it,
+   * and nobody is offered to report their own.
+   */
+  addedBy?: string | null;
 }
 
 export const AttachPhotoSchema = z.object({

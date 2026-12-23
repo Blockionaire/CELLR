@@ -17,6 +17,7 @@ import { useAccountScope, useAllHouseholds, useText, type AccountScope } from ".
 import { deletionPlan, emailMatches, type DeletionPlan } from "./model";
 import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
+import { HOUSEHOLD_ROUTE } from "./routes";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -26,17 +27,21 @@ import { useSignOut } from "./use-sign-out";
  * address, as the API asks. A household that blocks it (I am its only owner and others are still in it) is named,
  * with a way to the screen that sorts it out. What a lost answer means, and how the device is wiped, is
  * features/account/delete-account.ts.
+ *
+ * Also reachable from onboarding (routes.ts), for someone with no active household: before the 18+ step, having
+ * stopped halfway, or after losing their last household. There the household screens are not open (the root
+ * layout's guard), so a blocking household is named without its button: opening it from onboarding comes first.
  */
-export function DeleteAccountScreen() {
+export function DeleteAccountScreen({ sortOut = true }: { sortOut?: boolean } = {}) {
   const scope = useAccountScope();
   if (!scope) return null;
-  return <DeleteAccount key={scope.key} scope={scope} />;
+  return <DeleteAccount key={scope.key} scope={scope} sortOut={sortOut} />;
 }
 
 /** Leaving the screen is not offered while the request or its check is on its way. */
 const locked = (state: DeletionState) => state.step === "sending" || state.step === "checking";
 
-function DeleteAccount({ scope }: { scope: AccountScope }) {
+function DeleteAccount({ scope, sortOut }: { scope: AccountScope; sortOut: boolean }) {
   const t = useText();
   // One per screen (the screen is keyed by person and household).
   const [machine] = useState(() =>
@@ -54,7 +59,7 @@ function DeleteAccount({ scope }: { scope: AccountScope }) {
         options={{ gestureEnabled: !locked(state), headerBackVisible: !locked(state) }}
       />
       {me ? (
-        <Form machine={machine} me={me} scope={scope} state={state} />
+        <Form machine={machine} me={me} scope={scope} sortOut={sortOut} state={state} />
       ) : (
         <Screen edges={[]}>
           <Loading label={t("common.loading")} />
@@ -69,11 +74,13 @@ function Form({
   me,
   machine,
   state,
+  sortOut,
 }: {
   scope: AccountScope;
   me: Me;
   machine: AccountDeletion;
   state: DeletionState;
+  sortOut: boolean;
 }) {
   const t = useText();
   const styles = useStyles();
@@ -116,7 +123,9 @@ function Form({
         <Text>{t("mobile.profile.deleteAccount.stays")}</Text>
       </Section>
 
-      {plan.blocking.length > 0 ? <Blocking households={plan.blocking} t={t} /> : null}
+      {plan.blocking.length > 0 ? (
+        <Blocking households={plan.blocking} sortOut={sortOut} t={t} />
+      ) : null}
 
       <Section variant="group" title={t("profile.dangerSection")} tone="danger">
         <Text tone="ink2">{t("mobile.profile.deleteAccount.when")}</Text>
@@ -214,8 +223,16 @@ function PlanLines({ plan, t }: { plan: DeletionPlan; t: Translate }) {
   );
 }
 
-/** The households that block the deletion, each a tap away from the screen that sorts it out. */
-function Blocking({ households, t }: { households: readonly HouseholdSummary[]; t: Translate }) {
+/** The households that block the deletion, each a tap away from the screen that sorts it out (where it is open). */
+function Blocking({
+  households,
+  sortOut,
+  t,
+}: {
+  households: readonly HouseholdSummary[];
+  sortOut: boolean;
+  t: Translate;
+}) {
   const router = useRouter();
   const styles = useStyles();
   return (
@@ -224,13 +241,13 @@ function Blocking({ households, t }: { households: readonly HouseholdSummary[]; 
         <Text variant="title">{t("mobile.profile.deleteAccount.blockingTitle")}</Text>
         <Text tone="ink2">{t("mobile.profile.deleteAccount.blockingBody")}</Text>
       </View>
-      {households.map((h) => (
+      {(sortOut ? households : []).map((h) => (
         <Button
           accessibilityHint={t("mobile.profile.deleteAccount.sortOutHint", { household: h.name })}
           key={h.id}
           kind="secondary"
           label={t("mobile.profile.deleteAccount.sortOut", { household: h.name })}
-          onPress={() => router.push({ pathname: "/profile/household", params: { id: h.id } })}
+          onPress={() => router.push({ pathname: HOUSEHOLD_ROUTE, params: { id: h.id } })}
         />
       ))}
     </Card>
