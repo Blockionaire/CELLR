@@ -3,7 +3,10 @@ import { getLocale, getTranslations } from "next-intl/server";
 import {
   countryName,
   formatVintage,
+  moneyComparison,
   placeLine,
+  pressingWindows,
+  stageCounts,
   type CellarItem,
   type DrinkPhase,
   type StatsView,
@@ -25,9 +28,6 @@ import {
   wineFill,
   type TimelineRow,
 } from "./charts";
-
-/** How many wines the "when to drink" timeline shows: the ones that need you first. */
-const TIMELINE_ROWS = 6;
 
 /** The tile behind each drinking stage: the maturity tints from the tokens (stages with no tint stay neutral). */
 const STAGE_TILE: Record<DrinkPhase, string> = {
@@ -90,15 +90,13 @@ export async function InsightsScreen({
     );
 
   const { money: m } = stats;
-  const decade = (k: string) =>
-    k === "nv" ? tc("bands.nv") : k === "older" ? tc("bands.older") : k;
-  const phaseOrder: DrinkPhase[] = ["young", "developing", "peak", "ready", "past", "unknown"];
-  const byPhase = phaseOrder.flatMap((p) => {
-    const c = stats.byPhase.find((x) => x.key === p)?.count ?? 0;
-    return c > 0
-      ? [{ key: p, label: tDrink(`phase.${p}`), count: c, colour: PHASE_COLOUR[p] }]
-      : [];
-  });
+  const decade = (k: string) => (k === "nv" ? tc("bands.nv") : k === "older" ? t("before1960") : k);
+  const byPhase = stageCounts(stats.byPhase).map(({ key, count }) => ({
+    key,
+    label: tDrink(`phase.${key}`),
+    count,
+    colour: PHASE_COLOUR[key],
+  }));
   const anyReady = stats.readyByYear.some((y) => y.ready > 0);
   const anyOpened = stats.openedByMonth.some((x) => x.count > 0);
 
@@ -115,14 +113,7 @@ export async function InsightsScreen({
 
   // Spent against worth: the bars compare the two totals, and only when
   // they cover the very same bottles; otherwise the figures and their notes stand alone.
-  const comparable =
-    m.spentCents !== null &&
-    m.spentCents > 0 &&
-    m.worthCents !== null &&
-    m.pricedCount === m.valuedCount &&
-    m.valuedCount === m.comparedCount;
-  const gainShare =
-    comparable && m.gainCents !== null && m.spentCents ? m.gainCents / m.spentCents : null;
+  const { comparable, gainShare } = moneyComparison(m);
   const gainText =
     gainShare === null
       ? null
@@ -149,32 +140,19 @@ export async function InsightsScreen({
     nowYear +
     (Date.UTC(nowYear, generated.getUTCMonth(), generated.getUTCDate()) - Date.UTC(nowYear, 0, 1)) /
       (365 * 86_400_000);
-  // A rough window the table is unsure about is not drawn: a bar ending before "today" would say "past it".
-  const windows: TimelineRow[] = cellar
-    .flatMap((i) =>
-      i.drink.from !== null && i.drink.until !== null && !i.drink.uncertain
-        ? [{ item: i, from: i.drink.from, until: i.drink.until }]
-        : [],
-    )
-    .sort(
-      (a, b) =>
-        a.item.drink.urgency - b.item.drink.urgency ||
-        a.item.wineName.localeCompare(b.item.wineName),
-    )
-    .slice(0, TIMELINE_ROWS)
-    .map(({ item, from, until }) => ({
-      key: item.vintageId,
-      href: `/cellar/${item.vintageId}`,
-      name: item.wineName,
-      vintage: formatVintage(item.year),
-      type: item.type,
-      producer: item.producer,
-      from,
-      until,
-      phaseLabel: tDrink(`phase.${item.drink.phase}`),
-      colour: PHASE_COLOUR[item.drink.phase],
-      range: tDrink("window", { from, until }),
-    }));
+  const windows: TimelineRow[] = pressingWindows(cellar).map(({ item, from, until }) => ({
+    key: item.vintageId,
+    href: `/cellar/${item.vintageId}`,
+    name: item.wineName,
+    vintage: formatVintage(item.year),
+    type: item.type,
+    producer: item.producer,
+    from,
+    until,
+    phaseLabel: tDrink(`phase.${item.drink.phase}`),
+    colour: PHASE_COLOUR[item.drink.phase],
+    range: tDrink("window", { from, until }),
+  }));
 
   return (
     <div className="mx-auto w-full max-w-3xl">

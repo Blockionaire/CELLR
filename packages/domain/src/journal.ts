@@ -81,6 +81,12 @@ export function summarizeJournal(
   };
 }
 
+/** A half-star band of the distribution, in words: "4–4.4", "4.5–4.9", and "5" on its own. */
+export const starBand = (index: number): string => {
+  const from = (index + 1) / 2;
+  return index === 9 ? "5" : `${from}–${(from + 0.4).toFixed(1)}`;
+};
+
 /**
  * What the Home card says about my ratings: how many different wines I rated and the mean over them (one point
  * per wine, like the taste profile), in stars.
@@ -151,6 +157,12 @@ export function filterJournal(
 export const journalTypes = (entries: readonly JournalEntry[]): WineType[] => [
   ...new Set(entries.map((e) => e.type)),
 ];
+
+/** The kind the list is narrowed to while there still is a tasting of it; otherwise none: everything shows. */
+export const keptJournalType = (
+  type: WineType | null,
+  types: readonly WineType[],
+): WineType | null => (type !== null && types.includes(type) ? type : null);
 
 /**
  * Where an entry leads. Editable: the wine's page with the existing rating sheet open for that bottle. Otherwise,

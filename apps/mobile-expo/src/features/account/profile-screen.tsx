@@ -18,10 +18,12 @@ import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
 import { LoadFailed } from "./parts";
+import { DELETE_ACCOUNT_ROUTES } from "./routes";
 import { useSignOut } from "./use-sign-out";
 
 /**
- * PROFILE (WP8), after the web's Profile: who I am (name, e-mail), my household and the others, the language, the
+ * PROFILE (WP8), after the web's Profile: who I am (name, e-mail), my household and the others, the ways into the
+ * wishlist, my ratings, my taste profile and Insights (features/wishlist, ratings, taste, insights), the language, the
  * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, the
  * app's version, signing out, and deleting the account: findable without scrolling past anything hidden, and marked
  * as what cannot be undone.
@@ -113,6 +115,33 @@ function Profile({ scope }: { scope: AccountScope }) {
         />
       </Section>
 
+      <Section variant="group" title={t("mobile.mine.section")}>
+        <ListRow
+          icon="heart"
+          onPress={() => router.push("/wishlist")}
+          subtitle={t("mobile.mine.wishlist.row")}
+          title={t("wishlist.title")}
+        />
+        <ListRow
+          icon="star"
+          onPress={() => router.push("/ratings")}
+          subtitle={t("ratings.entryBody")}
+          title={t("ratings.title")}
+        />
+        <ListRow
+          icon="slider.horizontal.3"
+          onPress={() => router.push("/taste-profile")}
+          subtitle={t("taste.entryBody")}
+          title={t("taste.title")}
+        />
+        <ListRow
+          icon="chart.bar"
+          onPress={() => router.push("/insights")}
+          subtitle={t("mobile.mine.insights.row")}
+          title={t("insightsPage.title")}
+        />
+      </Section>
+
       <Section variant="group" title={t("mobile.profile.settingsSection")}>
         <ListRow
           icon="globe"
@@ -174,7 +203,7 @@ function Profile({ scope }: { scope: AccountScope }) {
           accessibilityHint={t("mobile.profile.deleteAccount.rowHint")}
           destructive
           icon="trash"
-          onPress={() => router.push("/profile/delete-account")}
+          onPress={() => router.push(DELETE_ACCOUNT_ROUTES.profile)}
           subtitle={t("mobile.profile.deleteAccount.rowBody")}
           title={t("mobile.profile.deleteAccount.row")}
         />

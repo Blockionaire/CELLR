@@ -6,12 +6,16 @@ import consentEn from "./messages/mobile/consent.en.json";
 import consentNl from "./messages/mobile/consent.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
 import homeNl from "./messages/mobile/home.nl.json";
+import mineEn from "./messages/mobile/mine.en.json";
+import mineNl from "./messages/mobile/mine.nl.json";
 import onboardingEn from "./messages/mobile/onboarding.en.json";
 import onboardingNl from "./messages/mobile/onboarding.nl.json";
 import placesEn from "./messages/mobile/places.en.json";
 import placesNl from "./messages/mobile/places.nl.json";
 import profileEn from "./messages/mobile/profile.en.json";
 import profileNl from "./messages/mobile/profile.nl.json";
+import reportEn from "./messages/mobile/report.en.json";
+import reportNl from "./messages/mobile/report.nl.json";
 import securityEn from "./messages/mobile/security.en.json";
 import securityNl from "./messages/mobile/security.nl.json";
 import shellEn from "./messages/mobile/shell.en.json";
@@ -31,7 +35,8 @@ import type { Locale } from "./locale";
  *   add         Scan and add by hand (WP5)      places    Places and the place picker (WP6)
  *   home        Home (WP7)                      onboarding  Onboarding (WP7)
  *   profile     Profile and account (WP8)       security  PIN sign-in and security (WP1)
- *   consent     AI consent (WP3)
+ *   consent     AI consent (WP3)                mine      Wishlist, my ratings, taste profile, Insights
+ *   report      Reporting someone else's content (any screen)
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -56,6 +61,8 @@ const en = {
     profile: profileEn,
     security: securityEn,
     consent: consentEn,
+    report: reportEn,
+    mine: mineEn,
   }),
 };
 
@@ -73,6 +80,8 @@ const nl: Messages = {
     profile: profileNl,
     security: securityNl,
     consent: consentNl,
+    report: reportNl,
+    mine: mineNl,
   }),
 };
 

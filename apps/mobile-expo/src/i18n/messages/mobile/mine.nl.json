@@ -1,0 +1,35 @@
+{
+  "section": "Jouw wijn",
+  "stale": "Wat je ziet kan verouderd zijn. Trek omlaag om het opnieuw te proberen.",
+  "sameAgain": "Het kan al gelukt zijn. Opnieuw proberen doet hetzelfde nog een keer, niets dubbel.",
+  "wishlist": {
+    "row": "Wijnen die jullie huishouden wil kopen",
+    "loading": "Je verlanglijst openen…",
+    "failed": "Je verlanglijst kon niet worden geladen",
+    "emptyBody": "Houd bij welke wijnen je wilt kopen. Voeg hier de eerste toe.",
+    "checksFirst": "Het kan al gelukt zijn. Opnieuw proberen kijkt eerst op je verlanglijst, zodat er niets dubbel bij komt.",
+    "earlier": "Een eerdere poging is toch gelukt: {wine} ({vintage}) staat op je verlanglijst.",
+    "already": "Er staat al een wens voor {wine} ({vintage}) op je verlanglijst.",
+    "earlierNote": "Wat je hier hebt ingevuld is niet bewaard. Voeg het alleen toe als je deze wens ook wilt; de andere wijzig je op je verlanglijst.",
+    "boughtHint": "Zet {wine} in je kelder en haalt hem van de verlanglijst"
+  },
+  "ratings": {
+    "loading": "Je beoordelingen openen…",
+    "failed": "Je beoordelingen konden niet worden geladen",
+    "insightsFailed": "Wat je beoordelingen zeggen kon niet worden geladen.",
+    "openHint": "Opent de wijn"
+  },
+  "taste": {
+    "loading": "Je smaakprofiel openen…",
+    "failed": "Je smaakprofiel kon niet worden geladen"
+  },
+  "insights": {
+    "row": "Je kelder in cijfers",
+    "loading": "Je flessen tellen…",
+    "failed": "De inzichten konden niet worden geladen",
+    "noValues": "Nog geen waarde bekend",
+    "bottlesWord": "{count, plural, one {fles} other {flessen}}",
+    "wineHint": "Opent de wijn",
+    "valueHint": "Veeg omhoog of omlaag om door de maanden te gaan"
+  }
+}

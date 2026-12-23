@@ -3,8 +3,7 @@ import type { CellarItem, HomeView, OpenedEntry, Reminder } from "@cellr/domain"
 /**
  * WHAT HOME SHOWS (WP7), from `GET /home` and `GET /reminders`, by the web's own rules
  * (apps/web/src/features/home/home-screen.tsx), minus what v1 leaves out: the Sommelier's "Help me choose" (v1.1),
- * the way into Insights and Ratings, friend requests and the bottle-photo invitation (later, docs/mobile/
- * NATIVE-APP-PLAN.md §1). Plain TypeScript, so model.test.ts checks it without a phone.
+ * friend requests and the bottle-photo invitation (later, docs/mobile/NATIVE-APP-PLAN.md §1). Plain TypeScript, so model.test.ts checks it without a phone.
  */
 
 /** The bottles of the "Time to open" list on the web: up to eight. */
@@ -38,6 +37,8 @@ export interface HomeModel {
   space: { used: number; capacity: number } | null;
   recentlyAdded: CellarItem[];
   recentlyOpened: OpenedEntry[];
+  /** My ratings so far, for the way into the journal; null while there is nothing to rate or rated. */
+  ratings: { wines: number; average: number | null } | null;
 }
 
 /** Home's parts from its two answers. Reminders that could not be read are left out quietly, as on the web. */
@@ -68,6 +69,10 @@ export function homeModel(home: HomeView, reminders: readonly Reminder[] | null)
     space: home.capacity > 0 ? { used: home.used, capacity: home.capacity } : null,
     recentlyAdded: empty ? [] : home.recentlyAdded.slice(0, RECENTLY_ADDED_MAX),
     recentlyOpened: home.recentlyOpened.slice(0, OPENED_MAX),
+    ratings:
+      (home.myRatings?.wines ?? 0) > 0 || home.recentlyOpened.length > 0
+        ? (home.myRatings ?? { wines: 0, average: null })
+        : null,
   };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Favourite, RatingInsights } from "@cellr/domain";
+import { hasRatingInsights, type Favourite, type RatingInsights } from "@cellr/domain";
 import { StarIcon } from "@/ui/icons";
 
 const CARD = "rounded-[22px] bg-surface p-4 shadow-raised";
@@ -56,20 +56,13 @@ export function RatingInsightsCard({ insights }: { insights: RatingInsights }) {
   const t = useTranslations("ratings");
   const tTypes = useTranslations("wineTypes");
   const i = insights;
-  const anything =
-    i.byType.length > 0 ||
-    i.favouriteRegions.length > 0 ||
-    i.favouriteGrapes.length > 0 ||
-    i.oftenVsBest !== null ||
-    i.discovery !== null ||
-    i.overTime !== null;
 
   return (
     <section aria-labelledby="rating-insights" data-testid="rating-insights" className={CARD}>
       <h2 id="rating-insights" className="font-display text-title text-ink">
         {t("insights.title")}
       </h2>
-      {!anything ? (
+      {!hasRatingInsights(i) ? (
         <p className="mt-2 text-body text-ink-2" data-testid="insights-thin">
           {t("insights.thin", { count: i.winesRated })}
         </p>

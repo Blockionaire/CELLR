@@ -14,6 +14,7 @@
   "history",
   "home",
   "insights",
+  "insightsPage",
   "moveBottle",
   "nav",
   "newPlace",
@@ -25,13 +26,16 @@
   "profile",
   "rack",
   "racks",
+  "ratings",
   "scan",
   "signIn",
   "storageKinds",
   "storageTemplates",
+  "taste",
   "tasting",
   "valueDetail",
   "vintage",
   "wineSearch",
-  "wineTypes"
+  "wineTypes",
+  "wishlist"
 ]
