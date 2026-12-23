@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
+import type { PictureToken } from "../cellar/image-source";
 import { avatarSource, initialOf } from "./avatar-source";
 
 /**
@@ -24,7 +25,7 @@ export function PersonAvatar({
   /** As the API gives it: a path of its own, or null. */
   url: string | null;
   base: string;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
   size: number;
 }) {
   const styles = useStyles();

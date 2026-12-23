@@ -1,10 +1,18 @@
+import { CLIENT_PERSON_HEADER, OTHER_PERSON_MESSAGE } from "@cellr/domain";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { ENVIRONMENTS } from "../config/env";
 import { createSessionManager } from "../auth/session";
 import { createTokenStore } from "../auth/token-store";
 import { RenewalError, SessionEndedError, SignedOutError, type TokenSet } from "../auth/tokens";
 import { deferred, fakeStorage, jsonResponse, settle, tokens } from "../test/fakes";
-import { ApiError, createApiClient, MAX_UPLOAD_BYTES, retrySeconds, type Fetch } from "./client";
+import {
+  ApiError,
+  createApiClient,
+  MAX_UPLOAD_BYTES,
+  PersonChangedError,
+  retrySeconds,
+  type Fetch,
+} from "./client";
 import { encodeMultipart } from "./multipart";
 
 const BASE = "http://192.168.1.20:3000";
@@ -36,6 +44,7 @@ describe("a call to /api/v1", () => {
     expect(sentHeaders(fetch)).toEqual({
       accept: "application/json",
       authorization: "Bearer access-1",
+      "x-cellr-ai-consent": "1",
     });
     expect(Object.keys(sentHeaders(fetch))).not.toContain("cookie");
   });
@@ -87,15 +96,16 @@ describe("a call to /api/v1", () => {
       code: "NOT_FOUND",
       serverMessage: "Create or join a household first.",
       retryable: false,
+      status: 404,
     });
     expect(session.renew).not.toHaveBeenCalled();
   });
 
-  it("reads a failure without a body by its status", async () => {
+  it("reads a failure without a body by its status, and keeps that status", async () => {
     const fetch = vi.fn(async () => jsonResponse(503));
     await expect(
       createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
-    ).rejects.toMatchObject({ code: "INTERNAL", retryable: true });
+    ).rejects.toMatchObject({ code: "INTERNAL", retryable: true, status: 503 });
   });
 
   it("answers nothing for a 204", async () => {
@@ -105,13 +115,13 @@ describe("a call to /api/v1", () => {
     ).toBeUndefined();
   });
 
-  it("calls an unreachable server a network failure, which can be retried", async () => {
+  it("calls an unreachable server a network failure, which can be retried and has no status", async () => {
     const fetch = vi.fn(async () => {
       throw new TypeError("Network request failed");
     });
     await expect(
       createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me"),
-    ).rejects.toMatchObject({ code: "NETWORK", retryable: true });
+    ).rejects.toMatchObject({ code: "NETWORK", retryable: true, status: null });
   });
 
   it("gives up on a request that takes too long", async () => {
@@ -321,6 +331,7 @@ describe("a write to /api/v1", () => {
     expect(sentHeaders(fetch)).toEqual({
       accept: "application/json",
       authorization: "Bearer access-1",
+      "x-cellr-ai-consent": "1",
       "content-type": "application/json",
     });
   });
@@ -367,9 +378,30 @@ describe("a write to /api/v1", () => {
     expect(sentHeaders(fetch)).toEqual({
       accept: "application/json",
       authorization: "Bearer access-1",
+      "x-cellr-ai-consent": "1",
       "content-type": body.contentType,
       "content-length": String(body.bytes.byteLength),
     });
+  });
+
+  it("sends a photo that replaces another as a multipart PUT, by the same rules", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session: fakeSession(), fetch });
+    const body = encodeMultipart([
+      { name: "photo", filename: "avatar.jpg", type: "image/jpeg", bytes: new Uint8Array(12) },
+    ]);
+    await api.putMultipart("/me/avatar", body);
+    expect(fetch.mock.calls[0]![1]).toMatchObject({ method: "PUT", body: body.bytes });
+    expect(sentHeaders(fetch)).toMatchObject({
+      authorization: "Bearer access-1",
+      "content-type": body.contentType,
+      "content-length": String(body.bytes.byteLength),
+    });
+    const big = { ...body, bytes: new Uint8Array(MAX_UPLOAD_BYTES + 1) };
+    await expect(api.putMultipart("/me/avatar", big)).rejects.toMatchObject({
+      code: "UPLOAD_REJECTED",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an upload over the server's limit before sending anything", async () => {
@@ -561,5 +593,153 @@ describe("with the real session manager (protocol T4)", () => {
     await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
     body.resolve({ items: ["A's wine"] });
     await expect(call).rejects.toBeInstanceOf(SignedOutError);
+  });
+});
+
+describe("the person header (H5)", () => {
+  function realSession(refresh: Mock<(...args: [string]) => Promise<TokenSet>>) {
+    const store = createTokenStore({
+      storage: fakeStorage(),
+      environment: "local",
+      environments: ENVIRONMENTS,
+      binding: "local|a|b",
+    });
+    return createSessionManager({ store, refresh, now: () => 5_000 });
+  }
+  const OTHER_PERSON = {
+    error: {
+      code: "PERSON_CHANGED",
+      message: OTHER_PERSON_MESSAGE,
+      retryable: false,
+    },
+  };
+
+  it("names the session's user next to its token, also after a renewal and for the next person", async () => {
+    const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
+    const session = realSession(refresh);
+    await session.adopt(tokens(1));
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }))
+      .mockResolvedValue(jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    await api.get("/me");
+    expect(sentHeaders(fetch, 0)).toMatchObject({
+      authorization: "Bearer access-1",
+      [CLIENT_PERSON_HEADER]: "user-a",
+    });
+    expect(sentHeaders(fetch, 1)).toMatchObject({
+      authorization: "Bearer access-2",
+      [CLIENT_PERSON_HEADER]: "user-a",
+    });
+
+    await session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    await api.get("/me");
+    expect(sentHeaders(fetch, 2)).toMatchObject({
+      authorization: "Bearer access-b",
+      [CLIENT_PERSON_HEADER]: "user-b",
+    });
+  });
+
+  it("a token that is no longer the session's is sent with no person rather than the next one's", () => {
+    const session = realSession(vi.fn());
+    expect(session.person("access-1")).toBeNull();
+  });
+
+  it("without a person (a session that cannot say) no header is sent", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    await createApiClient({ baseUrl: BASE, session: fakeSession(), fetch }).get("/me");
+    expect(Object.keys(sentHeaders(fetch))).not.toContain(CLIENT_PERSON_HEADER);
+  });
+
+  it("its refusal: PersonChangedError, not retried, and the runtime is told once whose request it was", async () => {
+    const session = realSession(vi.fn());
+    await session.adopt(tokens(1));
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(409, OTHER_PERSON));
+    const onPersonChanged = vi.fn();
+    const api = createApiClient({ baseUrl: BASE, session, fetch, onPersonChanged });
+    const failure = await api.post("/scans", {}).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PersonChangedError);
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ code: "PERSON_CHANGED", retryable: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(onPersonChanged).toHaveBeenCalledTimes(1);
+    expect(onPersonChanged).toHaveBeenCalledWith("user-a");
+  });
+
+  it("after a PERSON_CHANGED the next requests are still named: the header never stops (the web's gap)", async () => {
+    const session = realSession(vi.fn());
+    await session.adopt(tokens(1));
+    const fetch = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(jsonResponse(409, OTHER_PERSON))
+      .mockResolvedValue(jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch, onPersonChanged: vi.fn() });
+    await expect(api.post("/scans", {})).rejects.toBeInstanceOf(PersonChangedError);
+    await api.post("/scans", {});
+    await api.get("/me");
+    expect(fetch.mock.calls.map((_, i) => sentHeaders(fetch, i)[CLIENT_PERSON_HEADER])).toEqual([
+      "user-a",
+      "user-a",
+      "user-a",
+    ]);
+  });
+
+  it("a session that cannot name the person of its token sends nothing at all, never a request without the header", async () => {
+    const fetch = vi.fn<Fetch>(async () => jsonResponse(200, {}));
+    const session = { ...fakeSession(), person: () => null };
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    await expect(api.post("/scans", {})).rejects.toBeInstanceOf(SignedOutError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("while an account switch is handled no request goes out unnamed: each is the old person's, the new one's, or none", async () => {
+    const session = realSession(vi.fn());
+    await session.adopt(tokens(1));
+    const answer = deferred<Response>();
+    const fetch = vi
+      .fn<Fetch>()
+      .mockImplementationOnce(() => answer.promise)
+      .mockResolvedValue(jsonResponse(200, {}));
+    const api = createApiClient({ baseUrl: BASE, session, fetch });
+    const first = api.get("/me");
+    const switching = session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const during = api.get("/cellar").catch((error: unknown) => error);
+    await switching;
+    answer.resolve(jsonResponse(200, {}));
+    await first.catch(() => undefined);
+    await during;
+    await api.get("/home");
+    for (let i = 0; i < fetch.mock.calls.length; i += 1) {
+      const sent = sentHeaders(fetch, i);
+      expect([sent.authorization, sent[CLIENT_PERSON_HEADER]]).toEqual(
+        sent.authorization === "Bearer access-b"
+          ? ["Bearer access-b", "user-b"]
+          : ["Bearer access-1", "user-a"],
+      );
+    }
+    expect(sentHeaders(fetch, fetch.mock.calls.length - 1)[CLIENT_PERSON_HEADER]).toBe("user-b");
+  });
+
+  it("another 409 is an ordinary conflict, also one with the old sentence: only the code counts", async () => {
+    const onPersonChanged = vi.fn();
+    const fetch = vi.fn<Fetch>(async () =>
+      jsonResponse(409, {
+        error: {
+          code: "CONFLICT",
+          message: "You are signed in as someone else now. Look at your choice about the AI again.",
+        },
+      }),
+    );
+    const failure = await createApiClient({
+      baseUrl: BASE,
+      session: fakeSession(),
+      fetch,
+      onPersonChanged,
+    })
+      .patch("/bottles/b", {})
+      .catch((error: unknown) => error);
+    expect(failure).not.toBeInstanceOf(PersonChangedError);
+    expect(onPersonChanged).not.toHaveBeenCalled();
   });
 });

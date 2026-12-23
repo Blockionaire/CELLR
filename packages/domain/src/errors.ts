@@ -14,6 +14,7 @@ export const ERROR_CODES = [
   "INVITE_INVALID",
   "OTP_INVALID",
   "PIN_INVALID",
+  "REAUTH_REQUIRED",
   "SIGNUP_CLOSED",
   /** The person has not (or no longer) agreed to send this to the AI provider (./ai-consent). Not retryable. */
   "CONSENT_REQUIRED",
@@ -23,6 +24,12 @@ export const ERROR_CODES = [
    * starts over for whoever is signed in.
    */
   "PERSON_CHANGED",
+  /**
+   * Deleting an account: Supabase Auth refused to delete the sign-in, so it certainly still exists
+   * (server/account/service.ts). Only for a refusal that is certain; when the sign-in may have been deleted (no
+   * answer, a server error) the answer is INTERNAL, which promises nothing. Retryable.
+   */
+  "ACCOUNT_NOT_DELETED",
   "INTERNAL",
 ] as const;
 
@@ -41,9 +48,11 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   INVITE_INVALID: 422,
   OTP_INVALID: 422,
   PIN_INVALID: 422,
+  REAUTH_REQUIRED: 403,
   SIGNUP_CLOSED: 403,
   CONSENT_REQUIRED: 403,
   PERSON_CHANGED: 409,
+  ACCOUNT_NOT_DELETED: 409,
   INTERNAL: 500,
 };
 
@@ -64,10 +73,12 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   OTP_INVALID: "That code didn't work. Check it, or ask for a new one.",
   PIN_INVALID:
     "That PIN didn't work. After five wrong tries the PIN switches off and you sign in with an email code.",
+  REAUTH_REQUIRED: "First confirm it's you with a code we email you.",
   SIGNUP_CLOSED: "CELLR is invite-only for now, and this email isn't on the list yet.",
   CONSENT_REQUIRED:
     "This uses the AI, which needs your permission first. You can allow it, or carry on without it.",
   PERSON_CHANGED: "You are signed in as someone else now. Look at your choice about the AI again.",
+  ACCOUNT_NOT_DELETED: "Your account is still there: deleting it didn't work this time. Try again.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 

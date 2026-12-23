@@ -1,6 +1,7 @@
 [
   "aboutRatings",
   "addBottle",
+  "aiConsent",
   "avatar",
   "bottleExtras",
   "cellar",
@@ -15,6 +16,7 @@
   "feedback",
   "history",
   "home",
+  "insights",
   "merge",
   "moveBottle",
   "nav",
@@ -35,6 +37,7 @@
   "storageKinds",
   "storageTemplates",
   "tasting",
+  "valueDetail",
   "vintage",
   "wineSearch",
   "wineTypes"

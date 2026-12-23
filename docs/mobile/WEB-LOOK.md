@@ -5,7 +5,7 @@ The app shares the web's colours, fonts and words, but its screens were designed
 knows CELLR on a phone recognises the iPhone app at once, while it stays a good iOS app.
 
 This file is the gap table per screen (looked at 2026-12-23) and the order of the work: one pull request per screen,
-each mergeable by itself. It does not change what v1 does: no Sommelier, statistics, wishlist, AI profile generation
+each mergeable by itself. It does not change what v1 does: no Sommelier, statistics, wishlist
 or 3D; nothing that works is hidden; no change to writes, the session, cache scoping or the API.
 
 ## What was looked at
@@ -208,7 +208,7 @@ They are where the cellar and Places items start. They need the register renumbe
 
 | #   | Difference                                                                                                                           | Web file                                 | App file                              | Size | v1?                                                            |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | ------------------------------------- | ---- | -------------------------------------------------------------- |
-| R1  | **The header.** An avatar with the name and e-mail on top. The app shows the photo or a letter in a row                              | `account/profile-view.tsx`, `avatar.tsx` | `features/account/profile-screen.tsx` | S    | Adding a photo: a multipart `PUT` the API client does not send |
+| R1  | **The header.** An avatar with the name and e-mail on top. The app shows the photo or a letter in a row                              | `account/profile-view.tsx`, `avatar.tsx` | `features/account/profile-screen.tsx` | S    | Nothing: a photo is added, replaced and removed there |
 | R2  | **Sections as cards** (the web's `Section`); the app uses iOS grouped rows. These stay: grouped rows are what iOS settings look like | `account/profile-view.tsx`               | `features/account/*`                  | —    | —                                                              |
 | R3  | **Theme choice:** see G14                                                                                                            | —                                        | —                                     | M    | —                                                              |
 | R4  | **Points, friends, ratings, taste, PIN**                                                                                             | `account/profile-view.tsx`               | —                                     | —    | Not v1                                                         |

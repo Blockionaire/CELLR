@@ -7,12 +7,14 @@ import type {
   TastingView,
   UpdatePurchase,
   UpdateWine,
+  VintageInsightView,
   WineDetail,
 } from "@cellr/domain";
 import type { QueryClient } from "@tanstack/react-query";
 import { openBottle, restoreBottle, type Place } from "../../api/cellar";
 import type { ApiClient } from "../../api/client";
 import { saveExtras, updatePurchase } from "../../api/extras";
+import { saveMyValue } from "../../api/insight";
 import { removePhoto } from "../../api/photos";
 import { refreshAfterChange } from "../../api/query-cache";
 import { deleteTasting, saveTasting } from "../../api/tastings";
@@ -41,6 +43,8 @@ export interface CellarWrites {
   restore(bottleId: string, to?: Place): Promise<BottleActionResult>;
   saveTasting(bottleId: string, tasting: SaveTasting): Promise<TastingView>;
   deleteTasting(bottleId: string): Promise<{ deleted: boolean }>;
+  /** The household's own value of one bottle; null goes back to the estimate. A `PUT`: twice is the same. */
+  saveMyValue(vintageId: string, cents: number | null): Promise<VintageInsightView>;
   setFavorite(wineId: string, favorite: boolean): Promise<{ wineId: string; favorite: boolean }>;
   updateWine(wineId: string, patch: UpdateWine): Promise<WineDetail>;
   /** What was paid, for every bottle of this vintage in the cellar. */
@@ -77,6 +81,7 @@ export function createCellarWrites(deps: {
     restore: (bottleId, to) => changed(() => restoreBottle(api, bottleId, to)),
     saveTasting: (bottleId, tasting) => changed(() => saveTasting(api, bottleId, tasting)),
     deleteTasting: (bottleId) => changed(() => deleteTasting(api, bottleId)),
+    saveMyValue: (vintageId, cents) => changed(() => saveMyValue(api, vintageId, cents)),
     setFavorite: (wineId, favorite) => changed(() => setFavorite(api, wineId, favorite)),
     updateWine: (wineId, patch) => changed(() => updateWine(api, wineId, patch)),
     updatePurchase: (vintageId, patch) => changed(() => updatePurchase(api, vintageId, patch)),

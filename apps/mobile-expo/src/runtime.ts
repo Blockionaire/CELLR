@@ -1,20 +1,27 @@
 import { randomUUID } from "expo-crypto";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
+import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
 import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { createPersonRecovery } from "./auth/person-recovery";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
 import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-out";
 import { createSupabaseAuthGateway, type AuthGateway } from "./auth/supabase-gateway";
 import { createTokenStore } from "./auth/token-store";
 import { ENVIRONMENTS, readConfig, type AppConfig } from "./config/env";
-import { createCamera } from "./device/camera";
+import { createCamera, type DeviceCamera } from "./device/camera";
 import { imageCache } from "./device/image-cache";
 import { cleanedMarkerFile, installMarkerFile } from "./device/install-marker-file";
 import { photoFileSystem } from "./device/photo-file-system";
 import { keychainStorage } from "./device/secure-storage";
-import { aiConsentGate } from "./scan/consent-gate";
-import { createScanFlow, type Camera, type ScanFlow } from "./scan/flow";
+import {
+  createAiConsentGate,
+  meReader,
+  settleFromAnswers,
+  type AiConsentGate,
+} from "./scan/consent-gate";
+import { createScanFlow, type ScanFlow } from "./scan/flow";
 import { createPhotoFileRegistry, type PhotoFileRegistry } from "./scan/photo-files";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createScanStore, type ScanStore } from "./scan/store";
@@ -31,9 +38,15 @@ export interface Runtime {
   api: ApiClient;
   scans: ScanStore;
   scan: ScanFlow;
-  /** The one camera, and the one list of files a wipe deletes: a wine's own photo and the export use them too. */
-  camera: Camera;
+  /** The one camera, and the one list of files a wipe deletes: a wine's own photo, the profile photo and the export use them too. */
+  camera: DeviceCamera;
   files: PhotoFileRegistry;
+  /** Withdrawals of AI consent that got no answer, per person (api/consent.ts): until settled, no photo goes. */
+  unsureWithdrawals: UnsureWithdrawals;
+  /** The one gate before anything of a wine goes to the AI: a label photo, a wine profile, a value (WP3). */
+  consentGate: AiConsentGate;
+  /** A production build: there a GET /me without `aiConsent` is no consent (api/consent.ts). */
+  production: boolean;
   /** The debug switch "drop the next write's answer" (protocol T6): development builds only, else null. */
   faults: WriteFaults | null;
   signOut(): Promise<SignOutResult>;
@@ -53,6 +66,12 @@ export function createRuntime(config: AppConfig): Runtime {
     binding: config.binding,
   });
   const scans = createScanStore();
+  // AI consent withdrawals that got no answer, kept in the Keychain across a restart and wiped with everything else.
+  const unsureWithdrawals = createUnsureWithdrawals({
+    storage: keychainStorage,
+    key: unsureKey(config.environment),
+  });
+  const production = config.environment === "production";
   const photoFiles = createPhotoFileRegistry(photoFileSystem);
   const session = createSessionManager({
     store,
@@ -60,17 +79,32 @@ export function createRuntime(config: AppConfig): Runtime {
     beforeFirstRead: () => wipeKeychainOnFreshInstall(installMarkerFile, store),
     installMarker: installMarkerFile,
     cleanedMarker: cleanedMarkerFile,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
+    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
+  // Set once the scan flow exists, below: the client is made first.
+  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
   const api = createApiClient({
     baseUrl: config.apiBaseUrl,
     session,
     fetch: debug?.fetch ?? platformFetch,
+    // The server refused the person a request was made for (H5): start over for the verified person
+    // (auth/person-recovery.ts).
+    onPersonChanged: (userId) => void recoverPerson(userId),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
   const camera = createCamera(photoFiles);
+  // A current AI consent, read afresh every time (WP3).
+  const consentGate = createAiConsentGate({
+    readMe: meReader({
+      api,
+      client: queryClient,
+      currentUser: () => session.getSnapshot().userId,
+    }),
+    unsure: unsureWithdrawals,
+    production,
+  });
   const scan = createScanFlow({
     api,
     store: scans,
@@ -80,11 +114,19 @@ export function createRuntime(config: AppConfig): Runtime {
     currentUser: () => session.getSnapshot().userId,
     // A scan belongs to the household active when it began (scan/scope.ts): never saved in another one.
     currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
-    // The one gate before a label photo is sent to be read (WP3 switches consent on there).
-    consent: aiConsentGate,
+    consent: consentGate,
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
     changed: (userId) => void refreshAfterChange(queryClient, userId),
   });
+  recoverPerson = createPersonRecovery({
+    api,
+    session,
+    client: queryClient,
+    dropScan: (userId) => (scans.get()?.userId === userId ? scan.discard() : undefined),
+  });
+  // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
+  // Keychain from the launch before (scan/consent-gate.ts).
+  settleFromAnswers({ client: queryClient, unsure: unsureWithdrawals, production });
   // Another person or household: the scan of the one before is dropped, also while a step of it is on its way.
   bindScanToScope({
     flow: scan,
@@ -107,6 +149,9 @@ export function createRuntime(config: AppConfig): Runtime {
     scan,
     camera,
     files: photoFiles,
+    unsureWithdrawals,
+    consentGate,
+    production,
     faults: debug?.faults ?? null,
     signOut: () => signOut({ session, endServerSession }),
   };

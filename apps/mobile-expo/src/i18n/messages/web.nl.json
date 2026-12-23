@@ -90,6 +90,41 @@
     "recordNotice": "Deze gegevens komen van {provider}, een externe bron die CELLR niet heeft geverifieerd. Controleer ze voordat je verdergaat; de wijn wordt als je eigen wijn toegevoegd.",
     "spotChoose": "Kies een exacte plek"
   },
+  "aiConsent": {
+    "wine": {
+      "version": "wine-2026-12-23",
+      "name": "Wijnen herkennen en wijninformatie",
+      "title": "Mag de AI helpen met je wijnen?",
+      "intro": "Om een etiket te lezen, een fles in de winkel te herkennen, een wijnprofiel te schrijven of een waarde te schatten, stuurt CELLR dit naar OpenAI, het AI-bedrijf waarmee het werkt:",
+      "sent1": "de etiketfoto die je voor een scan maakt of kiest",
+      "sent2": "de foto van een fles in de winkel, voor een aankoopcheck",
+      "sent3": "voor een wijnprofiel of een waardeschatting: producent, naam, jaar, soort, streek, land en appellatie van de wijn zoals ingevuld, je valuta en taal, en voor een profiel dat alleen je huishouden ziet, wat je huishouden gemiddeld per fles betaalde",
+      "outro": "Voor een profiel of waardeschatting zoekt OpenAI ook op internet. Een foto gaat mee met alles wat erop staat; je accountgegevens (naam, e-mailadres) niet. Zonder toestemming vul je wijnen zelf in, en etikettekst die dit apparaat leest gaat alleen naar CELLR."
+    },
+    "sommelier": {
+      "version": "sommelier-2026-12-23",
+      "name": "De Sommelier",
+      "title": "Mag de AI antwoorden als je Sommelier?",
+      "intro": "Om je te antwoorden, stuurt de Sommelier dit naar OpenAI, het AI-bedrijf waarmee CELLR werkt:",
+      "sent1": "je vraag, het gesprek tot nu toe en de taal van het antwoord",
+      "sent2": "de kelder van je huishouden: de wijnen en jaren, hoeveel flessen, beoordelingen en favorieten, je opslagplekken (de namen die je ze gaf, hun soort, grootte en vrije plekken) en waar de flessen daarin liggen, wanneer je ze drinkt, en hoeveel flessen voor een gelegenheid bewaard worden en voor welke datum (niet hoe de gelegenheid heet)",
+      "sent3": "je smaak, uit je beoordelingen en wat je zei dat je lekker vindt, en wat je zelf toevoegt, zoals een budget, gasten of een menu",
+      "outro": "Prijzen die je betaalde worden niet meegestuurd. CELLR voegt je accountgegevens, zoals je naam of e-mailadres, niet toe; wat je in een vraag of in de naam van een plek typt, gaat mee zoals je het typte. Zonder toestemming antwoordt de Sommelier nog steeds, rechtstreeks uit je kelder."
+    },
+    "allow": "Toestaan",
+    "allowedNow": "Het is nu toegestaan. Probeer het opnieuw om verder te gaan.",
+    "decline": "Niet nu",
+    "saved": "Je keuze is opgeslagen.",
+    "sectionTitle": "De AI",
+    "sectionBody": "Sommige functies sturen gegevens naar OpenAI. Je kiest per functie, en je kunt je keuze altijd veranderen.",
+    "statusGiven": "Toegestaan sinds {date}.",
+    "statusNone": "Nog niet gekozen.",
+    "statusWithdrawn": "Niet toegestaan.",
+    "statusOutdated": "De tekst is veranderd. Lees hem opnieuw en kies.",
+    "withdraw": "Intrekken",
+    "details": "Wat er wordt verstuurd",
+    "offNote": "Niet toegestaan. Je kunt het hier toestaan, of verder zonder."
+  },
   "avatar": {
     "title": "Profielfoto",
     "add": "Profielfoto toevoegen",
@@ -305,9 +340,11 @@
     "INVITE_INVALID": "Die uitnodigingscode werkte niet. Controleer hem, of vraag een nieuwe.",
     "OTP_INVALID": "Die code werkte niet. Controleer hem, of vraag een nieuwe.",
     "PIN_INVALID": "Die pincode klopt niet. Na vijf foute pogingen gaat de pincode uit en log je in met een code per e-mail.",
+    "REAUTH_REQUIRED": "Bevestig eerst dat jij het bent, met een code die we je mailen.",
     "SIGNUP_CLOSED": "CELLR is voorlopig alleen op uitnodiging en dit e-mailadres staat nog niet op de lijst.",
     "CONSENT_REQUIRED": "Hiervoor is de AI nodig, en daarvoor eerst je toestemming. Je kunt die geven, of verder zonder.",
     "PERSON_CHANGED": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
+    "ACCOUNT_NOT_DELETED": "Je account bestaat nog: verwijderen lukte deze keer niet. Probeer het opnieuw.",
     "INTERNAL": "Er ging iets mis aan onze kant. Probeer opnieuw.",
     "known": {
       "otpCode": "Vul de 6-cijferige code uit je e-mail in.",
@@ -545,6 +582,130 @@
     "pickCount": "Je hebt er {count}.",
     "pairingHint": "bij wat je eet"
   },
+  "insights": {
+    "title": "Over deze wijn",
+    "intro": "Vraag een AI wat die van deze wijn weet: hoe hij smaakt, wat je erbij eet, hoe hij kan rijpen. Het wordt één keer geschreven en blijft zo staan.",
+    "ask": "Vertel me over deze wijn",
+    "thinking": "Even opzoeken…",
+    "refresh": "Opnieuw schrijven",
+    "notReady": "Hiervoor is nog één databasestap nodig. Al het andere werkt.",
+    "style": "Stijl",
+    "grapes": "Druiven",
+    "tasting": "In het glas",
+    "serving": "Serveren op",
+    "servingValue": "{min}–{max} °C",
+    "decant": "Karaferen",
+    "decantNone": "Niet nodig",
+    "decantValue": "Ongeveer {minutes} minuten",
+    "pairings": "Past goed bij",
+    "aging": "Hoe hij zich kan ontwikkelen",
+    "estimateNote": "Geschreven door een AI op basis van wat die van deze wijn weet: een schatting, geen feit. Zekerheid: {level}.",
+    "writtenOn": "geschreven op {day}",
+    "confidence": {
+      "low": "laag",
+      "medium": "gemiddeld",
+      "high": "hoog"
+    },
+    "valueTitle": "Waarde nu",
+    "perBottle": "per fles",
+    "valueMine": "Je eigen waarde.",
+    "valueRange": "AI-schatting: tussen {low} en {high}.",
+    "valueNone": "Nog geen waarde. Zoek hem op, of vul je eigen waarde in.",
+    "valueSet": "Mijn eigen waarde invullen",
+    "valueChange": "Mijn waarde wijzigen",
+    "valueSave": "Opslaan",
+    "valueCancel": "Annuleren",
+    "valueClear": "Gebruik de schatting",
+    "myValueLabel": "Wat is één fles nu waard? ({currency})",
+    "myValueHint": "Je eigen getal telt zwaarder dan elke schatting. Laat leeg om te wissen.",
+    "valueError": "Dat lijkt geen prijs.",
+    "valueSaved": "Waarde opgeslagen.",
+    "abv": "Alcohol",
+    "abvValue": "{abv}% alcohol",
+    "complete": "Vul aan wat ontbreekt",
+    "completeHint": "Dit profiel komt uit een oudere versie: nieuwe onderdelen (smaak, aroma's, gerechten) kunnen worden aangevuld. Wat er staat, blijft.",
+    "tasteTitle": "Smaakprofiel",
+    "tasteNote": "Hoe hij aanvoelt, als schatting. Op elke schaal 1 tot 5.",
+    "scales": {
+      "body": {
+        "name": "Body",
+        "low": "Licht",
+        "high": "Vol"
+      },
+      "tannin": {
+        "name": "Tannine",
+        "low": "Zacht",
+        "high": "Stevig"
+      },
+      "sweetness": {
+        "name": "Zoetheid",
+        "low": "Droog",
+        "high": "Zoet"
+      },
+      "acidity": {
+        "name": "Zuurgraad",
+        "low": "Zacht",
+        "high": "Fris"
+      }
+    },
+    "scaleValue": "{name}: {value} van 5",
+    "aromasTitle": "Aroma's",
+    "flavor": {
+      "red_fruit": "Rood fruit",
+      "black_fruit": "Donker fruit",
+      "citrus": "Citrus",
+      "tree_fruit": "Boomgaardfruit",
+      "tropical": "Tropisch fruit",
+      "dried_fruit": "Gedroogd fruit",
+      "floral": "Bloemen",
+      "herbal": "Kruiden",
+      "spice": "Specerijen",
+      "oak": "Eikenhout",
+      "earth": "Aards",
+      "mineral": "Mineraal",
+      "nutty": "Noten",
+      "sweet": "Honing & zoet"
+    },
+    "pairsTitle": "Past bij",
+    "pairKind": {
+      "beef": "Rundvlees",
+      "lamb": "Lam",
+      "pork": "Varkensvlees",
+      "poultry": "Gevogelte",
+      "game": "Wild",
+      "fish": "Vis",
+      "shellfish": "Schaal- en schelpdieren",
+      "cheese": "Kaas",
+      "pasta": "Pasta",
+      "vegetarian": "Vegetarisch",
+      "spicy": "Pittig eten",
+      "dessert": "Dessert",
+      "aperitif": "Aperitief"
+    },
+    "details": "Details",
+    "valueSources": "Bronnen",
+    "valueAsOf": "Opgezocht op {day}",
+    "valueLookup": "Zoek de waarde op",
+    "valueLooking": "Prijzen opzoeken…",
+    "valueAgain": "Opnieuw opzoeken",
+    "valueAgainFrom": "Opnieuw opzoeken kan vanaf {day}",
+    "valueNotFound": "Geen prijs met een betrouwbare bron gevonden. Probeer het later nog eens, of vul je eigen waarde in.",
+    "valueHistory": "Verloop",
+    "valueNoSources": "Geschat zonder bronnen (oudere waarde).",
+    "valueRangeSourced": "Tussen {low} en {high} bij winkels en veilingen.",
+    "refreshHint": "Dit profiel komt uit een oudere versie en was niet zeker van zichzelf. Het kan één keer opnieuw worden geschreven, nu met een korte zoektocht naar precies deze wijn.",
+    "evidence": {
+      "exact_wine": "Op basis van gevonden pagina's over deze wijn.",
+      "producer": "Op basis van wat bekend is over de producent.",
+      "appellation_rules": "Op basis van de regels van de appellation.",
+      "style_estimate": "Een stijlschatting voor de regio en kleur."
+    },
+    "valueSingleOffer": "Vraagprijs van één winkel: {price}.",
+    "valueSingleShop": "Vraagprijzen van één winkel: {low} tot {high}.",
+    "research": "Opnieuw opzoeken",
+    "researchHint": "Dit profiel is geschreven zonder zoekactie op het web (die lukte niet). Het kan nog een keer proberen.",
+    "valueSourcesNote": "Prijzen zoals de AI ze op deze pagina's las; kijk bij de winkel voor de details."
+  },
   "merge": {
     "title": "Samenvoegen met een andere wijn",
     "body": "Kies de wijn die dit echt is. Je flessen van {year}, wat je erover zei, en de wens en sterren van deze wijn gaan daarheen.",
@@ -697,8 +858,17 @@
     "sectionTitle": "Pincode",
     "sectionOn": "Aan: je logt in met je pincode van 6 cijfers in plaats van een code per e-mail.",
     "sectionOff": "Log in met een pincode van 6 cijfers in plaats van te wachten op een code per e-mail.",
+    "sectionLocked": "Uitgeschakeld na vijf foute pogingen: je pincode werkt niet meer. Stel een nieuwe in om weer met een pincode in te loggen.",
     "change": "Pincode wijzigen",
-    "turnOff": "Uitzetten"
+    "setNew": "Nieuwe pincode instellen",
+    "turnOff": "Uitzetten",
+    "stepUpTitle": "Bevestig eerst dat jij het bent",
+    "stepUpBody": "Om je pincode in te stellen of te wijzigen, vul je de code in die we naar {email} mailen.",
+    "stepUpSend": "Mail me een code",
+    "stepUpSent": "We hebben een code gestuurd naar {email}. Hij is een paar minuten geldig.",
+    "stepUpCode": "Code uit de e-mail",
+    "stepUpConfirm": "Bevestigen",
+    "stepUpResend": "Stuur een nieuwe code"
   },
   "placement": {
     "spot": {
@@ -1435,6 +1605,36 @@
     "removeConfirm": "Ja, alles verwijderen",
     "notRated": "Geen beoordeling",
     "saveReview": "Beoordeling opslaan"
+  },
+  "valueDetail": {
+    "show": "Toon de waarde",
+    "loading": "Waarde laden…",
+    "kind": {
+      "own": "Je eigen waarde",
+      "market": "Schatting uit gevonden prijzen",
+      "offer": "Vraagprijs van één winkel",
+      "ai": "AI-schatting"
+    },
+    "method": {
+      "own": "Deze waarde heb je zelf ingevuld; hij is niet opgezocht.",
+      "market": "De AI las vraagprijzen voor deze wijn en jaargang op de pagina's hierboven; de waarde is het midden van die prijzen.",
+      "offer": "Gebaseerd op de vraagprijs van één winkel: één aanbod, geen marktprijs.",
+      "ai": "Geschat door de AI op basis van wat die van deze wijn weet, zonder gecontroleerde bronnen."
+    },
+    "paidTitle": "Wat je betaalde",
+    "paidAverage": "Gemiddeld {price} per fles",
+    "diffOwn": "ten opzichte van wat je betaalde",
+    "diffEstimate": "ten opzichte van wat je betaalde (tegenover een schatting)",
+    "factorsTitle": "Waar de waarde van een fles van afhangt",
+    "factors": {
+      "producer": "De producent, en hoe gewild de wijn is.",
+      "vintage": "De jaargang, en waar hij staat in zijn drinkvenster.",
+      "rarity": "Hoe zeldzaam hij is: minder flessen, hogere prijzen.",
+      "condition": "Staat en bewaring: een goed bewaarde fles met een schoon etiket is meer waard.",
+      "channel": "Waar hij verkocht wordt: de vraagprijs van een winkel is niet wat een koper of veiling betaalt."
+    },
+    "notAnOffer": "Een schatting is geen bod: wat je echt zou krijgen hangt af van de koper, de staat van de fles en waar je verkoopt.",
+    "manage": "Waarde wijzigen of opzoeken"
   },
   "vintage": {
     "back": "Kelder",

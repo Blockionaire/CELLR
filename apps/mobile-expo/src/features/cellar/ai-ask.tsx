@@ -1,0 +1,193 @@
+import type { ValuationSource, VintageInsightView } from "@cellr/domain";
+import { useQueryClient } from "@tanstack/react-query";
+import * as WebBrowser from "expo-web-browser";
+import { useEffect, useState } from "react";
+import { Pressable, View } from "react-native";
+import { useTranslations } from "use-intl";
+import { ApiError } from "../../api/client";
+import { wineInsightKey } from "../../api/keys";
+import { scopeOf } from "../../scan/scope";
+import { Notice } from "../../ui/states";
+import { Text } from "../../ui/text";
+import { makeStyles, useTheme } from "../../ui/theme";
+import { MIN_TOUCH, radii, space } from "../../ui/tokens";
+import { ConsentPanel } from "../consent/consent-panel";
+import { useWineConsent } from "../consent/hooks";
+import { useText } from "../places/hooks";
+import type { CellarContext } from "./hooks";
+import { createInsightAsk, settledAsk, type AskKind, type AskState } from "./insight-ask";
+import { useErrorText } from "./parts";
+
+/** What the two AI parts of a wine's page share: the ask (insight-ask.ts), what came of it, and the pages it names. */
+
+export interface Ask {
+  state: AskState;
+  /** On its way, or waiting for what the server keeps. */
+  busy: boolean;
+  /** One ask, for a tap. */
+  ask: () => void;
+  dismiss: () => void;
+}
+
+export function useInsightAsk(
+  context: CellarContext,
+  vintageId: string,
+  kind: AskKind,
+  /** What the page shows now. */
+  view: VintageInsightView | undefined,
+): Ask {
+  const queryClient = useQueryClient();
+  const [last, setState] = useState<AskState>({ step: "idle" });
+  const state = settledAsk(last, kind, view);
+  const [ask] = useState(() => {
+    const { runtime, userId, householdId, writes } = context;
+    const key = wineInsightKey(userId, householdId ?? "none", vintageId);
+    return createInsightAsk({
+      kind,
+      api: runtime.api,
+      gate: runtime.consentGate,
+      userId,
+      vintageId,
+      stillHere: () => {
+        const now = scopeOf(runtime.session.getSnapshot().userId, queryClient);
+        return now.userId === userId && now.householdId === householdId;
+      },
+      shown: () => queryClient.getQueryData(key),
+      keep: (view) => queryClient.setQueryData(key, view),
+      refresh: writes.refresh,
+      onChange: setState,
+    });
+  });
+  useEffect(() => {
+    ask.enter();
+    return () => ask.leave();
+  }, [ask]);
+  return {
+    state,
+    busy: state.step === "asking" || state.step === "waiting",
+    ask: () => void ask.ask(),
+    dismiss: ask.dismiss,
+  };
+}
+
+/** Under the button: that it takes a while, what went wrong, or the consent to give first. */
+export function AskOutcome({
+  ask,
+  context,
+  notFound,
+}: {
+  ask: Ask;
+  context: CellarContext;
+  /** What a 404 means here (no trustworthy price). */
+  notFound?: string;
+}) {
+  const tCellar = useTranslations("mobile.cellar");
+  const tCommon = useTranslations("common");
+  const errorMessage = useErrorText();
+  const { state } = ask;
+  if (state.step === "waiting") return <Notice message={tCellar("ai.waiting")} tone="info" />;
+  if (state.step === "consent") return <AskConsent ask={ask} context={context} />;
+  if (state.step !== "failed") return null;
+  const { error, uncertain } = state;
+  const missing = notFound !== undefined && error instanceof ApiError && error.code === "NOT_FOUND";
+  return (
+    <Notice
+      // Not offered when it may have worked: looking again is free, asking again may not be.
+      action={uncertain || missing ? undefined : { label: tCommon("retry"), onPress: ask.ask }}
+      message={missing ? notFound : errorMessage(error)}
+      note={uncertain ? tCellar("ai.uncertain") : null}
+      tone={missing ? "info" : "danger"}
+    />
+  );
+}
+
+/**
+ * The person's consent, asked where they asked for the profile or the value, with the app's own consent panel: the
+ * whole text, "Allow" and "Not now". "Allow" goes on with what was asked; "Not now" leaves the page as it was.
+ */
+function AskConsent({ ask, context }: { ask: Ask; context: CellarContext }) {
+  const t = useText();
+  const control = useWineConsent(context.runtime, context.userId, t);
+  const allow = async () => {
+    const allowed = await control.allow();
+    if (allowed) ask.ask();
+    return allowed;
+  };
+  // Refused by the server, yet allowed here: given meanwhile, on the web or another device.
+  const allowedNow =
+    control.consent?.kind === "known" &&
+    control.consent.view.current &&
+    !control.unsure &&
+    !control.busy &&
+    !control.me.isFetching;
+  if (allowedNow)
+    return (
+      <Notice
+        action={{ label: t("common.retry"), onPress: ask.ask }}
+        message={t("aiConsent.allowedNow")}
+        tone="info"
+      />
+    );
+  return (
+    <ConsentPanel control={{ ...control, allow }} mode="settings" onDecline={ask.dismiss} t={t} />
+  );
+}
+
+/** The pages an answer rests on, each opened in the in-app browser. */
+export function SourceLinks({ sources }: { sources: readonly ValuationSource[] }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  return (
+    <View style={styles.wrap}>
+      {sources
+        .filter((source) => source.url.startsWith("https://"))
+        .map((source) => (
+          <Pressable
+            accessibilityLabel={source.name}
+            accessibilityRole="link"
+            key={source.url}
+            onPress={() =>
+              void WebBrowser.openBrowserAsync(source.url, {
+                controlsColor: colors.accentFg,
+              }).catch(() => undefined)
+            }
+            style={({ pressed }) => [styles.link, pressed ? styles.pressed : null]}
+          >
+            <Text variant="small">{`${source.name} ↗`}</Text>
+          </Pressable>
+        ))}
+    </View>
+  );
+}
+
+/** Words in a row of quiet pills (grapes, dishes). */
+export function Tags({ items }: { items: readonly string[] }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.wrap}>
+      {items.map((item) => (
+        <View key={item} style={styles.tag}>
+          <Text variant="small">{item}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  tag: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.raised,
+  },
+  link: {
+    minHeight: MIN_TOUCH,
+    justifyContent: "center",
+    paddingHorizontal: space.md,
+    borderRadius: radii.pill,
+    backgroundColor: colors.raised,
+  },
+  pressed: { opacity: 0.7 },
+}));

@@ -60,6 +60,18 @@ export const openBottle = (api: ApiClient, bottleId: string): Promise<BottleActi
   api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "open" });
 
 /**
+ * `PATCH /bottles/:id { action: "setYear", year }` (null: non-vintage): this one bottle moves to that vintage of the same
+ * wine, which the answer names. A bottle that has that year already is answered as it is, so a repeat is harmless; one
+ * that was opened meanwhile is refused (409).
+ */
+export const setBottleYear = (
+  api: ApiClient,
+  bottleId: string,
+  year: number | null,
+): Promise<BottleActionResult> =>
+  api.patch<BottleActionResult>(`/bottles/${at(bottleId)}`, { action: "setYear", year });
+
+/**
  * `PATCH /bottles/:id { action: "restore", to }`: back in the cellar (Undo, or "put back" from History), in `to` when
  * that spot is still free (else without a place). A bottle already back in the cellar is answered as it is, so a
  * repeat is harmless.

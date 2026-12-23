@@ -38,6 +38,8 @@ export function PinSection({ email }: { email: string | null }) {
 
   if (!status.data?.ready) return null;
   const enabled = status.data.enabled;
+  // five wrong tries counted, but not switched off: it no longer works, and a new PIN replaces it
+  const locked = !enabled && status.data.locked === true;
 
   return (
     <section
@@ -45,10 +47,12 @@ export function PinSection({ email }: { email: string | null }) {
       className="rounded-card bg-surface p-5 shadow-raised ring-1 ring-hairline md:p-6"
     >
       <h2 className="mb-2 font-display text-title">{t("sectionTitle")}</h2>
-      <p className="text-body text-ink-2">{enabled ? t("sectionOn") : t("sectionOff")}</p>
+      <p className="text-body text-ink-2">
+        {enabled ? t("sectionOn") : locked ? t("sectionLocked") : t("sectionOff")}
+      </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant={enabled ? "secondary" : "primary"} onClick={() => setOpen(true)}>
-          {enabled ? t("change") : t("offerYes")}
+          {enabled ? t("change") : locked ? t("setNew") : t("offerYes")}
         </Button>
         {enabled && (
           <Button variant="ghost" loading={off.isPending} onClick={() => off.mutate()}>
@@ -67,8 +71,10 @@ export function PinSection({ email }: { email: string | null }) {
           <div className="pb-4">
             <PinSetup
               email={email}
+              confirmed={status.data.confirmed}
               onDone={() => {
-                queryClient.setQueryData(pinKey, { ready: true, enabled: true });
+                // The change used this session's proof up: another change asks for a code first.
+                queryClient.setQueryData(pinKey, { ready: true, enabled: true, confirmed: false });
                 setOpen(false);
                 toast.show(t("saved"));
               }}

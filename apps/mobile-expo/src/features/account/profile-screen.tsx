@@ -2,9 +2,9 @@ import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Alert, RefreshControl, View } from "react-native";
+import { Alert, RefreshControl, View } from "react-native";
 import { ApiError } from "../../api/client";
-import { removeAvatar } from "../../api/me";
+import { wineConsentOf } from "../../api/consent";
 import { APP_NAME } from "../../config/app-name";
 import { exportDevice } from "../../device/export-file";
 import { useLocaleChoice } from "../../i18n/provider";
@@ -16,15 +16,16 @@ import { Notice } from "../../ui/states";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
-import { useAccessToken } from "../cellar/hooks";
+import { consentStatusText } from "../consent/copy";
+import { useUnsureWithdrawal } from "../consent/hooks";
 import { errorText } from "../places/copy";
 import { sessionGone } from "../places/writes";
-import { PersonAvatar } from "./avatar";
+import { AvatarEditor } from "./avatar-editor";
 import { exportMyData } from "./export";
-import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
+import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
 import { Section } from "../../ui/section";
-import { LoadFailed, WriteFailed } from "./parts";
+import { LoadFailed } from "./parts";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -33,8 +34,7 @@ import { useSignOut } from "./use-sign-out";
  * of my data (export.ts), the app's version, signing out, and deleting the account: findable without scrolling past
  * anything hidden, and marked as what cannot be undone.
  *
- * The profile photo is shown and can be taken off. Adding one is the web's for now: the server takes it as a multipart
- * `PUT`, which the API client does not send (README, "Profile and account").
+ * The profile photo is shown, taken or chosen, replaced and taken off (avatar-editor.tsx).
  */
 export function ProfileScreen() {
   const scope = useAccountScope();
@@ -52,13 +52,7 @@ function Profile({ scope }: { scope: AccountScope }) {
   const { locale } = useLocaleChoice();
   const { signingOut, signOut } = useSignOut(scope.runtime);
   const { me, household } = scope;
-  const accessToken = useAccessToken(scope.runtime.session, scope.userId);
-  const photo = useAccountWrite(scope);
-
-  const takePhotoOff = async () => {
-    const result = await photo.run(() => removeAvatar(scope.api));
-    if (result.status === "done") AccessibilityInfo.announceForAccessibility(t("avatar.removed"));
-  };
+  const unsureWithdrawal = useUnsureWithdrawal(scope);
 
   const openLegal = async (doc: LegalDoc) => {
     try {
@@ -100,30 +94,7 @@ function Profile({ scope }: { scope: AccountScope }) {
       }
     >
       <Section variant="group" title={t("profile.accountSection")}>
-        <View style={styles.photo}>
-          <PersonAvatar
-            accessToken={accessToken}
-            base={scope.runtime.config.apiBaseUrl}
-            name={data.displayName ?? t("profile.unnamed")}
-            size={80}
-            url={data.avatarUrl}
-          />
-          {data.avatarUrl ? (
-            <Button
-              busy={photo.busy}
-              kind="quiet"
-              label={t("avatar.remove")}
-              onPress={() => void takePhotoOff()}
-            />
-          ) : null}
-        </View>
-        {photo.error ? (
-          <WriteFailed
-            error={photo.error}
-            note={photo.uncertain ? t("mobile.profile.sameAgain") : null}
-            t={t}
-          />
-        ) : null}
+        <AvatarEditor me={data} scope={scope} />
         <ListRow
           accessibilityHint={t("mobile.profile.name.hint")}
           icon="person"
@@ -168,6 +139,12 @@ function Profile({ scope }: { scope: AccountScope }) {
         <ListRow
           icon="text.viewfinder"
           onPress={() => router.push("/consent")}
+          subtitle={consentStatusText(
+            t,
+            wineConsentOf(data, { production: scope.runtime.production }),
+            unsureWithdrawal,
+            locale,
+          )}
           title={t("mobile.profile.labelReading")}
         />
       </Section>
@@ -282,6 +259,5 @@ function YourData({ scope }: { scope: AccountScope }) {
 }
 
 const useStyles = makeStyles(() => ({
-  photo: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.md },
   footer: { alignItems: "center", paddingVertical: space.md },
 }));

@@ -31,8 +31,8 @@ const BUNDLE_ID = "com.blockionaire.winecellar";
  * plugin below).
  */
 const CAMERA_TEXT = {
-  en: `${APP_NAME} uses the camera when you photograph a wine label, to read the label and find the wine.`,
-  nl: `${APP_NAME} gebruikt de camera als je een wijnetiket fotografeert, om het etiket te lezen en de wijn te vinden.`,
+  en: `${APP_NAME} uses the camera to photograph wine labels, so that it can read the label and find the wine, and to take your profile photo if you want one.`,
+  nl: `${APP_NAME} gebruikt de camera om wijnetiketten te fotograferen, zodat het etiket gelezen en de wijn gevonden wordt, en om je profielfoto te maken als je dat wilt.`,
 } as const;
 
 const LOCALES = Object.fromEntries(
@@ -46,7 +46,7 @@ const LOCALES = Object.fromEntries(
 const COLLECTED = [
   "NSPrivacyCollectedDataTypeName", // the display name (api/me.ts)
   "NSPrivacyCollectedDataTypeEmailAddress", // the sign-in address (auth/supabase-gateway.ts)
-  "NSPrivacyCollectedDataTypePhotosorVideos", // label photos (api/scan.ts)
+  "NSPrivacyCollectedDataTypePhotosorVideos", // label photos and the profile photo (api/scan.ts, api/photos.ts, api/me.ts)
   "NSPrivacyCollectedDataTypeCustomerSupport", // feedback (api/feedback.ts)
   "NSPrivacyCollectedDataTypeOtherUserContent", // wines, places, tastings, households
   "NSPrivacyCollectedDataTypeUserID", // the account id the server keys everything on

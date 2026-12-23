@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { currentValueCents, valuationKind, type VintageInsightView } from "@cellr/domain";
+import { currentValueCents, valueBasisOf, type VintageInsightView } from "@cellr/domain";
 import { useInsight } from "@/features/insights/hooks";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
@@ -9,15 +9,6 @@ import { Sheet } from "@/ui/sheet";
 import { useMoney } from "./bottle-bits";
 import { EYEBROW } from "./vintage-bits";
 import { WorthFacts } from "./wine-insight";
-
-type Kind = "own" | "market" | "offer" | "ai";
-
-/** What the shown value rests on, in the same order of trust as `currentValueCents` picks it. */
-function kindOf(view: VintageInsightView): Kind | null {
-  if (view.myValueCents !== null) return "own";
-  if (view.valuation) return valuationKind(view.valuation) === "market" ? "market" : "offer";
-  return view.insight?.output.value ? "ai" : null;
-}
 
 /**
  * "Worth today", on a screen of its own (opened from the Waarde nu tile, like "Where is it?" from the Where tile):
@@ -84,7 +75,7 @@ function ValueBody({
     );
   const view: VintageInsightView = data;
   const worth = currentValueCents(view);
-  const kind = kindOf(view);
+  const kind = valueBasisOf(view);
   const delta =
     worth !== null && averagePriceCents !== null && averagePriceCents > 0
       ? (worth - averagePriceCents) / averagePriceCents

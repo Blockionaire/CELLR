@@ -16,6 +16,13 @@
   "starsHint": "Tap a star. Tap it again for half a star.",
   "noStars": "No stars",
   "words": "{count, plural, =0 {No words chosen} one {# word chosen} other {# words chosen}}",
+  "ai": {
+    "loading": "Loading what is known…",
+    "failed": "What is known about this wine couldn't be loaded.",
+    "waiting": "This can take a minute or two. You can leave this page: what is found is kept with the wine.",
+    "uncertain": "No answer came back, but it may have worked. Pull down to look again before you ask once more.",
+    "aboutValue": "About this value"
+  },
   "open": {
     "uncertain": "It may have been opened already. Trying again can't open a second bottle: the server opens each bottle only once.",
     "already": "It was opened already: the first try went through. No second bottle was opened.",

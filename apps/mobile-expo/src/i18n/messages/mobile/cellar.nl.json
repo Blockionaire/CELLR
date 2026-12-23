@@ -16,6 +16,13 @@
   "starsHint": "Tik op een ster. Tik nog eens voor een halve ster.",
   "noStars": "Geen sterren",
   "words": "{count, plural, =0 {Geen woorden gekozen} one {# woord gekozen} other {# woorden gekozen}}",
+  "ai": {
+    "loading": "Laden wat er bekend is…",
+    "failed": "Wat er over deze wijn bekend is, kon niet geladen worden.",
+    "waiting": "Dit kan een paar minuten duren. Je kunt deze pagina verlaten: wat gevonden wordt, blijft bij de wijn bewaard.",
+    "uncertain": "Er kwam geen antwoord, maar misschien is het toch gelukt. Trek de pagina omlaag om te kijken voordat je het nog eens vraagt.",
+    "aboutValue": "Over deze waarde"
+  },
   "open": {
     "uncertain": "Misschien is hij al geopend. Opnieuw proberen kan geen tweede fles openen: de server opent elke fles maar één keer.",
     "already": "Hij was al geopend: de eerste poging is gelukt. Er is geen tweede fles geopend.",

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@cellr/domain";
+import { AI_CONSENT_CLIENT_HEADER, CLIENT_PERSON_HEADER, type ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
 import type { MultipartBody } from "./multipart";
 
@@ -29,12 +29,19 @@ export class ApiError extends Error {
    * `error.limit.retryAfterSeconds`, or a `Retry-After` header in seconds). Null when it does not say.
    */
   readonly retryAfterSeconds: number | null;
+  /**
+   * The HTTP status of the answer the code came with. Null when there was no answer (`NETWORK`) or the app refused
+   * before sending. A caller that must be certain something did not happen (deleting the account) reads it next to
+   * the code: a code alone may come from a body this app does not know.
+   */
+  readonly status: number | null;
 
   constructor(
     code: ErrorCode | "NETWORK",
     message: string,
     retryable: boolean,
     retryAfterSeconds: number | null = null,
+    status: number | null = null,
   ) {
     super(message || code);
     this.name = "ApiError";
@@ -42,6 +49,7 @@ export class ApiError extends Error {
     this.retryable = retryable;
     this.serverMessage = message || null;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.status = status;
   }
 }
 
@@ -51,9 +59,39 @@ export function retrySeconds(value: unknown): number | null {
   return typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 86_400 ? n : null;
 }
 
+/**
+ * Sent with every request to CELLR (`x-cellr-ai-consent: 1`): this build knows about AI consent (WP3), shows the reason
+ * "consent" and asks. Without it the server treats the app as an older build (reason "ai-off", and a 403 that says to
+ * reload or update). The sign-out call and the picture requests send it too.
+ */
+export const CONSENT_AWARE: Readonly<Record<string, string>> = { [AI_CONSENT_CLIENT_HEADER]: "1" };
+
+/**
+ * The server's refusal of a request made for someone else than the session's user (finding H5): the person header
+ * (`CLIENT_PERSON_HEADER`, the domain's client-person.ts) or a `userId` in the body (the strict `PATCH /me`) names
+ * another account. Recognised by this code alone, never by its sentence.
+ */
+const PERSON_REFUSAL: ErrorCode = "PERSON_CHANGED";
+
+/**
+ * The session changed under the screen (409 PERSON_CHANGED). Never retried: what the request was for is dropped,
+ * and the session's data and consent are read again (`onPersonChanged`).
+ */
+export class PersonChangedError extends ApiError {
+  constructor(message: string) {
+    super(PERSON_REFUSAL, message, false);
+    this.name = "PersonChangedError";
+  }
+}
+
 export interface ApiSession {
   accessToken(): Promise<string>;
   renew(rejected?: string): Promise<string>;
+  /**
+   * The user id of the session `accessToken` belongs to (the same TokenSet, session.ts), or null when that token is
+   * no longer this session's: sent as the person header. Without it no person header is sent.
+   */
+  person?(accessToken: string): string | null;
   /** The session's generation (session.ts): changes on every sign-in and wipe, not on a renewal. */
   epoch(): number;
 }
@@ -91,6 +129,8 @@ export interface ApiClient {
   delete<T>(path: string, options?: RequestOptions, body?: unknown): Promise<T>;
   /** A multipart body (a photo), as bytes (api/multipart.ts), sent with its type and its length. */
   postMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
+  /** The same, for a photo that replaces the one there was (the profile photo, api/me.ts). */
+  putMultipart<T>(path: string, body: MultipartBody, options?: RequestOptions): Promise<T>;
 }
 
 /** What goes in a request besides the token. */
@@ -160,14 +200,28 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/**
+ * A response's JSON body, read under the same deadline as its request. Expo's fetch resolves as soon as the headers are
+ * in, so a body that never comes would otherwise be waited for forever: this rejects when `signal` aborts. Every
+ * client that reads an answer uses it (here, and auth/pin-sign-in.ts).
+ */
+export function readJsonWithin(response: Response, signal: AbortSignal): Promise<unknown> {
+  return untilAborted(response.json() as Promise<unknown>, signal);
+}
+
 export function createApiClient(options: {
   /** The environment's origin, fixed at build time. */
   baseUrl: string;
   session: ApiSession;
   fetch?: Fetch;
   timeoutMs?: number;
+  /**
+   * Called once for each refusal of the person header (PersonChangedError), with the user the request was made for:
+   * the runtime drops that person's cached data and reads `GET /me` (the session and consent) again.
+   */
+  onPersonChanged?: (userId: string | null) => void;
 }): ApiClient {
-  const { baseUrl, session } = options;
+  const { baseUrl, session, onPersonChanged } = options;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -197,11 +251,18 @@ export function createApiClient(options: {
     payload: Payload,
     outer?: AbortSignal,
   ): Promise<Answer> => {
+    // From the same session state as the token, looked up by the token itself: a token and a person of two
+    // different accounts are never sent together. A session that can name its person and does not know this token
+    // has moved on (signed out, or someone else signed in): the request is not sent at all, never sent unnamed.
+    const person = session.person?.(accessToken) ?? null;
+    if (session.person && person === null) throw new SignedOutError();
     const { signal, done } = deadline(timeoutMs, outer);
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
+      ...CONSENT_AWARE,
     };
+    if (person !== null) headers[CLIENT_PERSON_HEADER] = person;
     if (payload.kind === "json") headers["content-type"] = "application/json";
     if (payload.kind === "bytes") {
       headers["content-type"] = payload.body.contentType;
@@ -224,8 +285,13 @@ export function createApiClient(options: {
       const retryAfter = response.headers?.get("retry-after") ?? null;
       if (status === 204) return { status, ok, body: undefined, readable: true, retryAfter };
       try {
-        const body: unknown = await untilAborted(response.json(), signal);
-        return { status, ok, body, readable: true, retryAfter };
+        return {
+          status,
+          ok,
+          body: await readJsonWithin(response, signal),
+          readable: true,
+          retryAfter,
+        };
       } catch (error) {
         if (outer?.aborted) throw error;
         return { status, ok, body: null, readable: false, retryAfter };
@@ -283,15 +349,32 @@ export function createApiClient(options: {
         };
       } | null
     )?.error;
+    if (error?.code === PERSON_REFUSAL) {
+      onPersonChanged?.(session.person?.(accessToken) ?? null);
+      throw new PersonChangedError(error.message ?? "");
+    }
     throw new ApiError(
       error?.code ?? (answer.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
       error?.message ?? "",
       error?.retryable ?? answer.status >= 500,
       retrySeconds(error?.limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
+      answer.status,
     );
   }
 
   const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });
+  const upload = <T>(
+    method: "POST" | "PUT",
+    path: string,
+    body: MultipartBody,
+    options?: RequestOptions,
+  ): Promise<T> => {
+    if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
+      return Promise.reject(
+        new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
+      );
+    return request(method, path, { kind: "bytes", body }, options);
+  };
   return {
     generation: () => session.epoch(),
     get: (path, options) => request("GET", path, { kind: "none" }, options),
@@ -300,12 +383,7 @@ export function createApiClient(options: {
     put: (path, body, options) => request("PUT", path, asJson(body), options),
     delete: (path, options, body) =>
       request("DELETE", path, body === undefined ? { kind: "none" } : asJson(body), options),
-    postMultipart: (path, body, options) => {
-      if (body.bytes.byteLength > MAX_UPLOAD_BYTES)
-        return Promise.reject(
-          new ApiError("UPLOAD_REJECTED", "That photo is too large. Try a smaller one.", false),
-        );
-      return request("POST", path, { kind: "bytes", body }, options);
-    },
+    postMultipart: (path, body, options) => upload("POST", path, body, options),
+    putMultipart: (path, body, options) => upload("PUT", path, body, options),
   };
 }

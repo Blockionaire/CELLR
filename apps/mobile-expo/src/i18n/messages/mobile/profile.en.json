@@ -11,6 +11,11 @@
   "name": {
     "hint": "Change the name your household sees"
   },
+  "photo": {
+    "uncertain": "The photo may have been saved already. Trying again is safe: you have one profile photo.",
+    "kept": "Your photo is still here. Leaving this page drops it.",
+    "discard": "Drop this photo"
+  },
   "language": {
     "note": "{app} speaks this language on this iPhone until you sign out, and your profile keeps it for the web.",
     "notSaved": "The app speaks it now, but your profile didn't get it, so the web may still show the other language."

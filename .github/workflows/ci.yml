@@ -211,6 +211,10 @@ jobs:
         run: bash scripts/db-scan-refusal-concurrency.sh
       - name: Layout saves under concurrency · compare-and-swap (0065)
         run: bash scripts/db-layout-cas-concurrency.sh
+      # PIN sign-in (0083): parallel guesses never pass five, the budgets hold under parallel attempts, and a PIN changed
+      # or removed during a check finishes nothing.
+      - name: PIN attempts under concurrency (0083)
+        run: bash scripts/db-pin-concurrency.sh
       - name: Upgrade rehearsal · existing places and bottles are not touched
         run: bash scripts/db-smart-cellar-upgrade.sh
       # The review cellars of the staging project (docs/review-environment/REVIEW-DATASET.md): the real seed against

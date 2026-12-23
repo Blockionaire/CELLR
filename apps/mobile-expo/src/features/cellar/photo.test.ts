@@ -9,7 +9,8 @@ import { PermissionDeniedError, type Camera } from "../../scan/flow";
 import { createPhotoFileRegistry } from "../../scan/photo-files";
 import { fakeCellr } from "../../test/fake-cellr";
 import { deferred, fakeFiles, fakeStorage, settle, tokens } from "../../test/fakes";
-import { createLabelPhoto, type LabelPhotoState } from "./photo";
+import type { PhotoSaveState } from "../photo/photo-save";
+import { createLabelPhoto } from "./photo";
 
 /** A wine's own label photo over the real client, session and file registry: what is sent, kept and deleted. */
 
@@ -71,7 +72,7 @@ async function stack(side: "front" | "back" = "front") {
   const scope = { here: true };
   const refresh = vi.fn(async () => {});
   const onSaved = vi.fn();
-  const seen: LabelPhotoState["step"][] = [];
+  const seen: PhotoSaveState["step"][] = [];
   const flow = createLabelPhoto({
     api,
     camera: { take },
