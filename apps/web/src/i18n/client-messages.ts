@@ -76,10 +76,13 @@ export const SHARED_MESSAGES: readonly string[] = [
   "newPlace",
   "openBottle",
   "photo",
-  "purchaseCheck",
-  "rack.cellBottle",
-  "rack.cellEmpty",
-  "rack.cellThisWine",
+  // the four labels of a wine's facts in its sources (features/sources); the Koopcheck's own texts travel with the
+  // pages that show it
+  "purchaseCheck.appellation",
+  "purchaseCheck.country",
+  "purchaseCheck.region",
+  "purchaseCheck.type",
+  "rack",
   "racks.cellSwap",
   "ratingsPanel",
   "sources",

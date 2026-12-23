@@ -629,7 +629,8 @@ const budgetLabel = (b: Budget) => {
 
 /** The way into the Koopcheck: photograph a bottle in a shop and see whether it is worth buying. */
 function PurchaseCheckEntry() {
-  const t = useTranslations("purchaseCheck");
+  // a name of its own in this module, so that only its two texts travel with the pages that show it
+  const tCheck = useTranslations("purchaseCheck");
   return (
     <Link
       href="/sommelier/purchase-check"
@@ -644,9 +645,9 @@ function PurchaseCheckEntry() {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-display text-title leading-snug text-ink">
-          {t("entryTitle")}
+          {tCheck("entryTitle")}
         </span>
-        <span className="mt-0.5 block text-small text-ink-2">{t("entryBody")}</span>
+        <span className="mt-0.5 block text-small text-ink-2">{tCheck("entryBody")}</span>
       </span>
       <ChevronRightIcon size={18} className="shrink-0 text-ink-3" />
     </Link>

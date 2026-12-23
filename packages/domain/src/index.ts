@@ -3,6 +3,7 @@ export * from "./auth";
 export * from "./households";
 export * from "./ai-consent";
 export * from "./client-person";
+export * from "./client-household";
 export * from "./analytics";
 export * from "./cellar";
 export * from "./placement";

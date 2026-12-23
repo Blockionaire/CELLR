@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, PersonChangedError, type ApiClient } from "../api/client";
 import { meKey } from "../api/keys";
 import { deferred, settle } from "../test/fakes";
-import { createPersonRecovery } from "./person-recovery";
+import { createPersonRecovery, type PersonRecovery } from "./person-recovery";
 
 const ANN = "user-a";
 const BOB = "user-b";
@@ -15,7 +15,9 @@ const offline = () => new ApiError("NETWORK", "", true);
 function setup(answers: (() => Promise<Me>)[], userId = ANN) {
   const current = { userId: userId as string | null, epoch: 1 };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  let recover: (refusedFor: string | null) => Promise<void> = async () => undefined;
+  let recover: PersonRecovery = Object.assign(async () => undefined, {
+    household: async () => undefined,
+  });
   const get = vi.fn(async () => {
     const answer = answers.shift();
     if (!answer) throw new Error("one GET /me too many");
@@ -150,5 +152,61 @@ describe("after a 409 PERSON_CHANGED", () => {
     await old;
     expect(world.get).not.toHaveBeenCalled();
     expect(world.wipe).not.toHaveBeenCalled();
+  });
+});
+
+describe("after a 409 HOUSEHOLD_CHANGED (R-NAT-7)", () => {
+  const moved = { userId: ANN, activeHouseholdId: "house-2" } as Me;
+
+  it("GET /me is read again for the mounted screen, once for several refusals at once; nothing is cleaned up here", async () => {
+    const answer = deferred<Me>();
+    const world = setup([async () => me(ANN), () => answer.promise]);
+    const { observer, stop } = world.watch();
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual(me(ANN)));
+    const first = world.recover.household();
+    const second = world.recover.household();
+    await settle();
+    answer.resolve(moved);
+    await Promise.all([first, second]);
+    expect(world.get).toHaveBeenCalledTimes(2);
+    expect(observer.getCurrentResult().data).toEqual(moved);
+    expect(world.dropScan).not.toHaveBeenCalled();
+    expect(world.wipe).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("while a person recovery of this session runs, that one owns it: one GET /me, one clean-up", async () => {
+    const answer = deferred<Me>();
+    const world = setup([() => answer.promise]);
+    const person = world.recover(ANN);
+    const household = world.recover.household();
+    answer.resolve(me(ANN));
+    await Promise.all([person, household]);
+    expect(world.get).toHaveBeenCalledTimes(1);
+    expect(world.dropScan).toHaveBeenCalledTimes(1);
+    expect(world.wipe).not.toHaveBeenCalled();
+  });
+
+  it("offline: the mounted screen sees the failure and keeps what it showed; nobody is signed out", async () => {
+    const world = setup([
+      async () => me(ANN),
+      async () => {
+        throw offline();
+      },
+    ]);
+    const { observer, stop } = world.watch();
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual(me(ANN)));
+    await world.recover.household();
+    expect(observer.getCurrentResult().isError).toBe(true);
+    expect(observer.getCurrentResult().data).toEqual(me(ANN));
+    expect(world.wipe).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("signed out meanwhile: nothing is read", async () => {
+    const world = setup([]);
+    world.current.userId = null;
+    await world.recover.household();
+    expect(world.get).not.toHaveBeenCalled();
   });
 });
