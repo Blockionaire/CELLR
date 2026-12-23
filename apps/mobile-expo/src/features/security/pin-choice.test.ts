@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import { catalog } from "../../i18n/catalog";
 import { LOCALES } from "../../i18n/locale";
 import {
+  afterLostChange,
   apiErrorKey,
   changeMayHaveBeenSaved,
   chosenPinProblem,
@@ -92,6 +93,30 @@ describe("a PIN change that may have been saved", () => {
     for (const code of ["VALIDATION", "REAUTH_REQUIRED", "RATE_LIMITED"] as const) {
       expect(changeMayHaveBeenSaved(new ApiError(code, "", false))).toBe(false);
     }
+  });
+  it("warned at once, and no other PIN is taken until the status was read again after the loss", () => {
+    const lostAt = 1_000;
+    // The status the screen held before: it may say the code still works, but it is older than the loss.
+    expect(afterLostChange({ confirmed: true }, 900, lostAt)).toEqual({ warn: true, next: "code" });
+    expect(afterLostChange({ confirmed: true }, lostAt, lostAt)).toEqual({
+      warn: true,
+      next: "code",
+    });
+    // Read again: the code was used up (the change reached the server), so a new one is needed.
+    expect(afterLostChange({ confirmed: false }, 1_200, lostAt)).toEqual({
+      warn: true,
+      next: "code",
+    });
+    // Read again: the code still works, so the change never arrived; the PIN can be chosen again.
+    expect(afterLostChange({ confirmed: true }, 1_200, lostAt)).toEqual({
+      warn: false,
+      next: "choose",
+    });
+  });
+  it("with nothing lost, the status alone decides", () => {
+    expect(afterLostChange({ confirmed: false }, 0, null)).toEqual({ warn: false, next: "code" });
+    expect(afterLostChange({ confirmed: true }, 0, null)).toEqual({ warn: false, next: "choose" });
+    expect(afterLostChange({}, 0, null)).toEqual({ warn: false, next: "choose" }); // an older server: PUT asks
   });
   it("the message exists in both languages", () => {
     for (const locale of LOCALES) {

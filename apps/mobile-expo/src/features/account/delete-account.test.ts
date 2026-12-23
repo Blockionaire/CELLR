@@ -116,6 +116,8 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
       "CONFLICT",
       "You are the only owner of Kelder, which still has other people in it. Remove them or delete the household first.",
       false,
+      null,
+      409,
     );
     const deletion = createAccountDeletion({
       send: async () => {
@@ -134,7 +136,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     const app = await signedIn();
     const deletion = createAccountDeletion({
       send: async () => {
-        throw new ApiError("VALIDATION", "That is not your address.", false);
+        throw new ApiError("VALIDATION", "That is not your address.", false, null, 422);
       },
       session: app.session,
     });
@@ -147,7 +149,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     const app = await signedIn();
     const deletion = createAccountDeletion({
       send: async () => {
-        throw new ApiError("CONFLICT", "Only owner.", false);
+        throw new ApiError("CONFLICT", "Only owner.", false, null, 409);
       },
       session: app.session,
     });
@@ -166,7 +168,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     const deletion = createAccountDeletion({
       send: async () => {
         await answer.promise;
-        throw new ApiError("CONFLICT", "Only owner.", false);
+        throw new ApiError("CONFLICT", "Only owner.", false, null, 409);
       },
       session: app.session,
     });
@@ -186,7 +188,7 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     const deletion = createAccountDeletion({
       send: async () => {
         await answer.promise;
-        throw new ApiError("CONFLICT", "Only owner.", false);
+        throw new ApiError("CONFLICT", "Only owner.", false, null, 409);
       },
       session: app.session,
     });
@@ -201,14 +203,16 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     expect(app.storage.items.has(KEY)).toBe(false);
   });
 
-  it('"We couldn\'t finish deleting your account" is certain: the server sends it only when Auth refused to delete', async () => {
+  it("409 ACCOUNT_NOT_DELETED is certain: the server sends it only when Auth certainly refused to delete", async () => {
     const app = await signedIn();
     const deletion = createAccountDeletion({
       send: async () => {
         throw new ApiError(
-          "INTERNAL",
-          "We couldn't finish deleting your account. Try again.",
+          "ACCOUNT_NOT_DELETED",
+          "Your account is still there: deleting it didn't work this time. Try again.",
           true,
+          null,
+          409,
         );
       },
       session: app.session,
@@ -218,11 +222,30 @@ describe("deleting the account (App Store 5.1.1(v))", () => {
     expect(await nextLaunch(app)).toEqual({ status: "signedIn", userId: "user-a" });
   });
 
-  it("the plain server error, or an answer this app does not know, promises nothing: checked, and the markers stay away", async () => {
+  it("any 5xx, a 404, or an answer this app does not know promises nothing: checked, and the markers stay away", async () => {
     for (const error of [
-      new ApiError("INTERNAL", "Something went wrong on our side. Please try again.", true),
-      new ApiError("INTERNAL", "", true), // a 5xx without a body
-      new ApiError("NOT_FOUND", "Not found.", false),
+      new ApiError(
+        "INTERNAL",
+        "Something went wrong on our side. Please try again.",
+        true,
+        null,
+        500,
+      ),
+      new ApiError("INTERNAL", "", true, null, 502), // a 5xx without a body
+      // An older server's sentence, also sent when Auth's answer was lost after it had deleted: no exception.
+      new ApiError(
+        "INTERNAL",
+        "We couldn't finish deleting your account. Try again.",
+        true,
+        null,
+        500,
+      ),
+      new ApiError("NOT_FOUND", "Not found.", false, null, 404),
+      new ApiError("CONFLICT", "Only owner.", false, null, 503), // a known code on a 5xx: not certain
+      new ApiError("ACCOUNT_NOT_DELETED", "", true, null, 404),
+      new ApiError("ACCOUNT_NOT_DELETED", "", true), // no status: not an answer of the server
+      new ApiError("PIN_INVALID", "Not on the list.", false, null, 422), // a code not on the list
+      new ApiError("INTERNAL", "", false, null, 409), // a 4xx whose body this app could not read
     ]) {
       const app = await signedIn();
       const deletion = createAccountDeletion({

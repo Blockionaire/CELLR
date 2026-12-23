@@ -51,3 +51,20 @@ export function apiErrorKey(error: unknown): ApiErrorKey {
 export function changeMayHaveBeenSaved(error: unknown): boolean {
   return !(error instanceof ApiError) || error.code === "NETWORK" || error.code === "INTERNAL";
 }
+
+/**
+ * What the screen knows after a PIN change whose answer was lost at `lostAt` (ms, as `Date.now()`; null: none), from
+ * the status it holds, read at `statusAt` (the query's `dataUpdatedAt`). Only a status read after the loss tells
+ * whether the code is used up, so the screen reads it again at once; until it has, another PIN is not taken: the next
+ * change goes through the code step, which is always safe. `warn`: say that the last change may not have been saved
+ * and a new code is needed (from the moment it was lost, not only in the code step). `next`: where "Change" leads.
+ */
+export function afterLostChange(
+  status: Pick<PinStatus, "confirmed">,
+  statusAt: number,
+  lostAt: number | null,
+): { warn: boolean; next: "code" | "choose" } {
+  const fresh = lostAt === null || statusAt > lostAt;
+  const codeNeeded = status.confirmed === false || !fresh;
+  return { warn: lostAt !== null && codeNeeded, next: codeNeeded ? "code" : "choose" };
+}

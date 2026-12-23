@@ -1,4 +1,3 @@
-import { knownMessage } from "@cellr/domain";
 import { ApiError } from "../../api/client";
 import type { SessionManager } from "../../auth/session";
 import { SessionEndedError, SignedOutError } from "../../auth/tokens";
@@ -16,16 +15,18 @@ import { SessionEndedError, SignedOutError } from "../../auth/tokens";
  * 2. DELETED (2xx): the whole device is wiped through the session manager, as a sign-out does (the Keychain item,
  *    every cleaner: the answers, the scan, the photo files, the image caches). The guard then shows the sign-in
  *    screen. Not `POST /auth/sign-out`: the server has ended this token's session already.
- * 3. REFUSED with a reason, before the sign-in was deleted: 409 only owner of a shared household, 422 the address,
- *    403 switched off here, 429, and "We couldn't finish deleting your account", which the server sends only when
- *    Supabase Auth refused to delete the sign-in (server/privileged/account.ts). Certain, the sign-in still exists.
- *    Shown in the server's words; the person may try again.
- * 4. ANYTHING ELSE (the connection dropped, a server error, an answer this app does not know): it may have happened. The phone then asks Supabase Auth to
- *    renew the session, once, at once. Deleting the account deletes its sessions, so a refused renewal means the
- *    sign-in is gone: the session manager wipes the device, and the person is told. A renewal that works means the
- *    account is still there: the person may try again (the server carries on where it stopped). No answer to that
- *    either: the screen says so plainly, and offers to check again or to sign out of this iPhone. Nothing is resent
- *    behind the person's back.
+ * 3. REFUSED with a reason, before the sign-in was deleted: a known code on a 4xx answer (REFUSED_BEFORE): 409 only
+ *    owner of a shared household, 422 the address, 403 switched off here, 429, and 409 ACCOUNT_NOT_DELETED, which the
+ *    server sends only when Supabase Auth certainly refused to delete the sign-in (server/privileged/account.ts).
+ *    Certain, the sign-in still exists. Shown in the server's words; the person may try again. Never a 5xx, whatever
+ *    its sentence: an older server answered INTERNAL "We couldn't finish deleting your account" also when Auth's
+ *    answer was lost after it had deleted.
+ * 4. ANYTHING ELSE (the connection dropped, any 5xx, a 404, a code or status this app does not know): it may have
+ *    happened. The phone then asks Supabase Auth to renew the session, once, at once. Deleting the account deletes
+ *    its sessions, so a refused renewal means the sign-in is gone: the session manager wipes the device, and the
+ *    person is told. A renewal that works means the account is still there: the person may try again (the server
+ *    carries on where it stopped). No answer to that either: the screen says so plainly, and offers to check again
+ *    or to sign out of this iPhone. Nothing is resent behind the person's back.
  * 5. The session ending meanwhile (a 401 whose renewal was refused): the sign-in is gone; the device is wiped already.
  */
 
@@ -56,16 +57,20 @@ export interface AccountDeletion {
 const sessionGone = (error: unknown): boolean =>
   error instanceof SignedOutError || error instanceof SessionEndedError;
 
-/** The refusals that come before the sign-in is deleted (3); every other failure may have deleted it (4). */
-const REFUSED_BEFORE = new Set(["VALIDATION", "CONFLICT", "FORBIDDEN", "RATE_LIMITED"]);
+/** The refusals that come before the sign-in is deleted (3), an allowlist; every other failure may have deleted it (4). */
+const REFUSED_BEFORE = new Set([
+  "VALIDATION",
+  "CONFLICT",
+  "FORBIDDEN",
+  "RATE_LIMITED",
+  "ACCOUNT_NOT_DELETED",
+]);
 
-/** Certain that the sign-in was not deleted: a refusal of (3). */
-function certainlyRefused(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false;
-  if (REFUSED_BEFORE.has(error.code)) return true;
-  // "We couldn't finish deleting your account. Try again.": only when Auth refused to delete the sign-in. The plain
-  // server error promises nothing.
-  return error.code === "INTERNAL" && knownMessage(error.serverMessage) === "deleteAccountFailed";
+/** Certain that the sign-in was not deleted: a refusal of (3), a known code on a 4xx answer other than 404. */
+export function certainlyRefused(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status === null) return false;
+  const refusal = error.status >= 400 && error.status < 500 && error.status !== 404;
+  return refusal && REFUSED_BEFORE.has(error.code);
 }
 
 export function createAccountDeletion(deps: {

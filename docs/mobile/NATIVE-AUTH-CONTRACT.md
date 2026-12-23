@@ -144,7 +144,16 @@ For someone who has set a PIN on an earlier sign-in (with the code, on the web o
    - **Finished against the same PIN**: `pin_attempt_finish` says yes only for a right PIN whose hash is still the one
      checked. A PIN changed or removed during the check finishes nothing; a wrong one at five switches the PIN off.
      Only that yes makes the one-time token. An attempt interrupted after its fifth reservation leaves a PIN that can
-     never be used: `GET /api/v1/me/pin` shows it as `locked` (`enabled` false), and setting a new PIN replaces it.
+     never be used: no attempt is checked while five are counted, and setting a new PIN replaces it.
+   - **Known, display only: the status lags an abandoned fifth attempt.** `GET /api/v1/me/pin` reads the finished
+     count (`account_pins.failed`), not the reservations. After four wrong tries and a fifth attempt that never
+     finished, it still answers `enabled: true` (not `locked`) until that reservation is settled as a failure: once it
+     is two minutes old, by the next attempt on the account or by the hourly `pin-attempts-purge` job, so for at most
+     about an hour. The lock itself holds all the while (that next attempt is refused and settles it), and setting a
+     new PIN or switching it off works as for a locked one. It is not corrected with what exists: `pin_attempt_begin`
+     would spend budgets and reserve an attempt, `pin_attempt_finish` needs the attempt's id, and `pin_purge` acts
+     for everyone. Migration 0083 is applied and does not change; a later migration may add a read of the open
+     reservations.
    - **The same person**: the PIN is checked for a user id, but Supabase Auth makes a sign-in link by address. So the
      link is made for the address the person has now (read by id after the check), it must be Auth's link for that same
      id, and the session the token gives must be that id's too; otherwise it is ended at once, and the answer is the
@@ -181,7 +190,8 @@ PIN replaces it.
    leave the server.
 4. `DELETE /api/v1/me/pin` needs no code: removing a PIN only takes a way in away, and the email code always remains.
    Whoever holds a session gains nothing by it, while someone who fears their PIN is known can switch it off at once,
-   from any session.
+   from any session. It answers the status read back after the removal, `confirmed` included (removing uses no proof
+   up). `PUT` answers `confirmed: false`: its proof is used up.
 
 Why the header is enough: it is not CORS-safelisted, so a page on another site cannot send it without a preflight,
 and CELLR grants none (no `Access-Control-*` header in `apps/web`). A page on CELLR's own origin could send it, but
@@ -259,6 +269,12 @@ answers and the same five tries per account. What remains is in §5, S4, and the
 session, best effort: deleting the user already removes its sessions in Supabase Auth, so a failure there still
 answers 204. The client then wipes as in §3.5. As after sign-out, an access token issued before stays verifiable
 until it expires (R-NAT-1).
+
+When it fails, only a 4xx with a known code is certain that the sign-in still exists: `VALIDATION`, `CONFLICT`,
+`FORBIDDEN`, `RATE_LIMITED`, and **409 `ACCOUNT_NOT_DELETED`**, which the server sends only for an allowlist of
+Supabase Auth refusals that delete nothing (400, 401, 403, 429; `server/privileged/account.ts`). Every 5xx, whatever
+its sentence, a 404, any other code or status, and no answer at all may mean it was deleted: the client checks by
+renewing the session (`apps/mobile-expo/src/features/account/delete-account.ts`).
 
 ### 3.7 Switch household
 

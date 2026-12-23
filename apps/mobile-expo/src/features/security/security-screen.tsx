@@ -19,6 +19,7 @@ import { space } from "../../ui/tokens";
 import { useAppActive } from "../../ui/use-app-active";
 import { confirmStepUpCode, fetchPinStatus, removePin, savePin, sendStepUpCode } from "./api";
 import {
+  afterLostChange,
   apiErrorKey,
   changeMayHaveBeenSaved,
   chosenPinProblem,
@@ -48,8 +49,9 @@ type Problem = PinProblem | ApiErrorKey | "errors.known.otpCode";
  * needs an e-mail code that the server itself verified for this session, once per change (contract §3.1.2). This app
  * verifies its sign-in code with Supabase Auth directly, so the server never saw it: before the first PIN, and before
  * every later change, `confirmed` is false (or the server answers REAUTH_REQUIRED) and a code is e-mailed and typed
- * here first. After a change whose answer was lost the code that allowed it is used up, so the code step says plainly
- * that the change may not have been saved and a new code is needed. Switching it off needs no code. A PIN locked after
+ * here first. After a change whose answer was lost the code that allowed it is used up: the screen says at once, and
+ * again in the code step, that the change may not have been saved and a new code is needed, reads the status again,
+ * and takes no other PIN until it has (`afterLostChange`). Switching it off needs no code. A PIN locked after
  * five wrong tries (`locked`) is shown as such, and setting a new one (with a code) replaces it.
  *
  * The PIN is typed on the app's own keypad (pin-pad.tsx) and kept in this screen's state only while it is being
@@ -74,8 +76,8 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
-  /** A PIN change whose answer was lost: it may have been saved, and its code is used up either way. */
-  const [lostChange, setLostChange] = useState(false);
+  /** When a PIN change's answer was lost: it may have been saved, and its code is used up either way. */
+  const [lostAt, setLostAt] = useState<number | null>(null);
   // Leaving the app forgets the PIN. A code step stays: the code is read in Mail, outside the app.
   const active = useAppActive(() => {
     setPin("");
@@ -123,14 +125,19 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     setBusy(true);
     try {
       show(await savePin(runtime.api, first), "pin.saved");
-      setLostChange(false);
+      setLostAt(null);
       reset();
     } catch (error) {
       if (needsCode(error)) {
         setProblem(null);
         setStep({ kind: "code", sent: false });
+      } else if (changeMayHaveBeenSaved(error)) {
+        // Said at once (the status step shows why), and the status read again before another PIN is taken.
+        setLostAt(Date.now());
+        setProblem(null);
+        setStep({ kind: "status" });
+        void status.refetch();
       } else {
-        if (changeMayHaveBeenSaved(error)) setLostChange(true);
         setProblem(apiErrorKey(error));
         setStep({ kind: "choose" });
       }
@@ -202,6 +209,12 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
     );
 
   const current = status.data;
+  const lost = afterLostChange(current, status.dataUpdatedAt, lostAt);
+  const lostNotice = lost.warn ? (
+    <Text accessibilityLiveRegion="polite" tone="ink2" variant="small">
+      {t("mobile.security.pinScreen.lostChange")}
+    </Text>
+  ) : null;
   const email = me.data?.email ?? "";
   const choosing = step.kind === "choose" || step.kind === "confirm" || step.kind === "saving";
   return (
@@ -214,6 +227,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
           ) : step.kind === "status" ? (
             <>
               <Text tone="ink2">{t(pinStatusKeys(current).text)}</Text>
+              {lostNotice}
               {notice ? (
                 <Text accessibilityLiveRegion="polite" tone="ok" variant="small">
                   {t(notice)}
@@ -228,9 +242,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
                     setNotice(null);
                     setProblem(null);
                     setStep(
-                      current.confirmed === false
-                        ? { kind: "code", sent: false }
-                        : { kind: "choose" },
+                      lost.next === "code" ? { kind: "code", sent: false } : { kind: "choose" },
                     );
                   }}
                 />
@@ -247,11 +259,7 @@ export function SecurityScreen({ runtime, userId }: { runtime: Runtime; userId: 
           ) : step.kind === "code" ? (
             <>
               <Text>{t("pin.stepUpTitle")}</Text>
-              {lostChange ? (
-                <Text tone="ink2" variant="small">
-                  {t("mobile.security.pinScreen.lostChange")}
-                </Text>
-              ) : null}
+              {lostNotice}
               {!step.sent ? (
                 <>
                   <Text tone="ink2" variant="small">

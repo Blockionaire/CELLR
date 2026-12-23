@@ -29,12 +29,19 @@ export class ApiError extends Error {
    * `error.limit.retryAfterSeconds`, or a `Retry-After` header in seconds). Null when it does not say.
    */
   readonly retryAfterSeconds: number | null;
+  /**
+   * The HTTP status of the answer the code came with. Null when there was no answer (`NETWORK`) or the app refused
+   * before sending. A caller that must be certain something did not happen (deleting the account) reads it next to
+   * the code: a code alone may come from a body this app does not know.
+   */
+  readonly status: number | null;
 
   constructor(
     code: ErrorCode | "NETWORK",
     message: string,
     retryable: boolean,
     retryAfterSeconds: number | null = null,
+    status: number | null = null,
   ) {
     super(message || code);
     this.name = "ApiError";
@@ -42,6 +49,7 @@ export class ApiError extends Error {
     this.retryable = retryable;
     this.serverMessage = message || null;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.status = status;
   }
 }
 
@@ -302,6 +310,7 @@ export function createApiClient(options: {
       error?.message ?? "",
       error?.retryable ?? answer.status >= 500,
       retrySeconds(error?.limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
+      answer.status,
     );
   }
 

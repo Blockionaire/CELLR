@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HouseholdDetail, Me } from "@cellr/domain";
+import { ERROR_HTTP_STATUS, ERROR_MESSAGES, type HouseholdDetail, type Me } from "@cellr/domain";
 import { createAccountService, type AccountDeps } from "./service";
 
 const member = (userId: string, role: "owner" | "member") => ({
@@ -135,9 +135,11 @@ describe("deleting your account", () => {
   it("says so when the last step was refused, so it can be tried again: certain, the sign-in is still there", async () => {
     const { service } = setup([], { deleted: "refused" });
     await expect(service.delete("joost@example.com")).rejects.toMatchObject({
-      code: "INTERNAL",
-      message: "We couldn't finish deleting your account. Try again.",
+      code: "ACCOUNT_NOT_DELETED",
+      message: ERROR_MESSAGES.ACCOUNT_NOT_DELETED,
+      retryable: true,
     });
+    expect(ERROR_HTTP_STATUS.ACCOUNT_NOT_DELETED).toBe(409); // a 4xx: a client that only knows statuses sees a refusal
   });
 
   it("promises nothing when the last step's outcome is unknown: the plain server error", async () => {
