@@ -66,7 +66,9 @@
       "@react-three/fiber>expo-gl": "-",
       "@react-three/fiber>react-native": "-",
       "next>babel-plugin-react-compiler": "-",
-      "vite>terser": "-"
+      "vite>terser": "-",
+      "react-native-svg>css-select": "-",
+      "react-native-svg>css-tree": "-"
     }
   }
 }
