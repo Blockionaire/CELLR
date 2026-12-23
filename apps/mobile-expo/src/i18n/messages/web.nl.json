@@ -740,7 +740,7 @@
     "exportFailed": "We konden je gegevens niet klaarzetten. Probeer opnieuw.",
     "deleteAccount": "Mijn account verwijderen…",
     "deleteAccountTitle": "Je account verwijderen?",
-    "deleteAccountBody": "Dit verwijdert je inlog en alles wat alleen van jou is, zoals je favorieten en beoordelingen. Een huishouden waar alleen jij in zit wordt ook verwijderd, met alle flessen en foto's. Huishoudens die je met anderen deelt blijven bestaan, met hun kelders.",
+    "deleteAccountBody": "Dit verwijdert je inlog en alles wat alleen van jou is, zoals je favorieten en beoordelingen. Een huishouden waar alleen jij in zit wordt ook verwijderd, met alle flessen en foto's. Huishoudens die je met anderen deelt blijven bestaan, met hun kelders, maar de etiketfoto's die je daar maakte en de notities bij de flessen en wensen die je toevoegde worden verwijderd.",
     "deleteAccountConfirmLabel": "Typ je e-mailadres ter bevestiging",
     "deleteAccountConfirm": "Mijn account verwijderen",
     "dangerSection": "Gevarenzone",

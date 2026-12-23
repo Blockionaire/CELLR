@@ -51,15 +51,15 @@
     "screenTitle": "Account verwijderen",
     "intro": "Je account wordt meteen verwijderd, hier in de app. Het kan niet ongedaan worden gemaakt, en er is geen wachttijd.",
     "goesTitle": "Wat wordt verwijderd",
-    "goes": "Je inlog, je naam en profielfoto, je favorieten, beoordelingen en proefnotities, je gesprekken met de Sommelier, de feedback die je stuurde, en de flesfoto's die je met de wijnbibliotheek deelde.",
+    "goes": "Je inlog, je naam en profielfoto, je favorieten, beoordelingen en proefnotities, je gesprekken met de Sommelier, de feedback die je stuurde, de flesfoto's die je met de wijnbibliotheek deelde en de flesafbeeldingen die daarvan zijn gemaakt, en in huishoudens die je deelt: de etiketfoto's die je maakte en de notities bij de flessen en wensen die je toevoegde.",
     "plan": {
       "deleted": "{household} wordt ook verwijderd, met alle flessen, plekken en foto's: alleen jij zit erin.",
-      "left": "Je verlaat {household}. Het blijft bestaan, met de kelder.",
+      "left": "Je verlaat {household}. Het blijft bestaan, met de kelder; je etiketfoto's en notities erin worden verwijderd.",
       "blocking": "{household} kun je zo niet achterlaten: je bent de enige eigenaar en er zitten nog anderen in.",
       "unknown": "{household}: dat konden we nu niet controleren. De server controleert het als je verwijdert."
     },
     "staysTitle": "Wat blijft",
-    "stays": "Huishoudens die je met anderen deelt blijven bestaan, met hun kelders: de flessen en etiketfoto's die je daar toevoegde blijven bij dat huishouden. Op deze iPhone blijft niets van je over.",
+    "stays": "Huishoudens die je met anderen deelt blijven bestaan, met hun kelders: de flessen, plekken en wensen die je daar toevoegde blijven bij dat huishouden, zonder je naam. Een fles waarvan jij de foto maakte, krijgt de getekende fles van CELLR. Op deze iPhone blijft niets van je over.",
     "blockingTitle": "Regel dit eerst",
     "blockingBody": "Je bent de enige eigenaar van een huishouden waar nog anderen in zitten. Haal hen weg, of verwijder het huishouden, en kom dan hier terug.",
     "sortOut": "Naar {household}",

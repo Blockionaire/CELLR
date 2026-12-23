@@ -928,7 +928,7 @@
     "exportFailed": "We konden je gegevens niet klaarzetten. Probeer opnieuw.",
     "deleteAccount": "Mijn account verwijderen…",
     "deleteAccountTitle": "Je account verwijderen?",
-    "deleteAccountBody": "Dit verwijdert je inlog en alles wat alleen van jou is, zoals je favorieten en beoordelingen. Een huishouden waar alleen jij in zit wordt ook verwijderd, met alle flessen en foto's. Huishoudens die je met anderen deelt blijven bestaan, met hun kelders.",
+    "deleteAccountBody": "Dit verwijdert je inlog en alles wat alleen van jou is, zoals je favorieten en beoordelingen. Een huishouden waar alleen jij in zit wordt ook verwijderd, met alle flessen en foto's. Huishoudens die je met anderen deelt blijven bestaan, met hun kelders, maar de etiketfoto's die je daar maakte en de notities bij de flessen en wensen die je toevoegde worden verwijderd.",
     "deleteAccountConfirmLabel": "Typ je e-mailadres ter bevestiging",
     "deleteAccountConfirm": "Mijn account verwijderen",
     "dangerSection": "Gevarenzone",
@@ -2465,7 +2465,7 @@
     "withdrawTitle": "Je foto's intrekken?",
     "withdrawBody": "Je flesfoto's van deze wijn worden verwijderd, en CELLR gebruikt ze niet meer.",
     "withdrawPoints": "De {points} punten die je ervoor kreeg gaan ook terug. Met nieuwe foto's kun je ze opnieuw verdienen.",
-    "withdrawKeeps": "Een flesafbeelding die CELLR al heeft gepubliceerd staat daar los van en blijft staan. Nieuwe foto's sturen kan altijd.",
+    "withdrawKeeps": "Een flesafbeelding die CELLR al heeft gepubliceerd staat daar los van en blijft staan, tot je je account verwijdert. Nieuwe foto's sturen kan altijd.",
     "withdrawConfirm": "Intrekken en verwijderen",
     "withdrawCancel": "Foto's laten staan",
     "withdrawn": "Je foto's zijn ingetrokken en verwijderd.",
@@ -3464,7 +3464,7 @@
       },
       "deletion": {
         "title": "Je account verwijderen",
-        "body": "Ga in CELLR naar Profiel, kies “Mijn account verwijderen…” en typ je e-mailadres om te bevestigen. Het gebeurt meteen.\n\nWat wordt verwijderd:\n- je inlog, profiel, profielfoto en pincode, en je keuzes over de AI\n- je proefnotities, ook die in een huishouden dat je deelt\n- je gesprekken met de Sommelier, smaakvoorkeuren, favorieten, vrienden, aanraders, gepubliceerde recensies en feedback\n- je bijgehouden gebruik en AI-gegevens\n- elk huishouden waarvan je het enige lid was, met alle flessen en foto’s\n- de flesfoto’s die je aanbood voor de gedeelde bibliotheek\n\nWat blijft in een huishouden dat je met anderen deelt: de flessen die je toevoegde, met hun notities, prijzen en plekken, en hun foto’s; de verlanglijst, de kelders en de wijnen die je aanmaakte; wijnprofielen en waardeschattingen. Die horen bij het huishouden en blijven daar, zonder je naam. Een flesafbeelding die CELLR van je foto maakte en in de gedeelde wijnlijst publiceerde, blijft ook, zonder je naam.\n\nBen je de enige eigenaar van een huishouden waar nog anderen in zitten, dan vraagt CELLR je eerst om hen te verwijderen of het huishouden te verwijderen.\n\nKun je niet meer inloggen? Schrijf dan naar het e-mailadres bovenaan deze pagina."
+        "body": "Ga in CELLR naar Profiel, kies “Mijn account verwijderen…” en typ je e-mailadres om te bevestigen. Het gebeurt meteen.\n\nWat wordt verwijderd:\n- je inlog, profiel, profielfoto en pincode, en je keuzes over de AI\n- je proefnotities, ook die in een huishouden dat je deelt\n- je gesprekken met de Sommelier, smaakvoorkeuren, favorieten, vrienden, aanraders, gepubliceerde recensies en feedback\n- je bijgehouden gebruik en AI-gegevens\n- elk huishouden waarvan je het enige lid was, met alle flessen en foto’s\n- in een huishouden dat je met anderen deelt: de etiketfoto’s die je toevoegde, met elke kopie die ervan is gemaakt, en de notities bij de flessen en wensen die je toevoegde\n- de flesfoto’s die je aanbood voor de gedeelde bibliotheek, en de flesafbeeldingen die CELLR ervan maakte\n\nWat blijft in een huishouden dat je met anderen deelt: de flessen die je toevoegde, met hun prijzen en plekken; de verlanglijst, de kelders en de wijnen die je aanmaakte; wijnprofielen en waardeschattingen. Die horen bij het huishouden en blijven daar, zonder je naam. Een fles waarvan de foto van jou was, krijgt de getekende fles van CELLR. Verlaat je een huishouden zonder je account te verwijderen, dan blijft dit er allemaal, ook je foto’s en notities.\n\nBen je de enige eigenaar van een huishouden waar nog anderen in zitten, dan vraagt CELLR je eerst om hen te verwijderen of het huishouden te verwijderen.\n\nKun je niet meer inloggen? Schrijf dan naar het e-mailadres bovenaan deze pagina."
       },
       "rights": {
         "title": "Je rechten",
@@ -3488,7 +3488,7 @@
       },
       "content": {
         "title": "Wat je toevoegt",
-        "body": "Wat je toevoegt, blijft van jou. Je geeft ons toestemming het te bewaren, te laten zien aan de mensen met wie je het deelt (je huishouden, en vrienden voor zover je instellingen dat toestaan) en te verwerken voor de functies die je gebruikt, zoals het privacybeleid beschrijft.\n\nVoeg alleen toe wat je mag delen; bijvoorbeeld geen foto’s van anderen zonder hun toestemming. Wat je aan een gedeeld huishouden toevoegt, hoort ook bij dat huishouden en blijft daar als je vertrekt."
+        "body": "Wat je toevoegt, blijft van jou. Je geeft ons toestemming het te bewaren, te laten zien aan de mensen met wie je het deelt (je huishouden, en vrienden voor zover je instellingen dat toestaan) en te verwerken voor de functies die je gebruikt, zoals het privacybeleid beschrijft.\n\nVoeg alleen toe wat je mag delen; bijvoorbeeld geen foto’s van anderen zonder hun toestemming. Wat je aan een gedeeld huishouden toevoegt, hoort ook bij dat huishouden en blijft daar als je vertrekt. Verwijder je je account, dan worden de foto’s en notities die je daar toevoegde mee verwijderd; de flessen blijven."
       },
       "ai": {
         "title": "AI-antwoorden kunnen fout zijn",
