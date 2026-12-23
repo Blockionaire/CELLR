@@ -24,10 +24,6 @@
     "notNow": "Not now",
     "confirm": "Read again"
   },
-  "consent": {
-    "needed": "Before a label photo is read, {app} asks your permission.",
-    "open": "Continue"
-  },
   "saveRetryNote": "It may have been saved already. Trying again cannot add a second bottle: it is sent with the same key.",
   "saved": {
     "replayed": "The first try had gone through: trying again added nothing a second time.",

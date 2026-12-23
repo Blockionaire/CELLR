@@ -1,3 +1,4 @@
+import type { PictureToken } from "../cellar/image-source";
 import {
   PHASE_TONE,
   formatStars,
@@ -68,7 +69,7 @@ function useText(): Translate {
 /** What a picture needs: the API origin and the token for its header (features/cellar/image-source.ts). */
 interface Pictures {
   base: string;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
 }
 
 function Home({ scope }: { scope: HomeScope }) {

@@ -35,6 +35,7 @@ import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
 import { useAccessToken, useCellarContext } from "../cellar/hooks";
+import type { PictureToken } from "../cellar/image-source";
 import { Stars } from "../cellar/parts";
 import { WinePicture } from "../cellar/picture";
 import { TastingSheet } from "../cellar/tasting-sheet";
@@ -63,7 +64,7 @@ export function RatingsScreen() {
 /** What a picture needs: the API origin and the token for its header (features/cellar/image-source.ts). */
 interface Pictures {
   base: string;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
 }
 
 function Ratings({ scope }: { scope: AccountScope }) {
