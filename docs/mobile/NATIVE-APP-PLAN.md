@@ -71,6 +71,8 @@ needs new AI spend, a feature flag that is off in production, or a new server su
 | Analytics                                                                      | `POST /events`                                                                                                                                            | Yes                                                                                                                        | **Not in v1** (keeps the privacy label smaller, §4)                                              |
 | Admin (`/admin/**`), design galleries (`/design/**`)                           | Server actions and cookie route handlers                                                                                                                  | No                                                                                                                         | **Not in the app**                                                                               |
 
+What the app still lacks compared with the web, with a recommendation per row: [V1-GAPS.md](V1-GAPS.md).
+
 **v1 server gaps** (all small; each is in a work package in §3):
 
 1. Native PIN sign-in (contract S4).
