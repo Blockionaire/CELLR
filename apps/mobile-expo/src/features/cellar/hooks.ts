@@ -1,3 +1,4 @@
+import type { PictureToken } from "./image-source";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
@@ -70,13 +71,17 @@ const TOKEN_EVERY_MS = 4 * 60_000;
  * little time is left; read again every few minutes and when the app comes back to the foreground. Kept in this
  * screen's state only, never in the query cache, and gone with the screen.
  */
-export function useAccessToken(session: SessionManager, userId: string): string | null {
-  const [token, setToken] = useState<{ userId: string; value: string } | null>(null);
+export function useAccessToken(session: SessionManager, userId: string): PictureToken | null {
+  const [token, setToken] = useState<PictureToken | null>(null);
   useEffect(() => {
     let live = true;
     const read = () =>
       session.accessToken().then(
-        (value) => live && setToken({ userId, value }),
+        (value) => {
+          // the person of this very token: a token that is no longer the session's, or someone else's, shows nothing
+          const person = session.person(value);
+          if (live) setToken(person === userId ? { value, person } : null);
+        },
         () => live && setToken(null),
       );
     void read();
@@ -90,7 +95,7 @@ export function useAccessToken(session: SessionManager, userId: string): string 
       foreground.remove();
     };
   }, [session, userId]);
-  return token && token.userId === userId ? token.value : null;
+  return token && token.person === userId ? token : null;
 }
 
 /** A write tried by the person (write.ts), as a screen holds it. */

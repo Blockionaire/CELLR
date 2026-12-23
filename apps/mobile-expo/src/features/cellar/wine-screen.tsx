@@ -1,3 +1,4 @@
+import type { PictureToken } from "./image-source";
 import {
   formatDay,
   formatMoney,
@@ -146,7 +147,7 @@ function Loaded({
   context: CellarContext;
   detail: VintageDetail;
   facts: WineFacts;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
   refreshControl: React.ReactElement<React.ComponentProps<typeof RefreshControl>>;
   stale: unknown;
   writes: CellarContext["writes"];

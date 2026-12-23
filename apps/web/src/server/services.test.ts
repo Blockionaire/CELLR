@@ -234,4 +234,23 @@ describe("servicesFor: the PIN", () => {
     });
     expect(setPin).toHaveBeenCalledWith("u1", "482916", { sessionId: null });
   });
+
+  it("switching it off answers the state read back after the removal, not a guess", async () => {
+    const { pinStatus, removePin } = await import("@/server/privileged/pin");
+    const order: string[] = [];
+    vi.mocked(removePin).mockImplementationOnce(async () => {
+      order.push("remove");
+    });
+    vi.mocked(pinStatus).mockImplementationOnce(async () => {
+      order.push("status");
+      return { ready: true, enabled: false, confirmed: false };
+    });
+    expect(await servicesFor(ctx).pin.remove()).toEqual({
+      ready: true,
+      enabled: false,
+      confirmed: false,
+    });
+    expect(order).toEqual(["remove", "status"]);
+    expect(pinStatus).toHaveBeenLastCalledWith("u1", { sessionId: null });
+  });
 });

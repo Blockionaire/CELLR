@@ -8,6 +8,8 @@ import friendsEn from "./messages/mobile/friends.en.json";
 import friendsNl from "./messages/mobile/friends.nl.json";
 import homeEn from "./messages/mobile/home.en.json";
 import homeNl from "./messages/mobile/home.nl.json";
+import mineEn from "./messages/mobile/mine.en.json";
+import mineNl from "./messages/mobile/mine.nl.json";
 import onboardingEn from "./messages/mobile/onboarding.en.json";
 import onboardingNl from "./messages/mobile/onboarding.nl.json";
 import placesEn from "./messages/mobile/places.en.json";
@@ -33,7 +35,8 @@ import type { Locale } from "./locale";
  *   add         Scan and add by hand (WP5)      places    Places and the place picker (WP6)
  *   home        Home (WP7)                      onboarding  Onboarding (WP7)
  *   profile     Profile and account (WP8)       security  PIN sign-in and security (WP1)
- *   consent     AI consent (WP3)                friends   Friends, sharing, recommendations
+ *   consent     AI consent (WP3)                mine      Wishlist, my ratings, taste profile, Insights
+ *   friends     Friends, sharing, recommendations
  *
  * Both languages of an area hold the same keys (catalog.test.ts). The app's own files write its name as "{app}",
  * which is APP_NAME here, before any message is read.
@@ -59,6 +62,7 @@ const en = {
     profile: profileEn,
     security: securityEn,
     consent: consentEn,
+    mine: mineEn,
   }),
 };
 
@@ -77,6 +81,7 @@ const nl: Messages = {
     profile: profileNl,
     security: securityNl,
     consent: consentNl,
+    mine: mineNl,
   }),
 };
 

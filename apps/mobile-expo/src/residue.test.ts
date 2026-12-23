@@ -1,5 +1,15 @@
-import type { CellarView, HomeView, Me, RackView, WineSummary } from "@cellr/domain";
-import { QueryClient } from "@tanstack/react-query";
+import {
+  AI_CONSENT_VERSIONS,
+  CLIENT_PERSON_HEADER,
+  OTHER_PERSON_MESSAGE,
+  type CellarView,
+  type HomeView,
+  type Me,
+  type RackView,
+  type WineSummary,
+  type WishlistItem,
+} from "@cellr/domain";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
@@ -13,27 +23,40 @@ import {
   sendRequest,
 } from "./api/friends";
 import { fetchHome, fetchReminders } from "./api/home";
+import { fetchJournal } from "./api/journal";
 import {
   cellarKey,
   friendKey,
   friendsKey,
   historyKey,
   homeKey,
+  journalKey,
   meKey,
+  pinKey,
   racksKey,
   recommendationsKey,
   remindersKey,
   sharingKey,
+  statsKey,
+  tasteKey,
   wineInsightKey,
   wineKey,
+  wishlistKey,
 } from "./api/keys";
 import { createApiClient, type Fetch } from "./api/client";
+import { createUnsureWithdrawals, unsureKey, wineConsentOf } from "./api/consent";
 import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/households";
 import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
-import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
+import { dropOtherHouseholds, refreshAfterChange, refreshKinds } from "./api/query-cache";
+import { createPersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
+import { fetchStats } from "./api/stats";
+import { fetchTasteProfile, saveTastePreferences } from "./api/taste";
+import { fetchWishlist } from "./api/wishlist";
+import { createWrite } from "./api/write-runner";
+import { createPinSignIn } from "./auth/pin-sign-in";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
 import { createTokenStore } from "./auth/token-store";
@@ -54,6 +77,9 @@ import { createFriendWriter } from "./features/friends/writes";
 import { createHouseholdChooser } from "./features/onboarding/household";
 import { createWriteRunner } from "./features/places/writes";
 import { createManualAdd } from "./features/add/manual";
+import { createConsentChanger } from "./features/consent/changes";
+import { createAiConsentGate, meReader, settleFromAnswers } from "./scan/consent-gate";
+import { fetchPinStatus, savePin } from "./features/security/api";
 import { createScanFlow, type Camera } from "./scan/flow";
 import { bindScanToScope, scopeOf } from "./scan/scope";
 import { createPhotoFileRegistry } from "./scan/photo-files";
@@ -94,7 +120,7 @@ const WINE_B: WineSummary = {
 };
 
 /** One server with two households: A's and B's, each with one person and a small rack. */
-function world() {
+function world(ids: { a: string; b: string } = { a: "user-a", b: "user-b" }) {
   const server = fakeCellr();
   const a = server.household("Household A", [WINE_A]);
   a.units.push({ id: "rack-a", label: "Rack A", kind: "rack", rows: 2, cols: 2 });
@@ -107,13 +133,18 @@ function world() {
   });
   const b = server.household("Household B", [WINE_B]);
   b.units.push({ id: "rack-b", label: "Rack B", kind: "rack", rows: 1, cols: 1 });
-  server.member("user-a", a, "access-1", "access-2");
-  server.member("user-b", b, "access-b");
+  server.member(ids.a, a, "access-1", "access-2");
+  server.member(ids.b, b, "access-b");
   return { server, a, b };
 }
 
 /** One launch of the app: everything is built new, except what the device keeps (the Keychain and its files). */
-function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
+function launch(
+  server: FakeCellr,
+  keychain: FakeStorage,
+  disk = fakeFiles(),
+  options: { consent?: boolean; production?: boolean } = {},
+) {
   const store = createTokenStore({
     storage: keychain,
     environment: "local",
@@ -126,16 +157,26 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
   const scans = createScanStore();
   const photoFiles = createPhotoFileRegistry(disk.fs);
   const imageCache = { cleared: 0, clear: async () => void (imageCache.cleared += 1) };
+  // As runtime.ts keeps them: in the Keychain, across a restart, wiped with everything else.
+  const unsureWithdrawals = createUnsureWithdrawals({ storage: keychain, key: unsureKey("local") });
+  const production = options.production ?? false;
   const refresh = vi.fn<(...args: [string]) => Promise<TokenSet>>(async () => tokens(2));
   const session = createSessionManager({
     store,
     refresh,
     now: () => 5_000,
-    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache }),
+    cleaners: wipeCleaners({ queryClient, scans, photoFiles, imageCache, unsureWithdrawals }),
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
-  const api = createApiClient({ baseUrl: BASE, session, fetch });
+  // As runtime.ts wires it: a refusal of the person header starts over for the verified person.
+  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
+  const api = createApiClient({
+    baseUrl: BASE,
+    session,
+    fetch,
+    onPersonChanged: (userId) => void recoverPerson(userId),
+  });
 
   let shot = 0;
   const camera: Camera = {
@@ -155,7 +196,19 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     },
   };
   let keys = 0;
+  // As runtime.ts wires it (WP3), when a test asks for it: GET /me afresh before every photo.
+  const currentUser = () => session.getSnapshot().userId;
+  const consent = options.consent
+    ? createAiConsentGate({
+        readMe: meReader({ api, client: queryClient, currentUser }),
+        unsure: unsureWithdrawals,
+        production,
+      })
+    : undefined;
+  if (options.consent)
+    settleFromAnswers({ client: queryClient, unsure: unsureWithdrawals, production });
   const scan = createScanFlow({
+    ...(consent ? { consent } : {}),
     api,
     store: scans,
     camera,
@@ -163,6 +216,12 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     newKey: () => `10000000-0000-4000-8000-00000000000${++keys}`,
     currentUser: () => session.getSnapshot().userId,
     currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+  });
+  recoverPerson = createPersonRecovery({
+    api,
+    session,
+    client: queryClient,
+    dropScan: (userId) => (scans.get()?.userId === userId ? scan.discard() : undefined),
   });
   // As runtime.ts binds it: another person or household drops the scan of the one before.
   bindScanToScope({
@@ -177,6 +236,7 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
       };
     },
   });
+  const pinSignIn = createPinSignIn({ baseUrl: BASE, fetch });
   const endServerSession = createServerSignOut({
     baseUrl: BASE,
     fetch: async () => jsonResponse(204),
@@ -216,6 +276,20 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     });
   }
   const writes = (userId: string) => createCellarWrites({ api, queryClient, userId });
+  /** The consent screen's changes, for the person it was shown to, in the session it opened in. */
+  const consentScreen = (userId: string) =>
+    createConsentChanger({
+      api,
+      client: queryClient,
+      unsure: unsureWithdrawals,
+      audience: { userId, generation: api.generation(), currentUser },
+      current: () => true,
+      production,
+    });
+
+  /** What Profile › Sign-in and security loads, into the query cache. */
+  const openSecurity = (userId: string) =>
+    queryClient.fetchQuery({ queryKey: pinKey(userId), queryFn: () => fetchPinStatus(api) });
 
   return {
     api,
@@ -223,6 +297,8 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     queryClient,
     openWine,
     writes,
+    consentScreen,
+    unsureWithdrawals,
     scans,
     scan,
     photoFiles,
@@ -232,6 +308,8 @@ function launch(server: FakeCellr, keychain: FakeStorage, disk = fakeFiles()) {
     network,
     refresh,
     openCellar,
+    openSecurity,
+    pinSignIn,
     signOut: () => signOut({ session, endServerSession }),
   };
 }
@@ -301,7 +379,13 @@ describe("after a restart (protocol T8)", () => {
     const bodies = JSON.stringify(server.requests.map((r) => r.body));
     expect(bodies).not.toMatch(/access-1|refresh-1/);
     expect([...keychain.items.values()].join()).toMatch(/access-1/);
-    expect([...keychain.calls].every((c) => c.endsWith("cellr.session.local"))).toBe(true);
+    // the session's item, and the AI consent withdrawals' own item (user ids only, api/consent.ts)
+    expect(
+      [...keychain.calls].every(
+        (c) => c.endsWith("cellr.session.local") || c.endsWith(unsureKey("local")),
+      ),
+    ).toBe(true);
+    expect(keychain.items.get(unsureKey("local")) ?? "").not.toMatch(/access-1|refresh-1/);
   });
 
   it("a renewal on the way is written to the Keychain, so the next launch starts from the new pair", async () => {
@@ -1135,6 +1219,658 @@ describe("profile (WP8): another household, and deleting the account, leave noth
         ? `blocked by ${values?.households}`
         : key) as never;
     expect(deletionMessage(t, outcome, plan.blocking)).toBe("blocked by Household A");
+  });
+});
+
+describe("the wishlist, my ratings, the taste profile and Insights: nothing of A's after a sign-out, a switch or a late write", () => {
+  const WISH: Omit<WishlistItem, "inCellar"> = {
+    id: "wish-of-a",
+    wineId: WINE_A.id,
+    producer: WINE_A.producer,
+    wineName: WINE_A.name,
+    type: "red",
+    region: null,
+    countryCode: "FR",
+    year: 2016,
+    note: "Voor opa A",
+    maxPriceCents: 4000,
+    addedAt: "2026-12-20T10:00:00.000Z",
+  };
+  const TASTE = {
+    wineFocus: "red",
+    body: 4,
+    tannin: 5,
+    sweetness: 1,
+    acidity: null,
+    onboarded: true,
+  } as const;
+
+  /** What the four screens load, each under its own key. */
+  async function openAll(app: ReturnType<typeof launch>, userId: string) {
+    const me = await app.queryClient.fetchQuery({
+      queryKey: meKey(userId),
+      queryFn: () => fetchMe(app.api),
+      staleTime: 0,
+    });
+    const h = me.activeHouseholdId!;
+    const read = <T>(queryKey: readonly unknown[], queryFn: () => Promise<T>) =>
+      app.queryClient.fetchQuery({ queryKey, queryFn });
+    return {
+      householdId: h,
+      wishlist: await read(wishlistKey(userId, h), () => fetchWishlist(app.api)),
+      journal: await read(journalKey(userId, h), () => fetchJournal(app.api)),
+      taste: await read(tasteKey(userId, h), () => fetchTasteProfile(app.api)),
+      stats: await read(statsKey(userId, h), () => fetchStats(app.api)),
+    };
+  }
+
+  async function aWithEverything() {
+    const w = world();
+    w.a.bottles.push({
+      id: "bottle-opened",
+      wineId: WINE_A.id,
+      year: 2015,
+      imageId: null,
+      locationId: null,
+      row: null,
+      col: null,
+      status: "opened",
+      openedAt: "2026-12-02T20:00:00Z",
+    });
+    w.a.tastings.push({
+      userId: "user-a",
+      bottleId: "bottle-opened",
+      score: 9,
+      descriptors: [],
+      note: "Geheim van A",
+    });
+    w.server.tastes.set("user-a", TASTE);
+    w.a.wishes.push(WISH);
+    const app = launch(w.server, fakeStorage());
+    await app.session.restore();
+    await app.session.adopt(tokens(1));
+    const all = await openAll(app, "user-a");
+    expect(all.wishlist.items).toHaveLength(1);
+    expect(all.journal.entries).toHaveLength(1);
+    expect(all.taste.preferences.tannin).toBe(5);
+    expect(all.stats.openedCount).toBe(1);
+    expect(everything(app)).toMatch(/Geheim van A/);
+    return { ...w, app };
+  }
+
+  it("a sign-out leaves nothing, and B's four screens are B's", async () => {
+    const { app, a } = await aWithEverything();
+    await app.signOut();
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    const b = await openAll(app, "user-b");
+    expect(b.wishlist.items).toEqual([]);
+    expect(b.journal.entries).toEqual([]);
+    expect(b.taste.preferences.tannin).toBeNull();
+    expect(b.stats.openedCount).toBe(0);
+    const held = everything(app);
+    for (const trace of ["Voor opa A", "Geheim van A", "Cuvée Alpha", a.id, "user-a"])
+      expect(held).not.toContain(trace);
+  });
+
+  it("another person of the same household sees the shared wishlist, never A's ratings or taste", async () => {
+    const { app, server, a } = await aWithEverything();
+    server.member("user-c", a, "access-c");
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-c", userId: "user-c" }));
+    const c = await openAll(app, "user-c");
+    expect(c.wishlist.items).toHaveLength(1);
+    expect(c.journal.entries).toEqual([]);
+    expect(c.taste.overview.tastings).toBe(0);
+    expect(c.taste.preferences.tannin).toBeNull();
+    expect(everything(app)).not.toContain("Geheim van A");
+  });
+
+  it("another household: the answers of the first one go before the new one is shown", async () => {
+    const { app, server, a } = await aWithEverything();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    const there = await openAll(app, "user-a");
+    expect(there.householdId).toBe(second.id);
+    // The taste answers are the person's, in every household; what was tasted, wished and counted is not.
+    expect(there.taste.preferences).toMatchObject({ body: 4, tannin: 5 });
+    expect(there.taste.overview.tastings).toBe(0);
+    expect(there.journal.entries).toEqual([]);
+    expect(there.wishlist.items).toEqual([]);
+    dropOtherHouseholds(app.queryClient, "user-a", second.id); // what the root layout does
+    for (const key of [wishlistKey, journalKey, tasteKey, statsKey]) {
+      expect(app.queryClient.getQueryData(key("user-a", a.id))).toBeUndefined();
+      expect(app.queryClient.getQueryData(key("user-a", second.id))).toBeDefined();
+    }
+  });
+
+  it("taste answers changed in the second household are the first one's too, and are fetched again there", async () => {
+    const { app, server, a } = await aWithEverything();
+    const second = server.household("Household A, the second", []);
+    server.member("user-a", second, "access-1");
+    await openAll(app, "user-a");
+    await saveTastePreferences(app.api, { ...TASTE, body: 2 });
+    await refreshKinds(app.queryClient, "user-a", ["taste"]);
+    expect(app.queryClient.getQueryState(tasteKey("user-a", a.id))?.isInvalidated).toBe(true);
+    server.member("user-a", a, "access-1");
+    expect((await fetchTasteProfile(app.api)).preferences.body).toBe(2);
+  });
+
+  it("a bottle saved, opened or tasted refreshes all four (AFTER_BOTTLE_CHANGE)", async () => {
+    const { app, a } = await aWithEverything();
+    await refreshAfterChange(app.queryClient, "user-a");
+    for (const key of [wishlistKey, journalKey, tasteKey, statsKey])
+      expect(app.queryClient.getQueryState(key("user-a", a.id))?.isInvalidated).toBe(true);
+  });
+
+  it("taste answers saved by A whose answer comes after B signed in show and store nothing", async () => {
+    const { app, server } = await aWithEverything();
+    const answered = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      await answered.promise;
+      return response;
+    });
+    const write = createWrite({
+      refresh: () => refreshKinds(app.queryClient, "user-a", ["taste"]),
+    });
+    const late = write.run(() => saveTastePreferences(app.api, { ...TASTE, body: 2 }));
+    await settle();
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: "user-b" }));
+    answered.resolve();
+    expect(await late).toEqual({ status: "dropped" });
+    expect(write.state()).toEqual({ status: "idle" });
+    await openAll(app, "user-b");
+    expect(everything(app)).not.toContain("user-a");
+  });
+});
+
+describe("AI consent (WP3): one person's answer is never another's", () => {
+  const WINE_TEXT = AI_CONSENT_VERSIONS.wine;
+  /** The server's schema wants user ids as UUIDs. */
+  const UA = "a0000000-0000-4000-8000-00000000000a";
+  const UB = "b0000000-0000-4000-8000-00000000000b";
+  /** What a screen saw before anything was chosen: revision 0, the fake server's generation. */
+  const SEEN = { revision: 0, generation: "c0000000-0000-4000-8000-000000000001" };
+  const scansBy = (server: FakeCellr, token: string) =>
+    server.requests.filter((r) => r.path === "/scans" && r.authorization === `Bearer ${token}`);
+
+  async function aAllowed() {
+    const w = world({ a: UA, b: UB });
+    w.server.askConsent();
+    const app = launch(w.server, fakeStorage(), fakeFiles(), { consent: true });
+    await app.session.restore();
+    await app.session.adopt(tokens(1, { userId: UA }));
+    await app.openCellar(UA);
+    expect((await app.consentScreen(UA).allow(WINE_TEXT, SEEN)).status).toBe("done");
+    return { ...w, app };
+  }
+
+  it("A allowed it and signs out; B signs in: B's photo is kept and not sent", async () => {
+    const { app, server } = await aAllowed();
+    await app.scan.start(UA, "camera");
+    expect(scansBy(server, "access-1")).toHaveLength(1);
+    await app.scan.discard();
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: UB }));
+    await app.openCellar(UB);
+    await app.scan.start(UB, "camera");
+    expect(app.scans.get()).toMatchObject({ userId: UB, consentNeeded: true, result: null });
+    expect(scansBy(server, "access-b")).toEqual([]);
+    expect(server.consentOf(UB)).toBeNull();
+    const me = app.queryClient.getQueryData<Me>(meKey(UB))!;
+    const consent = wineConsentOf(me, { production: false });
+    expect(consent.kind === "known" && consent.view.status).toBe("none");
+  });
+
+  it("A's grant whose answer comes after A signed out and B signed in lands nowhere, and grants nothing for B", async () => {
+    const w = world({ a: UA, b: UB });
+    w.server.askConsent();
+    const app = launch(w.server, fakeStorage(), fakeFiles(), { consent: true });
+    await app.session.restore();
+    await app.session.adopt(tokens(1, { userId: UA }));
+    await app.openCellar(UA);
+    const late = deferred<void>();
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await w.server.fetch(input, init);
+      await late.promise;
+      return response;
+    });
+    const granting = app.consentScreen(UA).allow(WINE_TEXT, SEEN);
+    await settle();
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: UB }));
+    late.resolve();
+    expect((await granting).status).toBe("dropped");
+    await settle();
+    expect(app.queryClient.getQueryData(meKey(UA))).toBeUndefined();
+    expect(everything(app)).not.toContain(UA);
+    expect(w.server.consentOf(UB)).toBeNull();
+    // B's first photo still asks B
+    await app.openCellar(UB);
+    await app.scan.start(UB, "camera");
+    expect(app.scans.get()).toMatchObject({ consentNeeded: true });
+    expect(scansBy(w.server, "access-b")).toEqual([]);
+  });
+
+  it("A's screen, still open when B signs in, sends nothing for B", async () => {
+    const w = world({ a: UA, b: UB });
+    w.server.askConsent();
+    const app = launch(w.server, fakeStorage(), fakeFiles(), { consent: true });
+    await app.session.restore();
+    await app.session.adopt(tokens(1, { userId: UA }));
+    await app.openCellar(UA);
+    const aScreen = app.consentScreen(UA);
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: UB }));
+    expect((await aScreen.allow(WINE_TEXT, SEEN)).status).toBe("dropped");
+    expect(w.server.requests.filter((r) => r.method === "PATCH")).toEqual([]);
+  });
+
+  it("A's withdrawal without an answer keeps A's photos back, and is not B's", async () => {
+    const { app, server } = await aAllowed();
+    app.network.mockImplementationOnce(() =>
+      Promise.reject(new TypeError("Network request failed")),
+    );
+    const result = await app.consentScreen(UA).withdraw();
+    expect(result).toMatchObject({ status: "failed", uncertain: true });
+    // the withdrawal never arrived: the server still says allowed, and yet nothing is sent
+    expect(server.consentOf(UA)?.withdrawnAt).toBeNull();
+    await app.scan.start(UA, "camera");
+    expect(app.scans.get()).toMatchObject({ consentNeeded: true });
+    expect(scansBy(server, "access-1")).toEqual([]);
+    await app.scan.discard();
+
+    await app.signOut();
+    await app.session.adopt(tokens(9, { accessToken: "access-b", userId: UB }));
+    await app.openCellar(UB);
+    expect((await app.consentScreen(UB).allow(WINE_TEXT, SEEN)).status).toBe("done");
+    await app.scan.start(UB, "camera");
+    expect(scansBy(server, "access-b")).toHaveLength(1);
+    expect(app.unsureWithdrawals.has(UB)).toBe(false);
+  });
+
+  it("another household: the gate reads GET /me afresh, and consent goes with the person", async () => {
+    const { app, server } = await aAllowed();
+    const second = server.household("Household A, the second", []);
+    server.member(UA, second, "access-1", "access-2");
+    await app.queryClient.fetchQuery({
+      queryKey: meKey(UA),
+      queryFn: () => fetchMe(app.api),
+      staleTime: 0,
+    });
+    dropOtherHouseholds(app.queryClient, UA, second.id);
+    const before = server.requests.length;
+    await app.scan.start(UA, "camera");
+    const asked = server.requests.slice(before).map((r) => `${r.method} ${r.path}`);
+    expect(asked).toEqual(["GET /me", "POST /scans"]);
+    expect(app.scans.get()?.householdId).toBe(second.id);
+  });
+
+  it("withdrawn here after the gate said yes, before the upload: the photo never leaves the phone", async () => {
+    const { app, server } = await aAllowed();
+    app.refresh.mockResolvedValueOnce(tokens(2, { userId: UA }));
+    let withdrawing: Promise<unknown> | undefined;
+    // tapped in Profile while the photo is on its way: the token is renewed first (the first upload got a 401)
+    app.network
+      .mockImplementationOnce((input, init) => server.fetch(input, init))
+      .mockImplementationOnce(async () => {
+        withdrawing = app.consentScreen(UA).withdraw();
+        return jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+      });
+    await app.scan.start(UA, "camera");
+    await withdrawing;
+    expect(scansBy(server, "access-1")).toHaveLength(0);
+    expect(scansBy(server, "access-2")).toHaveLength(0); // no retry with the renewed token
+    expect(app.scans.get()).toMatchObject({ consentNeeded: true, result: null });
+    expect(app.disk.files.size).toBe(2);
+    expect(server.consentOf(UA)?.withdrawnAt).not.toBeNull();
+  });
+
+  // A withdrawal on another device cannot be seen by this phone before it sends: only the server can refuse.
+  it("withdrawn on another device after the gate said yes: the server refuses, nothing goes to the AI, the photo is kept", async () => {
+    const { app, server } = await aAllowed();
+    // the gate reads GET /me; the withdrawal lands between that read and the upload
+    app.network.mockImplementationOnce(async (input, init) => {
+      const response = await server.fetch(input, init);
+      server.setConsent(UA, {
+        purpose: "wine",
+        version: WINE_TEXT,
+        givenAt: "x",
+        withdrawnAt: "y",
+        revision: 9,
+      });
+      return response;
+    });
+    await app.scan.start(UA, "camera");
+    expect(app.scans.get()).toMatchObject({ consentNeeded: true, result: null });
+    expect(server.consentRefusals).toEqual([UA]);
+    expect(app.disk.files.size).toBe(2);
+  });
+
+  it("every request says this build knows about consent (x-cellr-ai-consent: 1)", async () => {
+    const { app } = await aAllowed();
+    await app.scan.start(UA, "camera");
+    const sent = app.network.mock.calls.map(
+      ([, init]) => (init.headers as Record<string, string>)["x-cellr-ai-consent"],
+    );
+    expect(sent.length).toBeGreaterThan(3);
+    expect(new Set(sent)).toEqual(new Set(["1"]));
+  });
+
+  it("every request names the person it is made for (H5), from the same session as its token", async () => {
+    const { app, server } = await aAllowed();
+    await app.scan.start(UA, "camera");
+    const sent = app.network.mock.calls.map(
+      ([, init]) => (init.headers as Record<string, string>)[CLIENT_PERSON_HEADER],
+    );
+    expect(sent.length).toBeGreaterThan(3);
+    expect(new Set(sent)).toEqual(new Set([UA]));
+    // after B signs in, B's requests name B, with B's token
+    await app.signOut();
+    await app.session.adopt(tokens(1, { userId: UB, accessToken: "access-b" }));
+    const before = server.requests.length;
+    await app.openCellar(UB);
+    const after = server.requests.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const r of after) expect([r.authorization, r.person]).toEqual(["Bearer access-b", UB]);
+  });
+
+  it("the server keeps saying the session is someone else's: the scan and its photo go, and the session is ended", async () => {
+    const { app, server } = await aAllowed();
+    // the server's session for this token is now B's: the app still believes it acts for A
+    server.person(UB, "access-1");
+    const before = server.requests.length;
+    await app.scan.start(UA, "camera");
+    await vi.waitFor(() => expect(app.session.getSnapshot().status).toBe("signedOut"));
+    expect(app.scans.get()).toBeNull();
+    expect(app.disk.files.size).toBe(0);
+    const asked = server.requests.slice(before).map((r) => `${r.method} ${r.path}`);
+    // the gate's GET /me, refused; the recovery's GET /me, refused again: no photo sent, nothing retried
+    expect(asked).toEqual(["GET /me", "GET /me"]);
+    expect(app.queryClient.getQueryData(meKey(UA))).toBeUndefined();
+  });
+
+  it("a person refusal of the upload itself: the photo goes, the verified person's /me is loaded again, the app goes on", async () => {
+    const { app, server } = await aAllowed();
+    // GET /me (the gate) is A's; the upload is refused once, as when the server's session moved for a moment
+    app.network
+      .mockImplementationOnce((input, init) => server.fetch(input, init))
+      .mockImplementationOnce(async () =>
+        jsonResponse(409, {
+          error: { code: "PERSON_CHANGED", message: OTHER_PERSON_MESSAGE, retryable: false },
+        }),
+      );
+    const before = server.requests.length;
+    await app.scan.start(UA, "camera");
+    await vi.waitFor(() => expect(app.scans.get()).toBeNull());
+    expect(app.disk.files.size).toBe(0);
+    expect(server.consentRefusals).toEqual([]);
+    // recovered: the verified person's GET /me is fetched and put back; nobody was signed out, nothing retried
+    await vi.waitFor(() =>
+      expect(app.queryClient.getQueryData(meKey(UA))).toMatchObject({ userId: UA }),
+    );
+    expect(app.session.getSnapshot()).toMatchObject({ status: "signedIn", userId: UA });
+    expect(server.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /me",
+      "GET /me",
+    ]);
+
+    // the next photo goes without anything else, named like every request before it (the web's gap was a header
+    // that stopped after the first refusal, so waiting photos went out unnamed)
+    await app.scan.start(UA, "camera");
+    expect(app.scans.get()?.result ?? null).not.toBeNull();
+    expect(server.requests.filter((r) => r.method === "POST" && r.path === "/scans")).toHaveLength(
+      1,
+    );
+    for (const r of server.requests) expect(r.person).toBe(UA);
+  });
+
+  it("a person refusal of a consent change: the mounted screens get the verified GET /me, or its failure and a retry", async () => {
+    for (const offline of [false, true]) {
+      const { app, server } = await aAllowed();
+      const observer = new QueryObserver<Me>(app.queryClient, {
+        queryKey: meKey(UA),
+        queryFn: () => fetchMe(app.api),
+        staleTime: Infinity,
+      });
+      const stop = observer.subscribe(() => undefined);
+      await vi.waitFor(() => expect(observer.getCurrentResult().fetchStatus).toBe("idle"));
+      app.network.mockImplementationOnce(async () =>
+        jsonResponse(409, {
+          error: { code: "PERSON_CHANGED", message: OTHER_PERSON_MESSAGE, retryable: false },
+        }),
+      );
+      if (offline)
+        app.network.mockImplementationOnce(() =>
+          Promise.reject(new TypeError("Network request failed")),
+        );
+      const before = server.requests.length;
+      expect((await app.consentScreen(UA).withdraw()).status).toBe("failed");
+      if (offline) {
+        await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+        await observer.refetch();
+      } else await vi.waitFor(() => expect(server.requests.length).toBe(before + 1));
+      await vi.waitFor(() => expect(observer.getCurrentResult().data?.userId).toBe(UA));
+      expect(server.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+        "GET /me",
+      ]);
+      expect(app.session.getSnapshot()).toMatchObject({ status: "signedIn", userId: UA });
+      expect(app.unsureWithdrawals.has(UA)).toBe(true); // the no still counts: it was never confirmed
+      stop();
+    }
+  });
+
+  it("a server without aiConsent: a production build sends no photo; another build goes on as before", async () => {
+    for (const production of [true, false]) {
+      const w = world({ a: UA, b: UB }); // consent not switched on: GET /me has no aiConsent
+      const app = launch(w.server, fakeStorage(), fakeFiles(), { consent: true, production });
+      await app.session.restore();
+      await app.session.adopt(tokens(1, { userId: UA }));
+      await app.openCellar(UA);
+      await app.scan.start(UA, "camera");
+      if (production) {
+        expect(app.scans.get()).toMatchObject({ consentNeeded: true, result: null });
+        expect(scansBy(w.server, "access-1")).toEqual([]);
+      } else {
+        expect(app.scans.get()?.result?.outcome).toBe("found");
+        expect(scansBy(w.server, "access-1")).toHaveLength(1);
+      }
+    }
+  });
+
+  it("an unanswered withdrawal is kept in the Keychain: after a restart A's photo still waits, and a wipe forgets it", async () => {
+    const w = world({ a: UA, b: UB });
+    w.server.askConsent();
+    const keychain = fakeStorage();
+    const first = launch(w.server, keychain, fakeFiles(), { consent: true });
+    await first.session.restore();
+    await first.session.adopt(tokens(1, { userId: UA }));
+    await first.openCellar(UA);
+    expect((await first.consentScreen(UA).allow(WINE_TEXT, SEEN)).status).toBe("done");
+    first.network.mockImplementationOnce(() =>
+      Promise.reject(new TypeError("Network request failed")),
+    );
+    expect(await first.consentScreen(UA).withdraw()).toMatchObject({ uncertain: true });
+    await settle();
+    expect(keychain.items.get(unsureKey("local"))).toBe(JSON.stringify([UA]));
+
+    // The app is killed. The next launch reads the Keychain before the gate decides.
+    const second = launch(w.server, keychain, fakeFiles(), { consent: true });
+    await second.session.restore();
+    await second.openCellar(UA); // GET /me still says allowed: that settles nothing
+    await second.scan.start(UA, "camera");
+    expect(second.scans.get()).toMatchObject({ consentNeeded: true });
+    expect(scansBy(w.server, "access-1")).toEqual([]);
+    await second.scan.discard();
+    // withdrawn again, with an answer: settled, and the item is gone
+    expect((await second.consentScreen(UA).withdraw()).status).toBe("done");
+    await settle();
+    expect(keychain.items.has(unsureKey("local"))).toBe(false);
+
+    // and a sign-out wipes one that is still unsure
+    second.unsureWithdrawals.set(UA, true);
+    await settle();
+    await second.signOut();
+    expect(keychain.items.size).toBe(0);
+    expect(second.unsureWithdrawals.has(UA)).toBe(false);
+  });
+
+  it("an unanswered withdrawal kept from before is settled by the first GET /me that says it is not current", async () => {
+    const w = world({ a: UA, b: UB });
+    w.server.askConsent();
+    w.server.setConsent(UA, {
+      purpose: "wine",
+      version: WINE_TEXT,
+      givenAt: "x",
+      withdrawnAt: "y",
+      revision: 2,
+    });
+    const keychain = fakeStorage({ [unsureKey("local")]: JSON.stringify([UA]) });
+    const app = launch(w.server, keychain, fakeFiles(), { consent: true });
+    await app.session.restore();
+    await app.session.adopt(tokens(1, { userId: UA }));
+    await app.unsureWithdrawals.ready();
+    expect(app.unsureWithdrawals.has(UA)).toBe(true);
+    await app.openCellar(UA); // the root layout's GET /me at launch
+    expect(app.unsureWithdrawals.has(UA)).toBe(false);
+  });
+});
+
+/** A token shaped like a JWT whose payload names this person (the PIN answer has no user id of its own). */
+const jwtFor = (sub: string) =>
+  ["eyJhbGciOiJub25lIn0", Buffer.from(JSON.stringify({ sub })).toString("base64url"), "sig"].join(
+    ".",
+  );
+
+/**
+ * CELLR's PIN routes over the fake server: `POST /auth/pin` (the native branch: the header, and no bearer) answers
+ * the person's next session; `/me/pin` keeps whether a PIN is set, per person. The PIN itself is kept here, server
+ * side, as the server keeps its hash.
+ */
+function withPins(
+  server: FakeCellr,
+  accounts: { email: string; userId: string; access: string }[],
+) {
+  const pins = new Map<string, string>(); // user id → PIN
+  const byToken = new Map(accounts.map((a) => [a.access, a.userId]));
+  const fetch: Fetch = async (input, init) => {
+    const path = new URL(input).pathname.replace(/^\/api\/v1/, "");
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    if (path === "/auth/pin") {
+      if (headers["x-cellr-client"] !== "native" || headers.authorization)
+        return jsonResponse(403, {});
+      const { email, pin } = JSON.parse(init.body as string) as { email: string; pin: string };
+      const account = accounts.find((a) => a.email === email);
+      if (!account || pins.get(account.userId) !== pin)
+        return jsonResponse(422, { error: { code: "PIN_INVALID", message: "", retryable: false } });
+      return jsonResponse(200, {
+        access_token: account.access,
+        refresh_token: `refresh-${account.userId}`,
+        expires_at: 10_000,
+      });
+    }
+    if (path === "/me/pin") {
+      const userId = byToken.get(/^Bearer (.+)$/.exec(headers.authorization ?? "")?.[1] ?? "");
+      if (!userId) return jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+      if (init.method === "PUT")
+        pins.set(userId, (JSON.parse(init.body as string) as { pin: string }).pin);
+      if (init.method === "DELETE") pins.delete(userId);
+      return jsonResponse(200, { ready: true, enabled: pins.has(userId) });
+    }
+    return server.fetch(input, init);
+  };
+  return { ...server, fetch } as FakeCellr;
+}
+
+describe("PIN sign-in (WP1): a session like any other, and nothing of A or of a PIN left behind", () => {
+  const PIN_A = "482916";
+  const PIN_B = "591738";
+
+  function pinWorld() {
+    const { server, a, b } = world();
+    const accessA = jwtFor("user-a");
+    const accessB = jwtFor("user-b");
+    server.member("user-a", a, accessA);
+    server.member("user-b", b, accessB);
+    const pinServer = withPins(server, [
+      { email: "a@example.test", userId: "user-a", access: accessA },
+      { email: "b@example.test", userId: "user-b", access: accessB },
+    ]);
+    return { server: pinServer, accessA, accessB };
+  }
+
+  it("A sets a PIN with the bearer, signs in with it, and a restart opens that session from the Keychain alone", async () => {
+    const { server, accessA } = pinWorld();
+    const keychain = fakeStorage();
+    const first = launch(server, keychain);
+    await first.session.restore();
+    await first.session.adopt(tokens(1, { accessToken: accessA }));
+    expect(await savePin(first.api, PIN_A)).toEqual({ ready: true, enabled: true });
+    await first.signOut();
+
+    const signedIn = await first.pinSignIn("a@example.test", PIN_A);
+    await first.session.adopt(signedIn);
+    expect(first.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+
+    const second = launch(server, keychain);
+    await second.session.restore();
+    expect(second.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-a" });
+    const { me } = await second.openCellar("user-a");
+    expect(me).toMatchObject({ userId: "user-a", households: [{ name: "Household A" }] });
+    expect(second.refresh).not.toHaveBeenCalled();
+  });
+
+  it("after A signs out, B signs in with B's PIN and holds nothing of A: no answer, no PIN status, no PIN", async () => {
+    const { server, accessA, accessB } = pinWorld();
+    const keychain = fakeStorage();
+    const app = launch(server, keychain);
+    await app.session.restore();
+    await app.session.adopt(tokens(1, { accessToken: accessA }));
+    await savePin(app.api, PIN_A);
+    await app.openCellar("user-a");
+    expect(await app.openSecurity("user-a")).toEqual({ ready: true, enabled: true });
+    expect(app.queryClient.getQueryData(pinKey("user-a"))).toBeDefined();
+
+    // B has a PIN of their own (set earlier, on another phone).
+    const other = launch(server, fakeStorage());
+    await other.session.restore();
+    await other.session.adopt(tokens(5, { accessToken: accessB, userId: "user-b" }));
+    await savePin(other.api, PIN_B);
+
+    await app.signOut();
+    expect(keychain.items.size).toBe(0);
+    expect(app.queryClient.getQueryCache().getAll()).toEqual([]);
+
+    await expect(app.pinSignIn("b@example.test", PIN_A)).rejects.toMatchObject({
+      failure: "PIN_INVALID",
+    });
+    await app.session.adopt(await app.pinSignIn("b@example.test", PIN_B));
+    expect(app.session.getSnapshot()).toEqual({ status: "signedIn", userId: "user-b" });
+    await app.openCellar("user-b");
+    expect(await app.openSecurity("user-b")).toEqual({ ready: true, enabled: true });
+
+    const held = everything(app);
+    for (const trace of ["user-a", "Household A", "Cuvée Alpha", "Rack A", accessA, PIN_A, PIN_B])
+      expect(held).not.toContain(trace);
+    // The PIN is in no Keychain item, and in no request but setting it (with the bearer) and signing in with it
+    // (with the native header and no bearer).
+    expect([...keychain.items.values()].join()).not.toMatch(new RegExp(`${PIN_A}|${PIN_B}`));
+    const withPin = app.network.mock.calls
+      .filter(([, init]) => new RegExp(`${PIN_A}|${PIN_B}`).test(String(init.body ?? "")))
+      .map(([url, init]) => {
+        const headers = init.headers as Record<string, string>;
+        return [url, init.method, headers.authorization ?? null, headers["x-cellr-client"] ?? null];
+      });
+    expect(withPin).toEqual([
+      [`${BASE}/api/v1/me/pin`, "PUT", `Bearer ${accessA}`, null],
+      [`${BASE}/api/v1/auth/pin`, "POST", null, "native"],
+      [`${BASE}/api/v1/auth/pin`, "POST", null, "native"],
+    ]);
   });
 });
 

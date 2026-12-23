@@ -1,5 +1,6 @@
 [
   "addBottle",
+  "aiConsent",
   "cellar",
   "cellarFilters",
   "common",
@@ -14,6 +15,7 @@
   "history",
   "home",
   "insights",
+  "insightsPage",
   "moveBottle",
   "nav",
   "newPlace",
@@ -25,12 +27,15 @@
   "profile",
   "rack",
   "racks",
+  "ratings",
   "scan",
   "signIn",
   "storageKinds",
   "storageTemplates",
+  "taste",
   "tasting",
   "vintage",
   "wineSearch",
-  "wineTypes"
+  "wineTypes",
+  "wishlist"
 ]

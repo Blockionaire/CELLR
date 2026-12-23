@@ -1,5 +1,16 @@
 import {
+  AI_CONSENT_VERSIONS,
+  AiConsentChangeSchema,
+  CLIENT_PERSON_HEADER,
+  NO_PREFERENCES,
+  OTHER_PERSON_MESSAGE,
+  aiConsentViews,
+  buildStats,
+  buildTasteProfile,
   slotsFor,
+  summarizeJournal,
+  type AddWish,
+  type AiConsentRecord,
   type AddBottlesResult,
   type BottleView,
   type CatalogSearchHit,
@@ -8,14 +19,20 @@ import {
   type HistoryView,
   type HomeView,
   type HouseholdSummary,
+  type JournalView,
   type Me,
   type Reminder,
   type RackUnit,
   type RackView,
+  type SaveTastePreferences,
   type ScanResult,
+  type StatsView,
+  type TastePreferences,
+  type TasteProfileView,
   type TastingView,
   type VintageDetail,
   type WineSummary,
+  type WishlistItem,
 } from "@cellr/domain";
 import type { Fetch } from "../api/client";
 import { fakeFriends } from "./fake-friends";
@@ -41,6 +58,10 @@ import { parseMultipart, partBytes } from "./parse-multipart";
  * - `PATCH /bottles/:id { action: "open" }` opens a bottle only while it is in the cellar (else 409, "That bottle has
  *   already been opened."), and `{ action: "restore" }` answers a bottle that is in the cellar already as it is;
  * - a tasting is one per person and bottle (`PUT` replaces it), only for an opened bottle; a favourite is per person;
+ * - the wishlist: one wish per wine and vintage in a household (409, "That wine is already on your wishlist."), and a
+ *   wish that is not there is 404; the ratings are the person's own per household, the taste answers the
+ *   person's own in every household; the taste profile, the
+ *   ratings' summary and the statistics are worked out by the domain, as the server does;
  * - households: a person may be signed in with none, and then every household route answers 404 "Create or join a
  *   household first." (server/services.ts); `POST /households` makes a new one every time it is called (no key) and
  *   makes it active when none is; `POST /households/join` answers a wrong, expired or used-up code alike
@@ -100,6 +121,7 @@ export interface FakeHousehold {
   favorites: Set<string>;
   /** What `GET /reminders` answers. */
   reminders: Reminder[];
+  wishes: Omit<WishlistItem, "inCellar">[];
 }
 
 /** An invite code of a household, as `create_invite` keeps it. */
@@ -114,6 +136,8 @@ export interface SentRequest {
   method: string;
   path: string;
   authorization: string | null;
+  /** The person header (H5): whom the app believes it acts for. */
+  person: string | null;
   body: unknown;
 }
 
@@ -155,11 +179,28 @@ export function fakeCellr() {
   const members = new Map<string, string>(); // user id → the active household's id
   const belongs = new Map<string, Set<string>>(); // user id → every household they are in
   const names = new Map<string, string>(); // user id → display name
+  /** By person, whatever household is active (`taste_preferences` has only a user id): their taste answers. */
+  const tastes = new Map<string, TastePreferences>();
   const invites = new Map<string, FakeInvite>(); // code → invite
   const roles = new Map<string, "owner" | "member">(); // "user@household", or "user" for all → role (owner unless set)
   const emails = new Map<string, string>(); // user id → e-mail address
   const deletedUsers = new Set<string>();
+  /**
+   * AI consent (#294): off, the server sends no `aiConsent` and reads every label (a server from before it); on,
+   * `GET /me` answers each person's own consent, `PATCH /me { aiConsent }` changes it by the server's rules, and a
+   * scan without a current wine consent answers reason "consent" (the photo kept, nothing sent).
+   */
+  let consentOn = false;
+  /** The database's consent generation (migration 0082); null: a choice cannot be recorded yet. */
+  let consentGeneration: string | null = "c0000000-0000-4000-8000-000000000001";
+  /** Whether the request being answered says it knows about consent (`x-cellr-ai-consent: 1`). */
+  let aware = false;
+  const consents = new Map<string, AiConsentRecord>(); // user id → wine record
+  const wineCurrent = (userId: string) =>
+    aiConsentViews([...(consents.has(userId) ? [consents.get(userId)!] : [])]).wine.current;
   const requests: SentRequest[] = [];
+  /** The people whose scan was refused for consent (nothing went to the AI). */
+  const consentRefusals: string[] = [];
   let next = 1;
   const id = (prefix: string) => `${prefix}-${next++}`;
   const friends = fakeFriends(id);
@@ -183,6 +224,7 @@ export function fakeCellr() {
       }),
       catalog: [],
       reminders: [],
+      wishes: [],
     };
     households.set(h.id, h);
     return h;
@@ -379,7 +421,60 @@ export function fakeCellr() {
     households: [...(belongs.get(userId) ?? [])]
       .filter((id) => households.has(id))
       .map((id) => summary(userId, id)),
+    ...(consentOn
+      ? {
+          aiConsent: aiConsentViews(
+            consents.has(userId) ? [consents.get(userId)!] : [],
+            consentGeneration,
+          ),
+        }
+      : {}),
   });
+
+  /** `PATCH /me { aiConsent }` by the server's rules (server/households/service.ts, migration 0082). */
+  const changeConsent = (userId: string, patch: Record<string, unknown>) => {
+    if (!consentOn) return error(400, "VALIDATION");
+    if (Object.keys(patch).length !== 1)
+      return error(400, "VALIDATION", "Change your choice about the AI on its own.");
+    const parsed = AiConsentChangeSchema.safeParse(patch.aiConsent);
+    if (!parsed.success || parsed.data.purpose !== "wine") return error(400, "VALIDATION");
+    const change = parsed.data;
+    if (change.userId !== userId) return error(409, "PERSON_CHANGED", OTHER_PERSON_MESSAGE);
+    if (consentGeneration === null)
+      return error(409, "CONFLICT", "Your choice about the AI can't be saved yet.");
+    const record = consents.get(userId);
+    const revision = record?.revision ?? 0;
+    const at = new Date(Date.UTC(2026, 11, 22, 10, next++)).toISOString();
+    if (change.given) {
+      if (change.version !== AI_CONSENT_VERSIONS.wine)
+        return error(
+          409,
+          "CONFLICT",
+          "The text about the AI has changed. Read it again and choose.",
+        );
+      if (change.revision !== revision || change.generation !== consentGeneration)
+        return error(
+          409,
+          "CONFLICT",
+          "Your choice about the AI changed in the meantime. Look at it again and choose.",
+        );
+      consents.set(userId, {
+        purpose: "wine",
+        version: change.version,
+        givenAt: at,
+        withdrawnAt: null,
+        revision: revision + 1,
+      });
+    } else
+      consents.set(userId, {
+        purpose: "wine",
+        version: record?.version ?? null,
+        givenAt: record?.givenAt ?? null,
+        withdrawnAt: at,
+        revision: revision + 1,
+      });
+    return jsonResponse(200, meOf(userId));
+  };
 
   /** A household is gone: nobody is in it, and it is nobody's active one. */
   const drop = (householdId: string) => {
@@ -406,6 +501,96 @@ export function fakeCellr() {
       recentlyOpened: [],
       tonight: [],
     };
+  };
+
+  const wishView = (h: FakeHousehold, wish: FakeHousehold["wishes"][number]): WishlistItem => ({
+    ...wish,
+    inCellar: h.bottles.filter((b) => inCellar(b) && b.wineId === wish.wineId).length,
+  });
+
+  /** A person's own tastings with their bottle and wine. */
+  const tasted = (h: FakeHousehold, userId: string) =>
+    h.tastings
+      .filter((t) => t.userId === userId)
+      .flatMap((t) => {
+        const bottle = h.bottles.find((b) => b.id === t.bottleId);
+        const wine = bottle && h.wines.find((w) => w.id === bottle.wineId);
+        return bottle && wine ? [{ t, bottle, wine }] : [];
+      });
+
+  const journal = (h: FakeHousehold, userId: string): JournalView => {
+    const mine = tasted(h, userId);
+    return {
+      ready: true,
+      truncated: false,
+      entries: mine.map(({ t, bottle, wine }) => ({
+        tastingId: `tasting-${userId}-${t.bottleId}`,
+        vintageId: vintageOf(bottle),
+        wineId: wine.id,
+        bottleId: t.bottleId,
+        editable: true,
+        wineAvailable: true,
+        producer: wine.producer,
+        wineName: wine.name,
+        year: bottle.year,
+        type: wine.type,
+        image: null,
+        score: t.score,
+        descriptors: t.descriptors,
+        note: t.note,
+        tastedAt: "2026-12-02T20:00:00Z",
+      })),
+      summary: summarizeJournal(mine.map(({ t, wine }) => ({ wineId: wine.id, score: t.score }))),
+    };
+  };
+
+  const taste = (h: FakeHousehold, userId: string): TasteProfileView =>
+    buildTasteProfile(
+      tasted(h, userId).map(({ t, bottle, wine }) => ({
+        wineId: wine.id,
+        vintageId: vintageOf(bottle),
+        producer: wine.producer,
+        wineName: wine.name,
+        year: bottle.year,
+        type: wine.type,
+        region: wine.region,
+        appellation: null,
+        score: t.score,
+        grapes: [],
+        structure: null,
+      })),
+      tastes.get(userId) ?? NO_PREFERENCES,
+    );
+
+  const stats = (h: FakeHousehold): StatsView => {
+    const wineOf = (b: FakeBottle) => {
+      const wine = h.wines.find((w) => w.id === b.wineId)!;
+      return {
+        vintageId: vintageOf(b),
+        wineId: wine.id,
+        producer: wine.producer,
+        wineName: wine.name,
+        type: wine.type,
+        year: b.year,
+        region: wine.region,
+        appellation: null,
+        countryCode: wine.countryCode,
+        priceCents: b.priceCents ?? null,
+      };
+    };
+    return buildStats({
+      bottles: h.bottles.filter(inCellar).map(wineOf),
+      opened: h.bottles
+        .filter((b) => b.openedAt)
+        .map((b) => ({ ...wineOf(b), openedAt: b.openedAt! })),
+      scores: h.tastings.flatMap((t) => {
+        const bottle = h.bottles.find((b) => b.id === t.bottleId);
+        return bottle && t.score !== null ? [{ vintageId: vintageOf(bottle), score: t.score }] : [];
+      }),
+      values: [],
+      currency: "EUR",
+      now: new Date("2026-12-22T18:00:00.000Z"),
+    });
   };
 
   const searchOf = (h: FakeHousehold, q: string): CatalogSearchResponse => {
@@ -437,6 +622,8 @@ export function fakeCellr() {
   function personRoute(userId: string, method: string, path: string, body: unknown) {
     if (method === "GET" && path === "/me") return jsonResponse(200, meOf(userId));
     if (method === "PATCH" && path === "/me") {
+      if ((body as Record<string, unknown>).aiConsent !== undefined)
+        return changeConsent(userId, body as Record<string, unknown>);
       const { displayName } = body as { displayName?: string };
       if (displayName !== undefined) names.set(userId, displayName.trim());
       return jsonResponse(200, meOf(userId));
@@ -601,6 +788,62 @@ export function fakeCellr() {
       Object.assign(wine, body as Partial<WineSummary>);
       return jsonResponse(200, { ...wine, appellation: null, favorite: false });
     }
+    if (method === "GET" && path === "/tastings/mine") return jsonResponse(200, journal(h, userId));
+    if (method === "GET" && path === "/taste-profile") return jsonResponse(200, taste(h, userId));
+    if (method === "PUT" && path === "/taste-profile/preferences") {
+      const { onboarded, ...answers } = body as SaveTastePreferences;
+      const before = tastes.get(userId)?.onboarded ?? false;
+      tastes.set(userId, { ...answers, onboarded: onboarded ?? before });
+      return jsonResponse(200, taste(h, userId));
+    }
+    if (method === "GET" && path === "/stats") return jsonResponse(200, stats(h));
+
+    const wished = (wineId: string, year: number | null, except?: string) =>
+      h.wishes.some((w) => w.wineId === wineId && w.year === year && w.id !== except);
+    const alreadyWished = () => error(409, "CONFLICT", "That wine is already on your wishlist.");
+    if (method === "GET" && path === "/wishlist")
+      return jsonResponse(200, {
+        ready: true,
+        currency: "EUR",
+        items: h.wishes.map((w) => wishView(h, w)),
+      });
+    if (method === "POST" && path === "/wishlist") {
+      const input = body as AddWish;
+      const wine = h.wines.find((w) => w.id === input.wineId);
+      if (!wine) return error(404, "NOT_FOUND", "We couldn't find that wine.");
+      if (wished(wine.id, input.year)) return alreadyWished();
+      const wish = {
+        id: id("wish"),
+        wineId: wine.id,
+        producer: wine.producer,
+        wineName: wine.name,
+        type: wine.type,
+        region: wine.region,
+        countryCode: wine.countryCode,
+        year: input.year,
+        note: input.note,
+        maxPriceCents: input.maxPriceCents,
+        addedAt: "2026-12-22T18:00:00.000Z",
+      };
+      h.wishes.unshift(wish);
+      return jsonResponse(201, wishView(h, wish));
+    }
+    const wishPath = /^\/wishlist\/([^/]+)$/.exec(path);
+    if (wishPath) {
+      const wish = h.wishes.find((w) => w.id === decodeURIComponent(wishPath[1]!));
+      if (!wish) return error(404, "NOT_FOUND");
+      if (method === "PATCH") {
+        const patch = body as Partial<Pick<WishlistItem, "year" | "note" | "maxPriceCents">>;
+        if (patch.year !== undefined && wished(wish.wineId, patch.year, wish.id))
+          return alreadyWished();
+        Object.assign(wish, patch);
+        return jsonResponse(200, wishView(h, wish));
+      }
+      if (method === "DELETE") {
+        h.wishes.splice(h.wishes.indexOf(wish), 1);
+        return new Response(null, { status: 204 });
+      }
+    }
     if (method === "GET" && path === "/racks") return jsonResponse(200, racks(h));
     if (method === "GET" && path === "/wines") return jsonResponse(200, h.wines);
     if (method === "GET" && path === "/catalog/search") {
@@ -654,8 +897,18 @@ export function fakeCellr() {
       const imageId = id("image");
       const answer: ScanResult = {
         image: { id: imageId, blurColor: null, width: 1600, height: 1200 },
-        ...h.scan(imageId),
+        ...(consentOn && !wineCurrent(userId)
+          ? {
+              outcome: "unread",
+              facts: null,
+              matches: [],
+              // a build that does not say it knows about consent is told what it already understands
+              reason: aware ? "consent" : "ai-off",
+              labelCorners: null,
+            }
+          : h.scan(imageId)),
       };
+      if (consentOn && !wineCurrent(userId)) consentRefusals.push(userId);
       return jsonResponse(200, answer);
     }
 
@@ -790,6 +1043,8 @@ export function fakeCellr() {
     const method = init.method ?? "GET";
     const headers = (init.headers ?? {}) as Record<string, string>;
     const authorization = headers.authorization ?? null;
+    const sentAware = headers["x-cellr-ai-consent"] === "1";
+    const person = headers[CLIENT_PERSON_HEADER] ?? null;
     const body =
       typeof init.body === "string" && headers["content-type"] === "application/json"
         ? (JSON.parse(init.body) as unknown)
@@ -797,11 +1052,16 @@ export function fakeCellr() {
             headers["content-type"]?.startsWith("multipart/form-data")
           ? await readUpload(init.body, headers)
           : init.body;
-    requests.push({ method, path, authorization, body });
+    requests.push({ method, path, authorization, person, body });
 
     const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
     const userId = token ? tokens.get(token) : undefined;
     if (!userId) return error(401, "UNAUTHENTICATED");
+    // The central person check (H5): a request made for someone else than the session's user is refused before
+    // anything is done.
+    if (person !== null && person !== userId)
+      return error(409, "PERSON_CHANGED", OTHER_PERSON_MESSAGE);
+    aware = sentAware; // read by the route below, before anything is awaited
     const forPerson = personRoute(userId, method, path, body);
     if (forPerson) return forPerson;
     const forFriends = friends.route(userId, method, path, body, url.searchParams);
@@ -816,6 +1076,23 @@ export function fakeCellr() {
     requests,
     household,
     friends,
+    tastes,
+    /** Switches AI consent on (#294): see `consentOn`. */
+    askConsent() {
+      consentOn = true;
+    },
+    /** The database's consent generation; null: no choice can be recorded yet. */
+    setConsentGeneration(generation: string | null) {
+      consentGeneration = generation;
+    },
+    /** The person's wine consent record, as stored; set it to arrange a test. */
+    consentOf: (userId: string) => consents.get(userId) ?? null,
+    setConsent(userId: string, record: AiConsentRecord | null) {
+      if (record) consents.set(userId, record);
+      else consents.delete(userId);
+    },
+    /** Every scan refused for consent, by person. */
+    consentRefusals,
     /** Puts a person in a household, signed in with these access tokens; it becomes their active one. */
     member(userId: string, h: FakeHousehold, ...accessTokens: string[]) {
       join(userId, h.id);

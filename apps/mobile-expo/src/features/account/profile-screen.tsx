@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Alert, RefreshControl, View } from "react-native";
+import { wineConsentOf } from "../../api/consent";
 import { APP_NAME } from "../../config/app-name";
 import { useLocaleChoice } from "../../i18n/provider";
 import { Button } from "../../ui/button";
@@ -11,6 +12,8 @@ import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { space } from "../../ui/tokens";
+import { consentStatusText } from "../consent/copy";
+import { useUnsureWithdrawal } from "../consent/hooks";
 import { FriendsEntry } from "../friends/entry";
 import { useAccountScope, useText, type AccountScope } from "./hooks";
 import { legalUrl, versionLine, type LegalDoc } from "./model";
@@ -19,7 +22,8 @@ import { LoadFailed } from "./parts";
 import { useSignOut } from "./use-sign-out";
 
 /**
- * PROFILE (WP8), after the web's Profile: who I am (name, e-mail), my household and the others, the language, the
+ * PROFILE (WP8), after the web's Profile: who I am (name, e-mail), my household and the others, the ways into the
+ * wishlist, my ratings, my taste profile and Insights (features/wishlist, ratings, taste, insights), the language, the
  * rows to sign-in and security (WP1) and label reading (WP3), feedback, the privacy policy, terms and support, the
  * app's version, signing out, and deleting the account: findable without scrolling past anything hidden, and marked
  * as what cannot be undone.
@@ -40,6 +44,7 @@ function Profile({ scope }: { scope: AccountScope }) {
   const { locale } = useLocaleChoice();
   const { signingOut, signOut } = useSignOut(scope.runtime);
   const { me, household } = scope;
+  const unsureWithdrawal = useUnsureWithdrawal(scope);
 
   const openLegal = async (doc: LegalDoc) => {
     try {
@@ -111,6 +116,33 @@ function Profile({ scope }: { scope: AccountScope }) {
         />
       </Section>
 
+      <Section variant="group" title={t("mobile.mine.section")}>
+        <ListRow
+          icon="heart"
+          onPress={() => router.push("/wishlist")}
+          subtitle={t("mobile.mine.wishlist.row")}
+          title={t("wishlist.title")}
+        />
+        <ListRow
+          icon="star"
+          onPress={() => router.push("/ratings")}
+          subtitle={t("ratings.entryBody")}
+          title={t("ratings.title")}
+        />
+        <ListRow
+          icon="slider.horizontal.3"
+          onPress={() => router.push("/taste-profile")}
+          subtitle={t("taste.entryBody")}
+          title={t("taste.title")}
+        />
+        <ListRow
+          icon="chart.bar"
+          onPress={() => router.push("/insights")}
+          subtitle={t("mobile.mine.insights.row")}
+          title={t("insightsPage.title")}
+        />
+      </Section>
+
       <Section variant="group" title={t("mobile.profile.settingsSection")}>
         <ListRow
           icon="globe"
@@ -126,6 +158,12 @@ function Profile({ scope }: { scope: AccountScope }) {
         <ListRow
           icon="text.viewfinder"
           onPress={() => router.push("/consent")}
+          subtitle={consentStatusText(
+            t,
+            wineConsentOf(data, { production: scope.runtime.production }),
+            unsureWithdrawal,
+            locale,
+          )}
           title={t("mobile.profile.labelReading")}
         />
       </Section>

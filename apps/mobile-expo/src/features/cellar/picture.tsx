@@ -7,7 +7,7 @@ import { Glow } from "../../ui/glow";
 import { useReducedMotion } from "../../ui/motion";
 import { makeStyles, useTheme } from "../../ui/theme";
 import { artWine, radii } from "../../ui/tokens";
-import { pictureSource } from "./image-source";
+import { pictureSource, type PictureToken } from "./image-source";
 
 export interface PictureWine {
   type: WineType;
@@ -42,7 +42,7 @@ export function WinePicture({
   wine: PictureWine;
   size: "thumb" | "photo";
   base: string;
-  accessToken: string | null;
+  accessToken: PictureToken | null;
   alt?: string | undefined;
   style?: StyleProp<ViewStyle>;
   /** The drawn bottle's height in points (default: 60 for a thumb, 210 for a photo). */
