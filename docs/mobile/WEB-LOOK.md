@@ -90,7 +90,9 @@ or 3D; nothing that works is hidden; no change to writes, the session, cache sco
 
 Two, both in Expo Go for SDK 58 (`expo/bundledNativeModules.json`), MIT, free:
 
-- `react-native-svg` 15.16.0: the bottle, the glows, later the drinking-window chart and the rack.
+- `react-native-svg` 15.16.0: the bottle, the glows, later the drinking-window chart and the rack. Without its
+  `react-native-svg/css` entry: its `css-select` and `css-tree` are removed in the root `pnpm.overrides` (their
+  `domutils` 3.x has high advisories), and a lint rule refuses that import.
 - `expo-linear-gradient` 58.0.4: the hero card.
 
 No decorative art was added: the bottle is the web's own drawing, and bottle pictures come from the library as before.

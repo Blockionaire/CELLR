@@ -625,6 +625,10 @@ Three things in the repository root exist because of this app:
     Expo in the workspace, that gave `@react-three/fiber` in the web app `expo` and `react-native`, gave `next`
     the React Compiler plugin and gave `vite` `terser`. None of them is used there. If the web app ever needs one
     of these (the React Compiler, for example), remove its line.
+  - Two more removals: `css-select` and `css-tree` under `react-native-svg`. Only its separate `react-native-svg/css`
+    entry uses them, which this app does not import (a lint rule in `eslint.config.js` keeps it so), and
+    `css-select` brings `domutils` 3.x, whose high advisories are fixed only in a new major. Remove these lines when
+    `react-native-svg` asks for a fixed version.
   - A security pin: `cross-spawn` on its patched 7.x release. The Expo CLI brings it in as a production
     dependency, where the dependency audit in CI blocks the advisories against the older 7.0 line. Remove the pin
     once Expo's own packages ask for a fixed version.
