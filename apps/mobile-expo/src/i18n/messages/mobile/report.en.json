@@ -1,6 +1,6 @@
 {
   "action": "Report",
-  "hint": "Tells the {app} team which item it is, without its words or picture",
+  "hint": "Sends the {app} team which item it is, without its words or picture",
   "confirmTitle": {
     "tasting": "Report this tasting?",
     "photo": "Report this photo?",
@@ -8,11 +8,11 @@
     "review": "Report this review?",
     "profile": "Report this profile?"
   },
-  "confirmBody": "The {app} team is told which item it is and who added it, not its words or picture, and looks at it.",
+  "confirmBody": "The {app} team receives which item it is and who added it, not its words or picture.",
   "send": "Report",
   "sentTitle": "Report sent",
-  "sentBody": "Thank you. The {app} team will look at it.",
-  "household": "In a household, an owner can remove a member, and anyone can leave the household.",
+  "sentBody": "Thank you. Your report was received.",
+  "household": "In a household, an owner can remove a member, and a member can leave it. The only owner of a household that others are still in can leave only after removing them, or by deleting the household.",
   "reported": "Reported",
   "failedTitle": "Report not sent",
   "failedBody": "It may not have arrived. Check your connection and try again; a report that arrives twice is no problem."

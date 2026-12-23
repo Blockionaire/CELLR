@@ -30,6 +30,13 @@ const ID = /^[\w-]{1,64}$/;
 const plain = (value: string | null | undefined): value is string =>
   typeof value === "string" && ID.test(value);
 
+/**
+ * Which item a Report button is for: its household, kind and id. The button's state ("Reported") belongs to that item
+ * only, so a photo replaced on the same screen, another household's item or another kind starts afresh.
+ */
+export const reportKey = (target: Pick<ReportTarget, "kind" | "id" | "householdId">): string =>
+  JSON.stringify([target.householdId ?? null, target.kind, target.id]);
+
 /** Report is offered only for someone else's item whose author is known. */
 export function canReport(target: Pick<ReportTarget, "authorId">, myUserId: string): boolean {
   return plain(target.authorId) && target.authorId !== myUserId;

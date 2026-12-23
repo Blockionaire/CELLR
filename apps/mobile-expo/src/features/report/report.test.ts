@@ -1,7 +1,10 @@
 import { SubmitFeedbackSchema } from "@cellr/domain";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { ApiClient } from "../../api/client";
-import { canReport, reportFeedback, sendReport } from "./report";
+import { canReport, reportFeedback, reportKey, sendReport } from "./report";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -17,6 +20,38 @@ describe("who may report what", () => {
     expect(canReport({ authorId: null }, ME)).toBe(false);
     expect(canReport({ authorId: undefined }, ME)).toBe(false);
     expect(canReport({ authorId: "" }, ME)).toBe(false);
+  });
+});
+
+describe("a Report button belongs to one item", () => {
+  const photo = { kind: "photo" as const, id: "photo-1", householdId: HOUSEHOLD };
+
+  it("is the same item only for the same household, kind and id", () => {
+    expect(reportKey(photo)).toBe(reportKey({ ...photo }));
+    // a replaced photo on the same wine's page
+    expect(reportKey({ ...photo, id: "photo-2" })).not.toBe(reportKey(photo));
+    // the same id in another household, or as another kind of item
+    expect(reportKey({ ...photo, householdId: "other-household" })).not.toBe(reportKey(photo));
+    expect(reportKey({ ...photo, kind: "tasting" })).not.toBe(reportKey(photo));
+    expect(reportKey({ ...photo, householdId: null })).not.toBe(reportKey(photo));
+  });
+
+  it("cannot be made to collide by an id that contains the separator", () => {
+    expect(reportKey({ kind: "photo", id: "a|b", householdId: "h" })).not.toBe(
+      reportKey({ kind: "photo", id: "b", householdId: "h|a" }),
+    );
+  });
+
+  // Screens are not rendered here (vitest.config.mts): this holds the button to its key, so "Reported" is never
+  // carried over to another item that the same screen shows in its place.
+  it("keys its state by that item", () => {
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "report-button.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("<ReportAction key={reportKey(props.target)} {...props} />");
+    expect(source.match(/useState/g)?.length).toBe(2); // the import, and the one state of ReportAction
+    expect(source.indexOf("useState<")).toBeGreaterThan(source.indexOf("function ReportAction"));
   });
 });
 
