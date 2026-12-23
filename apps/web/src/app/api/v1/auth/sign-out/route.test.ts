@@ -44,6 +44,7 @@ describe("POST /api/v1/auth/sign-out", () => {
   it("a browser on our own origin ends its cookie session", async () => {
     const res = await call({ host: "cellr.test", origin: "https://cellr.test" });
     expect(res.status).toBe(204);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store"); // it clears the session cookies
     expect(signOut).toHaveBeenCalled();
     expect(signOutNative).not.toHaveBeenCalled();
   });
@@ -100,6 +101,7 @@ describe("POST /api/v1/auth/sign-out", () => {
   it("a cross-site form post still cannot sign a browser out", async () => {
     const res = await call({ host: "cellr.test", origin: "https://evil.test" });
     expect(res.status).toBe(403);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(signOut).not.toHaveBeenCalled();
   });
 
