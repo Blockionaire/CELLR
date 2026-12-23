@@ -1874,6 +1874,7 @@
     "emptyBody": "Add a few bottles and this fills itself: what you have, what it cost, when it is ready and what you drank.",
     "emptyAction": "Add a bottle",
     "bottles": "Bottles",
+    "bottlesWord": "{count, plural, one {bottle} other {bottles}}",
     "wines": "Wines",
     "spent": "Bought for",
     "worth": "Worth now",

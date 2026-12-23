@@ -660,6 +660,7 @@
     "emptyBody": "Voeg een paar flessen toe en dit vult zichzelf: wat je hebt, wat het kostte, wanneer het klaar is en wat je dronk.",
     "emptyAction": "Fles toevoegen",
     "bottles": "Flessen",
+    "bottlesWord": "{count, plural, one {fles} other {flessen}}",
     "wines": "Wijnen",
     "spent": "Gekocht voor",
     "worth": "Waarde nu",
