@@ -107,6 +107,7 @@ export async function InsightsScreen({
     count: x.count,
     colour: wineFill(x.key),
   }));
+  const typeTotal = typeRows.reduce((sum, r) => sum + r.count, 0);
   const typeSummary = `${t("typesTitle")}: ${typeRows
     .map((r) => `${r.label} ${r.count}`)
     .join(", ")}`;
@@ -208,7 +209,9 @@ export async function InsightsScreen({
                     <span className="font-display text-headline leading-none text-ink tnum">
                       {p.count}
                     </span>
-                    <span className="text-caption lowercase text-ink-2">{t("bottles")}</span>
+                    <span className="text-caption lowercase text-ink-2">
+                      {t("bottlesWord", { count: p.count })}
+                    </span>
                   </span>
                 </li>
               ))}
@@ -270,7 +273,7 @@ export async function InsightsScreen({
             <Donut
               label={t("typesTitle")}
               chartLabel={typeSummary}
-              unit={t("bottles")}
+              unit={t("bottlesWord", { count: typeTotal })}
               rows={typeRows}
             />
           </Card>
