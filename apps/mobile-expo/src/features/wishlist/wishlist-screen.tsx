@@ -21,7 +21,7 @@ import { makeStyles } from "../../ui/theme";
 import { radii, space } from "../../ui/tokens";
 import { useAccountScope, useText, type AccountScope } from "../account/hooks";
 import { useMounted } from "../add/hooks";
-import { useRead, useRefreshingWrite } from "../mine/hooks";
+import { useRead, useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { ReadScreen, WriteFailed } from "../mine/read-screen";
 import type { Translate } from "../places/copy";
 import { EditWishSheet } from "./edit-wish-sheet";
@@ -46,6 +46,7 @@ function Wishlist({ scope }: { scope: AccountScope }) {
   const t = useText();
   const read = useRead<WishlistView>(scope, wishlistKey, fetchWishlist);
   const mounted = useMounted();
+  const current = useSameHousehold(scope);
   const [editing, setEditing] = useState<WishlistItem | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const removal = useRefreshingWrite<"removed">(scope, ["wishlist"]);
@@ -59,7 +60,7 @@ function Wishlist({ scope }: { scope: AccountScope }) {
     setTarget(item.id);
     setOutcome(null);
     undo.reset();
-    const done = await removal.run(() => takeOff(scope.api, item.id));
+    const done = await removal.run(() => takeOff(scope.api, item.id, current));
     if (done.status !== "done") return;
     removal.reset();
     setTarget(null);

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ApiClient } from "../../api/client";
 import type { HouseholdKind } from "../../api/keys";
-import { refreshKinds } from "../../api/query-cache";
+import { refreshKinds, stillInHousehold } from "../../api/query-cache";
 import { createWrite, type WriteRunner, type WriteState } from "../../api/write-runner";
 import type { AccountScope } from "../account/hooks";
 import { useMounted } from "../add/hooks";
@@ -25,6 +25,21 @@ export function useRead<T>(
     queryFn: ({ signal }) => fetch(scope.api, signal),
     enabled: scope.householdId !== null,
   });
+}
+
+/**
+ * Whether the household this began in is still the active one: checked right before a request leaves. Not whether the
+ * screen is still there: what was tapped just before leaving it (a removal) still goes.
+ */
+export function useSameHousehold({
+  userId,
+  householdId,
+}: Pick<AccountScope, "userId" | "householdId">): () => boolean {
+  const client = useQueryClient();
+  return useCallback(
+    () => stillInHousehold(client, userId, householdId),
+    [client, userId, householdId],
+  );
 }
 
 export interface Write<R> extends Pick<WriteRunner<R>, "run" | "busy" | "reset"> {

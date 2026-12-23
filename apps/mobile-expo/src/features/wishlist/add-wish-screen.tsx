@@ -44,8 +44,8 @@ function AddWish({ scope }: { scope: AddScope }) {
   const [submitted, setSubmitted] = useState(false);
   const mounted = useMounted();
   const [add, setAdd] = useState(() => createWishAdd(scope.api, mounted));
-  /** The wish of an earlier try that went through after all, while other details are typed here. */
-  const [earlier, setEarlier] = useState<WishlistItem | null>(null);
+  /** What is on the list for the wine and vintage of an earlier try, while other details are typed here. */
+  const [earlier, setEarlier] = useState<{ wish: WishlistItem; exact: boolean } | null>(null);
   const save = useRefreshingWrite<WishAdded>(scope, ["wishlist"]);
   const pending = save.state.status === "pending";
 
@@ -71,7 +71,7 @@ function AddWish({ scope }: { scope: AddScope }) {
     if (outcome.status !== "done") return;
     if (outcome.result.kind === "added") return setStep("done");
     save.reset(); // what is typed here is not saved: it stays, for the person to decide
-    setEarlier(outcome.result.wish);
+    setEarlier(outcome.result);
   };
 
   const another = () => {
@@ -131,11 +131,16 @@ function AddWish({ scope }: { scope: AddScope }) {
                   label: t("wishlist.seeWishlist"),
                   onPress: () => router.dismissTo("/wishlist"),
                 }}
-                message={t("mobile.mine.wishlist.earlier", {
-                  wine: `${earlier.producer} ${earlier.wineName}`,
-                  vintage:
-                    earlier.year === null ? t("wishlist.anyVintage") : formatVintage(earlier.year),
-                })}
+                message={t(
+                  earlier.exact ? "mobile.mine.wishlist.earlier" : "mobile.mine.wishlist.already",
+                  {
+                    wine: `${earlier.wish.producer} ${earlier.wish.wineName}`,
+                    vintage:
+                      earlier.wish.year === null
+                        ? t("wishlist.anyVintage")
+                        : formatVintage(earlier.wish.year),
+                  },
+                )}
                 note={t("mobile.mine.wishlist.earlierNote")}
                 tone="info"
               />

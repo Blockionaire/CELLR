@@ -8,6 +8,7 @@ import {
   queryClient,
   refreshAfterChange,
   refreshKinds,
+  stillInHousehold,
 } from "./query-cache";
 
 describe("the query cache", () => {
@@ -114,6 +115,20 @@ describe("refreshing after a bottle was saved or placed", () => {
     expect(client.getQueryState(cellarKey("user-a", "house-a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(racksKey("user-a", "house-a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(cellarKey("user-b", "house-b"))?.isInvalidated).toBe(false);
+  });
+
+  it("knows whether the person is still in the household a write began in", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    expect(stillInHousehold(client, "user-a", "house-a")).toBe(false); // nothing known
+    client.setQueryData(meKey("user-a"), { userId: "user-a", activeHouseholdId: "house-a" });
+    expect(stillInHousehold(client, "user-a", "house-a")).toBe(true);
+    expect(stillInHousehold(client, "user-b", "house-a")).toBe(false);
+    client.setQueryData(meKey("user-a"), { userId: "user-a", activeHouseholdId: "house-b" });
+    expect(stillInHousehold(client, "user-a", "house-a")).toBe(false);
+    client.setQueryData(meKey("user-a"), { userId: "user-a", activeHouseholdId: null });
+    expect(stillInHousehold(client, "user-a", null)).toBe(false);
+    await createQueryCacheCleaner(client)(); // a sign-out
+    expect(stillInHousehold(client, "user-a", "house-b")).toBe(false);
   });
 
   it("refreshes only the kinds a smaller write changed, and only that person's", async () => {

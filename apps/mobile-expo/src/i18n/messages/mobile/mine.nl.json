@@ -9,6 +9,7 @@
     "emptyBody": "Houd bij welke wijnen je wilt kopen. Voeg hier de eerste toe.",
     "checksFirst": "Het kan al gelukt zijn. Opnieuw proberen kijkt eerst op je verlanglijst, zodat er niets dubbel bij komt.",
     "earlier": "Een eerdere poging is toch gelukt: {wine} ({vintage}) staat op je verlanglijst.",
+    "already": "Er staat al een wens voor {wine} ({vintage}) op je verlanglijst.",
     "earlierNote": "Wat je hier hebt ingevuld is niet bewaard. Voeg het alleen toe als je deze wens ook wilt; de andere wijzig je op je verlanglijst.",
     "boughtHint": "Zet {wine} in je kelder en haalt hem van de verlanglijst"
   },

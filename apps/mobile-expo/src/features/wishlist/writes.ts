@@ -21,10 +21,12 @@ import type { WineChoice } from "../../scan/store";
  * 1. After an attempt that may have gone through, the list decides, never the refusal alone: "already on your
  *    wishlist" is this add's own first attempt only when the wish that is there says exactly what was sent (wine,
  *    vintage, note and price). Another member's wish for the same wine with other details is a plain refusal.
- * 2. Other details (or another wine) after such an attempt are not sent before that attempt is settled: when it did go
- *    through, the person hears so (`earlier`) and nothing is sent, so one add never makes two wishes unnoticed.
- * 3. An add belongs to the screen, person and household it began in (`current`), as adding a bottle does
- *    (features/add/manual.ts): that is checked right before each of its requests leaves, also after a wait for a token.
+ * 2. Other details (or another wine) after such an attempt are not sent before that attempt is settled: when there is
+ *    a wish for its wine and vintage now, the person hears so (`earlier`) and nothing is sent, so one add never makes
+ *    two wishes unnoticed. Its note and price do not matter here: another member may have changed them since.
+ * 3. A write belongs to the person and household it began in (`current`; an add and an Undo also to their screen, as
+ *    adding a bottle does, features/add/manual.ts): checked right before each request leaves, also after a wait for a
+ *    token and before the retry after a 401.
  * 4. A removal that finds nothing is done.
  * 5. An edit sends only the fields that were changed, so what another member changed meanwhile stays.
  *
@@ -78,20 +80,22 @@ const only = (current: () => boolean): RequestOptions => ({
   },
 });
 
-const sameWish = (a: AddWish, b: AddWish): boolean =>
-  a.wineId === b.wineId &&
-  a.year === b.year &&
-  a.note === b.note &&
-  a.maxPriceCents === b.maxPriceCents;
+type OneWish = Pick<AddWish, "wineId" | "year">;
 
-/** The wish on the list that says exactly this, or null. */
+/** The same place on the list: one wish per wine and vintage. */
+const samePlace = (a: OneWish, b: OneWish): boolean => a.wineId === b.wineId && a.year === b.year;
+
+const sameWish = (a: AddWish, b: AddWish): boolean =>
+  samePlace(a, b) && a.note === b.note && a.maxPriceCents === b.maxPriceCents;
+
+/** The wish on the list for this wine and vintage, whatever else it says, or null. */
 async function findWish(
   api: ApiClient,
-  wish: AddWish,
+  wish: OneWish,
   options: RequestOptions,
 ): Promise<WishlistItem | null> {
   const { items } = await fetchWishlist(api, undefined, options);
-  return items.find((item) => sameWish(item, wish)) ?? null;
+  return items.find((item) => samePlace(item, wish)) ?? null;
 }
 
 /**
@@ -102,12 +106,16 @@ function createPost(api: ApiClient, options: RequestOptions) {
   let open: AddWish | null = null;
   return {
     open: () => open,
-    /** Whether the open attempt went through: its wish on the list, or null. Settled either way. */
-    async settle(): Promise<WishlistItem | null> {
+    /**
+     * What became of the open attempt: the wish on the list for its wine and vintage, and whether it says exactly what
+     * was sent; null when there is none. Settled either way.
+     */
+    async settle(): Promise<{ wish: WishlistItem; exact: boolean } | null> {
       if (!open) return null;
-      const found = await findWish(api, open, options);
+      const sent = open;
+      const wish = await findWish(api, sent, options);
       open = null;
-      return found;
+      return wish && { wish, exact: sameWish(wish, sent) };
     },
     async send(wish: AddWish): Promise<void> {
       try {
@@ -118,7 +126,7 @@ function createPost(api: ApiClient, options: RequestOptions) {
         if (!open || !alreadyThere(error)) throw error;
         const found = await findWish(api, wish, options);
         open = null;
-        if (!found) throw error;
+        if (!found || !sameWish(found, wish)) throw error;
       }
     },
   };
@@ -134,8 +142,11 @@ const alreadyThere = (error: unknown): boolean =>
 
 export type WishAdded =
   | { kind: "added" }
-  /** An earlier attempt with other details had gone through: that wish is on the list, and nothing more was sent. */
-  | { kind: "earlier"; wish: WishlistItem };
+  /**
+   * After an earlier attempt there is a wish for its wine and vintage on the list, and nothing more was sent. `exact`:
+   * it says what that attempt sent; otherwise it may be that attempt's, changed since, or another member's.
+   */
+  | { kind: "earlier"; wish: WishlistItem; exact: boolean };
 
 export interface WishAdd {
   /** For the runner's `run`: a new wine first (once, its id kept for the next attempt), then the wish. */
@@ -158,8 +169,8 @@ export function createWishAdd(api: ApiClient, current: () => boolean): WishAdd {
       const known = idOf(choice);
       const open = post.open();
       if (open && !(known !== null && sameWish(open, { wineId: known, ...values }))) {
-        const wish = await post.settle();
-        if (wish) return { kind: "earlier", wish };
+        const there = await post.settle();
+        if (there) return { kind: "earlier", ...there };
       }
       let wineId = known;
       if (wineId === null && choice.kind === "new") {
@@ -175,9 +186,13 @@ export function createWishAdd(api: ApiClient, current: () => boolean): WishAdd {
 // ---- Removing, and putting back --------------------------------------------------------------------
 
 /** Takes a wish off the list; one that is gone already (someone else, or a first try) is off the list too. */
-export async function takeOff(api: ApiClient, wishId: string): Promise<"removed"> {
+export async function takeOff(
+  api: ApiClient,
+  wishId: string,
+  current: () => boolean,
+): Promise<"removed"> {
   try {
-    await removeWish(api, wishId);
+    await removeWish(api, wishId, only(current));
   } catch (error) {
     if (!(error instanceof ApiError && error.code === "NOT_FOUND")) throw error;
   }
@@ -215,7 +230,11 @@ export interface WishEdit {
  * One wish being edited, against what it said when the sheet opened. A field that was sent without an answer is sent
  * again with the next attempt, also when it was typed back meanwhile: the server may have the other value by now.
  */
-export function createWishEdit(api: ApiClient, item: WishlistItem): WishEdit {
+export function createWishEdit(
+  api: ApiClient,
+  item: WishlistItem,
+  current: () => boolean,
+): WishEdit {
   const unsure = new Set<string>();
   return {
     patch(values) {
@@ -228,7 +247,7 @@ export function createWishEdit(api: ApiClient, item: WishlistItem): WishEdit {
     },
     send: (patch) => async () => {
       try {
-        return await updateWish(api, item.id, patch);
+        return await updateWish(api, item.id, patch, only(current));
       } catch (error) {
         if (mayHaveHappened(error)) for (const field of Object.keys(patch)) unsure.add(field);
         throw error;

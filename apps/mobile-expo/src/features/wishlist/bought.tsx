@@ -1,7 +1,7 @@
 import type { WishlistItem } from "@cellr/domain";
 import { useCallback, useEffect } from "react";
 import { Notice } from "../../ui/states";
-import { useRefreshingWrite } from "../mine/hooks";
+import { useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { WriteFailed } from "../mine/read-screen";
 import type { AddScope } from "../add/hooks";
 import type { Translate } from "../places/copy";
@@ -23,7 +23,11 @@ export function BoughtWish({
 }) {
   const { state, run } = useRefreshingWrite<"removed">(scope, ["wishlist"]);
   const { api } = scope;
-  const take = useCallback(() => void run(() => takeOff(api, wish.id)), [run, api, wish.id]);
+  const current = useSameHousehold(scope);
+  const take = useCallback(
+    () => void run(() => takeOff(api, wish.id, current)),
+    [run, api, wish.id, current],
+  );
   useEffect(take, [take]);
   if (state.status === "done") return <Notice message={t("wishlist.boughtRemoved")} tone="ok" />;
   return <WriteFailed onRetry={take} state={state} t={t} />;

@@ -159,7 +159,7 @@ describe("adding a wish", () => {
     await write.run(add.send(existing, first));
     expect(await write.run(add.send(existing, second))).toMatchObject({
       status: "done",
-      result: { kind: "earlier", wish: { wineId: WINE.id, year: 2015 } },
+      result: { kind: "earlier", exact: true, wish: { wineId: WINE.id, year: 2015 } },
     });
     expect(sent("POST", "/wishlist")).toBe(1);
     expect(h.wishes).toMatchObject([{ year: 2015 }]);
@@ -168,6 +168,23 @@ describe("adding a wish", () => {
       result: { kind: "added" },
     });
     expect(h.wishes).toHaveLength(2);
+  });
+
+  it("a lost answer, another member changes that wish, then another vintage: still told, and nothing is sent", async () => {
+    for (const theirs of [{ note: "changed by Bea" }, { maxPriceCents: 9900 }]) {
+      const { h, api, faults, sent } = setup();
+      const add = createWishAdd(api, here);
+      const write = createWrite<WishAdded>();
+      faults.dropNextWriteResponse();
+      await write.run(add.send(existing, { ...PLAIN, year: 2015 }));
+      await updateWish(api, h.wishes[0]!.id, theirs);
+      expect(await write.run(add.send(existing, { ...PLAIN, year: 2016 }))).toMatchObject({
+        status: "done",
+        result: { kind: "earlier", exact: false, wish: { year: 2015, ...theirs } },
+      });
+      expect(sent("POST", "/wishlist")).toBe(1);
+      expect(h.wishes).toMatchObject([{ year: 2015, ...theirs }]);
+    }
   });
 
   it("an attempt that never arrived, then another vintage: only the other vintage is added", async () => {
@@ -265,11 +282,38 @@ describe("a wish belongs to the household it was begun in", () => {
     expect([...h.wishes, ...b.wishes]).toEqual([]);
   });
 
+  it("an edit or a removal after a switch, or whose token is renewed during one, does not leave", async () => {
+    const NOTE = "note of A";
+    for (const during of [false, true])
+      for (const method of ["PATCH", "DELETE"]) {
+        const { h, api, network, current, switchToB, renewed, sent } = twoHouseholds();
+        await addWish(api, { wineId: WINE.id, ...PLAIN, note: NOTE });
+        const item = (await fetchWishlist(api)).items[0]!;
+        if (during) {
+          network.mockResolvedValueOnce(jsonResponse(401, { error: { code: "UNAUTHENTICATED" } }));
+          renewed.mockImplementationOnce(async () => {
+            switchToB();
+            return "access-new";
+          });
+        } else switchToB();
+        const outcome =
+          method === "PATCH"
+            ? await createWrite<WishlistItem>({ current }).run(
+                createWishEdit(api, item, current).send({ note: "changed" }),
+              )
+            : await createWrite<"removed">({ current }).run(() => takeOff(api, item.id, current));
+        expect(outcome).toEqual({ status: "dropped" });
+        expect(renewed).toHaveBeenCalledTimes(during ? 1 : 0);
+        expect(sent(method, `/wishlist/${item.id}`)).toBe(0);
+        expect(h.wishes).toMatchObject([{ note: NOTE }]);
+      }
+  });
+
   it("Undo after a switch puts nothing in the other household", async () => {
     const { b, api, current, switchToB } = twoHouseholds();
     await addWish(api, { wineId: WINE.id, ...PLAIN, note: "secret of A" });
     const item = (await fetchWishlist(api)).items[0]!;
-    await takeOff(api, item.id);
+    await takeOff(api, item.id, here);
     const back = createPutBack(api, item, current);
     switchToB();
     expect(await createWrite<"back">({ current }).run(back.send)).toEqual({ status: "dropped" });
@@ -294,14 +338,14 @@ describe("removing, undoing and editing", () => {
     const { h, api, item, faults } = await withWish();
     const write = createWrite<"removed">();
     faults.dropNextWriteResponse();
-    expect(await write.run(() => takeOff(api, item.id))).toMatchObject({ uncertain: true });
-    expect(await write.run(() => takeOff(api, item.id))).toMatchObject({ status: "done" });
+    expect(await write.run(() => takeOff(api, item.id, here))).toMatchObject({ uncertain: true });
+    expect(await write.run(() => takeOff(api, item.id, here))).toMatchObject({ status: "done" });
     expect(h.wishes).toEqual([]);
   });
 
   it("Undo brings back the same values, once, also after a lost answer", async () => {
     const { h, api, item, faults } = await withWish();
-    await takeOff(api, item.id);
+    await takeOff(api, item.id, here);
     const back = createPutBack(api, item, here);
     const write = createWrite<"back">();
     faults.dropNextWriteResponse();
@@ -314,7 +358,7 @@ describe("removing, undoing and editing", () => {
 
   it("Undo does not take another member's wish for the one that was removed", async () => {
     const { h, api, item, network } = await withWish();
-    await takeOff(api, item.id);
+    await takeOff(api, item.id, here);
     const back = createPutBack(api, item, here);
     const write = createWrite<"back">();
     network.mockRejectedValueOnce(new TypeError("Network request failed"));
@@ -329,7 +373,7 @@ describe("removing, undoing and editing", () => {
 
   it("an edit sends only what was changed: another member's change stays", async () => {
     const { h, api, item } = await withWish();
-    const edit = createWishEdit(api, item);
+    const edit = createWishEdit(api, item, here);
     await updateWish(api, item.id, { note: "changed by Bea" });
     const patch = edit.patch({ year: 2016, maxPriceCents: 3000, note: "for Easter" });
     expect(patch).toEqual({ maxPriceCents: 3000 });
@@ -339,7 +383,7 @@ describe("removing, undoing and editing", () => {
 
   it("an edit clears what was emptied, and has nothing to send when nothing changed", async () => {
     const { h, api, item } = await withWish();
-    const edit = createWishEdit(api, item);
+    const edit = createWishEdit(api, item, here);
     expect(edit.patch({ year: 2016, maxPriceCents: 2450, note: "for Easter" })).toBeNull();
     await edit.send(edit.patch(PLAIN)!)();
     expect(h.wishes[0]).toMatchObject(PLAIN);
@@ -347,7 +391,7 @@ describe("removing, undoing and editing", () => {
 
   it("a field sent without an answer and typed back is sent again: the server may have the other value", async () => {
     const { h, api, item, faults } = await withWish();
-    const edit = createWishEdit(api, item);
+    const edit = createWishEdit(api, item, here);
     faults.dropNextWriteResponse();
     await expect(edit.send({ note: "a mistake" })()).rejects.toMatchObject({ code: "NETWORK" });
     expect(h.wishes[0]).toMatchObject({ note: "a mistake" });

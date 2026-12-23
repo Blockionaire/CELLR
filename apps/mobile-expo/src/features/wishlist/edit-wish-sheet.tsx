@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "../../ui/button";
 import { Sheet } from "../../ui/sheet";
 import type { AccountScope } from "../account/hooks";
-import { useRefreshingWrite } from "../mine/hooks";
+import { useRefreshingWrite, useSameHousehold } from "../mine/hooks";
 import { WriteFailed } from "../mine/read-screen";
 import type { Translate } from "../places/copy";
 import { WishFields } from "./wish-fields";
@@ -29,7 +29,8 @@ export function EditWishSheet({
   t: Translate;
 }) {
   const [text, setText] = useState(() => wishTextOf(item));
-  const [edit] = useState(() => createWishEdit(scope.api, item));
+  const current = useSameHousehold(scope);
+  const [edit] = useState(() => createWishEdit(scope.api, item, current));
   const [submitted, setSubmitted] = useState(false);
   const save = useRefreshingWrite<WishlistItem>(scope, ["wishlist"]);
   const pending = save.state.status === "pending";

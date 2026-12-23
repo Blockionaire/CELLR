@@ -464,9 +464,10 @@ My ratings; the taste profile leads to the ratings and back.
 - **Writes** go through the one write runner and are tried again only by the person. None of these routes takes an
   idempotency key (`features/wishlist/writes.ts`). After an add or an Undo whose answer was lost, the wishlist itself is
   read: it went through only when the wish there has the same wine, vintage, note and highest price; another member's
-  wish for that wine is a refusal. Other details are sent only after that check; when the first try did go through, the
-  screen says so and keeps what was typed. An add stays with the screen, person and household it began in, checked
-  before each of its requests. An edit sends only the fields that were changed. A removal that finds nothing is done.
+  wish for that wine is a refusal. Other details are sent only after that check; when there is a wish for the first try's
+  wine and vintage by then, whatever its note says, the screen says so and keeps what was typed. An add stays with the screen, person and household it began in, checked
+  before each of its requests; an edit and a removal stay with the household. An edit sends only the fields that were
+  changed. A removal that finds nothing is done.
 - **Data**: the kinds `wishlist`, `journal`, `taste` and `stats` in `src/api/keys.ts` are keyed by person and household,
   are fetched again after a bottle changed, and go with the rest at sign-out and at a household switch.
 - **States**: loading, empty with one next step, offline, failed with **Try again**, and stale over what was there.

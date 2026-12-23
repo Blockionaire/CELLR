@@ -40,9 +40,13 @@ export const updateWish = async (
   api: ApiClient,
   wishId: string,
   patch: UpdateWish,
+  options?: RequestOptions,
 ): Promise<WishlistItem> =>
-  api.patch<WishlistItem>(`/wishlist/${at(wishId)}`, UpdateWishSchema.parse(patch));
+  api.patch<WishlistItem>(`/wishlist/${at(wishId)}`, UpdateWishSchema.parse(patch), options);
 
 /** `DELETE /wishlist/:id`. */
-export const removeWish = (api: ApiClient, wishId: string): Promise<unknown> =>
-  api.delete<unknown>(`/wishlist/${at(wishId)}`);
+export const removeWish = (
+  api: ApiClient,
+  wishId: string,
+  options?: RequestOptions,
+): Promise<unknown> => api.delete<unknown>(`/wishlist/${at(wishId)}`, options);
