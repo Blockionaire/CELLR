@@ -19,7 +19,8 @@ import { space } from "../../ui/tokens";
 import { useSession } from "../../ui/use-session";
 import type { Translate } from "../places/copy";
 import { createWriteRunner, type WriteRunner } from "../places/writes";
-import { Choice, Field, TickBox } from "./fields";
+import { Segmented, TickBox } from "../../ui/choice";
+import { Field } from "../../ui/field";
 import { createHouseholdChooser, type ChooseResult, type HouseholdChooser } from "./household";
 import {
   checkCode,
@@ -378,7 +379,7 @@ function HouseholdStep({
       <Card>
         <Text variant="headline">{t("onboarding.householdTitle")}</Text>
         <Text tone="ink2">{t("onboarding.householdSubtitle")}</Text>
-        <Choice<Mode>
+        <Segmented<Mode>
           disabled={busy}
           label={t("onboarding.modeLabel")}
           onChange={(next) => {

@@ -60,10 +60,34 @@ The interfaces a package plugs into:
   scale, durations and fonts (Geist, Instrument Serif). `src/ui/tokens.test.ts` compares them with the web's CSS,
   so a change on one side fails until the other follows. `useTheme()` and `makeStyles()` (`src/ui/theme.ts`) follow
   the phone's light or dark mode.
-- **Components** (`src/ui/`): `Screen` (safe areas), `Text` and `Eyebrow` (Dynamic Type, capped for the serif steps),
-  `Button` (at least 44 points, a busy state, VoiceOver labels), `Card`, `ListRow`, `Icon` (SF Symbols), `Loading`,
-  `ComingSoon`, `OfflineBanner`, and `useStackHeader()`/`useLargeTitle()` for headers. `useReducedMotion()` and
-  `useDurations()` (`src/ui/motion.ts`) give no animation when the phone asks for reduced motion.
+- **Components** (`src/ui/`): `Screen` (safe areas; its fields stay above the keyboard), `Text` and `Eyebrow`
+  (Dynamic Type, capped for the serif steps), `Button` (at least 44 points, a busy state, VoiceOver labels), `Card`,
+  `ListRow`, `Icon` (SF Symbols), `Loading`, `ComingSoon`, `OfflineBanner`, and `useStackHeader()`/`useLargeTitle()`
+  for headers. `useReducedMotion()` and `useDurations()` (`src/ui/motion.ts`) give no animation when the phone asks
+  for reduced motion. One set of form and state parts serves every area; an area words them, it does not draw its own:
+
+  | Part                                              | File                 | What it keeps                                                                                                                    |
+  | ------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+  | `Field`                                           | `ui/field.tsx`       | The label above (never a placeholder alone), hint under it until an error takes its place; hint and error are its VoiceOver hint |
+  | `Choice`, `ChoiceGroup`, `Segmented`, `TickBox`   | `ui/choice.tsx`      | Radios and a checkbox with their state, a check or a fill besides colour; `ChoiceGroup columns={2}` for short options            |
+  | `Chip`, `ChipGroup`                               | `ui/chip.tsx`        | A toggle, a radio or a removable filter, at least 44 points                                                                      |
+  | `Stepper`                                         | `ui/stepper.tsx`     | One adjustable value for VoiceOver, 44-point buttons                                                                             |
+  | `Section`                                         | `ui/section.tsx`     | One title step (the serif `title`), a heading for the rotor; `plain`, `card` or iOS's `group`                                    |
+  | `LoadFailed`, `StaleNote`, `Notice`, `useOffline` | `ui/states.tsx`      | "You're offline" when the server was not reached, else the area's title and message; silent for a session that ended             |
+  | `EmptyState`                                      | `ui/empty-state.tsx` | The web's invitation: three bottles that rise (still under Reduce Motion), a title, a line, one next step                        |
+  | `Sheet`                                           | `ui/sheet.tsx`       | iOS's page sheet with a close button and one pinned main button; moves up for the keyboard                                       |
+  | `BottleGlyph`, `BottleTile`, `tintOf`             | `ui/bottle.tsx`      | The web's bottle drawn with views (no SVG): the wine's glass, a brass capsule, the web's label paper, on the kind's tile         |
+
+  `accessibilityLiveRegion` is Android-only in React Native, so every error and notice these parts show is announced to
+  VoiceOver through `useAnnounce` (`ui/announce.ts`). `Text` does the same for its words when it is given
+  `accessibilityLiveRegion`, and `Announce` (`ui/announce-view.tsx`) sits beside a view that should be heard.
+
+  The screens follow from those parts: every empty list is an `EmptyState` with one next step (Home, Cellar, a search
+  with no match, History, Places); a wine without a photo shows CELLR's bottle in its colour on its kind's tile, with the
+  year on the label on its page; every failed read is a `LoadFailed` and every refresh over old data a `StaleNote`;
+  section titles are one step (`Section`); and a step that cannot be undone asks through iOS's alert, or by typing a
+  name for a household or the account.
+
 - **Errors.** The root `ErrorBoundary` shows the web's error page copy with "try again".
 
 The cellar, a wine's page and History (WP4), adding a bottle (WP5: the scanner, the review after a scan and add by

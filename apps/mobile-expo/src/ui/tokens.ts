@@ -96,6 +96,12 @@ export const wineTints = {
   wineFortified: "#7a4a2a",
 } as const;
 
+/**
+ * A bottle's paper label, whatever the appearance: it is a printed object (the web's BottleGlyph,
+ * apps/web/src/ui/bottle-glyph.tsx, `PAPER` and `PAPER_INK`; compared by tokens.test.ts).
+ */
+export const labelPaper = { paper: "#efe5d2", ink: "#4a2b33" } as const;
+
 /** Corner radii in points: `--radius-*` (chips, inputs, tiles inside a card, cards, sheets), and pills. */
 export const radii = {
   chip: 8,
