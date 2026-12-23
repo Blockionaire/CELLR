@@ -42,7 +42,7 @@ export async function refreshAfterChange(client: QueryClient, userId: string): P
  * The session changed under the screen (the server refused the person a request was made for, H5, or the strict
  * `PATCH /me` its `userId`): what was kept for `userId` is dropped (every key starts with the person, api/keys.ts),
  * and `GET /me` is read again for whoever is signed in. For a refusal of the person header the runtime does more
- * (auth/person-recovery.ts): the scan goes, and the verified person's `GET /me` is fetched and put in the cache.
+ * (auth/person-recovery.ts): the scan goes, and the verified person's `GET /me` is started over for every screen.
  */
 export function forgetPerson(client: QueryClient, userId: string | null): void {
   if (userId !== null) client.removeQueries({ predicate: (query) => query.queryKey[1] === userId });

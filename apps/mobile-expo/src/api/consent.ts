@@ -302,14 +302,17 @@ export function createUnsureWithdrawals(persist?: {
     ready: () => loaded.then(() => (unsaved ? write() : undefined)),
     async clear() {
       await loaded;
-      const had = unsure.size > 0;
       unsure.clear();
       unreadable = false;
       if (persist) {
         await writing;
         await persist.storage.deleteItem(persist.key);
       }
-      if (had) tell();
+      // The item is gone, so a write that failed before is settled too: the next person starts clean. `tapped` only
+      // counts up, so a photo let through before cannot match again.
+      unsaved = false;
+      touched.clear();
+      tell();
     },
   };
 }

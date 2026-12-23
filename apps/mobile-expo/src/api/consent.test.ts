@@ -366,6 +366,22 @@ describe("an unanswered withdrawal kept in the Keychain across a restart", () =>
     expect(unsure.withdrawals(BOB)).toBe(0);
   });
 
+  it("a failed write of one person does not follow the next one after a wipe", async () => {
+    const storage = fakeStorage();
+    const unsure = createUnsureWithdrawals({ storage, key: KEY });
+    await unsure.ready();
+    storage.failing.set = true;
+    unsure.set(ANN, true);
+    await settle();
+    expect(unsure.has(BOB)).toBe(true);
+    const told = vi.fn();
+    unsure.subscribe(told);
+    await unsure.clear();
+    expect(unsure.has(ANN)).toBe(false);
+    expect(unsure.has(BOB)).toBe(false);
+    expect(told).toHaveBeenCalled();
+  });
+
   it("a wipe that cannot delete the item says so (the session manager reports it and runs it again)", async () => {
     const storage = fakeStorage({ [KEY]: JSON.stringify([ANN]) });
     storage.failing.delete = true;
