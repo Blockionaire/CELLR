@@ -87,7 +87,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   PERSON_CHANGED: "You are signed in as someone else now. Look at your choice about the AI again.",
   ACCOUNT_NOT_DELETED: "Your account is still there: deleting it didn't work this time. Try again.",
   HOUSEHOLD_CHANGED:
-    "Your active household changed in the meantime, so nothing was saved. Check that you are in the right household and try again.",
+    "Your active household changed, so this was not saved in it: check that you are in the right one.",
   INTERNAL: "Something went wrong on our side. Please try again.",
 };
 
