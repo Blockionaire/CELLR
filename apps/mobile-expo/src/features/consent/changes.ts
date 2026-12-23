@@ -10,7 +10,6 @@ import {
   type UnsureWithdrawals,
 } from "../../api/consent";
 import { meKey } from "../../api/keys";
-import { forgetPerson } from "../../api/query-cache";
 import { meReader } from "../../scan/consent-gate";
 import { createWriteRunner, type WriteResult } from "../places/writes";
 
@@ -63,13 +62,12 @@ export function createConsentChanger(deps: {
       })
       .catch(() => undefined);
   /**
-   * After any failure. "Signed in as someone else now" (409): everything the app holds of the person the screen
-   * showed is dropped (every key starts with the person, api/keys.ts), and `GET /me` is read again for whoever is
-   * signed in (the root layout's guard does that once its answer is gone). Else this person's `GET /me` is read again.
+   * After any failure this person's `GET /me` is read again. Except "signed in as someone else now" (409): the API
+   * client has started the recovery for that already (auth/person-recovery.ts, which drops what the app holds of the
+   * person and reads `GET /me` itself); a second clean-up or read here would only cancel it.
    */
   const afterFailure = (error: unknown) => {
-    if (consentRefusal(error) !== "otherPerson") return lookAgain();
-    forgetPerson(client, userId);
+    if (consentRefusal(error) !== "otherPerson") lookAgain();
   };
   /** The answer, while it is still this person's; handed on as the write's result. */
   const keep = (me: Me): Me => {

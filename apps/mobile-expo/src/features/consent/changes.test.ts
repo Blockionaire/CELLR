@@ -224,7 +224,7 @@ describe("giving and withdrawing the wine consent", () => {
     expect(ctx.server.consentOf(A)).toBeNull();
   });
 
-  it("signed in as someone else now (409): what the app holds of A is dropped and GET /me read again", async () => {
+  it("signed in as someone else now (409): left to the one recovery (residue.test.ts), nothing done twice", async () => {
     const ctx = setup();
     ctx.client.setQueryData(meKey(A), { userId: A } as Me);
     ctx.client.setQueryData(["cellar", A, "house-1"], { items: ["A's bottle"] });
@@ -232,10 +232,8 @@ describe("giving and withdrawing the wine consent", () => {
     ctx.tokenOfB();
     const result = await ctx.changer().allow(VERSION, seen(0));
     expect(result.status).toBe("failed");
-    expect(ctx.client.getQueryCache().findAll({ predicate: (q) => q.queryKey[1] === A })).toEqual(
-      [],
-    );
-    expect(ctx.client.getQueryState(meKey(B))?.isInvalidated).toBe(true);
+    expect(ctx.client.getQueryData(meKey(A))).toEqual({ userId: A }); // the recovery drops it, not this
+    expect(ctx.server.requests.filter((r) => r.method === "GET")).toEqual([]);
     expect(ctx.server.consentOf(A)).toBeNull();
     expect(ctx.server.consentOf(B)).toBeNull();
     expect(ctx.patches()).toHaveLength(1);

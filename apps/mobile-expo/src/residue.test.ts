@@ -8,7 +8,7 @@ import {
   type RackView,
   type WineSummary,
 } from "@cellr/domain";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRacks } from "./api/bottles";
 import { fetchCellar, fetchHistory, fetchInsight, fetchMe, fetchVintage } from "./api/cellar";
@@ -1433,6 +1433,41 @@ describe("AI consent (WP3): one person's answer is never another's", () => {
       1,
     );
     for (const r of server.requests) expect(r.person).toBe(UA);
+  });
+
+  it("a person refusal of a consent change: the mounted screens get the verified GET /me, or its failure and a retry", async () => {
+    for (const offline of [false, true]) {
+      const { app, server } = await aAllowed();
+      const observer = new QueryObserver<Me>(app.queryClient, {
+        queryKey: meKey(UA),
+        queryFn: () => fetchMe(app.api),
+        staleTime: Infinity,
+      });
+      const stop = observer.subscribe(() => undefined);
+      await vi.waitFor(() => expect(observer.getCurrentResult().fetchStatus).toBe("idle"));
+      app.network.mockImplementationOnce(async () =>
+        jsonResponse(409, {
+          error: { code: "PERSON_CHANGED", message: OTHER_PERSON_MESSAGE, retryable: false },
+        }),
+      );
+      if (offline)
+        app.network.mockImplementationOnce(() =>
+          Promise.reject(new TypeError("Network request failed")),
+        );
+      const before = server.requests.length;
+      expect((await app.consentScreen(UA).withdraw()).status).toBe("failed");
+      if (offline) {
+        await vi.waitFor(() => expect(observer.getCurrentResult().isError).toBe(true));
+        await observer.refetch();
+      } else await vi.waitFor(() => expect(server.requests.length).toBe(before + 1));
+      await vi.waitFor(() => expect(observer.getCurrentResult().data?.userId).toBe(UA));
+      expect(server.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+        "GET /me",
+      ]);
+      expect(app.session.getSnapshot()).toMatchObject({ status: "signedIn", userId: UA });
+      expect(app.unsureWithdrawals.has(UA)).toBe(true); // the no still counts: it was never confirmed
+      stop();
+    }
   });
 
   it("a server without aiConsent: a production build sends no photo; another build goes on as before", async () => {
