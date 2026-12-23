@@ -117,6 +117,9 @@ const APPROVED_IN_CI =
 
 export default defineConfig({
   testDir: "./e2e",
+  // A whole test, not one expectation (those keep their own limits): the longer journeys take 20 to 27 s on a quick CI
+  // runner and passed Playwright's 30 s on a busy one, a different test each time.
+  timeout: 45_000,
   ...(SUITE === "3d" ? { testMatch: THREE_D_SPECS } : {}),
   ...(SUITE === "core" ? { testIgnore: THREE_D_SPECS } : {}),
   outputDir: "./test-results",
