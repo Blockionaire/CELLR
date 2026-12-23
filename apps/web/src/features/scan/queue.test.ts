@@ -196,6 +196,96 @@ describe("the batch queue", () => {
     expect(read).toHaveBeenCalledTimes(4);
   });
 
+  it("an hourly limit refusing a photo pauses it with the rest, and says when the person can go on", async () => {
+    const limit = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 600 };
+    const refused = new Error("limit");
+    const { q, read, pending } = queue({
+      limitOf: (e) => (e === refused ? limit : null),
+      now: () => 1_000_000,
+    });
+    await q.add([photo(), photo(), photo()]);
+    expect(q.resumeAt).toBeNull();
+    pending[0]!.reject(refused);
+    await flush();
+    expect(q.paused).toBe(true);
+    // Nothing was read or charged for it: it is not failed, it waits with the others.
+    expect(q.items.map((i) => i.status)).toEqual(["paused", "reading", "paused"]);
+    expect(q.items[0]!.error).toBeNull();
+    expect(q.resumeAt).toBe(1_000_000 + 600_000);
+    pending[1]!.resolve(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+    // Kept across a reload of the page, like any paused batch.
+    const blobs = new Map(q.items.flatMap((i) => (i.file ? [[i.id, i.file] as const] : [])));
+    const restored = ScanQueue.restore(q.snapshot(), blobs, { read, describe: () => "" });
+    expect(restored?.items.map((i) => i.status)).toEqual(["paused", "ready", "paused"]);
+    expect(q.resume()).toBe(2);
+    expect(q.resumeAt).toBeNull();
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it("a photo the scan limit refused waits with the others and is read again on resume", async () => {
+    const { q, read, pending } = queue({ now: () => 5 });
+    await q.add([photo(), photo(), photo()]);
+    pending[0]!.resolve({
+      ...unread("limit"),
+      limit: { name: "scans", max: 200, windowSeconds: 3600, retryAfterSeconds: null },
+    });
+    await flush();
+    expect(q.paused).toBe(true);
+    // The time is unknown: the banner says "within the hour".
+    expect(q.resumeAt).toBeNull();
+    expect(q.items.map((i) => i.status)).toEqual(["paused", "reading", "paused"]);
+    expect(q.items[0]!.result).toBeNull();
+    pending[1]!.resolve(result());
+    await flush();
+    expect(q.resume()).toBe(2);
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(read.mock.calls[2]![1]).toMatchObject({ id: q.items[0]!.id });
+  });
+
+  it("a second refusal without a time keeps the time already known; a later one moves it on", async () => {
+    const at = { name: "uploads", max: 500, windowSeconds: 3600, retryAfterSeconds: 60 };
+    const later = { ...at, retryAfterSeconds: 120 };
+    const unknown = { ...at, retryAfterSeconds: null };
+    const errors = new Map<unknown, typeof at | typeof unknown>();
+    const { q, pending } = queue({ limitOf: (e) => errors.get(e) ?? null, now: () => 0 });
+    await q.add([photo(), photo()]);
+    const [a, b] = [new Error("a"), new Error("b")];
+    errors.set(a, at).set(b, unknown);
+    pending[0]!.reject(a);
+    pending[1]!.reject(b);
+    await flush();
+    expect(q.resumeAt).toBe(60_000);
+    q.resume();
+    await flush();
+    const c = new Error("c");
+    errors.set(c, later);
+    pending[2]!.reject(c);
+    await flush();
+    expect(q.resumeAt).toBe(120_000);
+  });
+
+  it("a limit answer with a time sets when the batch can go on", async () => {
+    const { q, pending } = queue({ now: () => 5 });
+    await q.add([photo(), photo(), photo()]);
+    pending[0]!.resolve({
+      ...unread("limit"),
+      limit: { name: "scans", max: 200, windowSeconds: 3600, retryAfterSeconds: 30 },
+    });
+    await flush();
+    expect(q.resumeAt).toBe(30_005);
+  });
+
+  it("any other error still fails just that photo", async () => {
+    const { q, pending } = queue({ limitOf: () => null });
+    await q.add([photo(), photo()]);
+    pending[0]!.reject(new Error("boom"));
+    await flush();
+    expect(q.paused).toBe(false);
+    expect(q.items[0]).toMatchObject({ status: "failed", error: "No connection" });
+  });
+
   it("an unread answer for lack of AI can be read again explicitly; a 'not a label' one cannot", async () => {
     const { q, pending } = queue();
     await q.add([photo(), photo()]);
@@ -897,7 +987,7 @@ describe("the overview's numbers", () => {
   it("paused photos are their own number; a batch of only settled photos is finished", async () => {
     const { q, pending } = queue();
     await q.add([photo(), photo(), photo(), photo()]);
-    pending[0]!.resolve(unread("limit"));
+    pending[0]!.resolve(unread("budget"));
     pending[1]!.resolve(found());
     await flush();
     expect(overview(q.items)).toMatchObject({ attention: 1, ready: 1, paused: 2, finished: false });
