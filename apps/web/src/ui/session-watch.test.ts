@@ -87,7 +87,11 @@ describe("saying whose screens a request was put together for", () => {
     await expect(api.get("/me")).rejects.toMatchObject({ code: "PERSON_CHANGED" });
     expect(other).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(["sommelier", "chat"])).toBeUndefined();
-    expect(clientHeaders()["x-cellr-person"]).toBeUndefined();
+    // until the page is gone, what it still sends (a batch's next photo) stays A's, so the server keeps refusing it
+    expect(clientHeaders()["x-cellr-person"]).toBe(A);
+    client.setQueryData(["me"], { userId: B });
+    expect(clientHeaders()["x-cellr-person"]).toBe(A);
+    expect(other).toHaveBeenCalledTimes(1);
     stop();
     vi.unstubAllGlobals();
   });
