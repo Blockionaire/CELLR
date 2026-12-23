@@ -9,19 +9,24 @@ import {
   type WineType,
 } from "@cellr/domain";
 import { useState, type ReactNode } from "react";
-import { Pressable, Switch, TextInput, View, type TextInputProps } from "react-native";
+import { Pressable, Switch, View } from "react-native";
 import { useLocale } from "use-intl";
+import { tintOf } from "../../ui/bottle";
+import { Choice } from "../../ui/choice";
+import { Chip, ChipGroup } from "../../ui/chip";
+import { Field, type FieldProps } from "../../ui/field";
 import { Icon } from "../../ui/icon";
 import { Text } from "../../ui/text";
-import { makeStyles, useTheme } from "../../ui/theme";
+import { makeStyles } from "../../ui/theme";
 import { MIN_TOUCH, radii, space } from "../../ui/tokens";
 import type { Translate } from "./copy";
 
 /**
  * THE FORM PARTS of adding a bottle: a labelled text field, the kind as chips, a country list, the vintage with NV,
  * and the new wine's fields with the web's quiet line under each that says where its value comes from ("From the
- * label", "Suggested from the grape, check it", "Typed by you" is not said). Each part is one VoiceOver element or a
- * group with its label, 44 points or more, and grows with Dynamic Type. Nothing animates.
+ * label", "Suggested from the grape, check it", "Typed by you" is not said). Built from the shared parts (ui/field.tsx,
+ * ui/chip.tsx, ui/choice.tsx); each is one VoiceOver element or a group with its label, 44 points or more, and grows
+ * with Dynamic Type. Nothing animates.
  */
 
 /** Under a field: where its value comes from. Nothing for what the person typed, or for an empty field. */
@@ -37,51 +42,9 @@ export function SourceTag({ source, t }: { source: FieldSource; t: Translate }) 
   );
 }
 
-export function TextField({
-  label,
-  value,
-  onChange,
-  hint,
-  error,
-  tag,
-  ...input
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  hint?: string | null;
-  error?: string | null;
-  /** A line under the field (where its value comes from). */
-  tag?: ReactNode;
-} & Omit<TextInputProps, "value" | "onChange" | "onChangeText" | "style">) {
-  const { colors, shared } = useTheme();
-  const styles = useStyles();
-  return (
-    <View style={styles.field}>
-      <Text weight="medium">{label}</Text>
-      <TextInput
-        accessibilityHint={hint ?? undefined}
-        accessibilityLabel={label}
-        autoComplete="off"
-        onChangeText={onChange}
-        placeholderTextColor={colors.ink3}
-        style={[shared.input, error ? styles.inputError : null]}
-        value={value}
-        {...input}
-      />
-      {hint ? (
-        <Text tone="ink2" variant="small">
-          {hint}
-        </Text>
-      ) : null}
-      {tag}
-      {error ? (
-        <Text accessibilityLiveRegion="polite" tone="danger" variant="small">
-          {error}
-        </Text>
-      ) : null}
-    </View>
-  );
+/** The shared Field (ui/field.tsx), without iOS's autofill: a wine's fields are no address or name. */
+export function TextField(props: FieldProps) {
+  return <Field autoComplete="off" {...props} />;
 }
 
 /** The kind of wine as selectable chips (radio buttons for VoiceOver). */
@@ -100,29 +63,20 @@ export function TypeChips({
 }) {
   const styles = useStyles();
   return (
-    <View accessibilityRole="radiogroup" style={styles.field}>
-      <Text weight="medium">{t("addBottle.typeLabel")}</Text>
-      <View style={styles.chips}>
-        {WINE_TYPES.map((type) => {
-          const selected = value === type;
-          return (
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ selected, disabled }}
-              disabled={disabled}
-              key={type}
-              onPress={() => onChange(type)}
-              style={({ pressed }) => [
-                styles.chip,
-                selected ? styles.chipSelected : null,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <Text weight={selected ? "semibold" : "regular"}>{t(`wineTypes.${type}`)}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View style={styles.field}>
+      <ChipGroup radio title={t("addBottle.typeLabel")}>
+        {WINE_TYPES.map((type) => (
+          <Chip
+            disabled={disabled}
+            dot={tintOf(type)}
+            key={type}
+            label={t(`wineTypes.${type}`)}
+            onPress={() => onChange(type)}
+            role="radio"
+            selected={value === type}
+          />
+        ))}
+      </ChipGroup>
       {tag}
     </View>
   );
@@ -226,7 +180,7 @@ export function YearField({
         <Text weight="medium">{`${t("addBottle.yearLabel")}: ${t("addBottle.nv")}`}</Text>
       ) : (
         <TextField
-          editable={!disabled}
+          disabled={disabled}
           error={error ?? null}
           inputMode="numeric"
           keyboardType="number-pad"
@@ -275,7 +229,7 @@ export function NewWineFields({
       <TextField
         autoCapitalize="words"
         autoCorrect={false}
-        editable={!disabled}
+        disabled={disabled}
         label={t("addBottle.producerLabel")}
         maxLength={120}
         onChange={(producer) => set({ producer })}
@@ -286,7 +240,7 @@ export function NewWineFields({
       <TextField
         autoCapitalize="words"
         autoCorrect={false}
-        editable={!disabled}
+        disabled={disabled}
         label={t("addBottle.nameLabel")}
         maxLength={160}
         onChange={(name) => set({ name })}
@@ -311,7 +265,7 @@ export function NewWineFields({
       <TextField
         autoCapitalize="words"
         autoCorrect={false}
-        editable={!disabled}
+        disabled={disabled}
         hint={t("addBottle.regionHint")}
         label={t("addBottle.regionLabel")}
         maxLength={120}
@@ -338,48 +292,20 @@ export function WineOption({
   onPress: () => void;
   disabled?: boolean;
 }) {
-  const styles = useStyles();
   return (
-    <Pressable
-      accessibilityLabel={[title, detail].filter(Boolean).join(", ")}
-      accessibilityRole="radio"
-      accessibilityState={{ selected, disabled }}
+    <Choice
+      detail={detail ?? null}
       disabled={disabled}
+      label={title}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.wine,
-        selected ? styles.chipSelected : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <View style={styles.rowText}>
-        <Text weight="medium">{title}</Text>
-        {detail ? (
-          <Text tone="ink2" variant="small">
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {selected ? <Icon name="checkmark.circle.fill" size={20} /> : null}
-    </Pressable>
+      selected={selected}
+    />
   );
 }
 
 const useStyles = makeStyles(({ colors }) => ({
   form: { gap: space.lg },
   field: { gap: space.sm },
-  inputError: { borderColor: colors.danger },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  chip: {
-    minHeight: MIN_TOUCH,
-    justifyContent: "center",
-    paddingHorizontal: space.lg,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  chipSelected: { borderColor: colors.accentFg, borderWidth: 2, backgroundColor: colors.raised },
   pressed: { opacity: 0.8 },
   row: {
     minHeight: MIN_TOUCH + 8,
@@ -403,16 +329,5 @@ const useStyles = makeStyles(({ colors }) => ({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space.md,
-  },
-  wine: {
-    minHeight: MIN_TOUCH + 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    padding: space.md,
-    borderRadius: radii.card,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
   },
 }));

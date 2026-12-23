@@ -1,7 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { durations, fonts, maison, noir, radii, spacing, typeScale, wineTints } from "./tokens";
+import {
+  artWine,
+  durations,
+  fonts,
+  hero,
+  labelPaper,
+  maison,
+  noir,
+  radii,
+  spacing,
+  typeScale,
+  wineTints,
+} from "./tokens";
 
 /**
  * The app's tokens against the web's stylesheet, value by value: a colour, radius, space, size or duration changed on
@@ -17,6 +29,7 @@ type Rgba = readonly [number, number, number, number];
 
 function colour(text: string): Rgba {
   const value = text.trim().toLowerCase();
+  if (value === "transparent") return [0, 0, 0, 0];
   const hex = /^#([0-9a-f]{6})$/.exec(value);
   if (hex) {
     const n = parseInt(hex[1]!, 16);
@@ -80,6 +93,14 @@ describe("the design tokens match the web's stylesheet", () => {
     expect(colour(value)).toEqual(colour(light));
   });
 
+  it.each(Object.entries(hero))("the hero's %s is the web's", (key, value) => {
+    expect(colour(value)).toEqual(colour(declaration(`hero-${key}`)));
+  });
+
+  it.each(Object.entries(artWine))("the wine stage's %s is the web's", (key, value) => {
+    expect(colour(value)).toEqual(colour(declaration(`art-wine-${key}`)));
+  });
+
   it.each(Object.entries(radii).filter(([key]) => key !== "pill"))(
     "the %s radius is the web's",
     (key, value) => expect(value).toBe(px(declaration(`radius-${key}`))),
@@ -107,5 +128,13 @@ describe("the design tokens match the web's stylesheet", () => {
     expect(declaration("font-display")).toContain('"Instrument Serif"');
     expect(fonts.sans).toMatch(/^Geist_/);
     expect(fonts.display).toMatch(/^InstrumentSerif_/);
+  });
+
+  it("prints a bottle's label in the web's paper and ink", () => {
+    const glyph = readFileSync(join(WEB, "..", "ui", "bottle-glyph.tsx"), "utf8");
+    const constant = (name: string) =>
+      new RegExp(`const ${name} = "(#[0-9a-fA-F]{6})"`).exec(glyph)?.[1] ?? "missing";
+    expect(colour(labelPaper.paper)).toEqual(colour(constant("PAPER")));
+    expect(colour(labelPaper.ink)).toEqual(colour(constant("PAPER_INK")));
   });
 });

@@ -14,6 +14,7 @@ import { useLocale } from "use-intl";
 import { refreshAfterChange } from "../../api/query-cache";
 import { EMPTY_FIELDS, fieldsProblem, newWineOf } from "../../scan/review";
 import { Button } from "../../ui/button";
+import { Stepper } from "../../ui/stepper";
 import { Card } from "../../ui/card";
 import { ListRow } from "../../ui/list-row";
 import { Loading } from "../../ui/loading";
@@ -22,7 +23,6 @@ import { Text } from "../../ui/text";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { whereLabel } from "../places/copy";
-import { Stepper } from "../places/form";
 import { useRacks, useText } from "../places/hooks";
 import { PlacePicker } from "../places/place-picker";
 import { LoadFailed, useOffline } from "../places/states";
@@ -319,8 +319,8 @@ function SearchStatus({
   if (!text) return null;
   const failed = found.status === "offline" || found.status === "error";
   return (
-    <View accessibilityLiveRegion="polite">
-      <Text tone={failed ? "danger" : "ink2"} variant="small">
+    <View>
+      <Text accessibilityLiveRegion="polite" tone={failed ? "danger" : "ink2"} variant="small">
         {text}
       </Text>
       {failed ? <Button kind="quiet" label={t("wineSearch.retry")} onPress={onRetry} /> : null}
@@ -448,7 +448,6 @@ function DetailsStep({
         label={t("addBottle.quantityLabel")}
         max={MAX_BOTTLES_PER_ADD}
         onChange={(quantity) => set({ quantity })}
-        t={t}
         value={details.quantity}
       />
       {problem === "quantity" ? (
@@ -572,8 +571,8 @@ function Where({
         units={units}
       />
       {place !== undefined ? (
-        <View accessibilityLiveRegion="polite" style={styles.chosen}>
-          <Text weight="medium">
+        <View style={styles.chosen}>
+          <Text accessibilityLiveRegion="polite" weight="medium">
             {t("mobile.add.where.chosen", {
               where: place
                 ? whereLabel(t, { unit: place.label, row: place.slot!.row, col: place.slot!.col })
@@ -598,8 +597,10 @@ function Where({
         </View>
       ) : null}
       {add.error && !add.busy ? (
-        <View accessibilityLiveRegion="assertive" accessible style={styles.chosen}>
-          <Text tone="danger">{addErrorText(t, add.error, { offline, locale })}</Text>
+        <View accessible style={styles.chosen}>
+          <Text accessibilityLiveRegion="assertive" tone="danger">
+            {addErrorText(t, add.error, { offline, locale })}
+          </Text>
           {add.uncertain ? (
             <Text tone="ink2" variant="small">
               {t("mobile.add.saveRetryNote")}

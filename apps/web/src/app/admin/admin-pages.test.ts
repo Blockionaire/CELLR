@@ -17,6 +17,7 @@ const reads = {
   adminUser: vi.fn(),
   adminProduct: vi.fn(),
   adminAi: vi.fn(),
+  adminRateLimits: vi.fn(),
   adminFeedback: vi.fn(),
   adminCatalog: vi.fn(),
   adminCandidate: vi.fn(),

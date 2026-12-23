@@ -210,7 +210,8 @@
       "full": "Een batch heeft maximaal 20 foto’s. {count, plural, one {# foto is} other {# foto’s zijn}} niet toegevoegd.",
       "newBatch": "Nieuwe batch beginnen",
       "back": "Terug naar de batch",
-      "skipPhoto": "Deze foto overslaan"
+      "skipPhoto": "Deze foto overslaan",
+      "pausedLimit": "Lezen gepauzeerd: je uurlimiet is bereikt. {count, plural, one {# foto wacht} other {# foto’s wachten}}, bewaard en zonder kosten. Om {time} kun je verder."
     },
     "camera": {
       "starting": "Camera starten…",
@@ -410,7 +411,8 @@
       "emptyBody": "Maak een foto per wijn, of kies er meerdere uit je bibliotheek. We lezen ze terwijl je doorgaat.",
       "confirmSpot": "De eerste fles komt op {spot}; de andere krijgen de eerstvolgende vrije plekken."
     },
-    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd."
+    "alreadyAdded": "Deze flessen waren al eerder toegevoegd. Je ziet ze zoals ze toen zijn opgeslagen; er is niets dubbel toegevoegd.",
+    "unreadLimitHint": "Of vul de wijn hieronder in."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -988,6 +990,7 @@
       "zonesCoverShelves": "De zones moeten samen elke plank precies één keer beslaan, van boven naar beneden.",
       "colourNotInMaterial": "Die kleur bestaat niet in dit materiaal.",
       "lookNotOffered": "Dat kan niet bij dit soort plek.",
+      "aiConsentAlone": "Je keuze opslaan ging mis. Probeer het opnieuw.",
       "placeSizeLimit": "Die maat kan niet bij dit soort plek.",
       "placeTooManyBottles": "Dat zijn meer flessen dan er in dit soort plek passen.",
       "nothingToUpdate": "Er is niets om bij te werken.",
@@ -1041,6 +1044,10 @@
       "onlyOwnerOf": "Je bent de enige eigenaar van een huishouden waar nog anderen in zitten. Verwijder hen of verwijder eerst het huishouden.",
       "importTooBig": "Dat is meer dan we in één keer kunnen binnenhalen. Probeer een kleiner bestand.",
       "settingNotYet": "Deze instelling is nog niet beschikbaar.",
+      "aiConsentChanged": "De tekst over de AI is veranderd. Lees hem opnieuw en kies.",
+      "aiConsentMoved": "Je keuze over de AI is intussen veranderd. Bekijk hem opnieuw en kies.",
+      "aiConsentNotYet": "Je keuze over de AI kan nog niet worden opgeslagen.",
+      "aiConsentOtherPerson": "Je bent nu als iemand anders ingelogd. Bekijk je keuze over de AI opnieuw.",
       "ratingTenths": "Een beoordeling gaat in tienden van een ster.",
       "reviewNoLinks": "Links, web- of e-mailadressen zijn niet toegestaan. Bedoelde je een afkorting, zet dan een spatie na de punt.",
       "reviewInvalid": "Links, web- of e-mailadressen zijn niet toegestaan, en een review is hoogstens 1500 tekens. Bedoelde je een afkorting, zet dan een spatie na de punt.",
@@ -1075,6 +1082,21 @@
       "pushDeviceLimit": "Meldingen staan al aan op tien apparaten. Zet ze eerst op een daarvan uit.",
       "bottlePhotoRoles": "Flesfoto’s hebben één foto van de voorkant nodig, en hooguit één van de achterkant en één extra.",
       "addedAndGone": "Deze flessen waren al toegevoegd en staan niet meer in de kelder."
+    },
+    "limit": {
+      "until": "Je hebt het maximum van {max} {what} per uur bereikt. Om {time} kun je verder. Wat je al deed, blijft bewaard.",
+      "later": "Je hebt het maximum van {max} {what} per uur bereikt. Binnen een uur kun je verder. Wat je al deed, blijft bewaard.",
+      "what": {
+        "scans": "etiketherkenningen",
+        "uploads": "foto’s",
+        "insights": "wijnprofielen",
+        "other": "verzoeken"
+      },
+      "short": {
+        "scans": "Je hebt de uurlimiet voor etiketherkenningen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "uploads": "Je hebt de uurlimiet voor foto’s bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard.",
+        "insights": "Je hebt de uurlimiet voor wijnprofielen bereikt. Binnen een uur kun je verder; wat je al deed, blijft bewaard."
+      }
     }
   },
   "offline": {

@@ -4,6 +4,7 @@
 //   apps/web/public/brand/logo-mark.png    the glass alone
 //   apps/web/public/icons/*                home-screen / favicon icons: the glass in burgundy on ivory
 //   apps/web/public/icons/admin/*          the CELLR Admin home-screen app: the same glass, ivory on burgundy, framed
+//   apps/mobile-expo/assets/*              the iPhone app: its icon (light, dark, tinted) and the splash screen's glass
 // The artwork stays inside the central 80% — the "safe zone" Android's maskable icons may crop to.
 import fs from "node:fs";
 import path from "node:path";
@@ -187,6 +188,50 @@ await Promise.all([
   adminIcon(512, 0.5, 0.13, "icon-maskable-512.png"), // frame and glass inside the maskable safe zone
   adminIcon(180, 0.56, 0.1, "apple-touch-icon.png"),
   adminIcon(32, 0.82, 0, "icon-32.png"), // too small for a frame: the inverted colours carry it
+]);
+
+// ---- 5. The iPhone app (apps/mobile-expo/app.config.ts) ---------------------------------------------------------
+// One 1024 × 1024 PNG per appearance, square, opaque, no rounded corners (iOS rounds them): Expo's app icon guide
+// (https://docs.expo.dev/develop/user-interface/app-icons/). Light is the web's home-screen icon at full size; dark
+// is the glass in Noir's logo colour on Noir's canvas, as the web draws the logo in dark mode (ui/logo.tsx, --logo);
+// tinted is the glass in white on black, which iOS colours with the person's tint. The splash screen shows the glass
+// alone on the canvas of each appearance (the plugin's backgroundColor), so its two files are transparent.
+const appOut = path.join(root, "apps/mobile-expo/assets");
+fs.mkdirSync(appOut, { recursive: true });
+const NOIR_CANVAS = { r: 14, g: 9, b: 11 }; // --canvas, dark
+const NOIR_LOGO = [243, 238, 230]; // --logo, dark
+async function appIcon(colour, background, name) {
+  const size = 1024;
+  const h = Math.round(size * 0.66);
+  const art = await sharp(await ink_png(mark, colour).toBuffer())
+    .resize({ height: h })
+    .toBuffer();
+  const meta = await sharp(art).metadata();
+  const drawn = await sharp({ create: { width: size, height: size, channels: 3, background } })
+    .composite([
+      { input: art, left: Math.round((size - meta.width) / 2), top: Math.round((size - h) / 2) },
+    ])
+    .png()
+    .toBuffer();
+  // App Store Connect refuses an icon with an alpha channel: flattened onto its background, then dropped.
+  return sharp(drawn)
+    .flatten({ background })
+    .removeAlpha()
+    .png({ compressionLevel: 9 })
+    .toFile(path.join(appOut, name));
+}
+async function splash(colour, name) {
+  return sharp(await ink_png(mark, colour).toBuffer())
+    .resize({ height: 600 })
+    .png({ compressionLevel: 9 })
+    .toFile(path.join(appOut, name));
+}
+await Promise.all([
+  appIcon(ink, IVORY, "icon.png"),
+  appIcon(NOIR_LOGO, NOIR_CANVAS, "icon-dark.png"),
+  appIcon([255, 255, 255], { r: 0, g: 0, b: 0 }, "icon-tinted.png"),
+  splash(ink, "splash-icon.png"),
+  splash(NOIR_LOGO, "splash-icon-dark.png"),
 ]);
 
 console.log("brand assets and icons written");

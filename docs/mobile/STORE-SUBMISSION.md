@@ -1,0 +1,323 @@
+# CELLR for iPhone: store submission pack (WP9)
+
+Everything App Store Connect asks for that can be prepared without an Apple account or a build. It extends
+[NATIVE-APP-PLAN.md](NATIVE-APP-PLAN.md) §4 (requirements), §5 (the TestFlight path) and §6 (owner decisions); it
+does not repeat them. Checked 2026-12-23 against Expo SDK 58 and Apple's pages linked in each section.
+
+Rules this file keeps: the repository is public, so it names no team, account, address, host, project or price. The
+reviewer's e-mail address and PIN go only into App Store Connect, never here. Store texts describe only what the
+iPhone v1 does: no Sommelier, no Premium, no analytics. EU stores only (D3).
+
+Status words: **done** (in the code on `main` or in this pull request), **open** (agent work still to do), **needs
+owner**, **needs build** (only a signed build or an App Store Connect upload can prove it), **unverified** (not
+provable from the code).
+
+## 1. The app's configuration (`apps/mobile-expo/app.config.ts`)
+
+| Item                                   | What the config says                                                                                                                   | Why                                                                                                                                 | Source                                                                                                                                                                                                                             | Status                      |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Bundle identifier                      | The working value, unchanged; `.dev` and `.preview` variants                                                                           | The owner confirms it before the app record is made (D3)                                                                            | NATIVE-APP-PLAN.md §6                                                                                                                                                                                                              | needs owner                 |
+| Devices                                | iPhone only (`supportsTablet: false`), portrait                                                                                        | The plan's v1 is an iPhone app                                                                                                      | [Expo config: `ios.supportsTablet`](https://docs.expo.dev/versions/v58.0.0/config/app/#supportstablet)                                                                                                                             | done                        |
+| Camera permission                      | One sentence that says when and why, in English and Dutch (`CAMERA_TEXT`, written per language through `locales`)                      | Guideline 5.1.1(ii); the system shows the phone's own language                                                                      | [Expo localization](https://docs.expo.dev/guides/localization/), [App Review Guidelines 5.1.1](https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage)                                               | done; strings need build    |
+| Photo library permission               | Removed (`photosPermission: false` deletes the key)                                                                                    | The app picks one image with the system picker, which needs no permission (`src/device/camera.ts`); guideline 5.1.1(iii) prefers it | [Expo ImagePicker](https://docs.expo.dev/versions/v58.0.0/sdk/imagepicker/): "No permissions request is necessary for launching the image library"; `@expo/config-plugins` `applyPermissions` deletes a key whose value is `false` | done; picker needs device   |
+| Microphone, Face ID                    | Removed (`microphonePermission: false`, `faceIDPermission: false`)                                                                     | The app records no sound and uses no biometrics                                                                                     | Plugin sources in `node_modules`                                                                                                                                                                                                   | done                        |
+| Name under the icon                    | `CFBundleDisplayName` from `src/config/app-name.json`, per language                                                                    | One source for the name                                                                                                             | Expo localization                                                                                                                                                                                                                  | done                        |
+| Mixed localisations                    | `CFBundleAllowMixedLocalizations: true`                                                                                                | Lets iOS use the Dutch InfoPlist.strings                                                                                            | Expo localization                                                                                                                                                                                                                  | done                        |
+| Export compliance                      | `usesNonExemptEncryption: false`, so `ITSAppUsesNonExemptEncryption` is `NO`                                                           | HTTPS and the system keychain only; without the key App Store Connect asks on every upload                                          | [ITSAppUsesNonExemptEncryption](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)                                                                                 | done                        |
+| Icon                                   | `assets/icon.png` (light), `icon-dark.png`, `icon-tinted.png`: 1024 px, square, no transparency, from `pnpm icons`                     | iOS 18 Home Screen states                                                                                                           | [Expo app icons](https://docs.expo.dev/develop/user-interface/app-icons/)                                                                                                                                                          | done; rendering needs build |
+| Splash                                 | The glass in ink on Maison's canvas, in bone on Noir's when the phone is dark (`splash-icon.png`, `splash-icon-dark.png`, 100 pt wide) | Matches the app's light and dark themes (`src/ui/theme.ts`)                                                                         | [Expo SplashScreen](https://docs.expo.dev/versions/v58.0.0/sdk/splash-screen/)                                                                                                                                                     | done; needs build           |
+| Privacy manifest: tracking             | `NSPrivacyTracking: false`, no tracking domains                                                                                        | No tracking SDK and no advertising (`package.json`)                                                                                 | [Expo Apple privacy](https://docs.expo.dev/guides/apple-privacy/)                                                                                                                                                                  | done                        |
+| Privacy manifest: required-reason APIs | UserDefaults `CA92.1`, FileTimestamp `C617.1`, SystemBootTime `35F9.1`, DiskSpace `E174.1`                                             | See below                                                                                                                           | Apple's [reason codes](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)                                                              | done; needs first upload    |
+| Privacy manifest: collected data       | The seven types of §3, linked, not tracking, app functionality                                                                         | Matches the App Privacy answers                                                                                                     | Apple's [collected data types](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype)                                                         | done                        |
+
+**Where the reasons come from.** Expo's guide says App Store Connect does not read every `PrivacyInfo.xcprivacy` of a
+static CocoaPods dependency, so the app repeats them. The dependencies' own manifests in `node_modules` declare:
+
+| Dependency                            | API category                | Reasons it declares | In the app's manifest                                                                                                                       |
+| ------------------------------------- | --------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expo-constants`, `expo-localization` | UserDefaults                | CA92.1              | CA92.1                                                                                                                                      |
+| `react-native` (React, cxxreact)      | FileTimestamp, UserDefaults | C617.1, CA92.1      | both                                                                                                                                        |
+| `react-native` (timing)               | SystemBootTime              | 35F9.1              | 35F9.1                                                                                                                                      |
+| `expo-file-system`                    | FileTimestamp               | 0A2A.1, 3B52.1      | not repeated: 0A2A.1 may be declared only by an SDK; 3B52.1 is for files the person opened through a document picker, which the app has not |
+| `expo-file-system`                    | DiskSpace                   | E174.1, 85F4.1      | E174.1 only: 85F4.1 is for showing free space to the person, which the app never does                                                       |
+
+**Unverified until a build:** whether the pods the build pulls in (for example the image library behind
+`expo-image`) bring more categories. App Store Connect e-mails a missing reason after the upload; the plan's
+acceptance asks for no such e-mail.
+
+**Proven without a build** (2026-12-23, `pnpm --filter @cellr/mobile-expo exec expo config --type introspect`): the
+resolved Info.plist has `NSCameraUsageDescription` with the English text, `CFBundleDisplayName`,
+`CFBundleAllowMixedLocalizations`, `ITSAppUsesNonExemptEncryption: false`, and **no** photo library, microphone or Face
+ID key; the splash storyboard has the glass at 100 pt; `locales` has `en` and `nl`. The InfoPlist.strings files, the
+asset catalogue and the aggregated `PrivacyInfo.xcprivacy` are written by prebuild, so only a build shows them.
+
+## 2. Store texts
+
+Limits from Apple's [platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
+and [app information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information):
+name 2 to 30 characters, subtitle 30, promotional text 170, description 4,000, what's new 4,000, keywords 100 bytes
+(comma separated). Counts below were made with `String.length` and, for keywords, UTF-8 bytes.
+
+The texts promise only what v1 does today. The label reading is described as reading, not as "AI identifies any wine",
+and the consent step is mentioned only once #298 is merged (see the note under the description).
+
+### Categories
+
+Primary **Food & Drink**, secondary **Lifestyle** ([categories](https://developer.apple.com/app-store/categories/)).
+Owner confirms.
+
+### English (U.K. or U.S., owner's choice of primary language, D3)
+
+| Field            | Text                                                                                                                                                  | Count    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Name             | CELLR                                                                                                                                                 | 5        |
+| Subtitle         | Your wine cellar, in order                                                                                                                            | 26       |
+| Promotional text | Photograph a label to add a wine, see which bottles are ready to drink, and know where every bottle is: on your own, or together with your household. | 149      |
+| Keywords         | wine,cellar,inventory,bottles,label,scanner,vintage,tasting,notes,collection,storage,rack,household                                                   | 99 bytes |
+| What's new       | The first version of CELLR for iPhone.                                                                                                                | 38       |
+
+Description (1,391 characters):
+
+```text
+CELLR keeps your wine cellar in order: what you have, where it is, and when to open it.
+
+ADD A WINE IN SECONDS
+Photograph the front label and CELLR reads it and suggests the matching wine, from your own cellar or the catalogue. Check the details, say how many bottles, and save. No label at hand? Search the catalogue or add the wine by hand.
+
+SEE WHAT TO OPEN
+Home suggests a bottle for tonight and lists the ones to open first, from each wine's drinking window.
+
+KNOW WHERE EVERY BOTTLE IS
+Describe your places, from a wine fridge to a rack in the cellar, with their spots. See each place as a list or as a map, and move bottles between spots.
+
+YOUR WHOLE CELLAR
+Search by name, and filter by type, country, vintage, place, or what is ready to drink. Each wine has its own page with its bottles, where they are, and what you paid.
+
+OPEN, TASTE, REMEMBER
+Mark a bottle as opened and write a tasting note with a star rating. Your history keeps every bottle you opened.
+
+SHARE WITH YOUR HOUSEHOLD
+Invite the people you live with by a code, and keep one cellar together. You can belong to more than one household.
+
+YOURS TO KEEP OR DELETE
+Sign in with a code sent to your e-mail address. Choose English or Dutch. Light and dark appearance follow your iPhone. You can delete your account in the app.
+
+Label photos are sent to an AI service to be read. CELLR is for adults of legal drinking age.
+```
+
+### Dutch
+
+| Field            | Text                                                                                                                                               | Count    |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Name             | CELLR                                                                                                                                              | 5        |
+| Subtitle         | Je wijnkelder op orde                                                                                                                              | 21       |
+| Promotional text | Fotografeer een etiket om een wijn toe te voegen, zie welke flessen op dronk zijn en weet waar elke fles ligt: alleen, of samen met je huishouden. | 146      |
+| Keywords         | wijnkelder,kelder,flessen,etiket,scanner,jaargang,proefnotitie,collectie,opslag,wijnrek,huishouden                                                 | 98 bytes |
+| What's new       | De eerste versie van CELLR voor iPhone.                                                                                                            | 39       |
+
+Description (1,527 characters):
+
+```text
+CELLR houdt je wijnkelder op orde: wat je hebt, waar het ligt en wanneer je het opent.
+
+EEN WIJN TOEVOEGEN IN SECONDEN
+Fotografeer het voorste etiket en CELLR leest het en stelt de passende wijn voor, uit je eigen kelder of de catalogus. Controleer de gegevens, kies het aantal flessen en bewaar. Geen etiket bij de hand? Zoek in de catalogus of voeg de wijn met de hand toe.
+
+ZIEN WAT JE OPENT
+Thuis stelt een fles voor vanavond voor en toont welke je het eerst opent, op basis van het drinkvenster van elke wijn.
+
+WETEN WAAR ELKE FLES LIGT
+Beschrijf je plekken, van een wijnklimaatkast tot een rek in de kelder, met hun vakken. Bekijk elke plek als lijst of als plattegrond en verplaats flessen tussen vakken.
+
+JE HELE KELDER
+Zoek op naam en filter op soort, land, jaargang, plek of wat op dronk is. Elke wijn heeft een eigen pagina met de flessen, waar ze liggen en wat je betaalde.
+
+OPENEN, PROEVEN, ONTHOUDEN
+Markeer een fles als geopend en schrijf een proefnotitie met sterren. Je geschiedenis bewaart elke fles die je opende.
+
+DELEN MET JE HUISHOUDEN
+Nodig de mensen met wie je woont uit met een code en houd samen één kelder bij. Je kunt bij meer dan één huishouden horen.
+
+VAN JOU, OM TE HOUDEN OF TE WISSEN
+Log in met een code die naar je e-mailadres wordt gestuurd. Kies Nederlands of Engels. Licht en donker volgen je iPhone. Je kunt je account in de app verwijderen.
+
+Etiketfoto's worden naar een AI-dienst gestuurd om ze te lezen. CELLR is voor volwassenen die de wettelijke leeftijd hebben om alcohol te drinken.
+```
+
+**Claims to check on the release candidate before entering them** (each is in v1's code today, but the owner sees them
+on a device first):
+
+- "reads it and suggests the matching wine": `src/features/add/scan-review.tsx`, `POST /scans` ranks the household's
+  wines and the catalogue (`src/api/scan.ts`).
+- "a bottle for tonight and the ones to open first, from each wine's drinking window": Home's "Tonight" and "Time
+  to open" (`src/features/home/model.ts`, from `GET /home`, which makes no AI call).
+- "as a list or as a map": `src/features/places/view-toggle.tsx`, `spot-map.tsx`.
+- "filter by type, country, vintage, place, or what is ready to drink": `src/features/cellar/filter-sheet.tsx`
+  (favourites too); a facet shows only when the cellar has more than one value of it.
+- "what you paid": shown on the wine page only if the bottle has a price.
+- After #298 (consent): add "CELLR asks before the first photo is sent." to both descriptions. Not before.
+
+The texts make no claim about accuracy, the size of the catalogue, valuation, or recommendations.
+
+## 3. App Privacy answers (App Store Connect, "App Privacy")
+
+Source: [App privacy details](https://developer.apple.com/app-store/app-privacy-details/). Every type below is
+**linked** to the person (stored under their account id or their household), used for **App Functionality** only, and
+**not used for tracking**. None meets all four criteria for optional disclosure, because each is kept beyond the
+request that sends it.
+
+| Data type (Apple's name)         | What, in CELLR                                                                                      | Linked | Purpose           | Proof in the code                                                                                              |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- | ------ | ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| Contact Info: Email Address      | The sign-in address; the e-mail with the code                                                       | Yes    | App Functionality | `apps/mobile-expo/src/auth/supabase-gateway.ts` (`signInWithOtp`), `src/api/me.ts` (`DELETE /me { email }`)    |
+| Contact Info: Name               | The display name the person types in onboarding or Profile                                          | Yes    | App Functionality | `src/api/me.ts` (`PATCH /me { displayName }`); `profiles` (migration `20261010000002`)                         |
+| User Content: Photos or Videos   | Label photos and their small copies, kept for the household, also when reading fails                | Yes    | App Functionality | `src/api/scan.ts` (`POST /scans`); private buckets (migration `20261010000005`)                                |
+| User Content: Customer Support   | Feedback the person sends, with an optional coarse device line they tick                            | Yes    | App Functionality | `src/api/feedback.ts`, `src/features/account/feedback-screen.tsx`, `apps/web/src/app/api/v1/feedback/route.ts` |
+| User Content: Other User Content | Wines and bottles, prices, places and spots, tasting notes and scores, households and invite codes  | Yes    | App Functionality | `src/api/bottles.ts`, `places.ts`, `tastings.ts`, `households.ts`, `wines.ts`                                  |
+| Identifiers: User ID             | The account's id, which every row is keyed on                                                       | Yes    | App Functionality | `src/auth/session.ts`, `src/api/client.ts` (bearer token)                                                      |
+| Usage Data: Product Interaction  | One row per AI call (task, outcome, size, cost), with the user and household id, for the AI budgets | Yes    | App Functionality | `apps/web/src/server/privileged/ai-usage.ts`; `ai_usage` (migration `20261010000006`)                          |
+
+**Not collected by the iPhone app** (from the code): location, contacts, health, financial info (a bottle's price is
+counted as user content, a judgement the plan made), browsing or search history, purchases, advertising data,
+diagnostics, device id. The app has no analytics or crash SDK (`apps/mobile-expo/package.json`) and sends no
+`/events` (`src/api/`). Whether server logs count as Diagnostics is **unverified**: the server writes errors to its
+log (`apps/web/src/server/log.ts`); the owner decides with the privacy policy (WP2).
+
+**Third parties that receive data** (Apple counts their collection as the app's):
+
+| Who                      | What                                         | Status                                                                                                                                                                       | Proof                                                                               |
+| ------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| The AI provider (OpenAI) | The label photo, to read it                  | Sent today with a notice on the scanner; **asking for consent first is planned** (#276, #294, #298). Until #298 merges, the scan consent gate answers "granted" for everyone | `apps/web/src/server/scans/service.ts`; `apps/mobile-expo/src/scan/consent-gate.ts` |
+| The e-mail provider      | The e-mail address, to send the sign-in code | **unverified**: configured in the auth service, not in the code (`docs/TOOLS.md`)                                                                                            | —                                                                                   |
+| Hosting and database     | Everything above, as processors              | **unverified** beyond `docs/TOOLS.md`                                                                                                                                        | —                                                                                   |
+
+## 4. Age rating
+
+Source: [Age ratings values and definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions).
+Apple's bands are 4+, 9+, 13+, 16+ and 18+. The answers below follow the page's groups; the exact wording of each
+question in App Store Connect is **unverified** until the owner opens the form.
+
+| Group                   | Question                                           | Answer                          | Why                                                                                                                                                                                                        |
+| ----------------------- | -------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| In-App Controls         | Parental Controls                                  | No                              | None in the app                                                                                                                                                                                            |
+| In-App Controls         | Age Assurance                                      | No                              | Onboarding asks "I am 18 or older" (`src/features/onboarding/steps.ts`), a self-declaration that is not stored; that is not age assurance                                                                  |
+| Capabilities            | Unrestricted Web Access                            | No                              | The app opens only its own privacy and terms pages, in the system's in-app browser (`src/features/account/profile-screen.tsx`)                                                                             |
+| Capabilities            | User-Generated Content                             | **needs owner**: recommended No | Notes and photos are seen only by people the person invites to their household by code; nothing is public. If the owner answers Yes, guideline 1.2 asks for reporting and blocking, which v1 does not have |
+| Capabilities            | Social Media; Messaging and Chat                   | No                              | None                                                                                                                                                                                                       |
+| Capabilities            | Shared Location                                    | No                              | No location                                                                                                                                                                                                |
+| Capabilities            | Advertising                                        | No                              | None                                                                                                                                                                                                       |
+| Mature Themes           | Alcohol, Tobacco, or Drug Use or References        | **Frequent**                    | The app is about wine                                                                                                                                                                                      |
+| Mature Themes           | Profanity or crude humour; horror or fear themes   | None                            | —                                                                                                                                                                                                          |
+| Medical or Wellness     | All                                                | None                            | No health claims                                                                                                                                                                                           |
+| Sexuality or Nudity     | All                                                | None                            | —                                                                                                                                                                                                          |
+| Violence                | All                                                | None                            | —                                                                                                                                                                                                          |
+| Chance-Based Activities | Gambling; Simulated Gambling; Contests; Loot Boxes | No / None                       | None                                                                                                                                                                                                       |
+
+Expected rating: **18+** (frequent alcohol references). The plan's note stands: the Dutch legal reading is
+**unverified**.
+
+## 5. Notes for App Review
+
+Entered by the owner in App Store Connect, "App Review Information". Placeholders only; the values never go into
+Git. Sign-in for review depends on WP1 (native PIN, #282) and the reviewer account (plan §4, "Reviewer account").
+
+```text
+Sign-in
+CELLR signs in with a one-time code sent by e-mail. For review, use the demo account with its PIN:
+  E-mail: <DEMO_EMAIL>
+  PIN: <PIN>
+On the sign-in screen, choose "Sign in with PIN", enter the e-mail address, then the PIN.
+The account belongs to a made-up household with sample wines and places.
+
+What to try
+1. Home: tonight's suggestion and the bottles to open first.
+2. Cellar: search and filters; open a wine to see its bottles and where they are.
+3. Add (+): photograph any wine label, or pick a label photo. The photo is sent to an AI service to read the label;
+   the app then suggests matching wines to save. "Add by hand" works without a photo.
+4. Places: a place's spots as a list or a map; move a bottle.
+5. Profile: language (English, Dutch), household and invite code, feedback, privacy policy, terms,
+   and Delete account (Profile > Delete account).
+
+Notes
+- The camera is used only to photograph a wine label. Choosing a photo uses the system photo picker; the app asks
+  no permission for it.
+- The app is for adults: onboarding asks the person to confirm they are 18 or older.
+- No purchases, no subscriptions, no advertising, no tracking.
+- Please do not delete the demo account: it is reset after each review.
+```
+
+Fill in, owner: the menu wording of the PIN sign-in once WP1 is merged (the text above is a placeholder), contact name
+and phone for App Review, and whether "Delete account" may be tried (the reset procedure in
+`docs/review-environment/REVIEW-DATASET.md` must then recreate the account).
+
+## 6. Screenshot plan
+
+Source: [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications),
+read 2026-12-23: one to ten screenshots per size, PNG or JPEG, no transparency. The page lists the iPhone sets by
+display kind and asks for at least one set; App Store Connect scales it to the other sizes.
+
+| Set                            | Pixel sizes Apple accepts (portrait)  | Plan                                       |
+| ------------------------------ | ------------------------------------- | ------------------------------------------ |
+| Dynamic Island, large display  | 1320 × 2868, 1290 × 2796, 1260 × 2736 | **The one set we deliver**, at 1320 × 2868 |
+| Dynamic Island, medium display | 1206 × 2622, 1179 × 2556              | Only if App Store Connect asks for it      |
+| Face ID, large display         | 1284 × 2778, 1242 × 2688              | Not needed                                 |
+
+Whether one large set alone is accepted for every iPhone size is **unverified** until the owner uploads it; Apple's
+page also announces new required sizes for a later SDK, so check it again before submitting.
+
+Screens, in this order, each in English and in Dutch, from the reviewer household's made-up data
+(`docs/review-environment/REVIEW-DATASET.md`), never from a real cellar:
+
+| #   | Screen                                   | Data on it                                                      | Caption (EN / NL), optional                        |
+| --- | ---------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------- |
+| 1   | Home                                     | A bottle for tonight, four or more to open, one past its window | Know what to open / Weet wat je opent              |
+| 2   | Scanner, then the review of a read label | A made-up label photographed by the owner; the suggested wine   | Photograph a label / Fotografeer een etiket        |
+| 3   | Cellar list with one filter on           | Twenty or more wines across colours and countries               | Your whole cellar / Je hele kelder                 |
+| 4   | A wine's page                            | Bottles in two places, drinking window, one tasting note        | Every bottle, every detail / Elke fles, elk detail |
+| 5   | A place as a map                         | A rack with filled and empty spots                              | Know where it is / Weet waar het ligt              |
+| 6   | Household                                | Two members with made-up names, an invite code that has expired | Share your cellar / Deel je kelder                 |
+
+Light appearance for all six, plus screen 1 in dark as an optional seventh. Status bar: full battery, a fixed time,
+no carrier name. No personal photos, real names, e-mail addresses or locations in any capture. The owner captures them
+on a TestFlight build (needs build); the agent lays them out at 1320 × 2868 if the phone has another size.
+
+## 7. Release gates
+
+One row per step from this file and plan §4 to §6. Owner: **A** = agent, **O** = owner.
+
+| #   | Gate                                                                       | State                      | Owner     | Next step                                                                              |
+| --- | -------------------------------------------------------------------------- | -------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| 1   | Bundle identifier confirmed                                                | needs owner                | O         | Confirm the working value before the app record (D3)                                   |
+| 2   | Primary store language                                                     | needs owner                | O         | Decide (D3); both texts are ready                                                      |
+| 3   | Permission texts in English and Dutch, unused keys removed                 | done (config), needs build | A, then O | Check Settings > CELLR and the camera prompt in both languages on build 1              |
+| 4   | Photo picker without a library permission                                  | needs build                | O         | Pick a photo on build 1; if iOS asks for access, put a text back in `photosPermission` |
+| 5   | Privacy manifest                                                           | done (config), needs build | A, then O | No App Store Connect e-mail about missing reasons after the first upload               |
+| 6   | Export compliance                                                          | done                       | —         | —                                                                                      |
+| 7   | iPhone only, portrait                                                      | done                       | —         | —                                                                                      |
+| 8   | Icon (light, dark, tinted) and splash (light, dark)                        | done (assets), needs build | A, then O | Look at the Home Screen in light, dark and tinted, and at a cold start in both themes  |
+| 9   | Store texts EN and NL                                                      | done (draft)               | A, then O | Owner reads the Dutch, trims claims per §2, enters them                                |
+| 10  | Categories                                                                 | done (draft)               | O         | Confirm Food & Drink and Lifestyle                                                     |
+| 11  | App Privacy answers                                                        | done (draft)               | O         | Enter §3; decide on Diagnostics with the privacy policy                                |
+| 12  | AI consent before the first scan                                           | open (#276, #294, #298)    | A         | Merge #298; then add its sentence to the descriptions and re-check §3                  |
+| 13  | Privacy policy and support pages, URLs                                     | open (WP2, #278)           | A, then O | Pages live; owner enters the URLs and the legal identity (D4)                          |
+| 14  | Age rating                                                                 | done (draft)               | O         | Answer §4; decide User-Generated Content                                               |
+| 15  | Reviewer sign-in (native PIN)                                              | open (WP1, #282)           | A         | Merge after its security review (D5)                                                   |
+| 16  | Reviewer account and household                                             | needs owner                | O         | Make the account, set its PIN, fill the household; values only in App Store Connect    |
+| 17  | Review notes                                                               | done (draft)               | O         | Fill the placeholders and the contact in App Store Connect                             |
+| 18  | Screenshots                                                                | needs build                | O, then A | Capture per §6 on a TestFlight build; agent lays out                                   |
+| 19  | Production environment in the app (`src/config/env.ts` refuses production) | open                       | A         | Plan §1, gap 4                                                                         |
+| 20  | Expo SDK 59                                                                | open                       | A         | Plan §5, step 3, when 59 is stable                                                     |
+| 21  | Publishable key distribution (OD-017)                                      | needs owner                | O         | Plan §4, last row                                                                      |
+| 22  | App record, EU countries only, free, no purchases                          | needs owner                | O         | Plan §5, step 4                                                                        |
+| 23  | EU trader status                                                           | needs owner                | O         | D4                                                                                     |
+| 24  | Copyright line and content rights                                          | needs owner                | O         | The rights holder's name; whether the catalogue's data needs a content-rights answer   |
+| 25  | EAS project and each build                                                 | needs owner                | O         | Plan §5, steps 5 to 8; every build approved beforehand                                 |
+| 26  | Device run on the build                                                    | needs build                | O         | Plan §5, step 9                                                                        |
+
+## 8. What only a build or the owner can settle
+
+- **Build:** InfoPlist.strings in both languages; the aggregated privacy manifest and App Store Connect's verdict on it;
+  the icon's three states and the splash in both themes; the picker working without the photo library key; the pods'
+  own manifests (for example `expo-image`'s image library).
+- **Owner:** the bundle identifier, the primary language, the categories, the Dutch wording, the App Privacy and
+  age-rating answers as entered (User-Generated Content, Diagnostics), the reviewer account and its values, the legal
+  identity, the trader status, copyright and content rights, every build.

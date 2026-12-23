@@ -52,6 +52,24 @@ describe("server writes for a verified session", () => {
     ]);
   });
 
+  it("asks when to go on with the same budget as the spend, and says null without the database step", async () => {
+    const repo = createRateLimitRepository(userId);
+    rpc.mockResolvedValueOnce({ error: null, data: 900 });
+    expect(await repo.retryAfter("uploads", 500, 3600)).toBe(900);
+    rpc.mockResolvedValueOnce({ error: null, data: 12 });
+    expect(await repo.retryAfter("scans", 71, 3600)).toBe(12);
+    expect(rpc.mock.calls).toEqual([
+      ["app_rate_limit_retry_after", { p_user: userId, p_bucket: "uploads" }],
+      ["app_rate_limit_retry_after", { p_user: userId, p_bucket: "scans", p_scan_limit: 71 }],
+    ]);
+    for (const code of ["PGRST202", "42883"]) {
+      rpc.mockResolvedValueOnce({ error: { code, message: "missing" }, data: null });
+      expect(await repo.retryAfter("scans", 71, 3600)).toBeNull();
+    }
+    rpc.mockResolvedValueOnce({ error: null, data: -1 });
+    expect(await repo.retryAfter("scans", 71, 3600)).toBeNull();
+  });
+
   it("checks the household and session before storing a new JPEG", async () => {
     const { ctx, query } = session(true);
     const bytes = new Uint8Array([1]);

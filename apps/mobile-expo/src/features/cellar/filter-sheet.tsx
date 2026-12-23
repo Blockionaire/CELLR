@@ -16,7 +16,9 @@ import { Button } from "../../ui/button";
 import { makeStyles } from "../../ui/theme";
 import { space } from "../../ui/tokens";
 import { toggle, type ListChoice } from "./list";
-import { Chip, ChipGroup, Sheet, tintOf } from "./parts";
+import { tintOf } from "../../ui/bottle";
+import { Chip, ChipGroup } from "../../ui/chip";
+import { Sheet } from "../../ui/sheet";
 
 /**
  * Filter and sort, as the web's sheet (apps/web/src/features/cellar/cellar-filters.tsx): the order, only my

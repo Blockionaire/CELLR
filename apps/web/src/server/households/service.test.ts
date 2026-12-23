@@ -1,12 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { DomainError } from "@cellr/domain";
+import { describe, expect, it, vi } from "vitest";
+import {
+  AI_CONSENT_VERSIONS,
+  DomainError,
+  type AiConsentPurpose,
+  type AiConsentRecord,
+} from "@cellr/domain";
 import { assembleSummaries, createHouseholdService } from "./service";
 import type { HouseholdRepository, HouseholdRow, MemberRow, ProfileRow } from "./types";
+
+/** The consent generation of the fake database (0082). */
+const GEN = "6f1c2a0e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
 
 /** In-memory repository that behaves like RLS for one signed-in user. */
 function fakeRepo(
   me: string,
-  seed: { households?: HouseholdRow[]; members?: MemberRow[]; profiles?: ProfileRow[] } = {},
+  seed: {
+    households?: HouseholdRow[];
+    members?: MemberRow[];
+    profiles?: ProfileRow[];
+    consents?: AiConsentRecord[];
+    generation?: string | null;
+  } = {},
 ) {
   const state = {
     households: [...(seed.households ?? [])],
@@ -15,6 +29,9 @@ function fakeRepo(
       ...(seed.profiles ?? [{ id: me, displayName: null, locale: "en", activeHouseholdId: null }]),
     ],
     invites: new Map<string, string>(),
+    // copies: a test that changes a record never changes another test's fixture
+    consents: (seed.consents ?? []).map((c) => ({ ...c })),
+    generation: seed.generation === undefined ? GEN : seed.generation,
     calls: [] as string[],
   };
   const myIds = () => state.members.filter((m) => m.userId === me).map((m) => m.householdId);
@@ -29,6 +46,12 @@ function fakeRepo(
       if (!p) return null;
       Object.assign(p, patch);
       return p;
+    },
+    async getAiConsents(id) {
+      return id === me ? state.consents.map((c) => ({ ...c })) : [];
+    },
+    async getAiConsentGeneration() {
+      return state.generation;
     },
     async listHouseholds() {
       return state.households.filter((h) => myIds().includes(h.id));
@@ -299,5 +322,247 @@ describe("household service", () => {
     const { repo, state } = fakeRepo("me");
     await createHouseholdService(repo, deps()).updateProfile({ displayName: "Joost" });
     expect(state.profiles[0]).toMatchObject({ displayName: "Joost", locale: "en" });
+  });
+});
+
+describe("AI consent", () => {
+  const WINE = AI_CONSENT_VERSIONS.wine;
+  /** What a client sends with a consent: the generation it read and the person it showed. */
+  const ID = { generation: GEN, userId: "me" } as const;
+  const given: AiConsentRecord = {
+    purpose: "wine",
+    version: WINE,
+    givenAt: "2026-12-22T10:00:00.000Z",
+    withdrawnAt: null,
+    revision: 1,
+  };
+
+  /** A writer that keeps the database function's rules (set_ai_consent, 0082) on the fake repository's records. */
+  function setup(consents: AiConsentRecord[] = [], ready = true) {
+    const { repo, state } = fakeRepo("me", { consents });
+    const at = "2026-12-24T10:00:00.000Z";
+    const find = (purpose: AiConsentPurpose) => state.consents.find((c) => c.purpose === purpose);
+    const give = vi.fn(
+      async (purpose: AiConsentPurpose, version: string, seen: number, generation: string) => {
+        if (!ready) return null;
+        const row = find(purpose);
+        if ((row?.revision ?? 0) !== seen || generation !== state.generation)
+          return { applied: false, revision: row?.revision ?? 0 };
+        if (!row)
+          state.consents.push({ purpose, version, givenAt: at, withdrawnAt: null, revision: 1 });
+        else
+          Object.assign(row, {
+            version,
+            givenAt: at,
+            withdrawnAt: null,
+            revision: row.revision + 1,
+          });
+        return { applied: true, revision: find(purpose)!.revision };
+      },
+    );
+    const withdraw = vi.fn(async (purpose: AiConsentPurpose) => {
+      if (!ready) return null;
+      const row = find(purpose);
+      if (!row)
+        state.consents.push({
+          purpose,
+          version: null,
+          givenAt: null,
+          withdrawnAt: at,
+          revision: 1,
+        });
+      else Object.assign(row, { withdrawnAt: row.withdrawnAt ?? at, revision: row.revision + 1 });
+      return { applied: true, revision: find(purpose)!.revision };
+    });
+    const svc = createHouseholdService(repo, {
+      userId: "me",
+      email: null,
+      aiConsent: { give, withdraw },
+    });
+    return { svc, state, give, withdraw };
+  }
+
+  it("me() says when I was never asked, for each purpose", async () => {
+    const { aiConsent } = await setup().svc.me();
+    expect(aiConsent?.wine).toMatchObject({ current: false, status: "none", revision: 0 });
+    expect(aiConsent?.sommelier).toMatchObject({
+      current: false,
+      status: "none",
+      requiredVersion: AI_CONSENT_VERSIONS.sommelier,
+    });
+  });
+
+  it("me() reports my consent to the current text, for its purpose only", async () => {
+    const { aiConsent } = await setup([given]).svc.me();
+    expect(aiConsent?.wine).toMatchObject({
+      current: true,
+      status: "given",
+      givenAt: given.givenAt,
+      revision: 1,
+    });
+    expect(aiConsent?.sommelier.current).toBe(false);
+  });
+
+  it("me() asks again after a withdrawal or for an older text", async () => {
+    const withdrawn = { ...given, withdrawnAt: "2026-12-23T10:00:00.000Z", revision: 2 };
+    expect((await setup([withdrawn]).svc.me()).aiConsent?.wine).toMatchObject({
+      current: false,
+      status: "withdrawn",
+      revision: 2,
+    });
+    const older = { ...given, version: "wine-2026-01-01" };
+    expect((await setup([older]).svc.me()).aiConsent?.wine).toMatchObject({
+      current: false,
+      status: "outdated",
+    });
+  });
+
+  it("giving consent records the text shown and the revision seen, and nothing else", async () => {
+    const { svc, state, give } = setup();
+    const me = await svc.updateProfile({
+      aiConsent: { purpose: "wine", given: true, version: WINE, revision: 0, ...ID },
+    });
+    expect(give).toHaveBeenCalledExactlyOnceWith("wine", WINE, 0, GEN);
+    expect(state.calls).not.toContain("updateProfile");
+    expect(me.aiConsent?.wine).toMatchObject({ current: true, revision: 1 });
+  });
+
+  it("withdrawing is kept, also when nothing was given", async () => {
+    const { svc, withdraw } = setup();
+    const me = await svc.updateProfile({
+      aiConsent: { purpose: "sommelier", given: false, userId: "me" },
+    });
+    expect(withdraw).toHaveBeenCalledExactlyOnceWith("sommelier");
+    expect(me.aiConsent?.sommelier).toMatchObject({ status: "withdrawn", revision: 1 });
+  });
+
+  it("a consent that arrives after a withdrawal does not undo it", async () => {
+    const { svc } = setup([given]);
+    // the screen showed revision 1; meanwhile the person withdrew (another tab, the app)
+    await svc.updateProfile({ aiConsent: { purpose: "wine", given: false, userId: "me" } });
+    await expect(
+      svc.updateProfile({
+        aiConsent: { purpose: "wine", given: true, version: WINE, revision: 1, ...ID },
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your choice about the AI changed in the meantime. Look at it again and choose.",
+    });
+    expect((await svc.me()).aiConsent?.wine).toMatchObject({ current: false, status: "withdrawn" });
+  });
+
+  it("a withdrawal before any consent voids a consent still on its way", async () => {
+    const { svc } = setup();
+    await svc.updateProfile({ aiConsent: { purpose: "wine", given: false, userId: "me" } });
+    await expect(
+      svc.updateProfile({
+        aiConsent: { purpose: "wine", given: true, version: WINE, revision: 0, ...ID },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await svc.me()).aiConsent?.wine.current).toBe(false);
+  });
+
+  it("the same consent delivered twice is kept once; the second says it moved on", async () => {
+    const { svc } = setup();
+    const change = { purpose: "wine", given: true, version: WINE, revision: 0, ...ID } as const;
+    await svc.updateProfile({ aiConsent: change });
+    await expect(svc.updateProfile({ aiConsent: change })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect((await svc.me()).aiConsent?.wine).toMatchObject({ current: true, revision: 1 });
+  });
+
+  it("an older text is not taken as consent to the current one", async () => {
+    const { svc, give } = setup();
+    await expect(
+      svc.updateProfile({
+        aiConsent: { purpose: "wine", given: true, version: "wine-2020-01-01", revision: 0, ...ID },
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "The text about the AI has changed. Read it again and choose.",
+    });
+    // nor one purpose's text as consent to the other
+    await expect(
+      svc.updateProfile({
+        aiConsent: { purpose: "sommelier", given: true, version: WINE, revision: 0, ...ID },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(give).not.toHaveBeenCalled();
+  });
+
+  it("refuses a consent together with another change, and changes nothing (no half-done request)", async () => {
+    const { svc, state, give, withdraw } = setup();
+    const mixed = {
+      aiConsent: { purpose: "wine", given: false, userId: "me" },
+      locale: "nl",
+    } as const;
+    await expect(svc.updateProfile(mixed)).rejects.toMatchObject({ code: "VALIDATION" });
+    expect(withdraw).not.toHaveBeenCalled();
+    expect(give).not.toHaveBeenCalled();
+    expect(state.calls).not.toContain("updateProfile");
+    expect(state.profiles[0]).toMatchObject({ locale: "en" });
+  });
+
+  it("me() gives the generation a consent must name", async () => {
+    expect((await setup().svc.me()).aiConsent?.wine.generation).toBe(GEN);
+  });
+
+  it("refuses a change for a person other than the one signed in, and changes nothing", async () => {
+    const { svc, give, withdraw } = setup([given]);
+    // a tab still showing someone who signed out; the session is "me"
+    await expect(
+      svc.updateProfile({
+        aiConsent: {
+          purpose: "wine",
+          given: true,
+          version: WINE,
+          revision: 1,
+          generation: GEN,
+          userId: "other",
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "You are signed in as someone else now. Look at your choice about the AI again.",
+    });
+    await expect(
+      svc.updateProfile({ aiConsent: { purpose: "wine", given: false, userId: "other" } }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(give).not.toHaveBeenCalled();
+    expect(withdraw).not.toHaveBeenCalled();
+    expect((await svc.me()).aiConsent?.wine).toMatchObject({ current: true, revision: 1 });
+  });
+
+  it("a consent read before a restore (another generation) is refused, also at revision 0", async () => {
+    const { svc, state } = setup();
+    state.generation = "0b9e8d7c-6a5b-4c3d-9e2f-1a0b9c8d7e6f"; // ai_consent_after_restore() ran
+    await expect(
+      svc.updateProfile({
+        aiConsent: { purpose: "wine", given: true, version: WINE, revision: 0, ...ID },
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your choice about the AI changed in the meantime. Look at it again and choose.",
+    });
+    expect((await svc.me()).aiConsent?.wine).toMatchObject({ current: false, status: "none" });
+  });
+
+  it("before its database step, says it could not be saved", async () => {
+    const { svc } = setup([], false);
+    await expect(
+      svc.updateProfile({ aiConsent: { purpose: "wine", given: false, userId: "me" } }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Your choice about the AI can't be saved yet.",
+    });
+  });
+
+  it("without a writer, refuses rather than pretending", async () => {
+    const { repo } = fakeRepo("me");
+    const svc = createHouseholdService(repo, { userId: "me", email: null });
+    await expect(
+      svc.updateProfile({ aiConsent: { purpose: "wine", given: false, userId: "me" } }),
+    ).rejects.toBeInstanceOf(DomainError);
   });
 });

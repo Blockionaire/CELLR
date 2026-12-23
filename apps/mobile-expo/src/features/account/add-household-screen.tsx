@@ -1,15 +1,15 @@
 import type { Me } from "@cellr/domain";
 import { useState } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import { AccessibilityInfo } from "react-native";
 import { Button } from "../../ui/button";
 import { Screen } from "../../ui/screen";
 import { Text } from "../../ui/text";
-import { makeStyles } from "../../ui/theme";
-import { space } from "../../ui/tokens";
 import { afterSwitch } from "./cache";
 import { useAccountScope, useAccountWrite, useText, type AccountScope } from "./hooks";
 import { checkHouseholdName, checkInviteCode } from "./model";
-import { Choice, Field, problemText, WriteFailed } from "./parts";
+import { Segmented } from "../../ui/choice";
+import { Field } from "../../ui/field";
+import { problemText, WriteFailed } from "./parts";
 import { createHouseholdAdder, type AddMode as Mode } from "./writes";
 
 /**
@@ -29,7 +29,6 @@ export function AddHouseholdScreen() {
 
 function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const t = useText();
-  const styles = useStyles();
   const write = useAccountWrite(scope);
   const [adder] = useState(() => createHouseholdAdder(scope.api, me.households));
   const [mode, setMode] = useState<Mode>("create");
@@ -55,32 +54,20 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
   const busy = write.busy;
   return (
     <Screen edges={[]}>
-      <View
-        accessibilityLabel={t("onboarding.modeLabel")}
-        accessibilityRole="radiogroup"
-        style={styles.modes}
-      >
-        <Choice
-          disabled={busy}
-          label={t("onboarding.modeCreate")}
-          onPress={() => {
-            setMode("create");
-            setProblem(null);
-            write.clear();
-          }}
-          selected={mode === "create"}
-        />
-        <Choice
-          disabled={busy}
-          label={t("onboarding.modeJoin")}
-          onPress={() => {
-            setMode("join");
-            setProblem(null);
-            write.clear();
-          }}
-          selected={mode === "join"}
-        />
-      </View>
+      <Segmented<Mode>
+        disabled={busy}
+        label={t("onboarding.modeLabel")}
+        onChange={(next) => {
+          setMode(next);
+          setProblem(null);
+          write.clear();
+        }}
+        options={[
+          { value: "create", label: t("onboarding.modeCreate") },
+          { value: "join", label: t("onboarding.modeJoin") },
+        ]}
+        value={mode}
+      />
       {mode === "create" ? (
         <Field
           autoFocus
@@ -90,7 +77,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
           onChange={setName}
           onSubmitEditing={() => void submit()}
           placeholder={t("onboarding.householdNamePlaceholder")}
-          problem={problem}
+          error={problem}
           returnKeyType="done"
           value={name}
         />
@@ -105,7 +92,7 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
           onChange={setCode}
           onSubmitEditing={() => void submit()}
           placeholder={t("onboarding.codePlaceholder")}
-          problem={problem}
+          error={problem}
           returnKeyType="done"
           spellCheck={false}
           value={code}
@@ -135,7 +122,3 @@ function AddHousehold({ scope, me }: { scope: AccountScope; me: Me }) {
     </Screen>
   );
 }
-
-const useStyles = makeStyles(() => ({
-  modes: { gap: space.sm },
-}));

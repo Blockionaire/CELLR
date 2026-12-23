@@ -210,7 +210,8 @@
       "full": "A batch holds up to 20 photos. {count, plural, one {# photo was} other {# photos were}} not added.",
       "newBatch": "Start a new batch",
       "back": "Back to the batch",
-      "skipPhoto": "Skip this photo"
+      "skipPhoto": "Skip this photo",
+      "pausedLimit": "Reading paused: your hourly limit is reached. {count, plural, one {# photo is} other {# photos are}} waiting, kept and not charged. You can go on at {time}."
     },
     "camera": {
       "starting": "Starting the camera…",
@@ -410,7 +411,8 @@
       "emptyBody": "Take a photo per wine, or choose several from your library. They are read while you go on.",
       "confirmSpot": "The first bottle goes on {spot}; the others take the next free spots."
     },
-    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice."
+    "alreadyAdded": "These bottles were already added earlier. They are shown as they were saved then; nothing was added twice.",
+    "unreadLimitHint": "Or fill the wine in below."
   },
   "sommelier": {
     "title": "Sommelier",
@@ -988,6 +990,7 @@
       "zonesCoverShelves": "The zones must cover every shelf once, from top to bottom.",
       "colourNotInMaterial": "That colour does not come in this material.",
       "lookNotOffered": "This kind of place does not come like that.",
+      "aiConsentAlone": "Something went wrong saving your choice. Try again.",
       "placeSizeLimit": "That size is not possible for this kind of place.",
       "placeTooManyBottles": "That is more bottles than this kind of place can hold.",
       "nothingToUpdate": "Nothing to update.",
@@ -1041,6 +1044,10 @@
       "onlyOwnerOf": "You are the only owner of a household that still has other people in it. Remove them or delete the household first.",
       "importTooBig": "That is more than we can bring in at once. Try a smaller file.",
       "settingNotYet": "This setting is not available yet.",
+      "aiConsentChanged": "The text about the AI has changed. Read it again and choose.",
+      "aiConsentMoved": "Your choice about the AI changed in the meantime. Look at it again and choose.",
+      "aiConsentNotYet": "Your choice about the AI can't be saved yet.",
+      "aiConsentOtherPerson": "You are signed in as someone else now. Look at your choice about the AI again.",
       "ratingTenths": "Ratings go in tenths of a star.",
       "reviewNoLinks": "Links, web or e-mail addresses are not allowed. If you meant an abbreviation, put a space after the full stop.",
       "reviewInvalid": "Links, web or e-mail addresses are not allowed, and a review is at most 1500 characters. If you meant an abbreviation, put a space after the full stop.",
@@ -1075,6 +1082,21 @@
       "pushDeviceLimit": "Notifications are already on for ten devices. Turn them off on one of them first.",
       "bottlePhotoRoles": "Bottle photos need one front photo, and at most one back and one extra view.",
       "addedAndGone": "These bottles were already added, and they are no longer in the cellar."
+    },
+    "limit": {
+      "until": "You've reached the limit of {max} {what} an hour. You can go on at {time}. Everything you did so far is kept.",
+      "later": "You've reached the limit of {max} {what} an hour. You can go on within the hour. Everything you did so far is kept.",
+      "what": {
+        "scans": "label readings",
+        "uploads": "photos",
+        "insights": "wine profiles",
+        "other": "requests"
+      },
+      "short": {
+        "scans": "You've reached the hourly limit for label readings. You can go on within the hour; everything you did so far is kept.",
+        "uploads": "You've reached the hourly limit for photos. You can go on within the hour; everything you did so far is kept.",
+        "insights": "You've reached the hourly limit for wine profiles. You can go on within the hour; everything you did so far is kept."
+      }
     }
   },
   "offline": {

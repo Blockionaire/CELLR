@@ -1,15 +1,19 @@
 import { knownMessage } from "@cellr/domain";
 import { ApiError } from "../../api/client";
-import { SessionEndedError, SignedOutError } from "../../auth/tokens";
+import { createWrite, mayHaveHappened } from "../../api/write-runner";
 
 /**
- * HOW THE PLACES WRITE (WP6). Every write goes through one runner per screen:
+ * HOW THE PLACES WRITE (WP6). Every write goes through one runner per screen: the app's one write runner
+ * (api/write-runner.ts), in the shape the places' screens and onboarding use.
  *
  * 1. One at a time. A second tap while a write is on its way is refused, not queued: nothing is sent twice by
  *    accident.
  * 2. Never resent by the app. A failed write is shown; the person decides to try again, with the same request.
+ *    `uncertain` says whether this attempt may have gone through; the screen keeps it once one did, until a write
+ *    succeeds (usePlaceWrite, hooks.ts).
  * 3. After a write that went through, `refresh` (refreshAfterChange in api/query-cache.ts) fetches every answer a
- *    bottle or a place changing makes out of date: the places, the cellar, Home.
+ *    bottle or a place changing makes out of date: the places, the cellar, Home. A refresh that fails is not the
+ *    write failing.
  * 4. A write belongs to the person and household it started for. When its answer comes after they changed (a
  *    sign-out, a session that ended, another household), it is dropped: no message, no navigation, nothing shown
  *    of the person before. The API client already refuses such an answer (SignedOutError); `current()` covers the
@@ -29,44 +33,28 @@ export interface WriteRunner {
   busy(): boolean;
 }
 
-/**
- * Whether a failed write may have gone through: no answer, a cut-off answer, or a server error. A refusal with a
- * reason (409, 403, 404, 422, 429) is certain: nothing changed.
- */
-export function mayHaveHappened(error: unknown): boolean {
-  return error instanceof ApiError && (error.code === "NETWORK" || error.code === "INTERNAL");
-}
-
-/** The session ended or changed hands while the write was on its way (api/client.ts, auth/tokens.ts). */
-export const sessionGone = (error: unknown): boolean =>
-  error instanceof SignedOutError || error instanceof SessionEndedError;
+/** Defined here first; the one write runner owns them now, and this path keeps working. */
+export { mayHaveHappened, sessionGone } from "../../api/write-runner";
 
 export function createWriteRunner(options: {
   refresh: () => Promise<void>;
   /** Whether the screen, person and household the runner was made for are still the ones on screen. */
   current: () => boolean;
 }): WriteRunner {
-  let running = false;
+  const write = createWrite<unknown>({ refresh: options.refresh, current: options.current });
   return {
-    busy: () => running,
-    async run<R>(write: () => Promise<R>): Promise<WriteResult<R>> {
-      if (running) return { status: "refused" };
-      running = true;
-      try {
-        let value: R;
-        try {
-          value = await write();
-        } catch (error) {
-          if (sessionGone(error) || !options.current()) return { status: "dropped" };
-          return { status: "failed", error, uncertain: mayHaveHappened(error) };
-        }
-        // The write went through. A refresh that fails is not the write failing: the answers stay marked as old,
-        // and the screen's own query shows its error.
-        await options.refresh().catch(() => undefined);
-        return options.current() ? { status: "done", value } : { status: "dropped" };
-      } finally {
-        running = false;
-      }
+    busy: write.busy,
+    async run<R>(send: () => Promise<R>): Promise<WriteResult<R>> {
+      if (write.busy()) return { status: "refused" };
+      const outcome = await write.run(send);
+      if (outcome.status === "dropped") return outcome;
+      if (outcome.status === "failed")
+        return {
+          status: "failed",
+          error: outcome.error,
+          uncertain: mayHaveHappened(outcome.error),
+        };
+      return { status: "done", value: outcome.result as R };
     },
   };
 }

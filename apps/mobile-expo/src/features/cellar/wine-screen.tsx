@@ -12,7 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { AccessibilityInfo, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 import { fetchInsight, fetchVintage } from "../../api/cellar";
 import { wineInsightKey, wineKey } from "../../api/keys";
@@ -22,23 +22,29 @@ import { Loading } from "../../ui/loading";
 import { OfflineBanner } from "../../ui/offline-banner";
 import { Eyebrow, Text } from "../../ui/text";
 import { makeStyles, useTheme } from "../../ui/theme";
-import { MIN_TOUCH, radii, space, spacing } from "../../ui/tokens";
+import { MIN_TOUCH, fonts, radii, space, spacing } from "../../ui/tokens";
 import { mineFor, spotOf, wineFacts, type WineFacts } from "./detail";
 import { EditSheet } from "./edit-sheet";
 import { useAccessToken, useCellarContext, useWrite, type CellarContext } from "./hooks";
 import { OpenSheet, type Opened } from "./open-sheet";
-import {
-  Facts,
-  Notice,
-  PhasePill,
-  Section,
-  Stars,
-  tintOf,
-  useErrorText,
-  usePhaseColours,
-} from "./parts";
-import { WinePicture } from "./picture";
+import { Facts, PhasePill, Stars, useErrorText } from "./parts";
+import { tintOf } from "../../ui/bottle";
+import { Section } from "../../ui/section";
+import { LoadFailed, Notice, StaleNote } from "../../ui/states";
+import { DrinkChart } from "./drink-chart";
+import { BottlePortrait } from "./portrait";
 import { TastingSheet } from "./tasting-sheet";
+
+/**
+ * A wine's name in the display face, sized by its length as the web's `nameSize(name, "page")`
+ * (apps/web/src/features/cellar/bottle-portrait.tsx): a short name has presence, a long one still reads in two or three
+ * lines. Never cut off.
+ */
+function nameSize(name: string): { fontSize: number; lineHeight: number } {
+  if (name.length <= 16) return { fontSize: 48, lineHeight: 49 };
+  if (name.length <= 30) return { fontSize: 40, lineHeight: 42 };
+  return { fontSize: 34, lineHeight: 36 };
+}
 
 /**
  * ONE WINE (WP4): `GET /api/v1/cellar/:vintageId`, as the web's page shows it
@@ -60,7 +66,6 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
   const styles = useStyles();
   const { colors } = useTheme();
   const tCellar = useTranslations("mobile.cellar");
-  const tCommon = useTranslations("common");
   const errorMessage = useErrorText();
   const accessToken = useAccessToken(runtime.session, userId);
   const household = householdId ?? "none";
@@ -94,9 +99,12 @@ function Wine({ context, vintageId }: { context: CellarContext; vintageId: strin
         <OfflineBanner />
         {wine.error ? (
           <View style={styles.centered}>
-            <Notice
-              action={{ label: tCommon("retry"), onPress: () => void refresh(), busy: pulling }}
-              message={`${tCellar("wineFailed")} ${errorMessage(wine.error)}`}
+            <LoadFailed
+              error={wine.error}
+              message={errorMessage(wine.error)}
+              onRetry={() => void refresh()}
+              retrying={pulling}
+              title={tCellar("wineFailed")}
             />
           </View>
         ) : (
@@ -185,17 +193,14 @@ function Loaded({
   const onOpened = (result: Opened) => {
     setSheet(null);
     undo.reset();
+    // The notice it shows is announced (ui/states.tsx), with "already opened" when it was.
     setOpened(result);
-    const message = tOpen("done", { count: result.remaining });
-    AccessibilityInfo.announceForAccessibility(
-      result.repeated ? `${message} ${tCellar("open.already")}` : message,
-    );
   };
   const runUndo = async () => {
     if (!opened) return;
     const { bottleId, previous } = opened;
-    const outcome = await undo.run(() => writes.restore(bottleId, previous));
-    if (outcome.status === "done") AccessibilityInfo.announceForAccessibility(tOpen("restored"));
+    // "Back in your cellar" is the notice's, announced when it shows.
+    await undo.run(() => writes.restore(bottleId, previous));
   };
 
   const tastingFor = rating ? mineFor(detail, rating.id) : null;
@@ -243,6 +248,7 @@ function Loaded({
   }
 
   const name = `${wine.producer} ${wine.name}`;
+  const stacked = useWindowDimensions().fontScale > 1.3;
 
   return (
     <View style={styles.screen}>
@@ -268,26 +274,50 @@ function Loaded({
       />
       <OfflineBanner />
       <ScrollView contentContainerStyle={styles.content} refreshControl={refreshControl}>
-        <View style={styles.hero}>
-          <WinePicture
+        {/* The web's stage: the bottle standing on the page, the year large and faint behind it. */}
+        <View style={styles.stage}>
+          <Text
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            maxFontSizeMultiplier={1}
+            numberOfLines={1}
+            style={styles.bigYear}
+            variant="hero"
+          >
+            {vintage}
+          </Text>
+          <BottlePortrait
             accessToken={accessToken}
-            alt={detail.image || detail.art ? tCellar("photoAlt", { wine: name }) : undefined}
             base={context.runtime.config.apiBaseUrl}
-            size="photo"
-            style={styles.photo}
+            height={280}
+            printAlt={detail.image ? tCellar("photoAlt", { wine: name }) : undefined}
             wine={{
               type: wine.type,
+              producer: wine.producer,
+              wineName: wine.name,
               year: detail.year,
               image: detail.image,
               art: detail.art ?? null,
             }}
+            width={192}
           />
-          <Eyebrow style={styles.center}>{wine.producer}</Eyebrow>
-          <Text style={styles.center} variant="headline">
+        </View>
+        <View style={styles.hero}>
+          <Eyebrow style={[styles.center, styles.producer]}>{wine.producer}</Eyebrow>
+          <Text style={[styles.center, nameSize(wine.name)]} variant="display">
             {wine.name}
           </Text>
           <Text style={styles.center} tone="ink2">
-            {where ? `${vintage} · ${where}` : vintage}
+            <Text
+              accessibilityRole="text"
+              serif
+              style={styles.vintage}
+              tone="accent"
+              variant="headline"
+            >
+              {vintage}
+            </Text>
+            {where ? `  ${where}` : ""}
           </Text>
           <View style={styles.badges}>
             <View style={styles.inline}>
@@ -317,9 +347,7 @@ function Loaded({
           </View>
         </View>
 
-        {stale ? (
-          <Notice message={`${tCellar("stale")} ${errorMessage(stale)}`} tone="info" />
-        ) : null}
+        {stale ? <StaleNote message={errorMessage(stale)} stale={tCellar("stale")} /> : null}
         {favorite.state.status === "failed" ? (
           <Notice
             action={{
@@ -392,9 +420,10 @@ function Loaded({
               <Text tone="ink2">{t("noneLeftBody")}</Text>
             </View>
           )}
-          <View style={styles.row}>
+          {/* Side by side, until large type would squeeze them: then one under the other. */}
+          <View style={[styles.row, stacked ? styles.stacked : null]}>
             {facts.rateTarget ? (
-              <View style={styles.fill}>
+              <View style={stacked ? null : styles.fill}>
                 <Button
                   icon="star"
                   kind="secondary"
@@ -404,7 +433,7 @@ function Loaded({
               </View>
             ) : null}
             {wine.catalog ? null : (
-              <View style={styles.fill}>
+              <View style={stacked ? null : styles.fill}>
                 <Button
                   icon="pencil"
                   kind="secondary"
@@ -606,10 +635,9 @@ function Loaded({
   );
 }
 
-/** Says it for VoiceOver, and shows it on the page until the next one. */
+/** Shows it on the page until the next one; the notice says it for VoiceOver (ui/states.tsx). */
 function announce(message: string, show: (message: string) => void) {
   show(message);
-  AccessibilityInfo.announceForAccessibility(message);
 }
 
 /** When to drink it: the phase, the years left, the window as a bar with today on it, and what that means. */
@@ -643,9 +671,9 @@ function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFac
           </Text>
         ) : null}
       </View>
-      {facts.window && drink.position !== null ? (
-        <WindowBar from={facts.window.from} position={drink.position} until={facts.window.until} />
-      ) : null}
+      {drink.uncertain ? null : (
+        <DrinkChart drink={drink} opened={detail.opened} year={detail.year} />
+      )}
       <Text tone="ink" variant="title" serif style={styles.italic}>
         {drink.uncertain
           ? tDrink("explainUncertain")
@@ -657,37 +685,6 @@ function DrinkSection({ detail, facts }: { detail: VintageDetail; facts: WineFac
         {tDrink(drink.source === "ai" ? "estimateAi" : "estimate")}
       </Text>
     </Section>
-  );
-}
-
-/** The window as the web's bar: opening up, at its best, drink soon, and a marker for today. Decorative. */
-function WindowBar({ from, until, position }: { from: number; until: number; position: number }) {
-  const styles = useStyles();
-  const tDrink = useTranslations("drink");
-  const developing = usePhaseColours("developing").dot;
-  const peak = usePhaseColours("peak").dot;
-  const ready = usePhaseColours("ready").dot;
-  const at = `${Math.min(1, Math.max(0, position)) * 100}%` as const;
-  return (
-    <View accessibilityLabel={tDrink("window", { from, until })} accessible style={styles.window}>
-      <View style={styles.bar}>
-        <View style={[styles.segment, { flex: 25, backgroundColor: developing }]} />
-        <View style={[styles.segment, { flex: 45, backgroundColor: peak }]} />
-        <View style={[styles.segment, { flex: 30, backgroundColor: ready }]} />
-        <View style={[styles.marker, { left: at }]} />
-      </View>
-      <View style={styles.between}>
-        <Text tone="ink2" variant="small">
-          {from}
-        </Text>
-        <Text tone="ink2" variant="caption">
-          {tDrink("today")}
-        </Text>
-        <Text tone="ink2" variant="small">
-          {until}
-        </Text>
-      </View>
-    </View>
   );
 }
 
@@ -752,8 +749,29 @@ const useStyles = makeStyles(({ colors }) => ({
     alignItems: "center",
     justifyContent: "center",
   },
+  // the web's stage: 21rem tall, the full width of the screen, the bottle on its floor
+  stage: {
+    height: 336,
+    marginHorizontal: -spacing.gutter,
+    marginTop: -space.lg,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    overflow: "hidden",
+  },
+  bigYear: {
+    position: "absolute",
+    top: 32,
+    left: 0,
+    right: 0,
+    textAlign: "center",
+    fontSize: 136,
+    lineHeight: 136,
+    color: colors.ink,
+    opacity: 0.06,
+  },
   hero: { alignItems: "center", gap: space.sm },
-  photo: { width: 200, height: 260, marginBottom: space.md },
+  producer: { letterSpacing: 1.9 },
+  vintage: { lineHeight: 34 },
   center: { textAlign: "center" },
   caps: { textTransform: "uppercase", letterSpacing: 1.2 },
   badges: {
@@ -778,6 +796,7 @@ const useStyles = makeStyles(({ colors }) => ({
   cell: { flexBasis: "50%", flexGrow: 1, gap: space.xxs, paddingHorizontal: space.xs },
   actions: { gap: space.sm },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  stacked: { flexDirection: "column" },
   fill: { flex: 1 },
   noneLeft: { gap: space.xxs },
   group: { gap: space.sm },
@@ -810,21 +829,8 @@ const useStyles = makeStyles(({ colors }) => ({
     borderWidth: 1,
     borderColor: colors.hairline,
   },
-  italic: { fontStyle: "italic" },
-  window: { gap: space.sm },
-  bar: { height: 12, flexDirection: "row", borderRadius: 6, overflow: "visible" },
-  segment: { height: 12, opacity: 0.6 },
-  marker: {
-    position: "absolute",
-    top: -4,
-    width: 20,
-    height: 20,
-    marginLeft: -10,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: colors.surface,
-    backgroundColor: colors.ink,
-  },
+  // the serif's own italic: iOS does not slant a loaded font by fontStyle
+  italic: { fontFamily: fonts.displayItalic },
   tasting: {
     gap: space.xs,
     padding: space.lg,

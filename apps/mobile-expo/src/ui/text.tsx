@@ -1,4 +1,6 @@
+import { Children, isValidElement, type ReactNode } from "react";
 import { Text as NativeText, type TextProps as NativeTextProps } from "react-native";
+import { useAnnounce } from "./announce";
 import { useTheme } from "./theme";
 import { fonts, typeScale, type TypeVariant } from "./tokens";
 
@@ -21,7 +23,24 @@ const SERIF: ReadonlySet<TypeVariant> = new Set(["headline", "display", "hero"])
  */
 const MAX_SCALE: Partial<Record<TypeVariant, number>> = { hero: 1.3, display: 1.4, headline: 1.6 };
 
-/** Text in CELLR's type: the right family, size, line height and colour for both appearances. */
+/** The words of a Text's children (nested Texts included), for VoiceOver. */
+export function wordsOf(children: ReactNode): string {
+  return Children.toArray(children)
+    .map((child) =>
+      typeof child === "string" || typeof child === "number"
+        ? String(child)
+        : isValidElement<{ children?: ReactNode }>(child)
+          ? wordsOf(child.props.children)
+          : "",
+    )
+    .join("");
+}
+
+/**
+ * Text in CELLR's type: the right family, size, line height and colour for both appearances. With
+ * `accessibilityLiveRegion` (which iOS ignores: it is Android's) its words are also announced to VoiceOver when they
+ * appear or change, so a line that says what happened is heard on the iPhone too.
+ */
 export function Text({
   variant = "body",
   tone = "ink",
@@ -31,6 +50,9 @@ export function Text({
   ...rest
 }: TextProps) {
   const { colors } = useTheme();
+  const live =
+    rest.accessibilityLiveRegion !== undefined && rest.accessibilityLiveRegion !== "none";
+  useAnnounce(live ? wordsOf(rest.children) : null);
   const display = serif ?? SERIF.has(variant);
   const fontFamily = display
     ? fonts.display
