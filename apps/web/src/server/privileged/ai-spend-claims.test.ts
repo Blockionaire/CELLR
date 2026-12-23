@@ -8,7 +8,7 @@ interface Answer {
 }
 const { rpc, state } = vi.hoisted(() => {
   const state = { answer: { data: null, error: null } as unknown, configured: true };
-  return { state, rpc: vi.fn(async (..._args: unknown[]) => state.answer) };
+  return { state, rpc: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => state.answer) };
 });
 vi.mock("server-only", () => ({}));
 vi.mock("./client", () => ({ createServiceClient: () => (state.configured ? { rpc } : null) }));
