@@ -1,6 +1,7 @@
 import type { ErrorCode } from "@cellr/domain";
 import { RenewalError, SignedOutError } from "../auth/tokens";
 import type { MultipartBody } from "./multipart";
+import { HOUSEHOLD_CHANGED, householdHeader } from "./household-header";
 
 /**
  * The client's only way to CELLR's data: /api/v1 with `Authorization: Bearer`, never cookies
@@ -44,6 +45,13 @@ export class ApiError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+/**
+ * The server refused a household write because the household it was meant for is no longer the active one (409,
+ * api/household-header.ts). Nothing was done; the app's `GET /me` is out of date.
+ */
+export const householdChanged = (error: unknown): boolean =>
+  error instanceof ApiError && (error.code as string) === HOUSEHOLD_CHANGED;
 
 /** A number of seconds the server gave, if it is a plausible one: whole, positive, at most a day. */
 export function retrySeconds(value: unknown): number | null {
@@ -166,8 +174,15 @@ export function createApiClient(options: {
   session: ApiSession;
   fetch?: Fetch;
   timeoutMs?: number;
+  /**
+   * The household the app believes is active (its latest `GET /me`), sent with every household write
+   * (api/household-header.ts). Undefined or null: not known, nothing is sent.
+   */
+  expectedHousehold?: () => string | null | undefined;
+  /** Told when the server refused a write for that reason, so the app fetches `GET /me` again. */
+  onHouseholdChanged?: () => void;
 }): ApiClient {
-  const { baseUrl, session } = options;
+  const { baseUrl, session, expectedHousehold, onHouseholdChanged } = options;
   const doFetch: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -201,6 +216,7 @@ export function createApiClient(options: {
     const headers: Record<string, string> = {
       accept: "application/json",
       authorization: bearer(accessToken),
+      ...householdHeader(method, path, expectedHousehold?.()),
     };
     if (payload.kind === "json") headers["content-type"] = "application/json";
     if (payload.kind === "bytes") {
@@ -283,12 +299,15 @@ export function createApiClient(options: {
         };
       } | null
     )?.error;
-    throw new ApiError(
+    const failure = new ApiError(
       error?.code ?? (answer.status === 401 ? "UNAUTHENTICATED" : "INTERNAL"),
       error?.message ?? "",
       error?.retryable ?? answer.status >= 500,
       retrySeconds(error?.limit?.retryAfterSeconds) ?? retrySeconds(answer.retryAfter),
     );
+    // The household this write was meant for is not the active one any more: the app's `GET /me` is out of date.
+    if (householdChanged(failure)) onHouseholdChanged?.();
+    throw failure;
   }
 
   const asJson = (body: unknown): Payload => ({ kind: "json", text: JSON.stringify(body) });

@@ -1,6 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
+import { meKey } from "./api/keys";
 import { queryClient, refreshAfterChange } from "./api/query-cache";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
@@ -65,6 +66,14 @@ export function createRuntime(config: AppConfig): Runtime {
     baseUrl: config.apiBaseUrl,
     session,
     fetch: debug?.fetch ?? platformFetch,
+    // Every household write names the household this app believes is active; the server refuses it when that is
+    // no longer so (R-NAT-7, api/household-header.ts), and `GET /me` is then fetched again, after which a scan of
+    // the other household is dropped (scan/scope.ts) and the keyed screens start again.
+    expectedHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+    onHouseholdChanged: () => {
+      const userId = session.getSnapshot().userId;
+      if (userId) void queryClient.invalidateQueries({ queryKey: meKey(userId) });
+    },
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
   const scan = createScanFlow({
