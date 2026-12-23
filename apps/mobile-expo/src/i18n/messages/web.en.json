@@ -776,7 +776,7 @@
     "exportFailed": "We couldn’t prepare your data. Try again.",
     "deleteAccount": "Delete my account…",
     "deleteAccountTitle": "Delete your account?",
-    "deleteAccountBody": "This deletes your sign-in and everything that is only yours, such as your favourites and your ratings. A household only you are in is deleted too, with all its bottles and photos. Households you share with others are left and keep their cellars, but the label photos you took there and the notes on the bottles and wishes you added are deleted.",
+    "deleteAccountBody": "This deletes your sign-in and everything that is only yours, such as your favourites and your ratings. A household only you are in is deleted too, with all its bottles and photos. Households you share with others are left, and keep their cellars.",
     "deleteAccountConfirmLabel": "Type your email address to confirm",
     "deleteAccountConfirm": "Delete my account",
     "dangerSection": "Danger zone",

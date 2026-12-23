@@ -412,9 +412,8 @@ The Profile tab (`src/app/(tabs)/profile/`: thin route files; the screens and th
 **Deleting the account** (App Store guideline 5.1.1(v); `features/account/delete-account.ts`). One tap from
 Profile, under "Danger zone". The screen says, before anything happens, that it is immediate and cannot be undone,
 what goes (the sign-in, name and photo, favourites, ratings and notes, Sommelier chats, feedback, bottle photos shared
-with the library and the pictures made from them, and in households shared with others the label photos the person
-added and the notes on the bottles and wishes they added), what stays (those households keep their cellars, with the
-bottles, places and wishes, without the person's name), and per household what will happen to it, by the server's own rule (`deletionPlan`). It is
+with the library), what stays (households shared with others keep their cellars, with the bottles and label photos
+the person added there), and per household what will happen to it, by the server's own rule (`deletionPlan`). It is
 confirmed by typing the account's e-mail address, as `DELETE /me` asks.
 
 - A household that blocks it (the only owner, others still in it) is named, with a button to that household's

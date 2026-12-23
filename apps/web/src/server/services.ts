@@ -4,7 +4,6 @@ import { createFeedbackService } from "@/server/feedback/service";
 import { getLlmProvider } from "@/server/ai";
 import { createAnalyticsRepository } from "@/server/analytics/repository";
 import { createAnalyticsService } from "@/server/analytics/service";
-import { createOwnContentRepository, removeOwnContent } from "@/server/account/content";
 import { createAccountService } from "@/server/account/service";
 import { canDeleteAccounts, deleteAuthUser } from "@/server/privileged/account";
 import { pinStatus, removePin, setPin } from "@/server/privileged/pin";
@@ -36,7 +35,6 @@ import { createBottleLibraryService } from "@/server/bottle-library/service";
 import {
   purgeBottleArtFiles,
   purgeBottlePhotos,
-  removeBottleArtOf,
   removeBottlePhotos,
   storeBottlePhoto,
 } from "@/server/privileged/bottle-library";
@@ -360,11 +358,7 @@ export function servicesFor(ctx: RequestContext) {
         await purgeBottleArtFiles().catch(() => {});
       },
       deleteHousehold: (id) => households.deleteHousehold(id),
-      // only when the account is deleted: what is mine in a household I share goes before I leave it
-      removeOwnContent: (id) => removeOwnContent(createOwnContentRepository(ctx), id),
       leaveHousehold: (id) => households.removeMember(id, ctx.userId),
-      // the pictures made from my library photos, while the photos still say which they are
-      removeBottleArt: () => removeBottleArtOf(ctx.userId),
       canDelete: canDeleteAccounts,
       deleteUser: deleteAuthUser,
     }),

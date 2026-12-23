@@ -51,15 +51,15 @@
     "screenTitle": "Delete account",
     "intro": "Your account is deleted at once, here in the app. It cannot be undone, and there is no waiting period.",
     "goesTitle": "What is deleted",
-    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, the bottle photos you shared with the wine library and the bottle pictures made from them, and in households you share: the label photos you took and the notes on the bottles and wishes you added.",
+    "goes": "Your sign-in, your name and profile photo, your favourites, ratings and tasting notes, your Sommelier chats, the feedback you sent, and the bottle photos you shared with the wine library.",
     "plan": {
       "deleted": "{household} is deleted too, with all its bottles, places and photos: only you are in it.",
-      "left": "You leave {household}. It stays, with its cellar; your label photos and notes in it are deleted.",
+      "left": "You leave {household}. It stays, with its cellar.",
       "blocking": "{household} can't be left like this: you are its only owner and others are still in it.",
       "unknown": "{household}: we couldn't check it right now. The server checks it when you delete."
     },
     "staysTitle": "What stays",
-    "stays": "Households you share with others stay, with their cellars: the bottles, places and wishes you added there stay with that household, without your name. A bottle whose photo you took shows {app}'s drawn bottle instead. Nothing of yours stays on this iPhone.",
+    "stays": "Households you share with others stay, with their cellars: the bottles and label photos you added there stay with that household. Nothing of yours stays on this iPhone.",
     "blockingTitle": "Sort this out first",
     "blockingBody": "You are the only owner of a household that still has other people in it. Remove them, or delete the household, then come back here.",
     "sortOut": "Go to {household}",

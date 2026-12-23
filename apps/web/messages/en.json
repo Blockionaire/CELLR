@@ -928,7 +928,7 @@
     "exportFailed": "We couldn’t prepare your data. Try again.",
     "deleteAccount": "Delete my account…",
     "deleteAccountTitle": "Delete your account?",
-    "deleteAccountBody": "This deletes your sign-in and everything that is only yours, such as your favourites and your ratings. A household only you are in is deleted too, with all its bottles and photos. Households you share with others are left and keep their cellars, but the label photos you took there and the notes on the bottles and wishes you added are deleted.",
+    "deleteAccountBody": "This deletes your sign-in and everything that is only yours, such as your favourites and your ratings. A household only you are in is deleted too, with all its bottles and photos. Households you share with others are left, and keep their cellars.",
     "deleteAccountConfirmLabel": "Type your email address to confirm",
     "deleteAccountConfirm": "Delete my account",
     "dangerSection": "Danger zone",
@@ -2466,7 +2466,7 @@
     "withdrawTitle": "Withdraw your photos?",
     "withdrawBody": "Your bottle photos of this wine are deleted, and CELLR no longer uses them.",
     "withdrawPoints": "The {points} points you earned for them go back too. New photos can earn them again.",
-    "withdrawKeeps": "A bottle picture CELLR has already published is a separate thing and stays, until you delete your account. You can send new photos whenever you like.",
+    "withdrawKeeps": "A bottle picture CELLR has already published is a separate thing and stays. You can send new photos whenever you like.",
     "withdrawConfirm": "Withdraw and delete",
     "withdrawCancel": "Keep my photos",
     "withdrawn": "Your photos are withdrawn and deleted.",
@@ -3465,7 +3465,7 @@
       },
       "deletion": {
         "title": "Deleting your account",
-        "body": "In CELLR, go to Profile, choose “Delete my account…” and type your e-mail address to confirm. It happens straight away.\n\nWhat is deleted:\n- your sign-in, profile, profile picture and PIN, and your choices about the AI\n- your tastings, also those in a household you share\n- your Sommelier conversations, taste preferences, favourites, friends, recommendations, published reviews and feedback\n- your usage notes and AI task records\n- every household you were the only member of, with all its bottles and photos\n- in a household you share with others: the label photos you added, with every copy made of them, and the notes on the bottles and wishes you added\n- the bottle photos you offered to the shared library, and the bottle pictures CELLR made from them\n\nWhat stays in a household you share with others: the bottles you added, with their prices and places; the wishlist, the cellars and the wines you created; wine profiles and value estimates. They belong to the household and stay there, without your name. A bottle whose photo was yours shows CELLR’s drawn bottle instead. Leaving a household without deleting your account keeps all of this there, your photos and notes too.\n\nIf you are the only owner of a household that still has other members, CELLR first asks you to remove them or to delete the household.\n\nIf you can no longer sign in, write to the e-mail address at the top of this page."
+        "body": "In CELLR, go to Profile, choose “Delete my account…” and type your e-mail address to confirm. It happens straight away.\n\nWhat is deleted:\n- your sign-in, profile, profile picture and PIN, and your choices about the AI\n- your tastings, also those in a household you share\n- your Sommelier conversations, taste preferences, favourites, friends, recommendations, published reviews and feedback\n- your usage notes and AI task records\n- every household you were the only member of, with all its bottles and photos\n- the bottle photos you offered to the shared library\n\nWhat stays in a household you share with others: the bottles you added, with their notes, prices and places, and their photos; the wishlist, the cellars and the wines you created; wine profiles and value estimates. They belong to the household and stay there, without your name. A bottle picture that CELLR made from your photo and published in the shared wine list also stays, without your name.\n\nIf you are the only owner of a household that still has other members, CELLR first asks you to remove them or to delete the household.\n\nIf you can no longer sign in, write to the e-mail address at the top of this page."
       },
       "rights": {
         "title": "Your rights",
@@ -3489,7 +3489,7 @@
       },
       "content": {
         "title": "What you put in",
-        "body": "What you add stays yours. You allow us to store it, show it to the people you share it with (your household, and friends as your settings allow) and process it for the features you use, as the privacy policy describes.\n\nOnly add what you are allowed to share; for example, no photos of other people without their permission. What you add to a shared household belongs to that household too, and stays there if you leave. If you delete your account, the photos and notes you added there are deleted with it; the bottles stay."
+        "body": "What you add stays yours. You allow us to store it, show it to the people you share it with (your household, and friends as your settings allow) and process it for the features you use, as the privacy policy describes.\n\nOnly add what you are allowed to share; for example, no photos of other people without their permission. What you add to a shared household belongs to that household too, and stays there if you leave."
       },
       "ai": {
         "title": "AI answers can be wrong",
