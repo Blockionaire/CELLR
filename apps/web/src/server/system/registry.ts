@@ -266,7 +266,7 @@ const components = [
     status: "implemented",
     summary: "Verified user + user-scoped database client (RLS)",
     responsibility:
-      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.40.5 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write.",
+      "Turns a cookie or bearer token into a RequestContext: the verified user id and a Supabase client that runs AS that user, so row-level security decides what is visible. A bearer token is never refreshed here, and a malformed bearer signs nobody in: it never falls back to the cookie session. The session cookies it and the proxy write are HttpOnly (lib/session-cookies.ts): no browser code reads them, so no script on a page can. Since 1.40.5 they are written only with a real session write (a sign-in, a refresh, a sign-out), the whole session together, the chunks @supabase/ssr leaves out as unchanged included, with that write's values; nothing writes the cookies a request carried on its own, so a late answer without a session write sets no cookie at all. A late answer whose own refresh Auth accepted can still write that session, as @supabase/ssr always could; one Auth refused only clears. They are Secure unless the request is plain http to localhost, and every answer that can carry them is private, no-store (the proxy's answers with a session write, redirects and the admin 404 included; every API answer, server/http-response.ts; an image answer only when this request wrote a session cookie, which createCookieClient notes for the route wrappers, server/db/session-writes.ts, while avatars and a household's own pictures are never kept at all). Cookies written before stay readable by scripts until that session's next write. Since 1.35.0 it also carries the session_id of the verified claims, for the PIN's proof of an e-mail code; a malformed one reads as unknown.",
     inputs: ["Session cookie or bearer token"],
     outputs: ["RequestContext { userId, db }"],
     sources: [
@@ -462,9 +462,38 @@ const components = [
     status: "implemented",
     summary: "E-mail code, magic link, PIN, sign-out",
     responsibility:
-      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401.",
-    inputs: ["E-mail address, code or PIN", "Bearer token (native sign-out)"],
-    outputs: ["Session cookies", "Ended native session"],
+      "Sign-in by e-mail code (OTP) or magic link through Supabase Auth, the optional account PIN, signup allowlist and sign-out. Sign-out ends the browser's cookie session, or for a native caller the session of its verified bearer token (no cookie client, Supabase Auth logout with the caller's own token, local scope, no service role); only Auth's session_not_found or user_not_found counts as already signed out, and a token Auth no longer takes (bad_jwt) is a 401. PIN sign-in has a native branch (contract S4): a request with x-cellr-client: native and none of a browser's headers (Origin, Cookie, Sec-Fetch-*, Authorization) gets the same PIN check and lockout, and the one-time token is exchanged by a Supabase client with no cookie store, so the session comes back in the body ({ access_token, refresh_token, expires_at }, no-store) and never as a cookie; the header with another value, or on a browser-looking request, is a 403 before any PIN is checked. Since 1.35.0 (review of WP1, migration 0083) both branches spend the same budgets before the PIN is looked up: 10 attempts per 15 minutes and 30 per UTC day per source, 1,000 per hour for all sources; the source is Vercel's x-vercel-forwarded-for, read only when VERCEL is 1 (an IPv6 address as its /64; off Vercel no header is trusted and only the global budget applies), stored only as a hash under a salt of the UTC day; the hourly pg_cron job pin-attempts-purge deletes the counts a day old and the salts of past days (and expired proofs, PIN step-up events past their 15 minutes and reservations left open), so a pseudonym can be tied to an address only during its day and up to an hour after. Each attempt is reserved (a row of its own) before its scrypt check and finished by that reservation only against the same PIN hash; reservations and finished failures together never pass five, five finished failures lock the PIN (the row stays) and a reservation left open counts as a failure after two minutes; every attempt makes the same calls with one scrypt (a fixed decoy when there is nothing to check), any database error refuses, and the one-time token is made only after a finish that said yes, for the address the person has now (read by user id), and only when Auth's link is for that same user id; the token is exchanged on a client with no cookie store and the session kept only when it is that person's (otherwise ended at once, no cookie, PIN_INVALID), and only then does the web branch write its cookies (setSession). A locked PIN is shown as locked, and only a new PIN set with a proof replaces it. Setting or changing a PIN (PUT /me/pin) needs a proof of an e-mail code that this server verified for this very session in the last 10 minutes: recorded when POST /auth/otp/verify signs in with a code (for the session id of the token Auth just issued), or by POST /me/pin/code and /me/pin/confirm (sent and checked with a Supabase client with no cookie store; the session Auth makes for the code is ended at once); nothing is inferred from the token's amr, and without a proof the answer is 403 REAUTH_REQUIRED. A proof allows one change: pin_set uses it up in the same transaction, compares its expiry with the clock after its row lock, and takes it only while the session still exists in auth.sessions; after a lost answer a new code is needed. Removing a PIN needs no code.",
+    inputs: [
+      "E-mail address, code or PIN",
+      "Bearer token (native sign-out)",
+      "x-cellr-client: native (native PIN sign-in)",
+      "x-vercel-forwarded-for on Vercel (PIN budget per source)",
+      "Verified session id (proof of an e-mail code for a PIN change)",
+    ],
+    outputs: ["Session cookies", "Native session in the body (PIN)", "Ended native session"],
+    risks: [
+      {
+        id: "R-NAT-9",
+        severity: "low",
+        title: "Anyone who knows an address can lock its PIN (accepted for v1)",
+        detail:
+          "Five finished wrong PINs in a row lock the account's PIN, whichever client made them: the row stays (failed = 5, shown as locked), it is never checked again, and only a new PIN set with an e-mail code replaces it. Parallel guesses cannot pass five: every attempt is reserved before its check (pin_reservations, migration 0083), and reservations and finished failures together never pass five. Guessing across accounts is bounded by the per-source and global budgets (1.35.0), but anyone who knows an address can still lock its PIN with five wrong tries, within those budgets. Accepted for v1 by the owner's review: the person then signs in with an e-mail code, which always works. The global budget (1,000 an hour) can be used up by many sources together; that switches PIN sign-in off for an hour for everyone, never e-mail code sign-in. The source is only as trustworthy as Vercel's x-vercel-forwarded-for, which Vercel documents as set by its edge; not observed on a deployment here. The host's firewall settings are not verified here.",
+      },
+      {
+        id: "R-NAT-10",
+        severity: "low",
+        title: "A PIN change needs a proof this server recorded; native code sign-ins have none",
+        detail:
+          "Supabase Auth names both an e-mail code sign-in and a PIN sign-in otp in the token's amr, so nothing is inferred from the token: only a proof recorded by this server for the session id counts (pin_proofs, migration 0083), once, and only while that session exists. The native app verifies its e-mail code with Supabase Auth itself (contract S1), so this server never sees it: a native session always confirms a code once (POST /me/pin/code and /confirm) before its first PIN. Until the server of 0083 is deployed, the server from before sets a PIN for any session.",
+      },
+      {
+        id: "R-NAT-11",
+        severity: "low",
+        title: "A small timing difference remains between an address with a PIN and one without",
+        detail:
+          "Every PIN attempt makes the same two database calls and one scrypt (a fixed decoy hash when there is nothing to check) and gets the same answer, so the answer itself never tells an address with a PIN from one without. The database work is not identical: an attempt on a real PIN writes and finishes a reservation and counts a failure, one without a PIN reads nothing more. Telling them apart by time would take many careful measurements, each spending the per-source and global budgets. Accepted as a low risk by the owner's review; not measured here.",
+      },
+    ],
     sources: [W + "server/auth/"],
     routes: [
       "/api/v1/auth/otp/request",
@@ -472,6 +501,8 @@ const components = [
       "/api/v1/auth/pin",
       "/api/v1/auth/sign-out",
       "/api/v1/me/pin",
+      "/api/v1/me/pin/code",
+      "/api/v1/me/pin/confirm",
     ],
   },
   {
@@ -1530,7 +1561,7 @@ const components = [
     name: "Postgres pg_cron",
     layer: "platform",
     status: "implemented",
-    summary: "Purges: scan reads, conversations, health history, scan sessions",
+    summary: "Purges: scan reads, conversations, health history, scan sessions, PIN budgets",
     responsibility: "Scheduled database jobs defined in migrations.",
     inputs: [],
     outputs: ["Deleted expired rows"],
@@ -1539,10 +1570,12 @@ const components = [
       M + "20261123000046_sommelier_conversations.sql",
       M + "20261124000047_system_health.sql",
       M + "20261210000060_scan_sessions.sql",
+      M + "20270102000083_pin_attempts.sql",
     ],
     cronJobs: [
       "catalog-scan-reads-purge",
       "health-samples-purge",
+      "pin-attempts-purge",
       "scan-sessions-purge",
       "sommelier-conversations-purge",
     ],
@@ -2390,14 +2423,15 @@ const edges: SystemEdge[] = [
     "svc-auth",
     "supabase-auth",
     "external-call",
-    "OTP, magic link, sign-out (cookie, or a native token's session)",
+    "OTP, magic link, PIN token exchange (cookie, or a stateless client for a native caller), the e-mail code before a PIN change (stateless client), sign-out (cookie, or a native token's session)",
     web("server/auth/gateway.ts", "auth.signInWithOtp"),
+    web("server/auth/gateway.ts", "createClient(supabaseUrl, supabasePublishableKey"),
   ),
   edge(
     "svc-auth",
     "privileged-ops",
     "request",
-    "PIN and signup allowlist",
+    "PIN, its step-up budget and proofs, and signup allowlist",
     web("server/auth/service.ts", "@/server/privileged/pin"),
   ),
 
@@ -2967,8 +3001,10 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "supabase-auth",
     "external-call",
-    "delete user",
+    "delete user; after a right PIN, the person's current address and a one-time sign-in link for that same user id",
     web("server/privileged/account.ts", "auth.admin.deleteUser"),
+    web("server/privileged/pin.ts", "db.auth.admin.getUserById(userId)"),
+    web("server/privileged/pin.ts", 'db.auth.admin.generateLink({ type: "magiclink", email })'),
   ),
   edge(
     "privileged-ops",
@@ -3074,8 +3110,15 @@ const edges: SystemEdge[] = [
     "privileged-ops",
     "data-identity",
     "data-write",
-    "account PINs; a person's AI consent and its withdrawal, for the verified person only (0082)",
+    "account PINs, attempts, budgets and proofs of an e-mail code; a person's AI consent and its withdrawal, for the verified person only (0082)",
     web("server/privileged/pin.ts", '.from("account_pins")'),
+    web("server/privileged/pin.ts", 'db.rpc("pin_attempt_begin"'),
+    web("server/privileged/pin.ts", 'db.rpc("pin_attempt_finish"'),
+    web("server/privileged/pin.ts", 'rpc("pin_set"'),
+    web("server/privileged/pin.ts", 'rpc("pin_change_allowed"'),
+    web("server/privileged/pin.ts", 'rpc("pin_proof_record"'),
+    web("server/privileged/pin.ts", 'rpc("pin_step_up_allowed"'),
+    ev(M + "20270102000083_pin_attempts.sql", "create table if not exists private.pin_proofs"),
     web("server/privileged/server-calls.ts", 'rpc("set_ai_consent"'),
   ),
   edge(
@@ -3190,6 +3233,14 @@ const edges: SystemEdge[] = [
     ev(M + "20261123000046_sommelier_conversations.sql", "sommelier-conversations-purge"),
   ),
   // Scheduled by the migration where pg_cron exists; whether a hosted database has run it is not visible here.
+  edge(
+    "pg-cron",
+    "data-identity",
+    "ops",
+    "deletes PIN budget counts a day old, the salts of past days and expired proofs (hourly)",
+    ev(M + "20270102000083_pin_attempts.sql", "cron.schedule('pin-attempts-purge', '7 * * * *'"),
+    ev(M + "20270102000083_pin_attempts.sql", "create or replace function public.pin_purge()"),
+  ),
   edge(
     "pg-cron",
     "svc-scan-sessions",

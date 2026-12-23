@@ -96,7 +96,7 @@ export async function startMockSupabase({
   const base = `http://localhost:${port}`;
   const db = new pg.Pool({ connectionString: pgUrl, max: 4 });
   const codes = new Map(); // email → { code, expires }
-  const refresh = new Map(); // refresh token → user id
+  const refresh = new Map(); // refresh token → { userId, sessionId, signedInAt }
   const links = new Map(); // hashed token (from an admin-made sign-in link) → email
   const b64 = (v) =>
     Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
@@ -154,18 +154,30 @@ export async function startMockSupabase({
         .catch(() => {}); // a database without 0082: nothing to allow
   }
 
-  function sessionFor(user) {
+  // As GoTrue: a sign-in starts a session (auth.sessions, which migration 0083's PIN change checks); a refresh keeps it.
+  async function signIn(user) {
+    const session = sessionFor(user);
+    const sessionId = refresh.get(session.refresh_token).sessionId;
+    await db.query("insert into auth.sessions (id, user_id) values ($1, $2)", [sessionId, user.id]);
+    return session;
+  }
+
+  // As GoTrue: a code and a magic-link token both sign in as "otp" (amr); a refresh keeps the session id and that time.
+  function sessionFor(user, kept = null) {
     const now = Math.floor(Date.now() / 1000);
+    const sessionId = kept?.sessionId ?? crypto.randomUUID();
+    const signedInAt = kept?.signedInAt ?? now;
     const access = sign({
       sub: user.id,
       email: user.email,
       role: "authenticated",
-      session_id: crypto.randomUUID(),
+      session_id: sessionId,
+      amr: [{ method: "otp", timestamp: signedInAt }],
       aal: "aal1",
       is_anonymous: false,
     });
     const refreshToken = crypto.randomBytes(12).toString("base64url");
-    refresh.set(refreshToken, user.id);
+    refresh.set(refreshToken, { userId: user.id, sessionId, signedInAt });
     return {
       access_token: access,
       token_type: "bearer",
@@ -241,7 +253,7 @@ export async function startMockSupabase({
         links.delete(String(body.token_hash)); // single use
         const linked = await findUser(email);
         await allowAi(linked);
-        return json(res, 200, sessionFor(linked));
+        return json(res, 200, await signIn(linked));
       }
       const email = String(body.email ?? "")
         .trim()
@@ -253,16 +265,18 @@ export async function startMockSupabase({
       codes.delete(email); // single use
       const user = await findUser(email);
       await allowAi(user);
-      return json(res, 200, sessionFor(user));
+      return json(res, 200, await signIn(user));
     }
 
     if (req.method === "POST" && path === "/token") {
       const body = await readJson(req);
-      const userId = refresh.get(body.refresh_token);
-      if (!userId) return goTrueError(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
+      const kept = refresh.get(body.refresh_token);
+      if (!kept) return goTrueError(res, 400, "refresh_token_not_found", "Invalid Refresh Token");
       refresh.delete(body.refresh_token);
-      const { rows } = await db.query("select id, email from auth.users where id = $1", [userId]);
-      return json(res, 200, sessionFor(rows[0]));
+      const { rows } = await db.query("select id, email from auth.users where id = $1", [
+        kept.userId,
+      ]);
+      return json(res, 200, sessionFor(rows[0], kept));
     }
 
     // Making a sign-in link without sending it: an admin act, like GoTrue's /admin/generate_link.
@@ -285,8 +299,16 @@ export async function startMockSupabase({
       });
     }
 
-    // Deleting a sign-in is an admin act: only the service key may.
+    // Reading and deleting a sign-in are admin acts: only the service key may.
     const admin = /^\/admin\/users\/([0-9a-f-]{36})$/.exec(path);
+    if (req.method === "GET" && admin) {
+      const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1];
+      if (bearer !== serviceKey) return goTrueError(res, 403, "not_admin", "User not allowed");
+      const { rows } = await db.query("select id, email from auth.users where id = $1", [admin[1]]);
+      return rows[0]
+        ? json(res, 200, sessionFor(rows[0]).user)
+        : goTrueError(res, 404, "user_not_found", "User not found");
+    }
     if (req.method === "DELETE" && admin) {
       const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1];
       if (bearer !== serviceKey) return goTrueError(res, 403, "not_admin", "User not allowed");
@@ -296,7 +318,12 @@ export async function startMockSupabase({
         : goTrueError(res, 404, "user_not_found", "User not found");
     }
 
-    if (req.method === "POST" && path === "/logout") return json(res, 204);
+    if (req.method === "POST" && path === "/logout") {
+      // ends the caller's session, as GoTrue does for the local scope
+      const sessionId = callerOf(req)?.claims?.session_id;
+      if (sessionId) await db.query("delete from auth.sessions where id = $1", [sessionId]);
+      return json(res, 204);
+    }
     if (req.method === "GET" && path === "/user") {
       // As GoTrue: the user behind a valid session token we signed (still existing), else 401. The admin check
       // confirms the session this way.

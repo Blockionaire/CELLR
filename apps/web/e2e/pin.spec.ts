@@ -75,7 +75,7 @@ test.describe("sign-in PIN", () => {
     await context.close();
   });
 
-  test("five wrong tries switch the PIN off; an email without a PIN answers the same", async ({
+  test("five wrong tries lock the PIN; an email without a PIN answers the same", async ({
     page,
     request,
   }) => {
@@ -96,14 +96,50 @@ test.describe("sign-in PIN", () => {
     expect(((await nobody.json()) as { error: { code: string } }).error.code).toBe("PIN_INVALID");
 
     for (let i = 0; i < 5; i++) expect((await tryPin(email, "000111")).status()).toBe(422);
-    // Off now: even the right PIN no longer works, and the email code is the way back in.
+    // Locked now: the row stays (five failures), even the right PIN no longer works, the person sees it locked, and the
+    // email code is the way back in (a new PIN replaces the locked one).
     expect((await tryPin(email, PIN)).status()).toBe(422);
     expect(
       await sql(
-        "select 1 from public.account_pins p join auth.users u on u.id = p.user_id where u.email = $1",
+        "select p.failed from public.account_pins p join auth.users u on u.id = p.user_id where u.email = $1",
         [email],
       ),
-    ).toHaveLength(0);
+    ).toEqual([{ failed: 5 }]);
+    const status = (await (await page.request.get("/api/v1/me/pin")).json()) as {
+      enabled: boolean;
+      locked?: boolean;
+    };
+    expect(status).toMatchObject({ enabled: false, locked: true });
+  });
+
+  test("after a PIN sign-in, changing the PIN needs an emailed code first", async ({ page }) => {
+    test.setTimeout(90_000);
+    const email = uniqueEmail("pinstep");
+    await emailAndCode(page, email);
+    await page.getByTestId("pin-offer").getByRole("button", { name: "Set a PIN" }).click();
+    await tapPin(page, PIN);
+    await tapPin(page, PIN);
+    await onboardCreate(page, "Step House", "Sam");
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await tapPin(page, PIN);
+    await page.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+
+    // A PIN sign-in looks like a fresh code sign-in to Supabase Auth ("otp"); the server knows it is not.
+    await page.goto("/profile");
+    const section = page.getByTestId("pin");
+    await section.getByRole("button", { name: "Change PIN" }).click();
+    const stepUp = page.getByTestId("pin-step-up");
+    await expect(stepUp.getByRole("heading", { name: "First confirm it's you" })).toBeVisible();
+    await expect(page.getByTestId("pin-setup")).toHaveCount(0);
+    await stepUp.getByRole("button", { name: "Email me a code" }).click();
+    await expect(stepUp.getByText("We sent a code to", { exact: false })).toBeVisible();
+    await stepUp.getByLabel("Code from the email").fill(await codeFor(email));
+    await expect(page.getByTestId("pin-setup")).toBeVisible();
+    await tapPin(page, "582916");
+    await tapPin(page, "582916");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(section).toContainText("On: you sign in with your 6-digit PIN");
   });
 
   test("Profile: change it or switch it off", async ({ page }) => {
