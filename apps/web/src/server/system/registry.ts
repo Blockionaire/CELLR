@@ -66,8 +66,9 @@ const components = [
       W + "lib/analytics.ts",
       W + "ui/providers.tsx",
     ],
-    // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while one of the
-    // first three is missing those pages say they are a draft and are not indexed
+    // who runs CELLR, shown on the public privacy, terms and support pages (features/legal/); while the name or
+    // the contact e-mail is missing those pages say they are a draft and are not indexed (address and
+    // registration are optional, and left out when unset)
     env: [
       "DESIGN_GALLERY",
       "CELLR_LEGAL_NAME",

@@ -302,14 +302,15 @@ Without these settings the Reminders card simply does not appear; Home still sho
 and English (`?lang=nl` or `?lang=en` picks one). Who runs CELLR is read from four server-only variables, set in
 Vercel and never written in the repository:
 
-| Name                       | Value                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| `CELLR_LEGAL_NAME`         | the person or business responsible for CELLR and its data                      |
-| `CELLR_LEGAL_ADDRESS`      | a postal address for privacy and legal requests; write `\n` for a line break   |
-| `CELLR_CONTACT_EMAIL`      | the address for support, privacy questions and account deletion requests       |
-| `CELLR_LEGAL_REGISTRATION` | optional: a business registration number, such as a Chamber of Commerce number |
+| Name                       | Value                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------- |
+| `CELLR_LEGAL_NAME`         | the person or business responsible for CELLR and its data                       |
+| `CELLR_LEGAL_ADDRESS`      | optional: a postal address for privacy and legal requests; `\n` is a line break |
+| `CELLR_CONTACT_EMAIL`      | the address for support, privacy questions and account deletion requests        |
+| `CELLR_LEGAL_REGISTRATION` | optional: a business registration number, such as a Chamber of Commerce number  |
 
-While any of the first three is missing, the pages carry a "Draft" notice and ask search engines not to index them.
+While the name or the e-mail address is missing, the pages carry a "Draft" notice and ask search engines not to index
+them. An optional detail that is not set is left out: without an address the pages show no address line at all.
 The texts are in `apps/web/messages/{en,nl}.json` (`legal`); they have not been reviewed by a lawyer.
 
 ### Bringing your old Wijnkelder cellar over

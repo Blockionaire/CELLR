@@ -97,7 +97,19 @@ describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
     });
   });
 
-  it("all three required details: no longer a draft (registration is optional)", async () => {
+  it("the name and the e-mail address: no longer a draft (address and registration are optional)", async () => {
+    set(" Example Owner ", "  ", "help@example.test");
+    const { getLegalIdentity } = await load();
+    expect(getLegalIdentity()).toEqual({
+      name: "Example Owner",
+      address: null,
+      email: "help@example.test",
+      registration: null,
+      draft: false,
+    });
+  });
+
+  it("an address, when set, is read with its line breaks", async () => {
     set(" Example Owner ", "Street 1\\n1000 AA Town", "help@example.test");
     const { getLegalIdentity } = await load();
     expect(getLegalIdentity()).toMatchObject({
@@ -111,7 +123,6 @@ describe("getLegalIdentity (who runs CELLR, for the legal pages)", () => {
 
   it.each([
     ["the name", [undefined, "Street 1", "help@example.test"]],
-    ["the address", ["Example Owner", "  ", "help@example.test"]],
     ["the e-mail address", ["Example Owner", "Street 1", undefined]],
     ["a valid e-mail address", ["Example Owner", "Street 1", "not an address"]],
   ] as const)("without %s: still a draft", async (_, [name, address, email]) => {

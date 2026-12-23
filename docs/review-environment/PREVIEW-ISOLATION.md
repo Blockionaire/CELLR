@@ -169,6 +169,11 @@ both together when a feature is released, or a review judges an app that product
 `CELLR_SCAN_BETA`, `CELLR_SCAN_ALLOWANCE_FREE`, `CELLR_SCAN_ALLOWANCE_PREMIUM`, `CELLR_COMMUNITY_WEIGHT`,
 `CELLR_EXTERNAL_WEIGHT_CAP`, `AI_MODEL_VISION`, `AI_MODEL_CHAT`, `AI_MODEL_ADVICE`, `AI_REASONING_EFFORT`.
 
+Who runs CELLR, as the public privacy, terms and support pages name them, is no secret either and is the same in both:
+`CELLR_LEGAL_NAME` and `CELLR_CONTACT_EMAIL` (required: without either the pages say they are a draft and are not
+indexed), and the optional `CELLR_LEGAL_ADDRESS` and `CELLR_LEGAL_REGISTRATION` (left out of the pages when unset).
+A preview without them shows the draft pages, which is harmless.
+
 A feature that is being _tried_ before release gets its switch on one branch only (a branch-scoped Preview value), as
 `docs/sprints/sommelier-3-mega/STAGING_PREVIEW.md` does. Branch-scoped values override the general Preview value.
 

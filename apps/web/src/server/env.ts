@@ -331,18 +331,19 @@ export function getScanGate(): ScanGate {
 
 /**
  * Who runs CELLR, as the privacy policy, terms and support page name them. Not decided yet, so read from the
- * environment and never written in the repository: CELLR_LEGAL_NAME (the person or business responsible),
- * CELLR_LEGAL_ADDRESS (a postal address for privacy and legal requests), CELLR_CONTACT_EMAIL (the address for
- * support, privacy questions and deletion requests) and, optional, CELLR_LEGAL_REGISTRATION (a business registration
- * number, such as a Chamber of Commerce number). While any of the first three is missing the pages say they are a
- * draft and ask search engines not to index them.
+ * environment and never written in the repository: CELLR_LEGAL_NAME (the person or business responsible) and
+ * CELLR_CONTACT_EMAIL (the address for support, privacy questions and deletion requests), both required; optional,
+ * CELLR_LEGAL_ADDRESS (a postal address for privacy and legal requests) and CELLR_LEGAL_REGISTRATION (a business
+ * registration number, such as a Chamber of Commerce number). An optional detail that is not set is left out of the
+ * pages, with no label or placeholder for it. While the name or the e-mail address is missing the pages say they are
+ * a draft and ask search engines not to index them.
  */
 export interface LegalIdentity {
   name: string | null;
   address: string | null;
   email: string | null;
   registration: string | null;
-  /** True while a required detail is missing. */
+  /** True while a required detail (the name or the e-mail address) is missing. */
   draft: boolean;
 }
 
@@ -355,5 +356,5 @@ export function getLegalIdentity(): LegalIdentity {
   // a value that is not an e-mail address is treated as missing, never shown as a link
   const email = rawEmail && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(rawEmail) ? rawEmail : null;
   const registration = clean(process.env.CELLR_LEGAL_REGISTRATION);
-  return { name, address, email, registration, draft: !name || !address || !email };
+  return { name, address, email, registration, draft: !name || !email };
 }

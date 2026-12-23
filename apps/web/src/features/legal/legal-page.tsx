@@ -11,7 +11,7 @@ export interface LegalWho {
   address: string | null;
   email: string | null;
   registration: string | null;
-  /** True while a required detail is missing. */
+  /** True while a required detail (the name or the e-mail address) is missing. */
   draft: boolean;
 }
 
@@ -97,8 +97,13 @@ export async function LegalPage({
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small text-ink-2">
           <dt className="text-ink-3">{t("common.nameLabel")}</dt>
           <dd>{who.name ?? missing}</dd>
-          <dt className="text-ink-3">{t("common.addressLabel")}</dt>
-          <dd className="whitespace-pre-line">{who.address ?? missing}</dd>
+          {/* optional: without one there is no address line at all, so nothing suggests that one is shown */}
+          {who.address && (
+            <>
+              <dt className="text-ink-3">{t("common.addressLabel")}</dt>
+              <dd className="whitespace-pre-line">{who.address}</dd>
+            </>
+          )}
           <dt className="text-ink-3">{t("common.emailLabel")}</dt>
           <dd>
             {who.email ? (
