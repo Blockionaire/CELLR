@@ -1,10 +1,12 @@
 import { AI_CONSENT_VERSIONS, type Me } from "@cellr/domain";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { fetchMe } from "../../api/cellar";
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient, type Fetch } from "../../api/client";
 import { createUnsureWithdrawals, wineConsentOf } from "../../api/consent";
 import { meKey } from "../../api/keys";
 import { fakeCellr } from "../../test/fake-cellr";
+import { jsonResponse } from "../../test/fakes";
 import { createConsentChanger } from "./changes";
 
 const BASE = "http://192.168.1.20:3000";
@@ -43,6 +45,7 @@ function setup() {
     });
   const patches = () => server.requests.filter((r) => r.method === "PATCH" && r.path === "/me");
   return {
+    api,
     server,
     network,
     client,
@@ -134,6 +137,69 @@ describe("giving and withdrawing the wine consent", () => {
     expect(result).toMatchObject({ status: "failed", uncertain: true });
     expect(ctx.unsure.has(A)).toBe(true);
     expect(ctx.unsure.has(B)).toBe(false);
+  });
+
+  it("a certain refusal after an attempt without an answer keeps it unsure: the first may still have arrived", async () => {
+    const ctx = setup();
+    await ctx.changer().allow(VERSION, seen(0));
+    ctx.network.mockImplementationOnce(() =>
+      Promise.reject(new TypeError("Network request failed")),
+    );
+    expect(await ctx.changer().withdraw()).toMatchObject({ status: "failed", uncertain: true });
+    // the next PATCH is refused with a definite 429 (GET /me, read again after the first failure, still answers)
+    let refused = false;
+    ctx.network.mockImplementation(async (input, init) => {
+      if (init.method === "PATCH" && !refused) {
+        refused = true;
+        return jsonResponse(429, { error: { code: "RATE_LIMITED", message: "", retryable: true } });
+      }
+      return ctx.server.fetch(input, init);
+    });
+    expect(await ctx.changer().withdraw()).toMatchObject({ status: "failed", uncertain: false });
+    await vi.waitFor(() => expect(ctx.network.mock.calls.length).toBeGreaterThan(3)); // GET /me read again
+    // the server still says allowed (nothing arrived here), and yet nothing is lifted
+    expect(ctx.unsure.has(A)).toBe(true);
+  });
+
+  it("a certain refusal of the very first withdrawal keeps photos back too, until settled or allowed again", async () => {
+    const ctx = setup();
+    await ctx.changer().allow(VERSION, seen(0));
+    ctx.network.mockImplementationOnce(async () =>
+      jsonResponse(429, { error: { code: "RATE_LIMITED", message: "", retryable: true } }),
+    );
+    await ctx.changer().withdraw();
+    expect(ctx.unsure.has(A)).toBe(true);
+    const view = wineConsentOf(cached(ctx.client, A)!, { production: false });
+    const revision = view.kind === "known" ? view.view.revision : -1;
+    expect((await ctx.changer().allow(VERSION, seen(revision))).status).toBe("done");
+    expect(ctx.unsure.has(A)).toBe(false);
+  });
+
+  it("the answer of the change never overwrites the newer GET /me read after it", async () => {
+    const ctx = setup();
+    // Profile shows A's GET /me: an active query, which the runner's refresh fetches again
+    const shown = new QueryObserver(ctx.client, {
+      queryKey: meKey(A),
+      queryFn: () => fetchMe(ctx.api),
+    });
+    const off = shown.subscribe(() => undefined);
+    await vi.waitFor(() => expect(cached(ctx.client, A)).toBeDefined());
+    // the record moves on right after the PATCH is answered (another device, say): the read after it is newer
+    ctx.network.mockImplementationOnce(async (input, init) => {
+      const response = await ctx.server.fetch(input, init);
+      ctx.server.setConsent(A, {
+        purpose: "wine",
+        version: VERSION,
+        givenAt: "x",
+        withdrawnAt: "y",
+        revision: 7,
+      });
+      return response;
+    });
+    expect((await ctx.changer().allow(VERSION, seen(0))).status).toBe("done");
+    const view = wineConsentOf(cached(ctx.client, A)!, { production: false });
+    expect(view).toMatchObject({ kind: "known", view: { revision: 7, current: false } });
+    off();
   });
 
   it("is never sent for another account than the one the screen was shown to", async () => {

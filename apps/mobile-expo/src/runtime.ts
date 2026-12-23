@@ -2,7 +2,8 @@ import { randomUUID } from "expo-crypto";
 import { createApiClient, type ApiClient, type Fetch } from "./api/client";
 import { createUnsureWithdrawals, unsureKey, type UnsureWithdrawals } from "./api/consent";
 import { withWriteFaults, type WriteFaults } from "./api/faults";
-import { forgetPerson, queryClient, refreshAfterChange } from "./api/query-cache";
+import { queryClient, refreshAfterChange } from "./api/query-cache";
+import { createPersonRecovery } from "./auth/person-recovery";
 import { wipeKeychainOnFreshInstall } from "./auth/install-marker";
 import { createSessionManager, type SessionManager } from "./auth/session";
 import { createServerSignOut, signOut, type SignOutResult } from "./auth/sign-out";
@@ -72,12 +73,15 @@ export function createRuntime(config: AppConfig): Runtime {
   });
   const platformFetch: Fetch = (input, init) => fetch(input, init);
   const debug = __DEV__ ? withWriteFaults(platformFetch) : null;
+  // Set once the scan flow exists, below: the client is made first.
+  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
   const api = createApiClient({
     baseUrl: config.apiBaseUrl,
     session,
     fetch: debug?.fetch ?? platformFetch,
-    // The server refused the person a request was made for (H5): that person's data goes, /me is read again.
-    onPersonChanged: (userId) => forgetPerson(queryClient, userId),
+    // The server refused the person a request was made for (H5): start over for the verified person
+    // (auth/person-recovery.ts).
+    onPersonChanged: (userId) => void recoverPerson(userId),
   });
   const endServerSession = createServerSignOut({ baseUrl: config.apiBaseUrl });
   const scan = createScanFlow({
@@ -101,6 +105,12 @@ export function createRuntime(config: AppConfig): Runtime {
     }),
     // A saved or placed bottle changes the cellar and the places, also when it lands after the scanner was left.
     changed: (userId) => void refreshAfterChange(queryClient, userId),
+  });
+  recoverPerson = createPersonRecovery({
+    api,
+    session,
+    client: queryClient,
+    dropScan: (userId) => (scans.get()?.userId === userId ? scan.discard() : undefined),
   });
   // The first GET /me that says consent is not current settles a withdrawal that got no answer, also one kept in the
   // Keychain from the launch before (scan/consent-gate.ts).

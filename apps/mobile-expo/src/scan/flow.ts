@@ -108,6 +108,14 @@ export function defaultChoice(result: ScanResult): WineChoice | null {
   return wine ? { kind: "new", wine } : null;
 }
 
+/** A withdrawal was tapped after the gate let the photo through: it is not sent (scan/consent-gate.ts). */
+class WithdrawnMeanwhileError extends Error {
+  constructor() {
+    super("The consent was withdrawn meanwhile.");
+    this.name = "WithdrawnMeanwhileError";
+  }
+}
+
 /** The draft a step worked for is gone (discarded, or wiped at sign-out): the step stops. */
 class DraftGoneError extends Error {
   constructor() {
@@ -248,16 +256,24 @@ export function createScanFlow(deps: {
       async (draft) => {
         // The one gate before a photo is sent to be read (scan/consent-gate.ts): asked every time, before the files
         // are read. Not granted: nothing is read or sent.
-        if (deps.consent) {
-          const answer = await deps.consent.beforeSendingPhoto(draft.userId);
+        // The withdrawals tapped so far, read before the gate is asked: one tapped later, also while the files are
+        // read, a token is renewed or before the retry after a 401, stops the photo right before it would leave.
+        const consent = deps.consent;
+        const since = consent?.withdrawals?.(draft.userId);
+        if (consent) {
+          const answer = await consent.beforeSendingPhoto(draft.userId);
           ensureCurrent(draft);
           if (answer !== "granted") return { consentNeeded: true };
         }
         try {
           const result = await scanLabel(api, draft.photo, (uri) => files.read(uri), {
             // After the file reads, after any wait for a token and before a retry: a scan cancelled meanwhile
-            // sends nothing.
-            beforeSend: () => ensureCurrent(draft),
+            // sends nothing, and neither does one whose consent was withdrawn meanwhile.
+            beforeSend: () => {
+              ensureCurrent(draft);
+              if (since !== undefined && consent?.withdrawals?.(draft.userId) !== since)
+                throw new WithdrawnMeanwhileError();
+            },
           });
           // The server found no consent (withdrawn elsewhere meanwhile, say): nothing went to the AI. The photo is
           // kept and the scanner asks, as when the gate said so; consent is read afresh before it asks.
@@ -274,6 +290,9 @@ export function createScanFlow(deps: {
             consentNeeded: false,
           };
         } catch (error) {
+          // nothing was sent: the photo is kept and the scanner asks, as when the gate says no
+          if (error instanceof WithdrawnMeanwhileError)
+            return { consentNeeded: true, readUncertain: false };
           if (readMayHaveReached(error)) store.update(draft.id, { readUncertain: true });
           throw error;
         }

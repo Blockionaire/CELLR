@@ -468,10 +468,15 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
   screen says so ("Your choice about the AI can't be saved yet.") and sends nothing, neither a grant nor a withdrawal;
   the scanner offers adding by hand.
 - **Signed in as someone else now** (409 `PERSON_CHANGED`, also for a `userId` the strict `PATCH /me` refuses): everything the app holds of the person the screen was shown to is dropped
-  (every query key starts with the person) and `GET /me` is read again for whoever is signed in.
+  (every query key starts with the person) and `GET /me` is read again for whoever is signed in. For any refusal of
+  the person header the app starts over (`auth/person-recovery.ts`): the scan and its photo are dropped, the
+  verified person's `GET /me` is fetched with the session's own token and put in the cache, and a second
+  `PERSON_CHANGED` (or an answer about someone else) ends the session. Nothing refused is sent again by itself.
 - **The gate** reads `GET /me` afresh before every photo (also "Try again" and "Read it again"), for the person the
   photo is for, in the session it was asked in. Only a current consent lets the photo go; never asked, withdrawn,
   outdated, unreadable, or a withdrawal still unsure: the photo is kept, nothing is sent, and the scanner asks. A
+  withdrawal tapped after the gate said yes stops the photo too: right before every send (after the file reads, a
+  token renewal, and before the retry after a 401) the flow checks that no withdrawal was tapped since. A
   `GET /me` that fails fails the read (nothing is sent; "Try again"). **The exception, outside production builds
   only:** a server that sends no `aiConsent` at all does not know consent yet (before #294 is deployed): photos go as
   before WP3, with the web's notice of where they go, and the consent screen says the choice cannot be saved yet. **In
@@ -492,8 +497,11 @@ the Sommelier is not in v1. The routes are `src/app/consent.tsx`; the screens an
   another sign-in since, or an answer about someone else, drops it unseen.
 - **An unanswered withdrawal is not certain.** A withdrawal counts from the tap: from then on no photo goes. When
   no answer comes, the screen says it may not have arrived, keeps photos back, and offers **Withdraw** again or
-  **Allow**. An answer that says consent is not current settles it (`settleFromAnswers` in `scan/consent-gate.ts`:
-  any `GET /me` in the cache, the root layout's at launch included). It is kept per person, so another person on the
+  **Allow**. Only an answer to the withdrawal, a `GET /me` that says consent is not current (`settleFromAnswers` in
+  `scan/consent-gate.ts`: any `GET /me` in the cache, the root layout's at launch included) or a successful new
+  grant settles it; a later failure never does, however certain, because an earlier attempt may still have arrived.
+  A Keychain item that cannot be read, or a write that failed (tried again before the gate decides), counts as unsure
+  for everyone not settled in this launch; adding by hand does not depend on it. It is kept per person, so another person on the
   phone never inherits it, and in a Keychain item of its own (`cellr.ai-unsure.<environment>`: a list of user ids,
   nothing else), so a restart does not forget it: the next launch loads it before the gate decides. The item is wiped
   with everything else (`wipe.ts`, cleaner 5).

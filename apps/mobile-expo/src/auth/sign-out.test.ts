@@ -106,6 +106,17 @@ describe("sign-out", () => {
     expect(probeCleaner).toHaveBeenCalledTimes(1);
   });
 
+  it("never sends the bearer without its person: a token the session cannot name is not sent, the device is still wiped", async () => {
+    const { session, storage } = await signedInAsA();
+    const fetch = vi.fn(async () => jsonResponse(204));
+    const endServerSession = createServerSignOut({ baseUrl: "http://192.168.1.20:3000", fetch });
+    const result = await signOut({ session: { ...session, person: () => null }, endServerSession });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result).toEqual({ serverSessionEnded: false });
+    expect(storage.items.size).toBe(0);
+    expect(session.getSnapshot()).toEqual({ status: "signedOut", userId: null });
+  });
+
   it("tells the server before it wipes: the token is still there to be sent", async () => {
     const { session, storage } = await signedInAsA();
     const order: string[] = [];

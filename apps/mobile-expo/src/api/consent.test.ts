@@ -318,14 +318,52 @@ describe("an unanswered withdrawal kept in the Keychain across a restart", () =>
     expect(storage.items.has(KEY)).toBe(false);
   });
 
-  it("a damaged or unreadable item is nothing, and the gate still decides", async () => {
-    const damaged = createUnsureWithdrawals({ storage: fakeStorage({ [KEY]: "{" }), key: KEY });
-    await damaged.ready();
-    expect(damaged.has(ANN)).toBe(false);
+  it("a damaged or unreadable item counts as unsure for everyone until settled in this launch", async () => {
+    for (const make of [
+      () => fakeStorage({ [KEY]: "{" }),
+      () => fakeStorage({ [KEY]: JSON.stringify({ not: "a list" }) }),
+      () => {
+        const storage = fakeStorage();
+        storage.failing.get = true;
+        return storage;
+      },
+    ]) {
+      const unsure = createUnsureWithdrawals({ storage: make(), key: KEY });
+      await expect(unsure.ready()).resolves.toBeUndefined();
+      // what it held is unknown: no AI upload for anyone (adding by hand does not ask this)
+      expect(unsure.has(ANN)).toBe(true);
+      expect(unsure.has(BOB)).toBe(true);
+      // an answer in this launch settles that person only
+      unsure.set(ANN, false);
+      expect(unsure.has(ANN)).toBe(false);
+      expect(unsure.has(BOB)).toBe(true);
+    }
+  });
+
+  it("a write that failed counts as unsure until it is written, and is tried again before the gate decides", async () => {
     const storage = fakeStorage();
-    storage.failing.get = true;
-    const unreadable = createUnsureWithdrawals({ storage, key: KEY });
-    await expect(unreadable.ready()).resolves.toBeUndefined();
+    const unsure = createUnsureWithdrawals({ storage, key: KEY });
+    await unsure.ready();
+    storage.failing.set = true;
+    unsure.set(ANN, true);
+    await settle();
+    expect(storage.items.has(KEY)).toBe(false);
+    expect(unsure.has(ANN)).toBe(true);
+    expect(unsure.has(BOB)).toBe(true); // the Keychain does not hold what this launch knows
+    storage.failing.set = false;
+    await unsure.ready(); // what the gate awaits first
+    expect(JSON.parse(storage.items.get(KEY)!)).toEqual([ANN]);
+    expect(unsure.has(BOB)).toBe(false);
+  });
+
+  it("counts every withdrawal tapped, synchronously, per person", () => {
+    const unsure = createUnsureWithdrawals();
+    expect(unsure.withdrawals(ANN)).toBe(0);
+    unsure.set(ANN, true);
+    unsure.set(ANN, false);
+    unsure.set(ANN, true);
+    expect(unsure.withdrawals(ANN)).toBe(2);
+    expect(unsure.withdrawals(BOB)).toBe(0);
   });
 
   it("a wipe that cannot delete the item says so (the session manager reports it and runs it again)", async () => {

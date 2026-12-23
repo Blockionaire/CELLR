@@ -25,6 +25,11 @@ export type ConsentAnswer = "granted" | "needed";
 export interface AiConsentGate {
   /** Asked right before a label photo of this person would be sent to be read. */
   beforeSendingPhoto(userId: string): ConsentAnswer | Promise<ConsentAnswer>;
+  /**
+   * Synchronous: the withdrawals tapped for this person so far (UnsureWithdrawals). Read before the gate is asked and
+   * again right before every send: a change means a withdrawal came since, and the photo is not sent.
+   */
+  withdrawals?(userId: string): number;
 }
 
 export function createAiConsentGate(deps: {
@@ -35,6 +40,7 @@ export function createAiConsentGate(deps: {
   production: boolean;
 }): AiConsentGate {
   return {
+    withdrawals: (userId) => deps.unsure.withdrawals(userId),
     async beforeSendingPhoto(userId) {
       // a withdrawal the Keychain kept from the launch before counts before anything is decided
       await deps.unsure.ready();

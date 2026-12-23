@@ -23,7 +23,8 @@ import { createWriteRunner, type WriteResult } from "../places/writes";
  *   person sees the consent as it is now and decides.
  * - After every failure, `GET /me` is read again: the cache is never trusted about consent after a refusal.
  * - A withdrawal counts from the tap: from then on no label photo goes (UnsureWithdrawals), until an answer settles
- *   it. A certain refusal settles it (nothing changed); no answer leaves it unsure, and the screen says so.
+ *   it: only an answer to a withdrawal, a `GET /me` that says consent is not current, or a successful new grant lifts
+ *   it. A failure never does, however certain: an earlier attempt without an answer may still have arrived.
  * - Only for the account the screen was shown to (`ConsentAudience`, api/consent.ts), and an answer is put in the
  *   cache only while that person is still signed in.
  */
@@ -70,9 +71,10 @@ export function createConsentChanger(deps: {
     if (consentRefusal(error) !== "otherPerson") return lookAgain();
     forgetPerson(client, userId);
   };
-  /** The answer, while it is still this person's. */
-  const keep = (me: Me) => {
+  /** The answer, while it is still this person's; handed on as the write's result. */
+  const keep = (me: Me): Me => {
     if (audience.currentUser() === userId && me.userId === userId) client.setQueryData(key, me);
+    return me;
   };
 
   return {
@@ -80,10 +82,10 @@ export function createConsentChanger(deps: {
 
     async allow(version, seen) {
       const change = { given: true as const, version, ...seen };
-      const result = await runner.run(() => changeConsent(api, change, audience));
+      // the answer goes in the cache before the runner reads GET /me again, so the newer read is the one that stays
+      const result = await runner.run(async () => keep(await changeConsent(api, change, audience)));
       if (result.status === "done") {
         unsure.set(userId, false); // decided again, and the server kept it
-        keep(result.value);
       } else if (result.status === "failed") afterFailure(result.error);
       return result;
     },
@@ -91,13 +93,14 @@ export function createConsentChanger(deps: {
     async withdraw() {
       if (runner.busy()) return { status: "refused" };
       unsure.set(userId, true);
-      const result = await runner.run(() => changeConsent(api, { given: false }, audience));
+      const result = await runner.run(async () =>
+        keep(await changeConsent(api, { given: false }, audience)),
+      );
       if (result.status === "done") {
         unsure.set(userId, false);
-        keep(result.value);
       } else if (result.status === "failed") {
-        // certain: nothing changed, consent is as it was; no answer: it may have gone through, so it stays unsure
-        if (!result.uncertain) unsure.set(userId, false);
+        // Stays unsure, also after a certain refusal: an earlier attempt without an answer may have gone through.
+        // GET /me is read again; one that says consent is not current settles it.
         afterFailure(result.error);
       }
       // dropped (signed out meanwhile): it stays unsure for this person, who never sees it settled here

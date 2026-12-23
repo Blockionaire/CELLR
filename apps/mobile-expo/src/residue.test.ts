@@ -1,6 +1,7 @@
 import {
   AI_CONSENT_VERSIONS,
   CLIENT_PERSON_HEADER,
+  OTHER_PERSON_MESSAGE,
   type CellarView,
   type HomeView,
   type Me,
@@ -28,7 +29,8 @@ import { deleteHousehold, fetchHousehold, setActiveHousehold } from "./api/house
 import { deleteAccount } from "./api/me";
 import { withWriteFaults } from "./api/faults";
 import { createPlace, deletePlace, moveBottleTo, renamePlace } from "./api/places";
-import { dropOtherHouseholds, forgetPerson, refreshAfterChange } from "./api/query-cache";
+import { dropOtherHouseholds, refreshAfterChange } from "./api/query-cache";
+import { createPersonRecovery } from "./auth/person-recovery";
 import type { LocalPhoto } from "./api/scan";
 import { createSessionManager } from "./auth/session";
 import { createServerSignOut, signOut } from "./auth/sign-out";
@@ -134,11 +136,13 @@ function launch(
   });
   const network = vi.fn<Fetch>((input, init) => server.fetch(input, init));
   const { fetch, faults } = withWriteFaults(network);
+  // As runtime.ts wires it: a refusal of the person header starts over for the verified person.
+  let recoverPerson: (refusedFor: string | null) => Promise<void> = async () => undefined;
   const api = createApiClient({
     baseUrl: BASE,
     session,
     fetch,
-    onPersonChanged: (userId) => forgetPerson(queryClient, userId),
+    onPersonChanged: (userId) => void recoverPerson(userId),
   });
 
   let shot = 0;
@@ -179,6 +183,12 @@ function launch(
     newKey: () => `10000000-0000-4000-8000-00000000000${++keys}`,
     currentUser: () => session.getSnapshot().userId,
     currentHousehold: () => scopeOf(session.getSnapshot().userId, queryClient).householdId,
+  });
+  recoverPerson = createPersonRecovery({
+    api,
+    session,
+    client: queryClient,
+    dropScan: (userId) => (scans.get()?.userId === userId ? scan.discard() : undefined),
   });
   // As runtime.ts binds it: another person or household drops the scan of the one before.
   bindScanToScope({
@@ -1296,6 +1306,27 @@ describe("AI consent (WP3): one person's answer is never another's", () => {
     expect(app.scans.get()?.householdId).toBe(second.id);
   });
 
+  it("withdrawn here after the gate said yes, before the upload: the photo never leaves the phone", async () => {
+    const { app, server } = await aAllowed();
+    app.refresh.mockResolvedValueOnce(tokens(2, { userId: UA }));
+    let withdrawing: Promise<unknown> | undefined;
+    // tapped in Profile while the photo is on its way: the token is renewed first (the first upload got a 401)
+    app.network
+      .mockImplementationOnce((input, init) => server.fetch(input, init))
+      .mockImplementationOnce(async () => {
+        withdrawing = app.consentScreen(UA).withdraw();
+        return jsonResponse(401, { error: { code: "UNAUTHENTICATED" } });
+      });
+    await app.scan.start(UA, "camera");
+    await withdrawing;
+    expect(scansBy(server, "access-1")).toHaveLength(0);
+    expect(scansBy(server, "access-2")).toHaveLength(0); // no retry with the renewed token
+    expect(app.scans.get()).toMatchObject({ consentNeeded: true, result: null });
+    expect(app.disk.files.size).toBe(2);
+    expect(server.consentOf(UA)?.withdrawnAt).not.toBeNull();
+  });
+
+  // A withdrawal on another device cannot be seen by this phone before it sends: only the server can refuse.
   it("withdrawn on another device after the gate said yes: the server refuses, nothing goes to the AI, the photo is kept", async () => {
     const { app, server } = await aAllowed();
     // the gate reads GET /me; the withdrawal lands between that read and the upload
@@ -1344,44 +1375,52 @@ describe("AI consent (WP3): one person's answer is never another's", () => {
     for (const r of after) expect([r.authorization, r.person]).toEqual(["Bearer access-b", UB]);
   });
 
-  it("the server says the session is someone else's: the scan and its photo are dropped, /me is read again, nothing is retried", async () => {
+  it("the server keeps saying the session is someone else's: the scan and its photo go, and the session is ended", async () => {
     const { app, server } = await aAllowed();
     // the server's session for this token is now B's: the app still believes it acts for A
     server.person(UB, "access-1");
     const before = server.requests.length;
     await app.scan.start(UA, "camera");
-    await vi.waitFor(() => expect(app.scans.get()).toBeNull());
+    await vi.waitFor(() => expect(app.session.getSnapshot().status).toBe("signedOut"));
+    expect(app.scans.get()).toBeNull();
     expect(app.disk.files.size).toBe(0);
     const asked = server.requests.slice(before).map((r) => `${r.method} ${r.path}`);
-    expect(asked).not.toContain("POST /scans"); // refused at the gate's GET /me already: no photo sent
-    // what was kept for A is gone, and nothing was asked again by itself
+    // the gate's GET /me, refused; the recovery's GET /me, refused again: no photo sent, nothing retried
+    expect(asked).toEqual(["GET /me", "GET /me"]);
     expect(app.queryClient.getQueryData(meKey(UA))).toBeUndefined();
-    expect(asked.filter((a) => a === "GET /me").length).toBeLessThanOrEqual(2);
   });
 
-  it("a person refusal of the upload itself: the photo is dropped and not sent again", async () => {
+  it("a person refusal of the upload itself: the photo goes, the verified person's /me is loaded again, the app goes on", async () => {
     const { app, server } = await aAllowed();
-    // GET /me (the gate) is still A's; the upload meets B's session
-    app.network.mockImplementationOnce(async (input, init) => {
-      const response = await server.fetch(input, init);
-      server.person(UB, "access-1");
-      return response;
-    });
+    // GET /me (the gate) is A's; the upload is refused once, as when the server's session moved for a moment
+    app.network
+      .mockImplementationOnce((input, init) => server.fetch(input, init))
+      .mockImplementationOnce(async () =>
+        jsonResponse(409, {
+          error: { code: "PERSON_CHANGED", message: OTHER_PERSON_MESSAGE, retryable: false },
+        }),
+      );
+    const before = server.requests.length;
     await app.scan.start(UA, "camera");
     await vi.waitFor(() => expect(app.scans.get()).toBeNull());
     expect(app.disk.files.size).toBe(0);
-    const uploads = server.requests.filter((r) => r.method === "POST" && r.path === "/scans");
-    expect(uploads).toHaveLength(1);
     expect(server.consentRefusals).toEqual([]);
+    // recovered: the verified person's GET /me is fetched and put back; nobody was signed out, nothing retried
+    await vi.waitFor(() =>
+      expect(app.queryClient.getQueryData(meKey(UA))).toMatchObject({ userId: UA }),
+    );
+    expect(app.session.getSnapshot()).toMatchObject({ status: "signedIn", userId: UA });
+    expect(server.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
+      "GET /me",
+      "GET /me",
+    ]);
 
-    // the next photo, once the server's session is A's again: named like every request before it (the web's gap
-    // was a header that stopped after the first refusal, so waiting photos went out unnamed)
-    server.person(UA, "access-1");
-    await app.openCellar(UA); // what the root layout does once its GET /me answer is gone
+    // the next photo goes without anything else, named like every request before it (the web's gap was a header
+    // that stopped after the first refusal, so waiting photos went out unnamed)
     await app.scan.start(UA, "camera");
     expect(app.scans.get()?.result ?? null).not.toBeNull();
     expect(server.requests.filter((r) => r.method === "POST" && r.path === "/scans")).toHaveLength(
-      2,
+      1,
     );
     for (const r of server.requests) expect(r.person).toBe(UA);
   });

@@ -199,10 +199,21 @@ export function consentRefusal(error: unknown): ConsentRefusal | null {
  * well (a list of user ids, nothing else), so a restart does not forget it: the next start loads it before the gate
  * decides, and the first answer of `GET /me` that says consent is not current settles it (scan/consent-gate.ts,
  * `settleFromAnswers`). The item is wiped with everything else (wipe.ts).
+ *
+ * It is lifted only by a confirmed withdrawal (an answer to it, or a `GET /me` that says consent is not current) or a
+ * successful new grant, never by a later failure, however certain. A Keychain item that cannot be read, or a write
+ * that failed (retried before the gate decides), counts as unsure for every person not settled in this launch: AI
+ * uploads stay back, adding by hand does not depend on it.
  */
 export interface UnsureWithdrawals {
   has(userId: string): boolean;
   set(userId: string, unsure: boolean): void;
+  /**
+   * How many withdrawals were tapped for this person in this launch: goes up synchronously at the tap. A photo the
+   * gate let through is sent only while this is unchanged (scan/flow.ts), so a withdrawal during the file reads, a
+   * token renewal or before a retry after a 401 stops it.
+   */
+  withdrawals(userId: string): number;
   subscribe(listener: () => void): () => void;
   /** Resolves once what the Keychain kept is loaded (at once without `storage`). Never rejects. */
   ready(): Promise<void>;
@@ -221,21 +232,30 @@ export function createUnsureWithdrawals(persist?: {
   const listeners = new Set<() => void>();
   /** Changed in this launch before the load came back: this launch's answer wins. */
   const touched = new Set<string>();
+  const tapped = new Map<string, number>();
+  /** The Keychain item could not be read, or the last write failed: unsure for everyone not settled since. */
+  let unreadable = false;
+  let unsaved = false;
   const tell = () => {
     for (const listener of listeners) listener();
   };
-  /** Writes in order, each the whole list; a failure is not fatal (the memory still holds it). */
+  /**
+   * Writes in order, each the whole list. A failure keeps the memory's answer, marks the store unsaved (unsure for
+   * everyone not settled in this launch) and is written again before the gate decides next.
+   */
   let writing: Promise<void> = Promise.resolve();
   const write = () => {
     if (!persist) return writing;
-    const ids = [...unsure].sort();
-    writing = writing
-      .then(() =>
-        ids.length
-          ? persist.storage.setItem(persist.key, JSON.stringify(ids))
-          : persist.storage.deleteItem(persist.key),
-      )
-      .catch(() => undefined);
+    writing = writing.then(async () => {
+      const ids = [...unsure].sort();
+      try {
+        if (ids.length) await persist.storage.setItem(persist.key, JSON.stringify(ids));
+        else await persist.storage.deleteItem(persist.key);
+        unsaved = false;
+      } catch {
+        unsaved = true;
+      }
+    });
     return writing;
   };
   const loaded: Promise<void> = persist
@@ -243,7 +263,10 @@ export function createUnsureWithdrawals(persist?: {
         .getItem(persist.key)
         .then((text) => {
           const ids: unknown = text ? JSON.parse(text) : [];
-          if (!Array.isArray(ids)) return;
+          if (!Array.isArray(ids)) {
+            unreadable = true;
+            return;
+          }
           let more = false;
           for (const id of ids)
             if (typeof id === "string" && !touched.has(id) && !unsure.has(id)) {
@@ -252,11 +275,16 @@ export function createUnsureWithdrawals(persist?: {
             }
           if (more) tell();
         })
-        .catch(() => undefined)
+        .catch(() => {
+          unreadable = true; // what it held is unknown: nobody's withdrawal is taken as settled
+          tell();
+        })
     : Promise.resolve();
   return {
-    has: (userId) => unsure.has(userId),
+    has: (userId) => unsure.has(userId) || ((unreadable || unsaved) && !touched.has(userId)),
+    withdrawals: (userId) => tapped.get(userId) ?? 0,
     set(userId, value) {
+      if (value) tapped.set(userId, (tapped.get(userId) ?? 0) + 1);
       touched.add(userId);
       if (unsure.has(userId) === value) return;
       if (value) unsure.add(userId);
@@ -270,11 +298,13 @@ export function createUnsureWithdrawals(persist?: {
         listeners.delete(listener);
       };
     },
-    ready: () => loaded,
+    // a write that failed is tried again before the gate decides
+    ready: () => loaded.then(() => (unsaved ? write() : undefined)),
     async clear() {
       await loaded;
       const had = unsure.size > 0;
       unsure.clear();
+      unreadable = false;
       if (persist) {
         await writing;
         await persist.storage.deleteItem(persist.key);

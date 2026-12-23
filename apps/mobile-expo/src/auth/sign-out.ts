@@ -90,7 +90,15 @@ export async function signOut(options: {
     const inTime = <T>(work: Promise<T>): Promise<T> => Promise.race([work, aborted]);
 
     const first = await inTime(session.accessToken());
-    const named = (token: string) => session.person?.(token) ?? null;
+    // Right before each attempt: still the session this sign-out is for, and its person known for this very token.
+    // Otherwise nothing is sent (never a bearer without its person); the local clean-up below runs regardless.
+    const named = (token: string): string | null => {
+      if (session.epoch() !== started) throw new Error("the session changed meanwhile");
+      if (!session.person) return null;
+      const person = session.person(token);
+      if (person === null) throw new Error("the token is no longer this session's");
+      return person;
+    };
     let answer = await inTime(endServerSession(first, signal, named(first)));
     if (answer === "unauthenticated") {
       // `renew(first)` hands back the current token when another caller has renewed in the meantime, so this is
